@@ -29,7 +29,12 @@ import { calculateTotals } from "@/features/cart/services/cartService";
 import { couponSelectionsForLine } from "@/features/cart/utils/couponSelections";
 import { offerRepository } from "@/features/offers/repositories/OfferRepository";
 import { selectObservedOffline, useAppConfig } from "@/core/state/appConfigStore";
-import { asPricingFulfillment, resolvePricingConfig } from "@/shared/pricing/pricingEngine";
+import {
+  asPricingFulfillment,
+  checkMinimumOrder,
+  minOrderShortfallMessage,
+  resolvePricingConfig,
+} from "@/shared/pricing/pricingEngine";
 import { useCheckoutStore } from "@/features/checkout/state/checkoutStore";
 
 /** Default used when the user hasn't chosen a fulfillment method yet. */
@@ -308,13 +313,36 @@ export class CartRepository {
       });
     }
 
-    const issues = s.lines
+    const issues: CartValidation["issues"] = s.lines
       .filter((line) => line.availability === "unavailable")
       .map((line) => ({
         lineId: line.lineId,
         code: "unavailable" as const,
         message: line.unavailableReason ?? `${line.name} is currently out of stock.`,
       }));
+
+    // C6 (session 20261129): the delivery minimum, here as well as in
+    // `PaymentRepository.validateForPayment()`. That gate's only caller is the
+    // `/payment` route; the primary path (cart -> `/checkout` ->
+    // `createPaymentOrder` -> gateway) never ran it, so a below-minimum delivery
+    // basket reached the Razorpay modal. The server refuses it too now
+    // (`deliveryMinimum.ts`), and this is the copy the customer sees first.
+    if (s.lines.length > 0) {
+      const fulfillment = this.getFulfillment();
+      if (fulfillment === "delivery") {
+        const totalsRes = await this.calculateTotals();
+        if (totalsRes.success) {
+          const check = checkMinimumOrder(
+            totalsRes.data.subtotal,
+            fulfillment,
+            useStoreSelection.getState().activeStore?.pricing?.minOrderAmount,
+          );
+          if (!check.met) {
+            issues.push({ code: "min_order", message: minOrderShortfallMessage(check) });
+          }
+        }
+      }
+    }
     const res: ApiResult<CartValidation> = ok({ valid: issues.length === 0, issues });
     // Revalidate any persisted promo against the repository (active
     // status, min-order, context) at the CURRENT subtotal. A tampered or

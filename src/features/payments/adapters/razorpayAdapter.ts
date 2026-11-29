@@ -149,6 +149,18 @@ export const testKeysAllowedForBuild = (ctx: TestKeyGateContext): boolean =>
   ctx.testRunner || ctx.staging || ctx.dev || !ctx.productionBuild;
 
 /**
+ * C2 (session 20261129): the mirror rule. A staging bundle must never open a
+ * real-money checkout. The boot verdict (`razorpayKeyVerdict`) already refuses a
+ * live VITE_RAZORPAY_KEY_ID on staging, but the modal actually opens with the
+ * SERVER-supplied `order.keyId`, which that verdict never sees. A staging
+ * backend provisioned with live credentials would otherwise charge a real card
+ * for an order the staging kitchen never fulfils.
+ */
+export const liveKeysAllowedForBuild = (ctx: { staging: boolean }): boolean => !ctx.staging;
+
+const allowsLiveKeys = (): boolean => liveKeysAllowedForBuild({ staging: isStagingBuild() });
+
+/**
  * Test (`rzp_test_*`) publishable keys are allowed in a test runner, a dev
  * server/debug shell, an explicit staging build (CUS-08), or anywhere the
  * bundle is NOT a production build. The gate is the BUILD (import.meta.env),
@@ -175,7 +187,7 @@ const isTestKeyId = (keyId?: string): boolean =>
 
 /** Key is good enough to initialise the SDK for. Exported for the key-gate tests. */
 export const isUsableKeyId = (keyId?: string): boolean => {
-  if (isLiveKey(keyId)) return true;
+  if (isLiveKey(keyId)) return allowsLiveKeys();
   if (isTestKeyId(keyId)) return allowsTestKeys();
   // Placeholder sentinel: only tolerable where no real modal can open.
   return keyId === PLACEHOLDER_KEY_ID && isTestRunnerEnv();
@@ -184,7 +196,7 @@ export const isUsableKeyId = (keyId?: string): boolean => {
 /** A real Razorpay checkout modal may be opened with this key. */
 const canOpenRealCheckout = (keyId?: string): boolean => {
   if (!hasBrowser()) return false;
-  if (isLiveKey(keyId)) return true;
+  if (isLiveKey(keyId)) return allowsLiveKeys();
   return isTestKeyId(keyId) && allowsTestKeys();
 };
 

@@ -194,11 +194,14 @@ export function mapProductDoc(data: any, docId: string): Product {
       // unknown as unsellable made every combo unbuyable. An explicit
       // non-boolean still fails closed (the truthiness trap below), and an
       // explicit false is an 86.
-      data.inStock !== undefined
-        ? data.inStock === true
-        : data.isAvailable !== undefined
-          ? data.isAvailable === true
-          : true,
+      // C5 (session 20261129): SUPERSEDES the parity note above. Every fresh
+      // checkout prices through the strict money-time gate (priceLines,
+      // createOnlineDraft, createCashOrder), which sells ONLY an explicit
+      // `inStock === true` and never reads `isAvailable`. Showing anything
+      // else as orderable meant a refusal at Pay instead of an honest
+      // "unavailable" on the menu. Legacy rows that should sell need
+      // `inStock: true` written, not a client that promises otherwise.
+      data.inStock === true,
     customizable: customizations.length > 0 || Boolean(data.customizable),
     prepTimeMinutes: toPrepMinutes(data.prepTimeMinutes),
     badges,

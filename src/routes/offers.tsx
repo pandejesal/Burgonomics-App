@@ -14,7 +14,6 @@ import type { ApiFailure } from "@/core/network/http";
 import { toUserMessage } from "@/core/errors/userMessages";
 
 import {
-  offerRepository,
   useOffersStore,
   OfferListCard,
   CouponCard,
@@ -209,16 +208,9 @@ function OffersPage() {
     }
     setCoupon({ busy: true, error: null, success: null });
     try {
-      // Validation then apply — both delegated to the repository.
-      const validate = await offerRepository.validateCoupon(code, {
-        storeId,
-        fulfillment: fulfillment ?? undefined,
-        subtotal: 0,
-      });
-      if (!validate.success) {
-        setCoupon({ busy: false, error: promoFailureMessage(validate), success: null });
-        return;
-      }
+      // C8 (session 20261129): ONE server quote, through the cart repository,
+      // which sends the real cart lines. The old line-less pre-validation was
+      // refused locally with CART_EMPTY, so no manual code could ever apply here.
       const applied = await cartRepository.applyPromo({ code });
       if (!applied.success) {
         setCoupon({ busy: false, error: promoFailureMessage(applied), success: null });

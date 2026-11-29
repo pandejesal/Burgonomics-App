@@ -211,6 +211,13 @@ function RootComponent() {
       .catch(() => {
         // Non-fatal: repositories fall back to unauthenticated calls.
       });
+    // C10 (session 20261129): one app-lifetime auth listener, so a revoked or
+    // disabled session expires in the UI instead of surviving until reload.
+    void import("@/features/auth/state/sessionWatch")
+      .then(({ watchAuthSession }) => watchAuthSession())
+      .catch(() => {
+        // Non-fatal: the HTTP layer still refuses unauthorised calls.
+      });
     void useAuthStore.getState().bootstrap();
     void useCartStore.persist.rehydrate();
     void useStoreSelection.persist.rehydrate();
