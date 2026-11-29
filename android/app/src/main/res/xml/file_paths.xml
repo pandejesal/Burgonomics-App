@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <external-path name="my_images" path="." />
+    <!-- A10 (session 20261129): the shared external-storage root used to be
+         exposed here with a whole-root scope, and no shipped code uses it. Only
+         the app's own cache dir is shared (invoice/print exports); add a narrower
+         external scope if a feature ever needs one. -->
     <cache-path name="my_cache_images" path="." />
 </paths>

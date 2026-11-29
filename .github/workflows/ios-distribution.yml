@@ -150,6 +150,11 @@ jobs:
           GOOGLE_SERVICE_INFO_PLIST_BASE64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
 
       - run: npm run build:mobile
+        env:
+          # B7 (session 20261129): the association file is generated from TEAM_ID
+          # during prebuild; the release lane declared APPLE_TEAM_ID for signing
+          # but never passed it to the generator.
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       - run: npx cap sync ios
       - run: node scripts/configure-ios-firebase.mjs
       # Order is load-bearing: cap sync regenerates CapApp-SPM/Package.swift with

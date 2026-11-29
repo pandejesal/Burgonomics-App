@@ -60,12 +60,27 @@ export function prepareConfig(env, platform) {
   } else {
     const bundle = native.match(/<key>BUNDLE_ID<\/key>\s*<string>([^<]+)<\/string>/)?.[1];
     const project = native.match(/<key>PROJECT_ID<\/key>\s*<string>([^<]+)<\/string>/)?.[1];
+    // B9 (session 20261129): an iOS plist without these still "looked valid"
+    // (PROJECT_ID and bundle matched) but Firebase cannot start or send push:
+    // API_KEY gates FirebaseApp.configure, GCM_SENDER_ID/GOOGLE_APP_ID gate
+    // Messaging. Fail closed here, where the operator sees the reason, instead
+    // of at first launch on a device.
+    const requiredPlistKeys = ["API_KEY", "GCM_SENDER_ID", "GOOGLE_APP_ID"];
+    const missing = requiredPlistKeys.filter((key) => {
+      const value = native.match(new RegExp(`<key>${key}</key>\\s*<string>([^<]*)</string>`))?.[1];
+      return !value || value.trim() === "" || value.includes("$(");
+    });
     if (
       !native.includes("<plist") ||
       bundle !== "com.burgonomics" ||
-      project !== values.VITE_FIREBASE_PROJECT_ID
+      project !== values.VITE_FIREBASE_PROJECT_ID ||
+      missing.length > 0
     )
-      throw new Error("Apple Firebase bundle/project mismatch");
+      throw new Error(
+        missing.length > 0
+          ? `Apple Firebase plist is missing or unresolved: ${missing.join(", ")}`
+          : "Apple Firebase bundle/project mismatch",
+      );
   }
   return {
     dotenv:

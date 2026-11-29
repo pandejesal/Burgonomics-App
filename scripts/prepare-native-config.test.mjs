@@ -26,11 +26,55 @@ const values = {
   VITE_API_BASE_URL: "https://api.burgonomics.com",
   VITE_API_BASE: "https://api.burgonomics.com",
 };
-function appleSecret(bundle, project = "ci-project") {
-  return Buffer.from(
-    `<plist><dict><key>BUNDLE_ID</key><string>${bundle}</string><key>PROJECT_ID</key><string>${project}</string></dict></plist>`,
-  ).toString("base64");
+function appleSecret(bundle, project = "ci-project", overrides = {}) {
+  const fields = {
+    BUNDLE_ID: bundle,
+    PROJECT_ID: project,
+    // B9: a real GoogleService-Info.plist always carries these; a fixture that
+    // omits them is the incomplete-file case the guard now refuses.
+    API_KEY: "ci-apple-key",
+    GCM_SENDER_ID: "123",
+    GOOGLE_APP_ID: "1:123:ios:abc",
+    ...overrides,
+  };
+  const body = Object.entries(fields)
+    .filter(([, v]) => v !== null)
+    .map(([k, v]) => `<key>${k}</key><string>${v}</string>`)
+    .join("");
+  return Buffer.from(`<plist><dict>${body}</dict></plist>`).toString("base64");
 }
+test("Apple plist missing API_KEY, GCM_SENDER_ID or GOOGLE_APP_ID fails closed (B9)", () => {
+  for (const key of ["API_KEY", "GCM_SENDER_ID", "GOOGLE_APP_ID"]) {
+    assert.throws(
+      () =>
+        prepareConfig(
+          {
+            MOBILE_PRODUCTION_ENV: JSON.stringify(values),
+            GOOGLE_SERVICE_INFO_PLIST_BASE64: appleSecret("com.burgonomics", "ci-project", {
+              [key]: null,
+            }),
+          },
+          "ios",
+        ),
+      new RegExp(`missing or unresolved:.*${key}`),
+      `a plist without ${key} must not pass the production preflight`,
+    );
+  }
+  // An unresolved Xcode placeholder is not a value either.
+  assert.throws(
+    () =>
+      prepareConfig(
+        {
+          MOBILE_PRODUCTION_ENV: JSON.stringify(values),
+          GOOGLE_SERVICE_INFO_PLIST_BASE64: appleSecret("com.burgonomics", "ci-project", {
+            API_KEY: "$(API_KEY)",
+          }),
+        },
+        "ios",
+      ),
+    /missing or unresolved/,
+  );
+});
 test("matching Apple config emits separate dotenv lines", () => {
   const result = prepareConfig(
     {
