@@ -69,7 +69,7 @@ export function OrderCancellationGrace({ order, onCancelled }: OrderCancellation
         toast.error(res.error.message || "Could not cancel the order. Please call the store.");
         return;
       }
-      toast.success("Order cancelled. Instant refund initiated.");
+      toast.success("Order cancelled. Any payment is being refunded to the original method.");
       onCancelled?.();
     } catch {
       toast.error("Could not cancel the order. Please call the store.");
@@ -116,7 +116,7 @@ export function OrderCancellationGrace({ order, onCancelled }: OrderCancellation
                 <span className="tabular-nums">0:{String(remaining).padStart(2, "0")}</span> more
               </span>
               <span className="block text-sm leading-relaxed text-text-secondary">
-                Cancel now for an instant refund — no questions asked.
+                Cancel now — any payment is refunded to the original method.
               </span>
             </div>
           </div>

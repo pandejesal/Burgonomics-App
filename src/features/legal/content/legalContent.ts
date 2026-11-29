@@ -396,7 +396,7 @@ export const TERMS_OF_USE: LegalDocument = {
           kind: "list",
           items: [
             "Online: card, UPI, netbanking or wallet through the Razorpay checkout the app opens.",
-            "Cash on delivery: pay the rider in cash when the order arrives.",
+            "Cash on delivery: pay the rider in cash when the order arrives. This is available only at outlets that offer it; where an outlet does not, delivery orders are prepaid online before the kitchen accepts them.",
             "Cash at the counter: walk-in and takeaway orders paid at the outlet counter, including orders staff place for a walk-in customer.",
           ],
         },
