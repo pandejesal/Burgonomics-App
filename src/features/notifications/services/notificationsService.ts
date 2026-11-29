@@ -1,6 +1,9 @@
-import { delay, fail, ok, type ApiResult } from "@/core/network/http";
+import { fail, ok, type ApiResult } from "@/core/network/http";
 import { auth } from "@/core/config/firebase";
-import type { AppNotification } from "@/features/notifications/state/notificationsStore";
+import {
+  normalizeNotificationCategory,
+  type AppNotification,
+} from "@/features/notifications/state/notificationsStore";
 import {
   NOTIFICATION_PREFERENCE_DEFAULTS,
   type NotificationPreferences,
@@ -304,9 +307,57 @@ export async function updateNotificationPreferences(
 }
 
 export const notificationsService = {
+  /**
+   * C11 (session 20261129): the tray reads the owner's real inbox.
+   *
+   * The server persists every push to `users/{uid}/notifications`
+   * (`fcmClient.persistInbox`), and `firestore.rules` grants the owner read on
+   * that subcollection. This method used to answer `ok([])` after a 120 ms
+   * delay, so the screen said "no notifications" while the documents existed.
+   * A read failure is now reported (retryable) instead of rendering as empty.
+   */
   async list(): Promise<ApiResult<AppNotification[]>> {
-    await delay(120);
-    return ok([]);
+    try {
+      const uid = auth.currentUser?.uid;
+      if (!uid) return ok([]);
+      const { db } = await import("@/core/config/firebase");
+      const { collection, getDocs, limit, orderBy, query } = await import("firebase/firestore");
+      const snap = await getDocs(
+        query(
+          collection(db, "users", uid, "notifications"),
+          orderBy("createdAt", "desc"),
+          limit(50),
+        ),
+      );
+      const items = snap.docs.map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        const createdAt = data.createdAt as { toMillis?: () => number } | number | undefined;
+        return {
+          id: d.id,
+          category: normalizeNotificationCategory(data.purpose ?? data.type ?? data.category),
+          title: typeof data.title === "string" ? data.title : "",
+          body:
+            typeof data.message === "string"
+              ? data.message
+              : typeof data.body === "string"
+                ? data.body
+                : "",
+          createdAt:
+            typeof createdAt === "number"
+              ? createdAt
+              : (createdAt?.toMillis?.() ?? Date.now()),
+          read: data.read === true,
+          ...(typeof data.deeplink === "string" ? { deeplink: data.deeplink } : {}),
+          ...(typeof data.ctaLabel === "string" ? { ctaLabel: data.ctaLabel } : {}),
+        } satisfies AppNotification;
+      });
+      return ok(items);
+    } catch (err: unknown) {
+      logger.warn("notifications.listFailed", {
+        message: err instanceof Error ? err.message : String(err),
+      });
+      return fail("NOTIFICATIONS_UNAVAILABLE", "Could not load your notifications.", true);
+    }
   },
 
   /**
@@ -361,9 +412,29 @@ export const notificationsService = {
     return ok(null);
   },
 
-  async remove(_id: string): Promise<ApiResult<{ id: string }>> {
-    await delay(80);
-    return ok({ id: _id });
+  /**
+   * C11: deletes the inbox document it claims to delete.
+   *
+   * The old body waited 80 ms and returned `ok({id})` without touching
+   * Firestore, so "delete" cleared only the local row and the document came
+   * back on the next refresh. A failed delete now reports failure (retryable)
+   * so the row is not silently resurrected.
+   */
+  async remove(id: string): Promise<ApiResult<{ id: string }>> {
+    try {
+      const uid = auth.currentUser?.uid;
+      if (!uid) return ok({ id });
+      const { db } = await import("@/core/config/firebase");
+      const { deleteDoc, doc } = await import("firebase/firestore");
+      await deleteDoc(doc(db, "users", uid, "notifications", id));
+      return ok({ id });
+    } catch (err: unknown) {
+      logger.warn("notifications.removeFailed", {
+        id,
+        message: err instanceof Error ? err.message : String(err),
+      });
+      return fail("NOTIFICATION_DELETE_FAILED", "Could not delete that notification.", true);
+    }
   },
 
   getPreferences: getNotificationPreferences,
