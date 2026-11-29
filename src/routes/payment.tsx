@@ -1603,13 +1603,13 @@ function PaymentPage() {
                           ? failure?.message
                           : payBlocked
                             ? "We are confirming your payment — please do not pay again"
-                          : !isOnline
-                            ? "Back online to place your order"
-                            : totalsFailed
-                              ? "Couldn't compute your bill — retry above"
-                              : totals === null
-                                ? "The bill is still being computed"
-                                : undefined
+                            : !isOnline
+                              ? "Back online to place your order"
+                              : totalsFailed
+                                ? "Couldn't compute your bill — retry above"
+                                : totals === null
+                                  ? "The bill is still being computed"
+                                  : undefined
               }
               iconLeft={
                 (method === "online" || resume) &&
@@ -1640,14 +1640,14 @@ function PaymentPage() {
                         : payBlocked
                           ? "Payment under review"
                           : status === "failed" || status === "cancelled"
-                        ? resume
-                          ? "Retry payment"
-                          : "Retry checkout"
-                        : !resume && totals !== null && !totalsFailed && finalPayable === 0
-                          ? "Place Zero-Due Order"
-                          : method === "online" || resume || isDelivery
-                            ? "Pay Online"
-                            : "Place Order"}
+                            ? resume
+                              ? "Retry payment"
+                              : "Retry checkout"
+                            : !resume && totals !== null && !totalsFailed && finalPayable === 0
+                              ? "Place Zero-Due Order"
+                              : method === "online" || resume || isDelivery
+                                ? "Pay Online"
+                                : "Place Order"}
             </AppButton>
           </div>
         </div>

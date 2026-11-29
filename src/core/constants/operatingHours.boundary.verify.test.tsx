@@ -72,12 +72,15 @@ describe("C - open === close is malformed", () => {
       store: { isOpen: true, hours: { open: "11:00", close: "11:00" } },
       now: new Date("2026-11-26T06:00:00.000Z"), // 11:30 IST, inside the fallback window
     });
-    console.log("C observed " + JSON.stringify({
-      isOpen: state.isOpen,
-      source: state.source,
-      openLabel: state.openLabel,
-      closeLabel: state.closeLabel,
-    }));
+    console.log(
+      "C observed " +
+        JSON.stringify({
+          isOpen: state.isOpen,
+          source: state.source,
+          openLabel: state.openLabel,
+          closeLabel: state.closeLabel,
+        }),
+    );
     expect(state.isOpen).toBe(false);
     expect(state.source).toBe("default");
   });
@@ -88,12 +91,17 @@ describe("D - staff close beats hours in every accepted form", () => {
 
   function assertStaffClose(state: ReturnType<typeof resolveOutletOpenState>, tag: string): void {
     const message = kitchenClosedMessage(state);
-    console.log("D " + tag + " observed " + JSON.stringify({
-      isOpen: state.isOpen,
-      closedByStaff: state.closedByStaff,
-      source: state.source,
-      message,
-    }));
+    console.log(
+      "D " +
+        tag +
+        " observed " +
+        JSON.stringify({
+          isOpen: state.isOpen,
+          closedByStaff: state.closedByStaff,
+          source: state.source,
+          message,
+        }),
+    );
     expect(state.isOpen).toBe(false);
     expect(state.closedByStaff).toBe(true);
     expect(state.source).toBe("staff");
@@ -142,9 +150,14 @@ describe("E - source precedence", () => {
 
   it("all four valid -> store wins", () => {
     const state = resolveOutletOpenState({ store, adminStore, branch, now });
-    console.log("E all-valid observed " + JSON.stringify({
-      source: state.source, isOpen: state.isOpen, openLabel: state.openLabel,
-    }));
+    console.log(
+      "E all-valid observed " +
+        JSON.stringify({
+          source: state.source,
+          isOpen: state.isOpen,
+          openLabel: state.openLabel,
+        }),
+    );
     expect(state.source).toBe("store");
     expect(state.openLabel).toBe("08:00 AM");
   });
@@ -156,9 +169,14 @@ describe("E - source precedence", () => {
       branch,
       now,
     });
-    console.log("E store-malformed observed " + JSON.stringify({
-      source: state.source, isOpen: state.isOpen, openLabel: state.openLabel,
-    }));
+    console.log(
+      "E store-malformed observed " +
+        JSON.stringify({
+          source: state.source,
+          isOpen: state.isOpen,
+          openLabel: state.openLabel,
+        }),
+    );
     expect(state.source).toBe("admin_store");
     expect(state.openLabel).toBe("08:00 AM");
   });
@@ -170,18 +188,28 @@ describe("E - source precedence", () => {
       branch,
       now,
     });
-    console.log("E store+admin-malformed observed " + JSON.stringify({
-      source: state.source, isOpen: state.isOpen, openLabel: state.openLabel,
-    }));
+    console.log(
+      "E store+admin-malformed observed " +
+        JSON.stringify({
+          source: state.source,
+          isOpen: state.isOpen,
+          openLabel: state.openLabel,
+        }),
+    );
     expect(state.source).toBe("branch");
     expect(state.openLabel).toBe("08:00 AM");
   });
 
   it("all sources absent -> default", () => {
     const state = resolveOutletOpenState({ now });
-    console.log("E none observed " + JSON.stringify({
-      source: state.source, isOpen: state.isOpen, openLabel: state.openLabel,
-    }));
+    console.log(
+      "E none observed " +
+        JSON.stringify({
+          source: state.source,
+          isOpen: state.isOpen,
+          openLabel: state.openLabel,
+        }),
+    );
     expect(state.source).toBe("default");
     expect(state.openLabel).toBe("11:00 AM");
   });
@@ -213,9 +241,14 @@ describe("G - mixed 24-hour and 12-hour formats", () => {
       store: { isOpen: true, hours: { open: "08:00", close: "11:00 PM" } },
       now: new Date("2026-11-26T05:35:00.000Z"), // 11:05 IST - inside the window
     });
-    console.log("G observed " + JSON.stringify({
-      openLabel: state.openLabel, closeLabel: state.closeLabel, isOpen: state.isOpen,
-    }));
+    console.log(
+      "G observed " +
+        JSON.stringify({
+          openLabel: state.openLabel,
+          closeLabel: state.closeLabel,
+          isOpen: state.isOpen,
+        }),
+    );
     expect(state.openLabel).toBe("08:00 AM");
     expect(state.closeLabel).toBe("11:00 PM");
     expect(state.isOpen).toBe(true);
@@ -225,9 +258,14 @@ describe("G - mixed 24-hour and 12-hour formats", () => {
 describe("Documented default window - locked facts", () => {
   it("no hours at 04:35Z (10:05 IST) is closed with openLabel 11:00 AM", () => {
     const state = resolveOutletOpenState({ now: new Date("2026-11-26T04:35:00.000Z") });
-    console.log("default-closed observed " + JSON.stringify({
-      isOpen: state.isOpen, source: state.source, openLabel: state.openLabel,
-    }));
+    console.log(
+      "default-closed observed " +
+        JSON.stringify({
+          isOpen: state.isOpen,
+          source: state.source,
+          openLabel: state.openLabel,
+        }),
+    );
     expect(state.isOpen).toBe(false);
     expect(state.openLabel).toBe("11:00 AM");
   });
@@ -240,9 +278,14 @@ describe("Documented default window - locked facts", () => {
     // closed, this test is the intended tripwire that must be updated with the
     // new decision, not silently deleted.
     const state = resolveOutletOpenState({ now: new Date("2026-11-26T06:00:00.000Z") });
-    console.log("default-open observed " + JSON.stringify({
-      isOpen: state.isOpen, source: state.source, openLabel: state.openLabel,
-    }));
+    console.log(
+      "default-open observed " +
+        JSON.stringify({
+          isOpen: state.isOpen,
+          source: state.source,
+          openLabel: state.openLabel,
+        }),
+    );
     expect(state.isOpen).toBe(true);
     expect(state.source).toBe("default");
     expect(state.openLabel).toBe("11:00 AM");

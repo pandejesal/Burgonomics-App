@@ -267,8 +267,8 @@ export function resolveOutletOpenState(docs: OutletHoursDocuments = {}): Kitchen
     // value-equality memo) would then disagree across otherwise-equal states.
     const hasBadField = Boolean(
       (store && store.hours != null) ||
-        (adminStore && adminStore.hours != null) ||
-        (branch && branch.operatingHours != null),
+      (adminStore && adminStore.hours != null) ||
+      (branch && branch.operatingHours != null),
     );
     malformedHours = hasBadField;
     // The two outcomes differ, so the log says which one happened: the old

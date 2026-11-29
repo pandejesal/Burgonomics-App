@@ -1,8 +1,5 @@
 /** Haversine distance in kilometres between two lat/lng pairs. */
-import {
-  istMinutesSinceMidnight,
-  parseHourMinute,
-} from "@/core/constants/operatingHours";
+import { istMinutesSinceMidnight, parseHourMinute } from "@/core/constants/operatingHours";
 
 /** Minutes in a day; the wrap base for an overnight close time. */
 const MINUTES_PER_DAY = 24 * 60;
