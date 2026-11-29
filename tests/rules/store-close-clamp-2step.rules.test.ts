@@ -58,7 +58,10 @@ beforeEach(async () => {
       branchId: BRANCH,
       email: "staff@fixture.test",
     });
-    await setDoc(doc(db, "admins", BRAND_UID), { role: "brand_owner", email: "brand@fixture.test" });
+    await setDoc(doc(db, "admins", BRAND_UID), {
+      role: "brand_owner",
+      email: "brand@fixture.test",
+    });
     await setDoc(doc(db, "users", STAFF_UID), { role: "branch_owner", active: true });
     await setDoc(doc(db, "users", BRAND_UID), { role: "brand_owner", active: true });
     // A branch the kitchen closed: marker true, gate closed.
@@ -90,26 +93,32 @@ beforeEach(async () => {
   });
 });
 
-const staffDb = () =>
-  env.authenticatedContext(STAFF_UID, { role: "branch_owner" }).firestore();
+const staffDb = () => env.authenticatedContext(STAFF_UID, { role: "branch_owner" }).firestore();
 const brandDb = () => env.authenticatedContext(BRAND_UID, { role: "brand_owner" }).firestore();
 
 describe("the staff-close marker cannot be changed by a client", () => {
   it("DENIES step 1 of the two-step branch reopen (clearing the marker)", async () => {
-    await assertFails(updateDoc(doc(staffDb(), "branches", BRANCH), { storeStatusOverride: false }));
-    await assertFails(updateDoc(doc(brandDb(), "branches", BRANCH), { storeStatusOverride: false }));
+    await assertFails(
+      updateDoc(doc(staffDb(), "branches", BRANCH), { storeStatusOverride: false }),
+    );
+    await assertFails(
+      updateDoc(doc(brandDb(), "branches", BRANCH), { storeStatusOverride: false }),
+    );
   });
 
   it("still ALLOWS an ordinary branch save that echoes the marker", async () => {
     await assertSucceeds(
-      updateDoc(doc(staffDb(), "branches", BRANCH), { name: "Adajan West", storeStatusOverride: true })
+      updateDoc(doc(staffDb(), "branches", BRANCH), {
+        name: "Adajan West",
+        storeStatusOverride: true,
+      }),
     );
     // Echoing the value while the close is in force must not open the gate either.
     await assertFails(
       updateDoc(doc(staffDb(), "branches", BRANCH), {
         acceptingOrdersStatus: "open",
         storeStatusOverride: true,
-      })
+      }),
     );
   });
 
@@ -119,9 +128,14 @@ describe("the staff-close marker cannot be changed by a client", () => {
 
   it("still ALLOWS an ordinary storefront save that echoes the marker while closed", async () => {
     await assertSucceeds(
-      updateDoc(doc(brandDb(), "stores", STORE), { name: "Adajan West", storeStatusOverride: true })
+      updateDoc(doc(brandDb(), "stores", STORE), {
+        name: "Adajan West",
+        storeStatusOverride: true,
+      }),
     );
-    await assertFails(updateDoc(doc(brandDb(), "stores", STORE), { isOpen: true, storeStatusOverride: true }));
+    await assertFails(
+      updateDoc(doc(brandDb(), "stores", STORE), { isOpen: true, storeStatusOverride: true }),
+    );
   });
 
   it("DENIES creating a branch or storefront that is born with the close marker", async () => {
@@ -130,7 +144,7 @@ describe("the staff-close marker cannot be changed by a client", () => {
         name: "New",
         storeStatusOverride: true,
         acceptingOrdersStatus: "closed",
-      })
+      }),
     );
     await assertFails(
       setDoc(doc(brandDb(), "stores", "store_new"), {
@@ -140,7 +154,7 @@ describe("the staff-close marker cannot be changed by a client", () => {
         storeStatusOverride: true,
         lat: 21.2,
         lng: 72.8,
-      })
+      }),
     );
   });
 });

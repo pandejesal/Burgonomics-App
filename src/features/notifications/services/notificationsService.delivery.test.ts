@@ -80,7 +80,18 @@ vi.mock("firebase/firestore", () => {
   const updateDoc = async () => undefined;
   const writeBatch = () => ({ update: () => undefined, commit: async () => undefined });
   const serverTimestamp = () => "SERVER_TS";
-  return { collection, doc, query, orderBy, limit, getDocs, deleteDoc, updateDoc, writeBatch, serverTimestamp };
+  return {
+    collection,
+    doc,
+    query,
+    orderBy,
+    limit,
+    getDocs,
+    deleteDoc,
+    updateDoc,
+    writeBatch,
+    serverTimestamp,
+  };
 });
 
 import { notificationsService } from "./notificationsService";

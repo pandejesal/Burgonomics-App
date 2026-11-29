@@ -98,7 +98,7 @@ describe("dispatch and hand-over fields are server-owned (G5)", () => {
       updateDoc(doc(branchDb(), "orders", ORDER), {
         notes: "left with security",
         status: { code: "OUT_FOR_DELIVERY", kind: "in_progress", label: "Out for delivery" },
-      })
+      }),
     );
   });
 });

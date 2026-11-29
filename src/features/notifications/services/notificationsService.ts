@@ -343,9 +343,7 @@ export const notificationsService = {
                 ? data.body
                 : "",
           createdAt:
-            typeof createdAt === "number"
-              ? createdAt
-              : (createdAt?.toMillis?.() ?? Date.now()),
+            typeof createdAt === "number" ? createdAt : (createdAt?.toMillis?.() ?? Date.now()),
           read: data.read === true,
           ...(typeof data.deeplink === "string" ? { deeplink: data.deeplink } : {}),
           ...(typeof data.ctaLabel === "string" ? { ctaLabel: data.ctaLabel } : {}),
