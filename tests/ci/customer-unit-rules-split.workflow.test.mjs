@@ -292,7 +292,9 @@ test("rules job tests the DEPLOYED rules: the mirror is hash-pinned to the backe
   assert.ok(dir && dir !== ".", "the backend checkout needs its own path inside the workspace");
   assert.equal(backend.with["persist-credentials"], false, "no token may persist in that checkout");
 
-  const emulator = rulesSteps.find((step) => /firebase\s+emulators:exec/.test(String(step.run ?? "")));
+  const emulator = rulesSteps.find((step) =>
+    /firebase\s+emulators:exec/.test(String(step.run ?? "")),
+  );
   assert.ok(emulator, "emulator step not found");
   assert.equal(
     String(emulator.env?.CANDIDATE_RULES_PATH ?? "").replace(/^\.\//, ""),
