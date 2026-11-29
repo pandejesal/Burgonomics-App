@@ -105,6 +105,12 @@ jobs:
           npm run build:mobile -- --mode staging
           npx cap sync ios
           node scripts/configure-ios-firebase.mjs
+        env:
+          # B7 (session 20261129): generate-aasa.mjs keys the Apple association
+          # file off TEAM_ID; without it the build logs "TEAM_ID unset" and ships
+          # no AASA while the entitlement still claims applinks. Empty secret =
+          # the script's existing fail-safe (it omits the file and says so).
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
 
       - name: Patch Swift Packages (scripts/patch-ios-spm.js)
         # Order is load-bearing: cap sync regenerates CapApp-SPM/Package.swift

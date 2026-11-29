@@ -73,8 +73,9 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
-	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>BURGONOMICS uses your location to show nearby stores and calculate delivery options.</string>
+	<!-- B1 (session 20261129): only When-In-Use is requested (Capacitor
+	     Geolocation permissions: ["location"]), so the Always string is gone -
+	     a usage string for an API the app never calls is an App Review flag. -->
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>BURGONOMICS uses your location to show nearby stores and calculate delivery options.</string>
 	<!-- No NSCameraUsageDescription / NSPhotoLibraryUsageDescription: no camera

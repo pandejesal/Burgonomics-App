@@ -8,6 +8,10 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
         <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_stat_burgonomics" />
+        <!-- A9 (session 20261129): data-only/notification FCM messages that carry
+             no channel id land on this channel; without the meta-data the system
+             used its own fallback channel instead of the created one. -->
+        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="burgonomics_updates_channel" />
 
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
