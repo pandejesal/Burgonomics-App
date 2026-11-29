@@ -804,27 +804,29 @@ describe("BOUNDARY: hostile plugin surfaces", () => {
 
 describe("single mount owner", () => {
   it("useOnlineStatus is called once across src/routes, from __root only", async () => {
-    const fs = await import("node:fs/promises");
+    const fs = await import("node:fs");
     const path = await import("node:path");
     const routesDir = path.resolve(__dirname, "..", "..", "routes");
     const offenders: string[] = [];
 
-    async function walk(dir: string): Promise<void> {
-      for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+    // Synchronous for the same reason as the src-wide scan below: one awaited
+    // round trip per file stretched this to 1592 ms under full-suite I/O load.
+    function walk(dir: string): void {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) {
-          await walk(full);
+          walk(full);
           continue;
         }
         if (!/[.]tsx?$/.test(entry.name) || /[.]test[.]tsx?$/.test(entry.name)) continue;
-        const text = await fs.readFile(full, "utf8");
+        const text = fs.readFileSync(full, "utf8");
         if (/useOnlineStatus\(\)/.test(text) && path.basename(full) !== "__root.tsx") {
           offenders.push(path.relative(routesDir, full));
         }
       }
     }
 
-    await walk(routesDir);
+    walk(routesDir);
     expect(offenders).toEqual([]);
   });
 });
@@ -1201,18 +1203,23 @@ describe("3b: item 3 — ordering, fences and lifecycle", () => {
   });
 
   it("the root route is the single mount owner and no other src file calls the hook", async () => {
-    const fs = await import("node:fs/promises");
+    const fs = await import("node:fs");
     const path = await import("node:path");
     const srcDir = path.resolve(__dirname, "..", "..");
     const rootFile = path.join(srcDir, "routes", "__root.tsx");
     const hookModule = path.join(srcDir, "shared", "hooks", "useOnlineStatus.ts");
     const callers: string[] = [];
 
-    async function walk(dir: string): Promise<void> {
-      for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+    // Synchronous on purpose. Awaiting ~400 readdir/readFile calls one at a
+    // time costs a thread-pool round trip (and an AV scan on Windows) per call:
+    // 1151 ms on a quiet run, and 5031 ms - past the 5 s budget - in the
+    // 2026-11-29 full-suite rerun. Same files, same pattern, same assertion;
+    // only the I/O style changed.
+    function walk(dir: string): void {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) {
-          await walk(full);
+          walk(full);
           continue;
         }
         if (!/[.]tsx?$/.test(entry.name) || /[.]test[.]tsx?$/.test(entry.name)) continue;
@@ -1220,7 +1227,7 @@ describe("3b: item 3 — ordering, fences and lifecycle", () => {
         // mount. Skip it so the scan measures CALL SITES only.
         if (full === hookModule) continue;
 
-        const text = await fs.readFile(full, "utf8");
+        const text = fs.readFileSync(full, "utf8");
         // Calls only: `useOnlineStatus()` as an expression, not the
         // `export function useOnlineStatus()` declaration.
         if (/(?<!function\s)(?<!function)useOnlineStatus\(\)/.test(text)) {
@@ -1229,12 +1236,12 @@ describe("3b: item 3 — ordering, fences and lifecycle", () => {
       }
     }
 
-    await walk(srcDir);
+    walk(srcDir);
     // Exactly one call site across all of src, and it is the root route.
     expect(callers).toEqual([rootFile]);
 
     // Strict presence: the root route really does mount it.
-    const rootText = await fs.readFile(rootFile, "utf8");
+    const rootText = fs.readFileSync(rootFile, "utf8");
     expect(rootText).toMatch(/useOnlineStatus\(\)/);
   });
 });

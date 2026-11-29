@@ -479,45 +479,42 @@ describe("admin_stores hours parity (mapped store rows)", () => {
     expect(firestore.calls).toEqual([{ collection: "stores", kind: "doc" }]);
   });
 
-  it(
-    "the directory backfills mirror hours with one bounded query, and none when unnecessary",
-    async () => {
-      firestore.directory = [
-        {
-          id: "with_hours",
-          data: { lat: 21.2, lng: 72.8, hours: { open: "08:00", close: "23:00" } },
-        },
-        { id: "without_hours", data: { lat: 21.3, lng: 72.9 } },
-      ];
-      firestore.adminIn = { without_hours: { hours: { open: "09:00", close: "22:00" } } };
+  it("the directory backfills mirror hours with one bounded query, and none when unnecessary", async () => {
+    firestore.directory = [
+      {
+        id: "with_hours",
+        data: { lat: 21.2, lng: 72.8, hours: { open: "08:00", close: "23:00" } },
+      },
+      { id: "without_hours", data: { lat: 21.3, lng: 72.9 } },
+    ];
+    firestore.adminIn = { without_hours: { hours: { open: "09:00", close: "22:00" } } };
 
-      const first = await storesService.list();
-      expect(first.success).toBe(true);
-      if (!first.success) return;
-      const rows = first.data;
-      const withHours = rows.find((store) => store.id === "with_hours")!;
-      const withoutHours = rows.find((store) => store.id === "without_hours")!;
-      expect(withHours.adminStoreHours).toBeUndefined();
-      expect(withoutHours.hours).toBeNull();
-      expect(withoutHours.adminStoreHours).toEqual({ open: "09:00", close: "22:00" });
-      expect(firestore.calls.filter((call) => call.kind === "in")).toHaveLength(1);
-      // The directory itself is still one bounded `stores` read.
-      expect(firestore.calls.filter((call) => call.kind === "directory")).toEqual([
-        { collection: "stores", kind: "directory" },
-      ]);
+    const first = await storesService.list();
+    expect(first.success).toBe(true);
+    if (!first.success) return;
+    const rows = first.data;
+    const withHours = rows.find((store) => store.id === "with_hours")!;
+    const withoutHours = rows.find((store) => store.id === "without_hours")!;
+    expect(withHours.adminStoreHours).toBeUndefined();
+    expect(withoutHours.hours).toBeNull();
+    expect(withoutHours.adminStoreHours).toEqual({ open: "09:00", close: "22:00" });
+    expect(firestore.calls.filter((call) => call.kind === "in")).toHaveLength(1);
+    // The directory itself is still one bounded `stores` read.
+    expect(firestore.calls.filter((call) => call.kind === "directory")).toEqual([
+      { collection: "stores", kind: "directory" },
+    ]);
 
-      // Second directory: every row carries hours → no mirror query at all.
-      firestore.calls = [];
-      firestore.directory = [
-        {
-          id: "with_hours",
-          data: { lat: 21.2, lng: 72.8, hours: { open: "08:00", close: "23:00" } },
-        },
-      ];
-      await storesService.list();
-      expect(firestore.calls.filter((call) => call.kind === "in")).toHaveLength(0);
-    },
-  );
+    // Second directory: every row carries hours → no mirror query at all.
+    firestore.calls = [];
+    firestore.directory = [
+      {
+        id: "with_hours",
+        data: { lat: 21.2, lng: 72.8, hours: { open: "08:00", close: "23:00" } },
+      },
+    ];
+    await storesService.list();
+    expect(firestore.calls.filter((call) => call.kind === "in")).toHaveLength(0);
+  });
 
   it("an absent mirror document leaves the row without invented hours", async () => {
     firestore.docs["stores/demo"] = { lat: 21.2, lng: 72.8, name: "Demo" };

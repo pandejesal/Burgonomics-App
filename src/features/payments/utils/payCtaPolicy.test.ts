@@ -71,12 +71,20 @@ describe("payCtaPolicy", () => {
 
   it("leaves a retryable failure, and a successful payment, unblocked", () => {
     expect(
-      payCtaPolicy({ status: "failed", failureCode: "GATEWAY_ERROR", retryable: true, reconciliationPending: false })
-        .payBlocked,
+      payCtaPolicy({
+        status: "failed",
+        failureCode: "GATEWAY_ERROR",
+        retryable: true,
+        reconciliationPending: false,
+      }).payBlocked,
     ).toBe(false);
     expect(
-      payCtaPolicy({ status: "success", failureCode: STORE_CLOSED, retryable: false, reconciliationPending: false })
-        .payBlocked,
+      payCtaPolicy({
+        status: "success",
+        failureCode: STORE_CLOSED,
+        retryable: false,
+        reconciliationPending: false,
+      }).payBlocked,
     ).toBe(false);
   });
 

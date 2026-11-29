@@ -117,7 +117,9 @@ describe("useKitchenHours stability", () => {
       { hoursInvalid: !base.hoursInvalid },
     ];
     for (const change of singleFieldChanges)
-      expect(sameKitchenHoursState(base, { ...base, ...change }), JSON.stringify(change)).toBe(false);
+      expect(sameKitchenHoursState(base, { ...base, ...change }), JSON.stringify(change)).toBe(
+        false,
+      );
   });
 
   it("publishes a new verdict when the store's hours actually change value", async () => {

@@ -105,7 +105,9 @@ describe("launch policy — a delivery paid in cash is refused, and the customer
 
   it("maps the code to a customer sentence instead of the generic fallback", () => {
     expect(userMessageFor(COURIER_COD_DISABLED)).toMatch(/paid online/i);
-    expect(userMessageFor(COURIER_COD_DISABLED)).not.toBe("Something went wrong. Please try again.");
+    expect(userMessageFor(COURIER_COD_DISABLED)).not.toBe(
+      "Something went wrong. Please try again.",
+    );
   });
 });
 
