@@ -48,8 +48,8 @@ export function WhatsappOptInCheckbox({
             Send me order updates on WhatsApp
           </span>
           <span className="mt-1 block type-caption leading-relaxed text-text-secondary">
-            Optional. Saves your consent for WhatsApp order updates. Where WhatsApp updates are
-            not available for an order, we keep you posted in the app. Untick any time.
+            Optional. Saves your consent for WhatsApp order updates. Where WhatsApp updates are not
+            available for an order, we keep you posted in the app. Untick any time.
           </span>
         </span>
       </label>
