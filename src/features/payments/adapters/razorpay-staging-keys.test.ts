@@ -13,8 +13,10 @@
  * frozen per module at transform time; the adapter/`env.ts` feed these same
  * functions the real values at module init.
  */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isUsableKeyId, testKeysAllowedForBuild } from "./razorpayAdapter";
+import { isUsableKeyId, liveKeysAllowedForBuild, testKeysAllowedForBuild } from "./razorpayAdapter";
 import { isStagingBuild, razorpayKeyVerdict } from "@/core/config/env";
 
 const PROD_MESSAGE =
@@ -85,6 +87,22 @@ describe("CUS-08 — test keys are accepted only in an explicit staging build", 
     expect(isUsableKeyId("rzp_test_placeholder")).toBe(false);
     process.env.NODE_ENV = "test";
     expect(isUsableKeyId("rzp_test_placeholder")).toBe(true);
+  });
+
+  it("C2: the SERVER-supplied key is refused in a staging build when it is live", () => {
+    // The modal opens with `order.keyId` from createPaymentOrder, not the build's
+    // VITE_RAZORPAY_KEY_ID, so the boot verdict above never sees it. A staging
+    // backend that held live credentials would otherwise open a real-money
+    // checkout for an order the staging kitchen never fulfils.
+    expect(liveKeysAllowedForBuild({ staging: true })).toBe(false);
+    expect(liveKeysAllowedForBuild({ staging: false })).toBe(true);
+    const src = readFileSync(resolve(__dirname, "razorpayAdapter.ts"), "utf8");
+    for (const gate of ["export const isUsableKeyId", "const canOpenRealCheckout"]) {
+      const body = src.slice(src.indexOf(gate), src.indexOf("};", src.indexOf(gate)));
+      expect(body, `${gate} must consult the live-key gate`).toContain(
+        "isLiveKey(keyId)) return allowsLiveKeys()",
+      );
+    }
   });
 
   it("isProductionBuild behaviour is unchanged: staging does not relax it", () => {

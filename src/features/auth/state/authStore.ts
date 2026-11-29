@@ -68,6 +68,15 @@ interface AuthState {
   resendOtp: () => Promise<{ ok: boolean; error?: string }>;
   changePhone: () => void;
   logout: (options?: { purgeLocalCaches?: boolean }) => Promise<void>;
+  /**
+   * C10 (session 20261129): local-only session expiry, driven by Firebase Auth
+   * reporting that the live user is gone (revoked refresh token, disabled
+   * account, sign-out in another tab). Unlike `logout()` this never calls the
+   * server - the session is already dead. Idempotent, and fenced by
+   * `identityEpoch` so a newer login is never clobbered. Returns true only when
+   * this call was the one that expired the session.
+   */
+  expireSession: (reason?: { uid?: string | null }) => Promise<boolean>;
   clearError: () => void;
 }
 
@@ -766,6 +775,34 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   clearError() {
     set({ error: null });
+  },
+
+  async expireSession(reason) {
+    const current = get();
+    // Only a live signed-in session can expire. A repeat call (Firebase emits
+    // more than one null) or a call after logout is a no-op.
+    if (current.status !== "authenticated" || !current.user) return false;
+    // A newer login than the one Firebase reported gone: never clobber it.
+    if (reason?.uid && current.user.id !== reason.uid) return false;
+
+    // Same fencing as logout: an in-flight verify/refresh must not restore the
+    // session we are about to drop.
+    nextChallengeEpoch();
+    identityEpoch += 1;
+    requestInFlight = null;
+    verifyInFlight = null;
+    repo().cancelChallenge?.();
+    await clearPersistedSession();
+    profileRepository.clearCache();
+    set({
+      status: "session_expired",
+      user: null,
+      accessToken: null,
+      refreshToken: null,
+      challenge: null,
+      error: null,
+    });
+    return true;
   },
 }));
 
