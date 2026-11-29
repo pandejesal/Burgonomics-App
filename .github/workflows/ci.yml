@@ -31,6 +31,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # The DEPLOYED rules live in the backend monorepo (its firebase.json deploys
+      # them); ./firestore.rules is only a mirror. tests/rules/orders-security-r1
+      # asserts sha256(./firestore.rules) == sha256($CANDIDATE_RULES_PATH), so with
+      # the backend's file checked out the suite proves it tested the deployed bytes.
+      # It tracks the backend's main on purpose: a rules change there turns this
+      # job red until the mirror is re-synced.
+      - name: Fetch the deployed rules (backend main, read-only)
+        uses: actions/checkout@v4
+        with:
+          repository: pandejesal/Burgonomics
+          ref: main
+          path: backend-rules
+          sparse-checkout: |
+            firestore.rules
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -41,6 +57,8 @@ jobs:
           java-version: "21"
       - run: npm ci
       - run: npx firebase emulators:exec --only firestore --project burgonomics-test-rules "npx vitest run tests/rules --reporter=verbose --hookTimeout=120000 --fileParallelism=false"
+        env:
+          CANDIDATE_RULES_PATH: backend-rules/firestore.rules
 
   secret-scan:
     name: Secret scan (gitleaks)

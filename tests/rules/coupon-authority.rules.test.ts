@@ -23,7 +23,9 @@ import { collection, doc, getDoc, getDocs, setDoc, updateDoc } from "firebase/fi
  *  - `coupon_issues` is the staff issue trail; a brand owner reads it, nobody
  *    writes it from a client.
  *  - `branch_settlements` / `settlement_versions` are server-written month-end
- *    statements: a brand owner reads every branch, a branch owner only its own.
+ *    statements: only a brand owner reads them raw. Since the cycle-11 rules
+ *    (backend 8ec7ee5) a branch owner gets its own statement through the
+ *    authenticated API, which projects a branch-safe view.
  *
  * WHAT THE APPS ACTUALLY READ (source-verified before writing this suite, so the
  * "allowed" assertions below are the apps' real contract, not a guess):
@@ -348,11 +350,15 @@ describe("Firestore Security Rules — coupon authority and settlements are serv
     await assertSucceeds(getDoc(doc(brandDb, "settlement_versions", VERSION_1)));
   });
 
-  it("10. [SETTLEMENT-BRANCH-SCOPE] a branch operator reads only its own branch and cannot write either", async (context) => {
+  it("10. [SETTLEMENT-BRANCH-SCOPE] a branch operator cannot read raw statements, even its own, nor write them", async (context) => {
     if (!emulatorAvailable) return context.skip();
     const b1Db = asUser(BRANCH_OWNER_1_UID);
 
-    await assertSucceeds(getDoc(doc(b1Db, "branch_settlements", SETTLEMENT_1)));
+    // Deployed rules (backend 8ec7ee5): `branch_settlements` read is brand-only.
+    // A branch owner reads its own statement through the authenticated API,
+    // which strips staff e-mail and internal notes; a raw read would bypass
+    // that projection. Partner's settlement screen is API-only (see above).
+    await assertFails(getDoc(doc(b1Db, "branch_settlements", SETTLEMENT_1)));
     // Cross-branch read is the leak this block exists to prevent.
     await assertFails(getDoc(doc(b1Db, "branch_settlements", SETTLEMENT_2)));
     // Versions are brand-level only.
