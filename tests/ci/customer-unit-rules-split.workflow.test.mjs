@@ -276,6 +276,35 @@ test("rules job runs the full suite: the directory, not a single file", () => {
   assert.match(invocation, /--hookTimeout=\d+/, "the emulator hook timeout must be explicit");
 });
 
+test("rules job tests the DEPLOYED rules: the mirror is hash-pinned to the backend's firestore.rules", () => {
+  // The suite reads ./firestore.rules, a mirror of the rules the backend monorepo
+  // deploys (its firebase.json). tests/rules/orders-security-r1 asserts
+  // sha256(./firestore.rules) === sha256($CANDIDATE_RULES_PATH); with the variable
+  // unset it compares the mirror with itself, which is how the mirror drifted 104
+  // lines behind the deployed rules unnoticed (found 2026-11-29).
+  const backend = rulesSteps.find(
+    (step) =>
+      String(step.uses ?? "").startsWith("actions/checkout@") &&
+      step.with?.repository === "pandejesal/Burgonomics",
+  );
+  assert.ok(backend, "rules job must check out the backend repository's firestore.rules");
+  const dir = String(backend.with.path ?? "").replace(/\/+$/, "");
+  assert.ok(dir && dir !== ".", "the backend checkout needs its own path inside the workspace");
+  assert.equal(backend.with["persist-credentials"], false, "no token may persist in that checkout");
+
+  const emulator = rulesSteps.find((step) => /firebase\s+emulators:exec/.test(String(step.run ?? "")));
+  assert.ok(emulator, "emulator step not found");
+  assert.equal(
+    String(emulator.env?.CANDIDATE_RULES_PATH ?? "").replace(/^\.\//, ""),
+    `${dir}/firestore.rules`,
+    "the emulator step must point CANDIDATE_RULES_PATH at the backend checkout's firestore.rules",
+  );
+  assert.ok(
+    rulesSteps.indexOf(backend) < rulesSteps.indexOf(emulator),
+    "the backend rules must be checked out before the suite runs",
+  );
+});
+
 test("routing is total: excluded directory is exactly the rules job's target", () => {
   const script = PACKAGE_JSON?.scripts?.test ?? "";
   const excluded = (script.match(/--exclude\s+"?([^"\s]+)"?/)?.[1] ?? "").replace(/\*+$/, "");
