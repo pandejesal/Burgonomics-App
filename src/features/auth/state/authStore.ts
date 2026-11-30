@@ -9,7 +9,6 @@ import { auth as firebaseAuth } from "@/core/config/firebase";
 import { logger } from "@/core/logging/logger";
 import { useProfileStore } from "@/features/profile/state/profileStore";
 import { profileRepository } from "@/features/profile/repositories/ProfileRepository";
-import { isDev } from "@/core/config/env";
 import {
   configureAuthUidSource,
   purgeScopedLocalCaches,
@@ -826,6 +825,6 @@ configureAuthUidSource({
   subscribe: (listener) => useAuthStore.subscribe(listener as (s: AuthState) => void),
 });
 
-if (typeof window !== "undefined" && isDev()) {
+if (typeof window !== "undefined" && import.meta.env.DEV) {
   (window as any).useAuthStore = useAuthStore;
 }

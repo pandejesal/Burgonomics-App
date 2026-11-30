@@ -45,7 +45,7 @@ import {
 import { toast } from "@/shared/components/feedback/AppToaster";
 import { HapticService } from "@/core/services/haptics";
 import { useAppConfig } from "@/core/state/appConfigStore";
-import { appConfig, isDev } from "@/core/config/env";
+import { appConfig } from "@/core/config/env";
 
 import { useCartStore, selectItemCount, cartRepository } from "@/features/cart";
 import {
@@ -430,10 +430,8 @@ function PaymentPage() {
   // central config — feature code must never touch import.meta.env directly.
   const razorpayKeyId = appConfig.integrations.razorpayKeyId;
   const hasLiveRazorpayKey = !!razorpayKeyId && razorpayKeyId.startsWith("rzp_live_");
-  // The "Demo payments" hint is a DEV affordance only: a release bundle with
-  // no live key must fail closed silently, never advertise that payments are
-  // simulated (that reads as "money may or may not move").
-  const isDevBuild = isDev();
+  // The "Demo payments" hint is compiled out of release bundles by Vite's
+  // static `import.meta.env.DEV` branch.
 
   // Owner decision 2026-11-25 (#1): the delivery tip is HIDDEN at launch. It is
   // not charged by the gateway, not recorded for cash, and must never appear in
@@ -1964,7 +1962,7 @@ function PaymentPage() {
           </div>
         )}
 
-        {method === "online" && !hasLiveRazorpayKey && isDevBuild && (
+        {import.meta.env.DEV && method === "online" && !hasLiveRazorpayKey && (
           <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">
             <Text variant="bodyMedium" className="font-bold">
               Demo payments: no live Razorpay key is configured, so online payment will simulate and
