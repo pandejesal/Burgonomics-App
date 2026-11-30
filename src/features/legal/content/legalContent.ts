@@ -510,7 +510,7 @@ export const REFUND_POLICY: LegalDocument = {
       blocks: [
         {
           kind: "paragraph",
-          text: "A takeaway or dine-in order paid in cash at the counter and cancelled before preparation has taken no money, so there is nothing to refund.",
+          text: "A takeaway or dine-in order cancelled before payment at the counter has taken no money, so there is nothing to refund.",
         },
         {
           kind: "paragraph",

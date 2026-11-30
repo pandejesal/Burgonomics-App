@@ -145,7 +145,7 @@ describe("3. the refund/cancellation rule matches the server", () => {
   });
 
   it("states that counter cash taken before preparation has nothing to refund", () => {
-    expect(refund).toMatch(/cancelled before preparation has taken no money/);
+    expect(refund).toMatch(/cancelled before payment at the counter has taken no money/);
     expect(refund).toMatch(/outlet refunds it at the counter/);
   });
 
