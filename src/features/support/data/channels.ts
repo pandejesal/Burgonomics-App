@@ -45,6 +45,17 @@ export function buildLocalChannels(): SupportChannel[] {
     });
   }
 
+  if (isRealValue(APP.supportWhatsApp)) {
+    channels.push({
+      id: "support-whatsapp",
+      label: "WhatsApp support",
+      kind: "whatsapp",
+      value: APP.supportWhatsApp,
+      available: true,
+      helper: "Chat with the support team from the official Burgonomics line.",
+    });
+  }
+
   if (isRealValue(APP.grievanceEmail)) {
     channels.push({
       id: "grievance-email",

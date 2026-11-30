@@ -8,8 +8,13 @@
  *     → `stores/{id}.hours`
  *     → `admin_stores/{id}.hours`
  *     → `branches/{id}.operatingHours`
- *     → documented default 11:00 AM – 11:00 PM IST, only when NO source is
- *       configured at all.
+ *
+ * There is NO fallback window. If no source carries hours, the outlet is held
+ * CLOSED with `hoursUnconfigured: true` ("Outlet hours are not configured
+ * yet."): inventing 11:00–23:00 would open a shop nobody configured for it
+ * (fail-closed decision, 2026-11-30). The documented 11:00 AM – 11:00 PM
+ * constants below remain exported for copy/reference only and are never used
+ * to open an outlet.
  *
  * The backend does NOT run this resolver. Its only open/closed gate is the
  * staff close (`storeStatusOverride` / `isOpen`, in
@@ -22,16 +27,16 @@
  * timezone. A handset set to UTC must not see the kitchen open at 05:30.
  * Overnight windows (`close < open`) are supported. A malformed source is
  * skipped in favour of the next one. If no source parses but at least one was
- * configured, the outlet is held CLOSED and `hoursInvalid` is set: the default
- * window is never used to paper over a broken schedule. Nothing here throws.
+ * configured, the outlet is held CLOSED and `hoursInvalid` is set. Nothing here
+ * throws.
  */
 
 /** IANA zone every configured schedule is expressed in. */
 export const KITCHEN_TIME_ZONE = "Asia/Kolkata";
 
-/** Documented fallback: 11:00 AM IST, minutes past midnight. */
+/** Nominal window, minutes past midnight IST. Reference copy only — never a gate. */
 export const KITCHEN_OPEN_MINUTES = 11 * 60;
-/** Documented fallback: 11:00 PM IST, minutes past midnight. */
+/** Nominal window, minutes past midnight IST. Reference copy only — never a gate. */
 export const KITCHEN_CLOSE_MINUTES = 23 * 60;
 
 export const KITCHEN_OPEN_LABEL = "11:00 AM";
@@ -51,25 +56,30 @@ export interface KitchenHoursState {
   isOpen: boolean;
   /** Minutes past midnight IST right now. */
   minutesNow: number;
-  /** Minutes until the kitchen opens. 0 while open. */
+  /** Minutes until the kitchen opens. 0 while open (and while unknown). */
   minutesUntilOpen: number;
-  /** Minutes until the kitchen closes. 0 while closed. */
+  /** Minutes until the kitchen closes. 0 while closed (and while unknown). */
   minutesUntilClose: number;
   /** The resolved opening source; `"staff"` means a manual close won. */
   source: OutletHoursSource;
-  /** Resolved opening time in 12-hour form, e.g. `"08:00 AM"`. */
+  /** Resolved opening time in 12-hour form, e.g. `"08:00 AM"`. "" when unknown. */
   openLabel: string;
-  /** Resolved closing time in 12-hour form, e.g. `"11:00 PM"`. */
+  /** Resolved closing time in 12-hour form, e.g. `"11:00 PM"`. "" when unknown. */
   closeLabel: string;
   /** True only for a staff/manual close, never for a schedule gap. */
   closedByStaff: boolean;
   /**
    * True when an outlet *has* configured hours but they cannot be parsed.
    * The outlet is treated as closed (fail closed), and callers must not claim a
-   * reopening time: the default window shown by `openLabel` is not the outlet's
-   * schedule and must not be promised to a customer.
+   * reopening time.
    */
   hoursInvalid: boolean;
+  /**
+   * True when NO source carries a schedule at all. The outlet is treated as
+   * closed and no window is invented (fail-closed decision, 2026-11-30);
+   * callers must show the unknown reason rather than an opening time.
+   */
+  hoursUnconfigured: boolean;
 }
 
 /** Documents the pure resolver is allowed to consider. */
@@ -188,15 +198,22 @@ function parseConfiguredHours(doc: any, field: "hours" | "operatingHours"): Pars
 export const KITCHEN_HOURS_UNKNOWN_MESSAGE =
   "We can't confirm this outlet's opening hours right now. Please call the outlet before ordering.";
 
+/** Shown when no schedule is configured for the outlet at all. */
+export const KITCHEN_HOURS_UNCONFIGURED_MESSAGE = "Outlet hours are not configured yet.";
+
 /**
  * Resolves the correct message for a closed outlet without inventing a time for
- * a staff close, and without promising the default window when the outlet's own
- * hours exist but are unreadable (independent review, 28 Nov 2026).
+ * a staff close, and without promising a window the outlet never configured or
+ * whose own hours exist but are unreadable (fail-closed, 2026-11-30).
  */
 export function kitchenClosedMessage(
-  state: Pick<KitchenHoursState, "closedByStaff" | "openLabel"> & { hoursInvalid?: boolean },
+  state: Pick<KitchenHoursState, "closedByStaff" | "openLabel"> & {
+    hoursInvalid?: boolean;
+    hoursUnconfigured?: boolean;
+  },
 ): string {
   if (state.closedByStaff) return KITCHEN_CLOSED_BY_STAFF_MESSAGE;
+  if (state.hoursUnconfigured === true) return KITCHEN_HOURS_UNCONFIGURED_MESSAGE;
   if (state.hoursInvalid === true) return KITCHEN_HOURS_UNKNOWN_MESSAGE;
   return `We are currently closed. Kitchen opens at ${state.openLabel}.`;
 }
@@ -229,9 +246,10 @@ export function istMinutesSinceMidnight(now: Date = new Date()): number {
 /**
  * The one pure ordering-gate resolver in the customer app. The backend has no
  * equivalent (see the file header). Staff closes win before any hours; hours
- * are then read in store → admin_store → branch order. The documented default
- * applies only when no source is configured; a configured-but-unreadable
- * schedule fails closed with `hoursInvalid: true`.
+ * are then read in store → admin_store → branch order. When no source carries
+ * a schedule the outlet is CLOSED (`hoursUnconfigured`); a
+ * configured-but-unreadable schedule is also CLOSED (`hoursInvalid`). No
+ * window is ever invented.
  */
 export function resolveOutletOpenState(docs: OutletHoursDocuments = {}): KitchenHoursState {
   const now = docs.now instanceof Date && !Number.isNaN(docs.now.getTime()) ? docs.now : new Date();
@@ -242,11 +260,14 @@ export function resolveOutletOpenState(docs: OutletHoursDocuments = {}): Kitchen
     docs.adminStore && typeof docs.adminStore === "object" ? docs.adminStore : null;
   const branch = docs.branch && typeof docs.branch === "object" ? docs.branch : null;
 
-  let hours: ParsedHours = { open: KITCHEN_OPEN_MINUTES, close: KITCHEN_CLOSE_MINUTES };
+  // null = no schedule was resolved; the outlet is closed and no window is
+  // claimed. `source` stays "default" to mean "no configured source was used".
+  let hours: ParsedHours | null = null;
   let source: OutletHoursSource = "default";
   // A configured-but-unparseable schedule is unsafe, not a reason to let a
-  // customer order on the documented fallback window (triage decision).
+  // customer order on an invented window (triage decision).
   let malformedHours = false;
+  let unconfiguredHours = false;
 
   const storeHours = parseConfiguredHours(store, "hours");
   const adminHours = parseConfiguredHours(adminStore, "hours");
@@ -262,18 +283,16 @@ export function resolveOutletOpenState(docs: OutletHoursDocuments = {}): Kitchen
     source = "branch";
   } else {
     // Boolean() is required, not cosmetic: when `adminStore` and `branch` are
-    // absent, `false || null || null` evaluates to null, and `hoursInvalid`
-    // would be null instead of false. A strict `=== false` check (and the
-    // value-equality memo) would then disagree across otherwise-equal states.
+    // absent, `false || null || null` evaluates to null, and the flags would be
+    // null instead of false. A strict check (and the value-equality memo) would
+    // then disagree across otherwise-equal states.
     const hasBadField = Boolean(
       (store && store.hours != null) ||
       (adminStore && adminStore.hours != null) ||
       (branch && branch.operatingHours != null),
     );
     malformedHours = hasBadField;
-    // The two outcomes differ, so the log says which one happened: the old
-    // single message claimed the default window was in use even when the
-    // outlet was being held closed.
+    unconfiguredHours = !hasBadField;
     if (hasBadField) {
       logDefaultHoursOnce(
         "configured hours could not be parsed",
@@ -282,7 +301,7 @@ export function resolveOutletOpenState(docs: OutletHoursDocuments = {}): Kitchen
     } else {
       logDefaultHoursOnce(
         "no configured hours were found",
-        `using documented default ${KITCHEN_OPEN_LABEL}–${KITCHEN_CLOSE_LABEL} IST`,
+        "the outlet is held closed until hours are configured",
       );
     }
   }
@@ -291,35 +310,42 @@ export function resolveOutletOpenState(docs: OutletHoursDocuments = {}): Kitchen
     store?.storeStatusOverride === true ||
     branch?.storeStatusOverride === true ||
     store?.isOpen === false;
-  const overnight = hours.close < hours.open;
-  const scheduleOpen = overnight
-    ? minutesNow >= hours.open || minutesNow < hours.close
-    : minutesNow >= hours.open && minutesNow < hours.close;
-  const isOpen = !closedByStaff && !malformedHours && scheduleOpen;
 
   let minutesUntilOpen = 0;
   let minutesUntilClose = 0;
-  if (isOpen) {
-    // Same-day window: the close time is still ahead today, so it is a plain
-    // subtraction. The wrap formula is only correct for an overnight window
-    // whose close has not been passed yet. Using it unconditionally reported
-    // 1470 minutes at 22:30 on an 11:00-23:00 schedule instead of 30
-    // (independent review, 28 Nov 2026).
-    minutesUntilClose = !overnight
-      ? hours.close - minutesNow
-      : minutesNow < hours.close
+  let isOpen = false;
+  if (hours) {
+    const overnight = hours.close < hours.open;
+    const scheduleOpen = overnight
+      ? minutesNow >= hours.open || minutesNow < hours.close
+      : minutesNow >= hours.open && minutesNow < hours.close;
+    isOpen = !closedByStaff && scheduleOpen;
+
+    if (isOpen) {
+      // Same-day window: the close time is still ahead today, so it is a plain
+      // subtraction. The wrap formula is only correct for an overnight window
+      // whose close has not been passed yet. Using it unconditionally reported
+      // 1470 minutes at 22:30 on an 11:00-23:00 schedule instead of 30
+      // (independent review, 28 Nov 2026).
+      minutesUntilClose = !overnight
         ? hours.close - minutesNow
-        : MINUTES_PER_DAY - minutesNow + hours.close;
-  } else if (overnight) {
-    minutesUntilOpen =
-      minutesNow >= hours.close && minutesNow < hours.open
-        ? hours.open - minutesNow
-        : MINUTES_PER_DAY - minutesNow + hours.open;
-  } else {
-    // Before opening → later today. At/after close → tomorrow morning.
-    minutesUntilOpen =
-      minutesNow < hours.open ? hours.open - minutesNow : MINUTES_PER_DAY - minutesNow + hours.open;
+        : minutesNow < hours.close
+          ? hours.close - minutesNow
+          : MINUTES_PER_DAY - minutesNow + hours.close;
+    } else if (overnight) {
+      minutesUntilOpen =
+        minutesNow >= hours.close && minutesNow < hours.open
+          ? hours.open - minutesNow
+          : MINUTES_PER_DAY - minutesNow + hours.open;
+    } else {
+      // Before opening → later today. At/after close → tomorrow morning.
+      minutesUntilOpen =
+        minutesNow < hours.open
+          ? hours.open - minutesNow
+          : MINUTES_PER_DAY - minutesNow + hours.open;
+    }
   }
+  // Unknown (unconfigured or malformed): no window, so no countdown either.
 
   return {
     isOpen,
@@ -327,17 +353,18 @@ export function resolveOutletOpenState(docs: OutletHoursDocuments = {}): Kitchen
     minutesUntilOpen,
     minutesUntilClose,
     source: closedByStaff ? "staff" : source,
-    openLabel: formatHourMinute(hours.open),
-    closeLabel: formatHourMinute(hours.close),
+    openLabel: hours ? formatHourMinute(hours.open) : "",
+    closeLabel: hours ? formatHourMinute(hours.close) : "",
     closedByStaff,
     hoursInvalid: malformedHours,
+    hoursUnconfigured: unconfiguredHours,
   };
 }
 
 /**
- * Legacy default-window view over {@link resolveOutletOpenState}. Kept so
- * callers that do not pass outlet documents still see the documented 11–23
- * window rather than a second hand-written schedule.
+ * Legacy view over {@link resolveOutletOpenState}. Callers that pass no outlet
+ * documents describe an outlet with no configured schedule, so this now fails
+ * closed: unconfigured hours are never treated as the nominal 11–23 window.
  */
 export function getKitchenHours(now: Date = new Date()): KitchenHoursState {
   return resolveOutletOpenState({ now });

@@ -113,9 +113,12 @@ const defaultFees = (): CheckoutFeesReady => ({
   deliveryQuoteId: "q_test",
   provider: "test",
   expiresAt: Date.now() + 3_600_000,
+  // Fail-closed (2026-11-30): counter cash needs the server's explicit answer.
+  // Delivery stays refused on fulfillment regardless of this block.
+  cashOnDelivery: { enabled: true, maxOrderValuePaise: null },
 });
 
-/** The retired COD policy's answer: branch flag on, no ceiling. */
+/** A ready quote carrying the branch's retired (but still parsed) cash answer. */
 const legacyCashFees = (): CheckoutFeesState => ({
   ...defaultFees(),
   cashOnDelivery: { enabled: true, maxOrderValuePaise: null },

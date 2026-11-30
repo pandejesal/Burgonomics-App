@@ -174,12 +174,15 @@ describe("unreadable configured hours never promise a reopening time", () => {
     expect(parseStoredHours(null)).toBeNull();
   });
 
-  it("reports hoursInvalid as a strict false when no source is configured", () => {
+  it("reports an unconfigured outlet as a strict, closed state", () => {
     // `false || null || null` is null, not false. A strict check and the
-    // hook's value-equality memo both depend on this being a real boolean.
+    // hook's value-equality memo both depend on these being real booleans.
     const none = resolveOutletOpenState({ store: { hours: null }, now: NOW });
     expect(none.hoursInvalid).toBe(false);
+    expect(none.hoursUnconfigured).toBe(true);
+    expect(none.isOpen).toBe(false);
     expect(none.source).toBe("default");
+    expect(kitchenClosedMessage(none)).toBe("Outlet hours are not configured yet.");
   });
 
   it("keeps the ordinary message when the schedule parses", () => {

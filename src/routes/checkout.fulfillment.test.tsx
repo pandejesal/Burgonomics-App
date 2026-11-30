@@ -336,6 +336,9 @@ function readyQuoteFor(fulfillment: Fulfillment): CheckoutFeesReady {
     deliveryFee: 0,
     provider: fulfillment === "delivery" ? "test" : null,
     expiresAt: fulfillment === "delivery" ? Date.now() + 3_600_000 : null,
+    // Fail-closed (2026-11-30): a quote only permits counter cash when the
+    // server explicitly says so. Delivery remains refused on fulfillment.
+    cashOnDelivery: { enabled: true, maxOrderValuePaise: null },
   };
   return fulfillment === "delivery"
     ? { ...base, orderType: "delivery", deliveryQuoteId: "q_test" }

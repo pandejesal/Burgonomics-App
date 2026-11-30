@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ProtectedRoute } from "@/features/auth/components/ProtectedRoute";
+import { APP } from "@/core/constants/app";
 import { AppShell } from "@/shared/layouts/AppShell";
 import { Skeleton } from "@/shared/components/feedback/Skeleton";
 import { EmptyState } from "@/shared/components/feedback/EmptyState";
@@ -491,8 +492,8 @@ const CALL_STORE_STATUS_CODES = new Set([
   "KITCHEN_PREPARING",
 ]);
 
-/** Burgonomics WhatsApp support line (click-to-chat). */
-const WHATSAPP_SUPPORT_HREF = "https://wa.me/917878848480";
+/** Official Burgonomics WhatsApp support line (click-to-chat). */
+const WHATSAPP_SUPPORT_HREF = `https://wa.me/${APP.supportWhatsApp.replace(/\D/g, "")}`;
 
 interface CancellationGraceCardProps {
   order: Order;

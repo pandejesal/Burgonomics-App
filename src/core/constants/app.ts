@@ -6,6 +6,8 @@ export const APP = {
   tagline: "The House of DAMN GOOD BURGERS!!",
   vegPromise: "100% Pure Veg",
   supportEmail: "support@burgonomics.com",
+  // Official franchise-deck support line (+91 63576 80401).
+  supportWhatsApp: "+91 63576 80401",
   grievanceEmail: "privacy@burgonomics.com",
   nodalEmail: "nodal@burgonomics.com",
   currency: "INR",
@@ -19,7 +21,9 @@ export const APP = {
   tradeName: "Burgonomics",
   registeredAddress:
     "A-802, Unicus Shyamal, Shyamal Cross Road, Satellite, Ahmedabad, Gujarat 380015",
-  cin: "",
+  // Constitution: Partnership (GST REG-06, GSTIN 24ABHFP6677N1ZG). A
+  // partnership firm has no CIN; print the fact rather than a blank field.
+  cin: "Not applicable (partnership firm)",
   fssaiLicense: "1072XXXXXXXXXX",
   gstin: "24ABHFP6677N1ZG",
   minTouchTargetDp: 48,

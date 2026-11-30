@@ -28,10 +28,11 @@
  *   - `LEGAL_PLACEHOLDERS` — facts the app does NOT have. Each is a
  *     `[[PLACEHOLDER:…]]` token that renderers turn into a visibly marked
  *     "[TO BE SUPPLIED: …]" value, and the release checklist blocks on it.
- *   - `LEGAL_FACTS_TO_CONFIRM` — facts the app DOES print but nobody has
- *     verified against a document (the GSTIN, the registered address, the
- *     mailbox). The page prints them; the checklist still blocks until the
- *     owner confirms them.
+ *   - `LEGAL_FACTS_TO_CONFIRM` - facts the app DOES print but nobody has
+ *     verified against a document (currently the mailbox only; GSTIN, registered
+ *     address and the partnership/no-CIN fact were confirmed against the GST
+ *     REG-06 certificate on 2026-11-30). The page prints them; the checklist
+ *     still blocks until the owner confirms each one.
  * Both lists are mirrored in `LEGAL-FACTS-NEEDED.md`.
  */
 import { APP, isUnsetRegistrationValue, legalEntityProse } from "@/core/constants/app";
@@ -83,7 +84,7 @@ export const LEGAL_PLACEHOLDERS: LegalPlaceholder[] = [
     label: "Grievance Officer — full name",
     owner: "Owner",
     why: "DPDP Act 2023 and IT Rules 2021 require a named individual, not a job title, to own a complaint.",
-    codeLocation: "src/core/constants/app.ts — no officer name constant exists yet",
+    codeLocation: "src/core/constants/app.ts - no officer name constant exists yet",
     doneWhen:
       "A named individual is appointed in writing and their full name renders on the grievance page instead of a mark.",
   },
@@ -92,18 +93,9 @@ export const LEGAL_PLACEHOLDERS: LegalPlaceholder[] = [
     label: "Grievance Officer — phone number",
     owner: "Owner",
     why: "The grievance route needs a phone contact beside the mailbox, so a complaint cannot be blocked by a dead inbox.",
-    codeLocation: "src/core/constants/app.ts — no officer phone constant exists yet",
+    codeLocation: "src/core/constants/app.ts - no officer phone constant exists yet",
     doneWhen:
       "A monitored phone number that reaches the named officer renders on the grievance page, and a test call from outside the organisation connects.",
-  },
-  {
-    id: "cin",
-    label: "CIN, or a written confirmation that none applies",
-    owner: "Owner",
-    why: "The GST certificate names a partnership, so no CIN may apply — but that has never been confirmed in writing, and the field is currently empty.",
-    codeLocation: "src/core/constants/app.ts — cin is an empty string",
-    doneWhen:
-      "Either the real CIN is in the constant and prints, or a written statement that the entity is a partnership with no CIN is on file and the page says exactly that.",
   },
 ];
 
@@ -126,32 +118,12 @@ export interface LegalConfirmation {
  */
 export const LEGAL_FACTS_TO_CONFIRM: LegalConfirmation[] = [
   {
-    id: "registered-address-confirmation",
-    label: "Registered address",
-    currentValue: APP.registeredAddress,
-    owner: "Owner",
-    why: "The address printed comes from an app constant, while the handover notes still describe a different one (a studio name), so it must be confirmed against the registration certificate.",
-    codeLocation: "src/core/constants/app.ts — registeredAddress",
-    doneWhen:
-      "The owner confirms in writing that this exact address appears on the GST registration certificate (or supplies the correct one, which then replaces the constant).",
-  },
-  {
-    id: "gstin-confirmation",
-    label: "GSTIN",
-    currentValue: isUnsetRegistrationValue(APP.gstin) ? "(masked)" : APP.gstin,
-    owner: "Owner",
-    why: "This GSTIN prints on customer receipts and legal pages. The handover notes still describe the field as masked, so a wrong value would be a false tax disclosure on every invoice.",
-    codeLocation: "src/core/constants/app.ts — gstin",
-    doneWhen:
-      "The owner confirms the exact 15-character GSTIN against the registration certificate, and a receipt printed from the app shows the same string.",
-  },
-  {
     id: "grievance-mailbox",
     label: "Grievance / privacy mailbox",
     currentValue: `${APP.grievanceEmail}, ${APP.nodalEmail}`,
     owner: "Owner / Burgonomics team",
     why: "A data-deletion or grievance request that quietly bounces is the exact failure the DPDP Act penalises. No evidence exists that any of these mailboxes is created.",
-    codeLocation: "src/core/constants/app.ts — grievanceEmail, nodalEmail",
+    codeLocation: "src/core/constants/app.ts - grievanceEmail, nodalEmail",
     doneWhen:
       "A test email sent from outside the organisation to both addresses is received and answered, and the fact is recorded with its date.",
   },

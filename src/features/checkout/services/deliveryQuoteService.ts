@@ -190,9 +190,10 @@ export function parseExpiresAt(value: unknown): number | null {
 }
 
 /**
- * The branch's cash-on-delivery answer. An OLDER backend omits the field, so a
- * missing/odd value keeps the documented default (COD on, no ceiling stated) —
- * the create route is the authority and refuses a branch that has it off.
+ * The branch's cash-on-delivery answer. Fail-closed (2026-11-30): an OLDER
+ * backend that omits the field, or a value that is not a strict boolean, keeps
+ * the documented default — which is now DISABLED. The create route is still the
+ * authority, but the UI must never infer permission from a missing block.
  */
 export function parseCashOnDelivery(raw: unknown): CashOnDeliveryQuote {
   if (!raw || typeof raw !== "object") return DEFAULT_CASH_ON_DELIVERY;
@@ -200,12 +201,11 @@ export function parseCashOnDelivery(raw: unknown): CashOnDeliveryQuote {
   const enabled =
     typeof block.enabled === "boolean" ? block.enabled : DEFAULT_CASH_ON_DELIVERY.enabled;
   const cap = block.maxOrderValuePaise;
+  // Fail closed on a malformed cap: `null` means "no ceiling stated", while a
+  // number/string that cannot be a positive integer becomes 0 (deny every
+  // bill), never the unlimited default.
   const maxOrderValuePaise =
-    typeof cap === "number" && Number.isSafeInteger(cap) && cap > 0
-      ? cap
-      : cap === null
-        ? null
-        : DEFAULT_CASH_ON_DELIVERY.maxOrderValuePaise;
+    cap === null ? null : typeof cap === "number" && Number.isSafeInteger(cap) && cap > 0 ? cap : 0;
   return { enabled, maxOrderValuePaise };
 }
 

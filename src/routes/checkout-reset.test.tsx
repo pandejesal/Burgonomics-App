@@ -335,6 +335,9 @@ describe("checkout selections reset after every successful order path", () => {
         deliveryQuoteId: null,
         provider: null,
         expiresAt: null,
+        // Counter cash is fail-closed: the test must carry the server's
+        // explicit permission, not rely on a missing field defaulting on.
+        cashOnDelivery: { enabled: true, maxOrderValuePaise: null },
       },
     });
     usePaymentStore.getState().setMethod("cash");

@@ -200,8 +200,16 @@ describe("observed offline", () => {
   // that case has its own regression below, so this control uses a counter mode.
   it("switches to counter cash once, with the toast, only after offline is observed", async () => {
     setNative(true);
-    const { useAppConfig, PaymentMethodList, useStoreSelection, cashEligibility } = await load();
+    const {
+      useAppConfig,
+      PaymentMethodList,
+      useStoreSelection,
+      useCheckoutStore,
+      cashEligibility,
+    } = await load();
     useStoreSelection.setState({ fulfillment: "takeaway" });
+    // Fail-closed (2026-11-30): the server must explicitly permit counter cash.
+    useCheckoutStore.setState({ checkoutFees: legacyCashFees("takeaway") });
 
     const { current } = await mountList(PaymentMethodList, "online", cashEligibility());
 
@@ -249,8 +257,16 @@ describe("web parity", () => {
     const restore = setNavigatorOnline(false);
     try {
       setNative(false);
-      const { useAppConfig, PaymentMethodList, useStoreSelection, cashEligibility } = await load();
+      const {
+        useAppConfig,
+        PaymentMethodList,
+        useStoreSelection,
+        useCheckoutStore,
+        cashEligibility,
+      } = await load();
       useStoreSelection.setState({ fulfillment: "takeaway" });
+      // Fail-closed (2026-11-30): the server must explicitly permit counter cash.
+      useCheckoutStore.setState({ checkoutFees: legacyCashFees("takeaway") });
 
       expect(useAppConfig.getState().isOnline).toBe(false);
       expect(useAppConfig.getState().connectionStatusKnown).toBe(true);

@@ -108,11 +108,13 @@
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-display: "Montserrat", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-brand: "MonstroSolid", "Montserrat", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --font-mono:
+    ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 
   /* Brand field + ceremonial accent (deck language, not app body colours). */
   --color-brand-field: var(--brand-field);
   --color-gold: var(--gold);
+  --color-brand-lime: var(--brand-lime);
 
   /* Motion — one duration per class of movement, shared by routes and sheets.
      The audit found 250/300/320/500ms in the same flow; these are the only
@@ -230,6 +232,8 @@
   --brand-field: #0b2e1d;
   /* Ceremony accent: rule + year marks only, never prose. */
   --gold: #e9b949;
+  /* Franchise-deck lime (#c2d929): dark-field marks and promo blocks only. */
+  --brand-lime: #c2d929;
 }
 
 .dark {
@@ -289,6 +293,7 @@
   /* Dark canvas keeps the same ceremonial field, slightly deeper. */
   --brand-field: #082415;
   --gold: #e9b949;
+  --brand-lime: #c2d929;
 }
 
 /*
@@ -373,9 +378,7 @@
        dominant failure in the hosted 56-row matrix). Both values are measured
        at runtime, because the bar's height is not a constant: the partner
        header wraps at 200% text and this rail changes with the view toggle. */
-    scroll-padding-top: calc(
-      var(--top-chrome-height, 0px) + var(--menu-rail-height, 0px) + 8px
-    );
+    scroll-padding-top: calc(var(--top-chrome-height, 0px) + var(--menu-rail-height, 0px) + 8px);
     /* Bottom chrome: nav + the cart page's measured summary + the menu's fixed
        floating cart bar. Only one of the last two exists per route, so the
        missing one contributes its 0px fallback. */

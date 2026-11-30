@@ -13,8 +13,12 @@ import {
 /**
  * Owner decision 2026-11-26: DELIVERY is paid online only (Razorpay). No cash
  * at the doorstep for either courier, whatever an older quote or a restored
- * selection says. Dine-in and takeaway keep the earlier branch switch/ceiling
- * rules and remain payable at the counter.
+ * selection says.
+ *
+ * Owner decision 2026-11-30: counter cash is fail-closed. Dine-in and takeaway
+ * are payable at the counter ONLY when the quote is ready and the server
+ * explicitly answers `cashOnDelivery.enabled === true` within its ceiling. An
+ * unknown quote or a missing field is never permission to collect cash.
  */
 const ready = (
   cashOnDelivery?: { enabled: boolean; maxOrderValuePaise: number | null },
@@ -72,12 +76,17 @@ describe("cashOnDeliveryAvailability", () => {
     expect(result.reason ?? "").not.toContain("₹100");
   });
 
-  it("keeps counter cash while the quote is unknown (offline fallback unchanged)", () => {
-    expect(cashOnDeliveryAvailability({ status: "loading" }, 11500, "takeaway")).toEqual({
-      allowed: true,
-      reason: null,
-    });
-    expect(cashOnDeliveryAvailability({ status: "idle" }, null, "dinein").allowed).toBe(true);
+  it("refuses counter cash while the quote is unknown (fail-closed)", () => {
+    for (const state of [
+      { status: "loading" },
+      { status: "idle" },
+      { status: "error", code: null },
+    ] as CheckoutFeesState[]) {
+      const availability = cashOnDeliveryAvailability(state, 11500, "takeaway");
+      expect(availability.allowed).toBe(false);
+      expect(availability.reason ?? "").toContain("not been confirmed");
+    }
+    expect(cashOnDeliveryAvailability({ status: "idle" }, null, "dinein").allowed).toBe(false);
   });
 
   it("allows counter cash when the branch has it on and the bill is under the ceiling", () => {
@@ -90,7 +99,7 @@ describe("cashOnDeliveryAvailability", () => {
     ).toEqual({ allowed: true, reason: null });
   });
 
-  it("keeps the branch refusal and ceiling for counter cash", () => {
+  it("refuses counter cash when the branch has it off", () => {
     const off = cashOnDeliveryAvailability(
       ready({ enabled: false, maxOrderValuePaise: null }, "takeaway"),
       11500,
@@ -98,7 +107,9 @@ describe("cashOnDeliveryAvailability", () => {
     );
     expect(off.allowed).toBe(false);
     expect(off.reason ?? "").toContain("not available at this outlet");
+  });
 
+  it("refuses counter cash above the branch ceiling", () => {
     const capped = cashOnDeliveryAvailability(
       ready({ enabled: true, maxOrderValuePaise: 10000 }, "dinein"),
       11500,
@@ -108,11 +119,11 @@ describe("cashOnDeliveryAvailability", () => {
     expect(capped.reason ?? "").toContain("₹100");
   });
 
-  it("falls back to the documented counter default when the field is absent", () => {
-    expect(DEFAULT_CASH_ON_DELIVERY).toEqual({ enabled: true, maxOrderValuePaise: null });
-    expect(
-      cashOnDeliveryAvailability(ready(undefined, "takeaway"), 11500, "takeaway").allowed,
-    ).toBe(true);
+  it("refuses counter cash when the ready quote omits the field (fail-closed)", () => {
+    expect(DEFAULT_CASH_ON_DELIVERY).toEqual({ enabled: false, maxOrderValuePaise: null });
+    const missing = cashOnDeliveryAvailability(ready(undefined, "takeaway"), 11500, "takeaway");
+    expect(missing.allowed).toBe(false);
+    expect(missing.reason ?? "").toContain("not been confirmed");
   });
 });
 
@@ -124,11 +135,28 @@ describe("the quote carries the branch's COD answer", () => {
     });
   });
 
-  it("defaults a missing/odd block instead of inventing a refusal", () => {
+  it("defaults a missing/odd block to DISABLED instead of inventing permission", () => {
     expect(parseCashOnDelivery(undefined)).toEqual(DEFAULT_CASH_ON_DELIVERY);
-    expect(parseCashOnDelivery({ enabled: "yes", maxOrderValuePaise: "lots" })).toEqual(
-      DEFAULT_CASH_ON_DELIVERY,
-    );
+    // A non-boolean enabled is not permission; a malformed cap becomes 0
+    // (deny-all) rather than the old unlimited default.
+    expect(parseCashOnDelivery({ enabled: "yes", maxOrderValuePaise: "lots" })).toEqual({
+      enabled: false,
+      maxOrderValuePaise: 0,
+    });
+    expect(DEFAULT_CASH_ON_DELIVERY.enabled).toBe(false);
+  });
+
+  it("turns a malformed cap into deny-all, never an unlimited cash ceiling", () => {
+    for (const badCap of [0, -5, 100.5, "lots"]) {
+      const parsed = parseCashOnDelivery({ enabled: true, maxOrderValuePaise: badCap });
+      expect(parsed.maxOrderValuePaise).toBe(0);
+      const availability = cashOnDeliveryAvailability(
+        ready({ enabled: true, maxOrderValuePaise: parsed.maxOrderValuePaise }, "takeaway"),
+        1,
+        "takeaway",
+      );
+      expect(availability.allowed, `cap ${String(badCap)}`).toBe(false);
+    }
   });
 
   it("includes the answer on a non-delivery quote", () => {

@@ -99,9 +99,14 @@ describe("local content never calls the network", () => {
       if (c.kind === "email") {
         expect([APP.supportEmail, APP.grievanceEmail]).toContain(c.value);
       }
-      // No invented phone/WhatsApp/chat channel exists in APP config.
+      // Only the verified deck WhatsApp line may appear; no invented
+      // phone/chat channel exists in APP config.
       expect(c.kind).not.toBe("call");
-      expect(c.kind).not.toBe("whatsapp");
+      if (c.kind === "whatsapp") {
+        expect(c.value).toBe(APP.supportWhatsApp);
+      } else {
+        expect(c.kind).not.toBe("whatsapp");
+      }
       expect(c.kind).not.toBe("chat");
     }
   });

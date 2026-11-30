@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   KITCHEN_CLOSED_BY_STAFF_MESSAGE,
+  KITCHEN_HOURS_UNCONFIGURED_MESSAGE,
+  KITCHEN_HOURS_UNKNOWN_MESSAGE,
   istMinutesSinceMidnight,
   kitchenClosedMessage,
   resetDefaultHoursWarningForTests,
@@ -141,22 +143,22 @@ export const TEST_VECTORS = [
     expected: { isOpen: false, source: "store", openLabel: "06:00 PM", closedByStaff: false },
   },
   {
-    name: "missing hours use the documented default",
+    name: "missing hours are unconfigured and stay closed",
     now: "2026-11-26T04:35:00.000Z",
     docs: { store: { isOpen: true } },
-    expected: { isOpen: false, source: "default", openLabel: "11:00 AM", closedByStaff: false },
+    expected: { isOpen: false, source: "default", openLabel: "", closedByStaff: false },
   },
   {
-    name: "malformed hours use the documented default",
+    name: "malformed hours are unconfigured and stay closed",
     now: "2026-11-26T05:30:00.000Z",
     docs: { store: { isOpen: true, hours: { open: "noon-ish", close: "23:00" } } },
-    expected: { isOpen: false, source: "default", openLabel: "11:00 AM", closedByStaff: false },
+    expected: { isOpen: false, source: "default", openLabel: "", closedByStaff: false },
   },
   {
     name: "equal open and close is malformed and fails closed (11:30 IST)",
     now: "2026-11-26T06:00:00.000Z",
     docs: { store: { isOpen: true, hours: { open: "11:00", close: "11:00" } } },
-    expected: { isOpen: false, source: "default", openLabel: "11:00 AM", closedByStaff: false },
+    expected: { isOpen: false, source: "default", openLabel: "", closedByStaff: false },
   },
   {
     name: "malformed store hours fall through to admin_stores",
@@ -236,6 +238,7 @@ function Probe() {
         closeLabel: state.closeLabel,
         closedByStaff: state.closedByStaff,
         hoursInvalid: state.hoursInvalid,
+        hoursUnconfigured: state.hoursUnconfigured,
         minutesNow: state.minutesNow,
       })}
     </div>
@@ -344,8 +347,9 @@ describe("window boundaries and source precedence", () => {
 
     const fromDefault = resolveOutletOpenState({ now });
     expect(fromDefault.source).toBe("default");
-    expect(fromDefault.openLabel).toBe("11:00 AM");
-    expect(fromDefault.closeLabel).toBe("11:00 PM");
+    expect(fromDefault.isOpen).toBe(false);
+    expect(fromDefault.openLabel).toBe("");
+    expect(fromDefault.closeLabel).toBe("");
   });
 
   it("a staff close wins over configured hours and never promises a reopening time", () => {
@@ -529,9 +533,53 @@ describe("admin_stores hours parity (mapped store rows)", () => {
       now: new Date("2026-11-26T04:35:00.000Z"), // 10:05 IST
     });
     expect(state.source).toBe("default");
-    // 10:05 IST is outside the documented 11:00–23:00 window.
+    // 10:05 IST is outside any real window, but there is no schedule at all, so
+    // the outlet is closed and no window is claimed.
     expect(state.isOpen).toBe(false);
-    expect(state.openLabel).toBe("11:00 AM");
+    expect(state.openLabel).toBe("");
+  });
+});
+
+describe("outlet-hours fail-closed (no configured schedule)", () => {
+  // 11:30 IST — inside the nominal 11:00–23:00 window the old fallback opened.
+  const NOW = new Date("2026-11-26T06:00:00.000Z");
+
+  it("no schedule at all is closed, flagged unconfigured and names no time", () => {
+    const state = resolveOutletOpenState({ now: NOW });
+    expect(state.isOpen).toBe(false);
+    expect(state.hoursUnconfigured).toBe(true);
+    expect(state.hoursInvalid).toBe(false);
+    expect(state.openLabel).toBe("");
+    expect(state.closeLabel).toBe("");
+    expect(state.minutesUntilOpen).toBe(0);
+    expect(kitchenClosedMessage(state)).toBe(KITCHEN_HOURS_UNCONFIGURED_MESSAGE);
+    expect(kitchenClosedMessage(state)).not.toMatch(/opens at/i);
+  });
+
+  it("a malformed schedule is closed as unknown, not as unconfigured", () => {
+    const state = resolveOutletOpenState({
+      store: { isOpen: true, hours: { open: "noon-ish", close: "23:00" } },
+      now: NOW,
+    });
+    expect(state.isOpen).toBe(false);
+    expect(state.hoursInvalid).toBe(true);
+    expect(state.hoursUnconfigured).toBe(false);
+    expect(state.openLabel).toBe("");
+    expect(kitchenClosedMessage(state)).toBe(KITCHEN_HOURS_UNKNOWN_MESSAGE);
+  });
+
+  it("a normal configured schedule still opens exactly as before", () => {
+    const state = resolveOutletOpenState({
+      store: { isOpen: true, hours: { open: "08:00 AM", close: "11:00 PM" } },
+      now: NOW,
+    });
+    expect(state.isOpen).toBe(true);
+    expect(state.hoursUnconfigured).toBe(false);
+    expect(state.hoursInvalid).toBe(false);
+    expect(state.source).toBe("store");
+    expect(state.openLabel).toBe("08:00 AM");
+    expect(state.closeLabel).toBe("11:00 PM");
+    expect(state.minutesUntilClose).toBe(11 * 60 + 30);
   });
 });
 
@@ -572,7 +620,7 @@ describe("customer ordering gate", () => {
     });
   });
 
-  it("shows opens at 11:00 AM from the documented default when hours are missing", async () => {
+  it("shows the unconfigured reason when hours are missing, never an invented time", async () => {
     vi.setSystemTime(new Date("2026-11-26T04:35:00.000Z")); // 10:05 IST
     active.store = { id: "demo", isOpen: true, hours: null };
     await act(async () =>
@@ -583,7 +631,8 @@ describe("customer ordering gate", () => {
         </>,
       ),
     );
-    expect(host.textContent).toContain("opens at 11:00 AM");
+    expect(host.textContent).toContain("Outlet hours are not configured yet.");
+    expect(host.textContent).not.toMatch(/opens at/i);
   });
 
   it("never lets configured hours reopen a staff-closed outlet", async () => {

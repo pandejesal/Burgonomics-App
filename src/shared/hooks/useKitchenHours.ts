@@ -25,7 +25,8 @@ export function sameKitchenHoursState(a: KitchenHoursState, b: KitchenHoursState
     a.openLabel === b.openLabel &&
     a.closeLabel === b.closeLabel &&
     a.closedByStaff === b.closedByStaff &&
-    a.hoursInvalid === b.hoursInvalid
+    a.hoursInvalid === b.hoursInvalid &&
+    a.hoursUnconfigured === b.hoursUnconfigured
   );
 }
 

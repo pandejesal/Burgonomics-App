@@ -163,9 +163,11 @@ describe("channels expose only real configured contact details", () => {
     }
   });
 
-  it("has no phone/WhatsApp/chat channel, because APP has no such value", () => {
+  it("exposes only the verified deck WhatsApp line, never an invented number", () => {
+    const whatsapp = LOCAL_CHANNELS.filter((c) => c.kind === "whatsapp");
+    expect(whatsapp.length).toBe(1);
+    expect(whatsapp[0].value).toBe(APP.supportWhatsApp);
     expect(LOCAL_CHANNELS.some((c) => c.kind === "call")).toBe(false);
-    expect(LOCAL_CHANNELS.some((c) => c.kind === "whatsapp")).toBe(false);
     expect(LOCAL_CHANNELS.some((c) => c.kind === "chat")).toBe(false);
   });
 
@@ -176,9 +178,10 @@ describe("channels expose only real configured contact details", () => {
     expect(ticket?.kind).toBe("form");
   });
 
-  it("APP has no phone/WhatsApp/hours keys to invent from", () => {
+  it("APP has only the verified support WhatsApp key, no invented phone or hours", () => {
     const keys = Object.keys(APP);
-    expect(keys.some((k) => /phone|whatsapp|hours/i.test(k))).toBe(false);
+    expect(keys).toContain("supportWhatsApp");
+    expect(keys.some((k) => /phone|hours/i.test(k))).toBe(false);
   });
 });
 

@@ -112,12 +112,8 @@ describe("2. placeholders are declared, used, and visibly marked", () => {
     }
   });
 
-  it("names the four facts the owner must confirm even though a value prints", () => {
-    expect(LEGAL_FACTS_TO_CONFIRM.map((fact) => fact.id)).toEqual([
-      "registered-address-confirmation",
-      "gstin-confirmation",
-      "grievance-mailbox",
-    ]);
+  it("names the remaining fact the owner must confirm even though a value prints", () => {
+    expect(LEGAL_FACTS_TO_CONFIRM.map((fact) => fact.id)).toEqual(["grievance-mailbox"]);
   });
 });
 
@@ -214,6 +210,12 @@ describe("4. the public HTML is generated and matches the app", () => {
     expect(privacyHtml).toContain("Grievance Officer");
     expect(grievanceHtml).toContain("Within 15 days");
     expect(refundHtml).toContain("before a rider has been assigned");
+  });
+
+  it("prints the verified GSTIN and partnership/no-CIN fact in the served HTML", () => {
+    expect(privacyHtml).toContain("24ABHFP6677N1ZG");
+    expect(privacyHtml).toContain("Not applicable (partnership firm)");
+    expect(privacyHtml).not.toContain("TO BE SUPPLIED: CIN");
   });
 
   it("warns a reviewer that the page is not publishable while a fact is missing", () => {
