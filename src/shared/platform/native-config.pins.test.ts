@@ -43,17 +43,34 @@ describe("customer native config pins", () => {
     expect(plist).not.toContain("NSLocationAlwaysAndWhenInUseUsageDescription");
   });
 
-  it("gives both iOS workflows the TEAM_ID that generate-aasa.mjs reads", () => {
-    for (const wf of [
-      ".github/workflows/ios-build.yml",
-      ".github/workflows/ios-distribution.yml",
-    ]) {
-      const yml = read(wf);
-      expect(yml, `${wf} must pass TEAM_ID to the AASA generator`).toMatch(
-        /TEAM_ID:\s*\$\{\{\s*secrets\.APPLE_TEAM_ID\s*\}\}/,
-      );
-    }
+  it("gives the release lane the TEAM_ID that generate-aasa.mjs reads", () => {
+    const yml = read(".github/workflows/ios-distribution.yml");
+    expect(yml, "ios-distribution.yml must pass TEAM_ID to the AASA generator").toMatch(
+      /TEAM_ID:\s*\$\{\{\s*secrets\.APPLE_TEAM_ID\s*\}\}/,
+    );
     // The generator's contract: TEAM_ID is the only input it reads.
     expect(read("scripts/generate-aasa.mjs")).toContain("process.env.TEAM_ID");
+  });
+
+  it("declares the camera usage string the support photo upload needs (H5)", () => {
+    // CreateTicketForm renders <input type="file" accept="image/*">. In
+    // WKWebView that opens a sheet offering "Take Photo"; choosing it without
+    // NSCameraUsageDescription is a hard crash (privacy-sensitive data accessed
+    // without a usage description). The library/file options need no string on
+    // current iOS, so only the camera key is required - no unused strings.
+    const form = read("src/features/support/components/CreateTicketForm.tsx");
+    expect(form).toMatch(/type="file"[\s\S]{0,80}accept="image\/\*"/);
+    const plist = read("ios/App/App/Info.plist");
+    expect(plist).toMatch(/<key>NSCameraUsageDescription<\/key>\s*<string>[^<]{20,}<\/string>/);
+    expect(plist).not.toContain("<key>NSPhotoLibraryUsageDescription</key>");
+  });
+
+  it("keeps the simulator lane free of the Apple team secret", () => {
+    // Correction (2026-11-30): round 1 also wired TEAM_ID into ios-build.yml.
+    // That lane is simulator-only and credential-free by contract
+    // (scripts/validate-ios-workflow.test.cjs: "must not reference signing
+    // secret APPLE_TEAM_ID", "global TEAM_ID must be removed"), and it ships
+    // nothing, so it never needed the association file.
+    expect(read(".github/workflows/ios-build.yml")).not.toContain("APPLE_TEAM_ID");
   });
 });

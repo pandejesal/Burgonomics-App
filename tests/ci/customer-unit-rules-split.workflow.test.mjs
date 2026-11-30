@@ -51,6 +51,9 @@ const RULES_JOB = "rules";
 const EXPECTED_WEB_RUNS = [
   "npm ci",
   "node --test tests/ci/customer-unit-rules-split.workflow.test.mjs",
+  // 2026-11-30: the native/release static guards (scripts/*.test.{cjs,mjs})
+  // were added as a gate; they ran in no CI before.
+  'node --test "scripts/*.test.cjs" "scripts/*.test.mjs"',
   "npm run build -- --mode staging",
   "npx tsc -p tsconfig.json --noEmit",
   "npm run lint",

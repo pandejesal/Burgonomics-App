@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -125,6 +125,22 @@ async function mountList(
 const onlineButton = () => document.querySelector<HTMLButtonElement>("#payment-option-online");
 const cashButton = () => document.querySelector<HTMLButtonElement>("#payment-option-cash");
 const bodyText = () => document.body.textContent ?? "";
+
+// Flake fix (2026-11-30): every test calls load(), which resets modules and
+// imports PaymentMethodList's whole graph INSIDE the test body. The first test
+// therefore paid the cold transform of that graph against its 5 s budget and,
+// on a contended machine (seen twice in multi-file runs, never alone), timed
+// out and left a half-mounted tree that failed the next three tests. Warming
+// the graph once here moves the transform cost out of every test: Vite caches
+// transforms, so each later re-import after vi.resetModules() only
+// re-evaluates. Module state is still fresh per test; no timeout is raised.
+beforeAll(async () => {
+  await import("./PaymentMethodList");
+  await import("@/core/state/appConfigStore");
+  await import("@/features/stores/state/storeStore");
+  await import("@/features/checkout/state/checkoutStore");
+  await import("@/features/checkout/state/checkoutFeesTypes");
+});
 
 beforeEach(() => {
   toastWarning.mockClear();
