@@ -33,6 +33,12 @@ export interface CheckoutFeesReady {
   packagingFee: number;
   /** Courier-quoted delivery fee (₹). Always 0 off-delivery. */
   deliveryFee: number;
+  /** True when the gross cart food value met the free-delivery threshold. */
+  freeDeliveryApplied?: boolean;
+  /** The threshold used, in paise. */
+  freeDeliveryThresholdPaise?: number;
+  /** Courier quote the brand absorbs on a free-delivery order, in paise. */
+  deliverySubsidyPaise?: number;
   /** Quote id the server binds to the payment order. Null off-delivery. */
   deliveryQuoteId: string | null;
   provider: string | null;
@@ -70,6 +76,8 @@ export interface CheckoutFeesContext {
   orderType: CheckoutOrderType;
   dropLat: number | null;
   dropLng: number | null;
+  /** Gross cart food value in paise; changes the free-delivery display. */
+  cartSubtotalPaise: number | null;
 }
 
 export function buildCheckoutFeesContext(input: {
@@ -78,15 +86,19 @@ export function buildCheckoutFeesContext(input: {
   orderType: CheckoutOrderType;
   dropLat?: number | null;
   dropLng?: number | null;
+  cartSubtotalPaise?: number | null;
 }): CheckoutFeesContext {
   const coord = (v: number | null | undefined): number | null =>
     typeof v === "number" && Number.isFinite(v) ? Math.round(v * 1e6) / 1e6 : null;
+  const paise = (v: number | null | undefined): number | null =>
+    typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : null;
   return {
     storeId: input.storeId ?? null,
     branchId: input.branchId ?? null,
     orderType: input.orderType,
     dropLat: coord(input.dropLat),
     dropLng: coord(input.dropLng),
+    cartSubtotalPaise: paise(input.cartSubtotalPaise),
   };
 }
 
@@ -98,6 +110,7 @@ export function checkoutFeesKey(ctx: CheckoutFeesContext): string {
     ctx.orderType,
     ctx.dropLat ?? "",
     ctx.dropLng ?? "",
+    ctx.cartSubtotalPaise ?? "",
   ].join("|");
 }
 

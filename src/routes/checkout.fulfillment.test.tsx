@@ -191,7 +191,10 @@ vi.mock("@/features/loyalty/state/loyaltyStore", () => ({
 }));
 vi.mock("@/features/cart/repositories/CartRepository", () => ({ cartRepository: fixture.cart }));
 vi.mock("@/features/cart/state/cartStore", () => ({
-  useCartStore: { getState: () => fixture.cartState },
+  useCartStore: Object.assign(
+    (select: (s: typeof fixture.cartState) => unknown) => select(fixture.cartState),
+    { getState: () => fixture.cartState },
+  ),
 }));
 vi.mock("@/core/network/httpClient", () => ({ httpClient: { post: fixture.postCash } }));
 vi.mock("@/features/auth/utils/scopedPersistence", async (importOriginal) => ({

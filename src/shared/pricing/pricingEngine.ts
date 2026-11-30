@@ -46,6 +46,8 @@ export type StorePricingConfig = Partial<PricingConfig>;
  * says "Calculated at checkout" instead of estimating.
  */
 export const DELIVERY_MIN_ORDER_AMOUNT = 149;
+/** Free delivery at or above this gross food subtotal (Rs.300). */
+export const FREE_DELIVERY_THRESHOLD_PAISE = 30_000;
 
 /** Customer-facing copy for a sub-minimum delivery basket. */
 export const DELIVERY_MIN_ORDER_MESSAGE = `Minimum order value for delivery is ₹${DELIVERY_MIN_ORDER_AMOUNT}.`;
@@ -351,10 +353,12 @@ export function calculateOrderTotals(input: PricingCalculationInput): Calculated
 
   const packagingFee =
     hasItems && typeof config.packagingFee === "number" ? config.packagingFee : 0;
+  const isDelivery = asPricingFulfillment(fulfillment) === "delivery";
+  // Free delivery at/above Rs.300 gross food. The server applies the same rule
+  // (the brand absorbs the courier quote); this keeps the cart total in parity.
+  const freeDelivery = isDelivery && toPaise(subtotal) >= FREE_DELIVERY_THRESHOLD_PAISE;
   const deliveryFee =
-    hasItems &&
-    asPricingFulfillment(fulfillment) === "delivery" &&
-    typeof config.deliveryFee === "number"
+    hasItems && isDelivery && !freeDelivery && typeof config.deliveryFee === "number"
       ? config.deliveryFee
       : 0;
 

@@ -10,6 +10,7 @@
 import * as React from "react";
 import { useHydrated } from "@/shared/hooks/useHydrated";
 import { useStoreSelection } from "@/features/stores/state/storeStore";
+import { useCartStore } from "@/features/cart/state/cartStore";
 import { useAddressStore, selectSelectedAddress } from "@/features/addresses";
 import { asPricingFulfillment } from "@/shared/pricing/pricingEngine";
 import { useCheckoutStore } from "@/features/checkout/state/checkoutStore";
@@ -56,6 +57,19 @@ export function useCheckoutFees(override?: CheckoutFeesContextOverride): UseChec
   const activeStore = useStoreSelection((s) => s.activeStore);
   const address = useAddressStore(selectSelectedAddress);
   const state = useCheckoutStore((s) => s.checkoutFees);
+  const cartLines = useCartStore((s) => s.lines);
+  const cartSubtotalPaise = React.useMemo(
+    () =>
+      cartLines.reduce(
+        (sum, line) =>
+          sum +
+          Math.round(
+            (Number(line.unitPrice ?? line.price) || 0) * (Number(line.quantity) || 0) * 100,
+          ),
+        0,
+      ),
+    [cartLines],
+  );
 
   const orderType = asPricingFulfillment(override ? override.fulfillment : fulfillment);
   const storeId = override ? override.storeId : (activeStore?.id ?? null);
@@ -64,8 +78,16 @@ export function useCheckoutFees(override?: CheckoutFeesContextOverride): UseChec
   const dropLng = override ? override.dropLng : (address?.lng ?? null);
 
   const ctx = React.useMemo(
-    () => buildCheckoutFeesContext({ storeId, branchId, orderType, dropLat, dropLng }),
-    [storeId, branchId, orderType, dropLat, dropLng],
+    () =>
+      buildCheckoutFeesContext({
+        storeId,
+        branchId,
+        orderType,
+        dropLat,
+        dropLng,
+        cartSubtotalPaise: override ? null : cartSubtotalPaise,
+      }),
+    [storeId, branchId, orderType, dropLat, dropLng, override, cartSubtotalPaise],
   );
   const key = checkoutFeesKey(ctx);
   const ctxRef = React.useRef(ctx);

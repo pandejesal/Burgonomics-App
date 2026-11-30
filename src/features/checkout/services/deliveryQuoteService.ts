@@ -62,12 +62,16 @@ export interface CheckoutFeesRequest {
   orderType: CheckoutOrderType;
   dropLat?: number;
   dropLng?: number;
+  cartSubtotalPaise?: number;
 }
 
 export interface ServiceableCheckoutFees {
   serviceable: true;
   packagingFee: number;
   deliveryFee: number;
+  freeDeliveryApplied?: boolean;
+  freeDeliveryThresholdPaise?: number;
+  deliverySubsidyPaise?: number;
   deliveryQuoteId: string | null;
   provider: string | null;
   expiresAt: number | null;
@@ -253,6 +257,13 @@ export function parseCheckoutFees(raw: unknown, orderType: CheckoutOrderType): C
     serviceable: true,
     packagingFee,
     deliveryFee,
+    freeDeliveryApplied: body.freeDeliveryApplied === true,
+    ...(Number.isFinite(Number(body.freeDeliveryThresholdPaise))
+      ? { freeDeliveryThresholdPaise: Math.round(Number(body.freeDeliveryThresholdPaise)) }
+      : {}),
+    ...(Number.isFinite(Number(body.deliverySubsidyPaise))
+      ? { deliverySubsidyPaise: Math.max(0, Math.round(Number(body.deliverySubsidyPaise))) }
+      : {}),
     deliveryQuoteId,
     provider: typeof body.provider === "string" ? body.provider : null,
     expiresAt,
@@ -269,6 +280,7 @@ export function checkoutFeesRequestBody(ctx: CheckoutFeesContext): CheckoutFeesR
     if (ctx.dropLat !== null) body.dropLat = ctx.dropLat;
     if (ctx.dropLng !== null) body.dropLng = ctx.dropLng;
   }
+  if (ctx.cartSubtotalPaise !== null) body.cartSubtotalPaise = ctx.cartSubtotalPaise;
   return body;
 }
 
