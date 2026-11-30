@@ -49,10 +49,14 @@ UNSUPPORTED_CATEGORIES = {
 }
 
 # The collected-data block is a Nutrition Label claim. This digest is the
-# SEMANTIC fingerprint of the parsed block (plistlib -> sorted JSON), taken from
-# the pre-change manifest. It is deliberately not a raw-byte hash: whitespace and
-# comments may move, the declared claim may not.
-EXPECTED_COLLECTED_DIGEST = "56cee7f4227bdf76e3017dd0f0fdbcda82698b8ebf56c4b1ad802fb3f8138253"
+# SEMANTIC fingerprint of the parsed block (plistlib -> sorted JSON). It is
+# deliberately not a raw-byte hash: whitespace and comments may move, the
+# declared claim may not.
+#
+# 2026-11-30: the claim grew by NSPrivacyCollectedDataTypeOtherDataTypes for the
+# optional date of birth and gender that Edit Profile stores (profileService),
+# closing the H5 mismatch. Reviewed in the same change, hence the new digest.
+EXPECTED_COLLECTED_DIGEST = "c7bbb87e83c392e08e38526405b540fe787de007b0370086ba09d7b4433c2dbc"
 EXPECTED_COLLECTED_NAMES = [
     "NSPrivacyCollectedDataTypeDeviceID",
     "NSPrivacyCollectedDataTypeCustomerSupport",
@@ -64,6 +68,7 @@ EXPECTED_COLLECTED_NAMES = [
     "NSPrivacyCollectedDataTypeUserID",
     "NSPrivacyCollectedDataTypePurchaseHistory",
     "NSPrivacyCollectedDataTypePhotosorVideos",
+    "NSPrivacyCollectedDataTypeOtherDataTypes",
 ]
 
 
