@@ -21,8 +21,8 @@
  *   - refund routing: a cancelled PAID order queues one refund row for human
  *     approval, then Razorpay returns the money to the original method
  *     (`functions/src/modules/orders/cancelRefundObligation.ts`);
- *   - payment lanes: Razorpay hosted checkout, cash on delivery, and cash at
- *     the counter for walk-in / takeaway orders.
+ *   - payment lanes: Razorpay hosted checkout for prepaid delivery orders, and
+ *     cash at the outlet counter for takeaway and dine-in orders.
  *
  * Two separate lists keep the documents honest:
  *   - `LEGAL_PLACEHOLDERS` — facts the app does NOT have. Each is a
@@ -256,7 +256,7 @@ export const PRIVACY_POLICY: LegalDocument = {
           kind: "list",
           items: [
             "To take, prepare and deliver your order, and to send the kitchen ticket to the outlet's point-of-sale system.",
-            "To process payment through an RBI-authorised payment gateway (Razorpay), or to collect cash on delivery or at the counter.",
+            "To process payment through an RBI-authorised payment gateway (Razorpay) for prepaid delivery orders, or to collect cash at the outlet counter for takeaway and dine-in orders.",
             "To send transactional order updates (order placed, preparing, out for delivery, delivered).",
             "To answer a support ticket or grievance you raise.",
             "To keep the accounting records the law requires (see retention below).",
@@ -303,7 +303,7 @@ export const PRIVACY_POLICY: LegalDocument = {
       blocks: [
         {
           kind: "paragraph",
-          text: "Online payments are handled directly by Razorpay in compliance with PCI-DSS and RBI requirements. Burgonomics does not store your credit or debit card numbers, UPI PIN or bank account credentials. Cash on delivery and counter cash involve no online payment data at all.",
+          text: "Online payments are handled directly by Razorpay in compliance with PCI-DSS and RBI requirements. Burgonomics does not store your credit or debit card numbers, UPI PIN or bank account credentials. Counter cash for takeaway and dine-in orders involves no online payment data at all.",
         },
       ],
     },
@@ -395,14 +395,14 @@ export const TERMS_OF_USE: LegalDocument = {
         {
           kind: "list",
           items: [
-            "Online: card, UPI, netbanking or wallet through the Razorpay checkout the app opens.",
-            "Cash on delivery: pay the rider in cash when the order arrives. This is available only at outlets that offer it; where an outlet does not, delivery orders are prepaid online before the kitchen accepts them.",
-            "Cash at the counter: walk-in and takeaway orders paid at the outlet counter, including orders staff place for a walk-in customer.",
+            "Delivery: prepaid only — card, UPI, netbanking or wallet through the Razorpay hosted checkout the app opens, before the kitchen accepts the order.",
+            "At the doorstep: nothing is collected by the rider. There is no option to pay the rider for a delivery order.",
+            "Cash at the outlet counter: takeaway and dine-in orders may be paid in cash at the counter, including orders staff place for a walk-in customer.",
           ],
         },
         {
           kind: "paragraph",
-          text: "A cash order is confirmed when the outlet accepts it, not when cash changes hands. An online order does not reach the kitchen until the payment gateway confirms the payment.",
+          text: "A counter-cash order is confirmed when the outlet accepts it, not when cash changes hands. A delivery order does not reach the kitchen until the payment gateway confirms the payment.",
         },
       ],
     },
@@ -462,7 +462,7 @@ export const REFUND_POLICY: LegalDocument = {
   slug: "refund-policy",
   title: "Refund & Cancellation Policy",
   summary:
-    "When you can cancel, what happens once a rider is assigned, and how money comes back for online, cash-on-delivery and counter-cash orders.",
+    "When you can cancel, what happens once a rider is assigned, and how money comes back for prepaid delivery orders and for takeaway or dine-in orders paid in cash at the counter.",
   sections: [
     {
       id: "cancel-window",
@@ -506,15 +506,15 @@ export const REFUND_POLICY: LegalDocument = {
     },
     {
       id: "refund-cash",
-      heading: "Cash on delivery and counter cash",
+      heading: "Counter cash for takeaway and dine-in",
       blocks: [
         {
           kind: "paragraph",
-          text: "A cash-on-delivery order cancelled before dispatch has taken no money, so there is nothing to refund. If cash was already collected and the order cannot be delivered, the outlet refunds the cash directly — the rider or the store hands it back and the order record notes it.",
+          text: "A takeaway or dine-in order paid in cash at the counter and cancelled before preparation has taken no money, so there is nothing to refund.",
         },
         {
           kind: "paragraph",
-          text: "Counter cash, for walk-in and takeaway orders paid at the outlet, is refunded at the counter by the outlet. The app records the payment but cannot move counter cash back to you.",
+          text: "If counter cash was collected and the order cannot be fulfilled, the outlet refunds it at the counter. The app records the payment but cannot move counter cash back to you.",
         },
       ],
     },

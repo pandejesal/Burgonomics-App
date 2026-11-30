@@ -65,7 +65,10 @@ describe("the in-app legal page renders the shared document", () => {
     expect(text).toContain("Refund & Cancellation Policy");
     expect(text).toContain("before a rider has been assigned");
     expect(text).toContain("5–7 business days");
+    expect(text).toContain("Counter cash for takeaway and dine-in");
+    expect(text).toMatch(/nothing to refund/);
     expect(text).not.toContain("[TO BE SUPPLIED:");
+    expect(text).not.toMatch(/cash[ -]on[ -]delivery|\bCOD\b/i);
     expect(host.querySelector('[data-testid="legal-placeholder-banner"]')).toBeNull();
 
     await act(async () => root.unmount());
@@ -94,9 +97,13 @@ describe("the in-app legal page renders the shared document", () => {
     const text = host.textContent ?? "";
     expect(text).toContain("FSSAI licence");
     expect(text).toContain("[TO BE SUPPLIED: FSSAI licence number for each outlet]");
-    // All three launch payment lanes are named.
-    expect(text).toContain("Cash on delivery");
-    expect(text).toContain("Cash at the counter");
+    // The two real lanes: delivery prepaid through Razorpay; cash only at the
+    // outlet counter for takeaway and dine-in.
+    expect(text).toContain("Delivery: prepaid only");
+    expect(text).toContain("nothing is collected by the rider");
+    expect(text).toContain("Cash at the outlet counter");
+    expect(text).toContain("takeaway and dine-in orders may be paid in cash");
+    expect(text).not.toMatch(/cash[ -]on[ -]delivery|\bCOD\b/i);
 
     await act(async () => root.unmount());
   });
