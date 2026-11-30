@@ -142,6 +142,34 @@ describe("POST /checkout/fees request", () => {
     expect(res.data.deliveryQuoteId).toBe("q_del_1");
   });
 
+  it("shows free delivery when the cart meets the Rs.300 threshold", async () => {
+    const { transport, calls } = transportReturning({
+      ...deliveryResponse(0, "q_del_free"),
+      freeDeliveryApplied: true,
+      freeDeliveryThresholdPaise: 30_000,
+      deliverySubsidyPaise: 5_700,
+    });
+    const res = await requestCheckoutFees(
+      buildCheckoutFeesContext({
+        storeId: "demo",
+        branchId: "br_1",
+        orderType: "delivery",
+        dropLat: 23.03,
+        dropLng: 72.58,
+        cartSubtotalPaise: 30_000,
+      }),
+      { transport, ...NO_TOKENS },
+    );
+
+    expect(calls[0].body.cartSubtotalPaise).toBe(30_000);
+    expect(res.success).toBe(true);
+    if (!res.success || !res.data.serviceable) return;
+    expect(res.data.deliveryFee).toBe(0);
+    expect(res.data.freeDeliveryApplied).toBe(true);
+    expect(res.data.freeDeliveryThresholdPaise).toBe(30_000);
+    expect(res.data.deliverySubsidyPaise).toBe(5_700);
+  });
+
   it("never asks the courier for a takeaway quote and still returns packaging", async () => {
     const { transport, calls } = transportReturning({
       serviceable: true,
@@ -463,7 +491,8 @@ describe("delivery quote state machine", () => {
     expect(view.canRetry).toBe(true);
     expect(view.message).toBe("Delivery isn't available to this address");
 
-    // And the bill never falls back to ₹35 / ₹40 / free delivery.
+    // And the bill never invents a static fee or a free-delivery waiver
+    // without a server quote.
     const totals = await cartRepository.calculateTotals();
     expect(totals.success).toBe(true);
     if (!totals.success) return;
@@ -501,6 +530,22 @@ describe("delivery quote state machine", () => {
   });
 
   it("uses the quoted fee and packaging in the bill once ready", async () => {
+    // 299 food is below the Rs.300 free-delivery threshold, so the quote applies.
+    useCartStore.setState({
+      lines: [
+        {
+          lineId: "l1",
+          productId: "p1",
+          name: "Burger",
+          storeId: STORE.id,
+          quantity: 1,
+          unitPrice: 299,
+          price: 299,
+          availability: "available",
+          modifiers: [],
+        },
+      ],
+    });
     const { transport, ...NO_TOKENS } = transportReturning(deliveryResponse(57, "q_ready"));
     await quoteCheckoutFees(
       buildCheckoutFeesContext({
@@ -515,10 +560,10 @@ describe("delivery quote state machine", () => {
     const totals = await cartRepository.calculateTotals();
     expect(totals.success).toBe(true);
     if (!totals.success) return;
-    // 300 food (discount 0) + server packaging 15 + quoted delivery 57.
+    // 299 food (discount 0) + server packaging 15 + quoted delivery 57.
     expect(totals.data.deliveryFee).toBe(57);
     expect(totals.data.packingFee).toBe(15);
-    expect(totals.data.grandTotal).toBe(372);
+    expect(totals.data.grandTotal).toBe(371);
   });
 
   it("treats an expired quote as unusable and schedules a re-quote", () => {

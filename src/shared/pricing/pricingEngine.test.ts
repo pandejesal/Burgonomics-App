@@ -49,7 +49,7 @@ describe("pricingEngine — all-in unit price contract", () => {
     expect(computeItemUnitPrice(null as unknown as PricingLineItem)).toBe(0);
   });
 
-  it("keeps subtotal free of a second GST pass — grandTotal adds fees only", () => {
+  it("keeps subtotal free of a second GST pass - grandTotal adds fees only", () => {
     const totals = calculateOrderTotals({
       items: [customized],
       fulfillment: "delivery",
@@ -66,5 +66,24 @@ describe("pricingEngine — all-in unit price contract", () => {
     );
     expect(totals.grandTotal).toBeGreaterThanOrEqual(totals.subtotal);
     expect(totals.taxes).toBeGreaterThan(0);
+  });
+
+  it("waives delivery at Rs.300 of gross food and charges it below", () => {
+    const config = { ...DEFAULT_PRICING_CONFIG, deliveryFee: 40 };
+    const paid = calculateOrderTotals({
+      items: [{ unitPrice: 200, price: 200, quantity: 1 } as PricingLineItem],
+      fulfillment: "delivery",
+      config,
+    });
+    expect(paid.deliveryFee).toBe(40);
+    expect(paid.grandTotal).toBe(240); // 200 + 40 (packaging is 0 here)
+
+    const free = calculateOrderTotals({
+      items: [{ unitPrice: 300, price: 300, quantity: 1 } as PricingLineItem],
+      fulfillment: "delivery",
+      config,
+    });
+    expect(free.deliveryFee).toBe(0);
+    expect(free.grandTotal).toBe(300);
   });
 });

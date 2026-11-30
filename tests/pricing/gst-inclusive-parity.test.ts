@@ -65,8 +65,10 @@ describe("R2 — grand total adds fees only, and the paise match", () => {
   it("never adds GST on top and rounds to paise exactly", () => {
     for (const food of [100, 105, 333, 1109]) {
       const totals = totalsFor(food);
-      expect(totals.grandTotal).toBe(Math.round((food + PACKAGING + DELIVERY) * 100) / 100);
-      expect(toPaise(totals.grandTotal)).toBe(Math.round((food + PACKAGING + DELIVERY) * 100));
+      // Free delivery at/above Rs.300 gross food.
+      const delivery = food >= 300 ? 0 : DELIVERY;
+      expect(totals.grandTotal).toBe(Math.round((food + PACKAGING + delivery) * 100) / 100);
+      expect(toPaise(totals.grandTotal)).toBe(Math.round((food + PACKAGING + delivery) * 100));
     }
   });
 
