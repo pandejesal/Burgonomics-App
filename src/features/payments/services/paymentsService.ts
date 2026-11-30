@@ -223,6 +223,16 @@ export const paymentsService = {
       if (!order.orderId) {
         return fail("GATEWAY_ERROR", "The payment gateway returned no order id.", true);
       }
+      // A malformed response must never collapse to a ₹0 payable: the adapter
+      // would treat that as a zero-due order. The server always sends an
+      // integer paise amount for a real gateway order; require it.
+      if (
+        typeof amountPaise !== "number" ||
+        !Number.isSafeInteger(amountPaise) ||
+        amountPaise <= 0
+      ) {
+        return fail("GATEWAY_ERROR", "The payment gateway returned no payable amount.", true);
+      }
       return ok(order);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Payment gateway communication error";

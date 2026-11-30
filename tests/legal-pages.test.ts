@@ -164,13 +164,13 @@ describe("3b. the bill the terms promise is the bill the cart computes", () => {
     renderLegalDocument(LEGAL_DOCUMENTS_BY_SLUG.terms, PLACEHOLDER_LABELS),
   );
 
-  it("names the coupon and rider-tip lines the checkout actually applies", () => {
+  it("names the coupon line and never promises a tip the app does not charge", () => {
     // src/features/cart/components/BillBreakdown.tsx computes
-    // subtotal - coupon - coins + packaging + delivery + tip. The terms must not
-    // describe a flat "Item + Packaging + Delivery" sum, which would omit two
-    // lines a customer can see.
+    // subtotal - coupon + packaging + delivery. Tipping is pinned to 0 in the
+    // payment transport (owner decision 2026-11-25 #1), so the terms must not
+    // advertise an optional rider tip the checkout cannot charge.
     expect(terms).toMatch(/coupon discount/i);
-    expect(terms).toMatch(/rider tip/i);
+    expect(terms).not.toMatch(/rider tip/i);
     expect(terms).not.toMatch(/Item Total \+ Packaging \+ Delivery Fee/i);
   });
 

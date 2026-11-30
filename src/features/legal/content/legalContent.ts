@@ -384,7 +384,7 @@ export const TERMS_OF_USE: LegalDocument = {
       blocks: [
         {
           kind: "paragraph",
-          text: "All prices are in Indian Rupees and already include GST at 5% (CGST 2.5% + SGST 2.5%). GST is shown on your bill for information and is never added on top. Checkout shows the full breakup: item total, less any coupon discount, plus packaging and any delivery fee, plus an optional rider tip if you add one — that is the amount you pay. The packaging charge is set by the outlet. The delivery fee is a live price from our delivery partner for your address and order, shown before you pay. If no delivery partner can serve your address, delivery is not available for that order. We deliver within India only.",
+          text: "All prices are in Indian Rupees and already include GST at 5% (CGST 2.5% + SGST 2.5%). GST is shown on your bill for information and is never added on top. Checkout shows the full breakup: item total, less any coupon discount, plus packaging and any delivery fee — that is the amount you pay. The packaging charge is set by the outlet. The delivery fee is a live price from our delivery partner for your address and order, shown before you pay. If no delivery partner can serve your address, delivery is not available for that order. We deliver within India only.",
         },
       ],
     },

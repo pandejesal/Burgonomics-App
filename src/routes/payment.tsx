@@ -45,7 +45,7 @@ import {
 import { toast } from "@/shared/components/feedback/AppToaster";
 import { HapticService } from "@/core/services/haptics";
 import { useAppConfig } from "@/core/state/appConfigStore";
-import { appConfig } from "@/core/config/env";
+import { appConfig, isDev } from "@/core/config/env";
 
 import { useCartStore, selectItemCount, cartRepository } from "@/features/cart";
 import {
@@ -433,7 +433,7 @@ function PaymentPage() {
   // The "Demo payments" hint is a DEV affordance only: a release bundle with
   // no live key must fail closed silently, never advertise that payments are
   // simulated (that reads as "money may or may not move").
-  const isDevBuild = appConfig.env === "development";
+  const isDevBuild = isDev();
 
   // Owner decision 2026-11-25 (#1): the delivery tip is HIDDEN at launch. It is
   // not charged by the gateway, not recorded for cash, and must never appear in
@@ -653,9 +653,9 @@ function PaymentPage() {
             }
             setStatus("failed");
             // P1-8: a gateway description is provider text, not customer copy
-            // (BAD_REQUEST_ERROR / bank decline strings) — log it raw and give
-            // the customer the curated mapper output instead.
-            console.error("[payment] gateway onFailure:", err);
+            // and can carry card fragments. Log only the bounded code; the
+            // customer gets the curated mapper output instead.
+            logger.warn("payments.gateway_failure", { code: err.code });
             const message = toUserMessage(err);
             setFailure({ code: err.code, message, retryable: true });
             toast.error("Payment failed", { description: message });

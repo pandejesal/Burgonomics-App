@@ -50,13 +50,13 @@ describe("FAQ answers are grounded in the app's own statements", () => {
 
   it("fee-breakup answer matches the checkout formula in the legal content", () => {
     // src/features/cart/components/BillBreakdown.tsx computes
-    // subtotal - coupon - coins + packaging + delivery + tip. The old copy said
-    // "Item Total + Packaging + Delivery Fee = Total to Pay", which omitted both
-    // the coupon line and the rider tip a customer can add.
+    // subtotal - coupon + packaging + delivery. The old copy promised an
+    // optional rider tip, but tipping is pinned to 0 in the payment transport,
+    // so the copy must not offer a line the checkout cannot charge.
     expect(termsSrc).not.toContain("Item Total + Packaging + Delivery Fee");
     expect(termsSrc).toContain("less any coupon discount");
     expect(byId("faq-charges-breakup").answer).toContain("less any coupon discount");
-    expect(byId("faq-charges-breakup").answer).toMatch(/rider tip/i);
+    expect(byId("faq-charges-breakup").answer).not.toMatch(/rider tip/i);
   });
 
   it("delivery-fee answer says it is a live courier quote, as terms states", () => {

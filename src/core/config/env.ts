@@ -199,7 +199,13 @@ if (rzpKeyVerdict.level === "error") {
 
 export const isProd = () => appConfig.env === "production";
 export const isStaging = () => appConfig.env === "staging";
-export const isDev = () => appConfig.env === "development";
+/**
+ * True only for a genuine dev server/test run. A release bundle keeps
+ * `VITE_APP_ENV` unset in several CI paths, and the old `env === "development"`
+ * default then exposed the dev-only auth store and debug logging in a shipped
+ * build. Release bundles are never dev, whatever the configured name says.
+ */
+export const isDev = () => appConfig.env === "development" && !IS_RELEASE_BUILD;
 /** True for release bundles, regardless of the configured VITE_APP_ENV. */
 export const isReleaseBuild = () => IS_RELEASE_BUILD;
 /**

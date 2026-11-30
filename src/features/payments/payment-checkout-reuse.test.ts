@@ -115,6 +115,18 @@ beforeEach(() => {
 });
 
 describe("CUS-09 — one orders/{id} and one Razorpay order per checkout", () => {
+  it("does not reuse a cached gateway order after a kitchen-note change", async () => {
+    const repo = new PaymentRepository();
+    const first = await repo.createPaymentOrder();
+    expect(first.success).toBe(true);
+    expect(mocks.createOrder).toHaveBeenCalledTimes(1);
+
+    useCheckoutStore.setState({ orderNotes: "no onions, allergy: peanut" });
+    const second = await repo.createPaymentOrder();
+    expect(second.success).toBe(true);
+    expect(mocks.createOrder).toHaveBeenCalledTimes(2);
+  });
+
   it("reuses the checkout it already created instead of writing the order again", async () => {
     const repo = new PaymentRepository();
 

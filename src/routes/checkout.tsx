@@ -26,6 +26,7 @@ import { useHydrated } from "@/shared/hooks/useHydrated";
 import { useKitchenHours } from "@/shared/hooks/useKitchenHours";
 import { KitchenClosedBanner } from "@/shared/components/feedback/KitchenClosedBanner";
 import { kitchenClosedMessage } from "@/core/constants/operatingHours";
+import { logger } from "@/core/logging/logger";
 import { formatINR } from "@/core/utils/format";
 import { ConfirmDialog } from "@/shared/components/common/ConfirmDialog";
 import { needsRepriceAcceptance } from "@/features/checkout/utils/repriceAcceptance";
@@ -1332,8 +1333,9 @@ export function CheckoutPage() {
             // only release its own spinner, never publish into newer state.
             if (!isCompletionScopeValid(submittedScope)) return;
             setPaymentStatus("failed");
-            // P1-8: gateway description text is not customer copy — log raw.
-            console.error("[checkout] gateway onFailure:", err);
+            // P1-8: gateway description text is not customer copy and can carry
+            // card fragments. Log only the bounded code.
+            logger.warn("payments.gateway_failure", { code: err.code });
             toast.error("Payment not completed", {
               description: "Please try again or choose another payment method.",
             });

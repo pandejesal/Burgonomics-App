@@ -200,22 +200,14 @@ const canOpenRealCheckout = (keyId?: string): boolean => {
   return isTestKeyId(keyId) && allowsTestKeys();
 };
 
-/** Fully discounted / reward-credit orders never reach the gateway. */
-const isZeroCharge = (order: PaymentOrder): boolean => order.amount === 0;
+/** Canonical payable amount in paise; the server's paise field wins. */
+const payablePaiseOf = (order: PaymentOrder): number =>
+  typeof order.amountPaise === "number" && Number.isFinite(order.amountPaise)
+    ? order.amountPaise
+    : Math.round(order.amount * 100);
 
-const completeZeroCharge = (
-  init: RazorpayInitInput,
-  handlers: RazorpayHandlers,
-  method: PaymentMethod,
-): void => {
-  logger.info("razorpay.zero_charge_complete", { orderId: init.order.orderId });
-  handlers.onSuccess({
-    orderId: init.order.orderId,
-    paymentId: ZERO_CHARGE_PAYMENT_ID,
-    signature: ZERO_CHARGE_SIGNATURE,
-    method,
-  });
-};
+/** Fully discounted / reward-credit orders never reach the gateway. */
+const isZeroCharge = (order: PaymentOrder): boolean => payablePaiseOf(order) === 0;
 
 // Preload the SDK as soon as a usable key is present so first-payment latency is low.
 if (typeof window !== "undefined" && appConfig.integrations.razorpayKeyId) {
@@ -282,16 +274,24 @@ export const razorpayAdapter: RazorpayAdapter = {
       return;
     }
 
-    // 1. Zero-charge (amount === 0): complete instantly — no SDK load, no
-    //    Razorpay call, no money moves.
+    // 1. Zero-due orders are confirmed by the server's zero-due cash path
+    //    (`createCashOrder({ zeroDueOnly: true })`), never by a fake gateway
+    //    envelope. A client-side "payment" here would carry a signature the
+    //    server cannot verify, so fail closed and point at the real path.
     if (isZeroCharge(init.order)) {
-      completeZeroCharge(init, handlers, method);
+      handlers.onFailure({
+        code: "ZERO_DUE_SERVER_CONFIRMATION_REQUIRED",
+        description: "A zero-due order is confirmed by the server, not the payment gateway.",
+        source: "client",
+      });
       return;
     }
 
-    // 2. Test runners never open a real modal — simulate the success
-    //    callback so the surrounding flow stays end-to-end testable.
-    if (isTestRunnerEnv()) {
+    // 2. Test runners never open a real modal - simulate the success
+    //    callback so the surrounding flow stays end-to-end testable. Never in
+    //    a production bundle, even if a CI misconfiguration sets NODE_ENV=test:
+    //    a simulated success there would mark an order paid with no money.
+    if (isTestRunnerEnv() && !isProductionBuild()) {
       logger.info("razorpay.test_runner_simulation", { orderId: init.order.orderId });
       handlers.onSuccess({
         orderId: init.order.orderId,
@@ -348,11 +348,24 @@ export const razorpayAdapter: RazorpayAdapter = {
           razorpay_payment_id: string;
           razorpay_signature?: string;
         }) => {
+          // A gateway success with no signature cannot be verified by the
+          // server. Fail closed here instead of forwarding a sentinel that
+          // turns a gateway anomaly into a backend auth error.
+          if (!resp.razorpay_signature) {
+            failureReported = true;
+            handlers.onFailure({
+              code: "SIGNATURE_MISSING",
+              description:
+                "Razorpay did not return a payment signature. The payment was not confirmed.",
+              source: "gateway",
+            });
+            return;
+          }
           const orderId = resp.razorpay_order_id ?? init.order.orderId;
           handlers.onSuccess({
             orderId,
             paymentId: resp.razorpay_payment_id,
-            signature: resp.razorpay_signature ?? "unsigned_test",
+            signature: resp.razorpay_signature,
             method,
           });
         },
