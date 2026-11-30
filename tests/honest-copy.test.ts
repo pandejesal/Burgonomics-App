@@ -8,9 +8,9 @@ import { describe, expect, it } from "vitest";
  *
  *  - Cancel copy said "instant refund"; the backend parks online refunds for
  *    review (`autoRefund` / refund claim lane), so the money is not instant.
- *  - The legal payment section offered cash on delivery unconditionally, while
- *    delivery on the launch configuration is prepaid online (the outlet-level
- *    COD toggle is what enables it).
+ *  - The legal payment section offered doorstep cash for delivery, while
+ *    delivery is prepaid through Razorpay and cash is a counter-only lane for
+ *    takeaway and dine-in.
  *  - The checkout consent box said "We'll message this order's status to the
  *    phone number on your account", but no WhatsApp sender exists.
  *
@@ -31,10 +31,12 @@ describe("customer copy does not overstate what the system does (I7)", () => {
     }
   });
 
-  it("qualifies cash on delivery by outlet availability", () => {
+  it("describes prepaid delivery and counter-only cash, with no doorstep cash lane", () => {
     const legal = src("features/legal/content/legalContent.ts");
-    expect(legal).toContain("available only at outlets that offer it");
-    expect(legal).toContain("delivery orders are prepaid online");
+    expect(legal).toContain("Delivery: prepaid only");
+    expect(legal).toContain("nothing is collected by the rider");
+    expect(legal).toContain("takeaway and dine-in orders may be paid in cash at the counter");
+    expect(legal).not.toMatch(/cash[ -]on[ -]delivery|\bCOD\b/i);
   });
 
   it("does not promise a WhatsApp message that no sender can deliver", () => {

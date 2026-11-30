@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readFileSync, readdirSync } from "node:fs";
+import { join, resolve } from "node:path";
 import {
   LEGAL_DOCUMENTS,
   LEGAL_DOCUMENTS_BY_SLUG,
@@ -137,10 +137,16 @@ describe("3. the refund/cancellation rule matches the server", () => {
     expect(refund).toMatch(/human check/);
   });
 
-  it("covers all three launch payment lanes", () => {
-    expect(refund).toMatch(/Cash on delivery/);
+  it("covers the two launch payment routes", () => {
+    expect(refund).toMatch(/prepaid delivery orders/i);
     expect(refund).toMatch(/Counter cash/);
     expect(refund).toMatch(/original payment method/);
+    expect(refund).not.toMatch(/cash[ -]on[ -]delivery|\bCOD\b/i);
+  });
+
+  it("states that counter cash taken before preparation has nothing to refund", () => {
+    expect(refund).toMatch(/cancelled before preparation has taken no money/);
+    expect(refund).toMatch(/outlet refunds it at the counter/);
   });
 
   it("matches the server's own rider-assigned refusal rule in words", () => {
@@ -302,5 +308,50 @@ describe("6. LEGAL-FACTS-NEEDED.md is generated from the same module", () => {
     expect(markdown).toContain("Do **not** submit either app");
     expect(markdown).toContain("STORE_SUBMISSION_CHECKLIST.md");
     expect(markdown).toContain("npm run legal:facts -- --check");
+  });
+});
+
+/**
+ * 7. Delivery is prepaid only; cash is a counter lane for takeaway and dine-in.
+ * A phrase that describes a doorstep cash option must not survive anywhere in
+ * the bundle — not even inside a sentence that qualifies or negates it, since
+ * a reviewer reads a single line or a meta description out of context.
+ */
+const FORBIDDEN_PAYMENT_PHRASE = /cash[ -]on[ -]delivery|\bCOD\b/i;
+
+function filesUnder(directory: string): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(directory, entry.name);
+    return entry.isDirectory() ? filesUnder(path) : [path];
+  });
+}
+
+describe("7. no doorstep cash promise survives in the legal bundle", () => {
+  it("walks the content module and the published pages for forbidden phrases", () => {
+    const roots = [
+      resolve(__dirname, "../src/features/legal/content"),
+      resolve(__dirname, "../public/legal"),
+    ];
+    const files = roots.flatMap(filesUnder);
+    // A walk that finds nothing would pass vacuously.
+    expect(files.length, "legal bundle files scanned").toBeGreaterThan(4);
+    const hits = files.flatMap((file) => {
+      const text = readFileSync(file, "utf8");
+      const match = text.match(FORBIDDEN_PAYMENT_PHRASE);
+      return match ? [`${file}: ${match[0]}`] : [];
+    });
+    expect(hits, "the legal bundle must describe prepaid delivery only").toEqual([]);
+  });
+
+  it("pins the two real lanes in the source and the published pages", () => {
+    const content = read("../src/features/legal/content/legalContent.ts");
+    expect(content).toContain("Delivery: prepaid only");
+    expect(content).toContain("nothing is collected by the rider");
+    expect(content).toContain("takeaway and dine-in orders may be paid in cash at the counter");
+    const termsHtml = read("../public/legal/terms/index.html");
+    expect(termsHtml).toContain("Delivery: prepaid only");
+    expect(termsHtml).toContain("Cash at the outlet counter");
+    const refundHtml = read("../public/legal/refund-policy/index.html");
+    expect(refundHtml).toContain("Counter cash for takeaway and dine-in");
   });
 });
