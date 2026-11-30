@@ -16,6 +16,7 @@ import * as React from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { logger } from "@/core/logging/logger";
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -446,8 +447,9 @@ describe("M4 — payment totals failure is visible, retryable, and not a fabrica
 });
 
 describe("M5 — raw gateway failure text never reaches the customer", () => {
-  it("maps the gateway failure through the curated mapper and logs the raw text", async () => {
+  it("maps the gateway failure through the curated mapper and logs only the code", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
     fixture.cart.calculateTotals.mockResolvedValue(okTotals(199));
     fixture.validateForPayment.mockResolvedValue({
       success: true,
@@ -483,8 +485,13 @@ describe("M5 — raw gateway failure text never reaches the customer", () => {
     expect(fixture.toast.error).toHaveBeenCalledWith("Payment failed", {
       description: GENERIC_ERROR_MESSAGE,
     });
-    // The raw text is preserved for diagnostics only.
-    expect(console.error).toHaveBeenCalledWith(
+    // The raw text is not diagnostics-safe either: only the bounded code is
+    // logged, so a card fragment in a provider description cannot leak.
+    expect(warn).toHaveBeenCalledWith("payments.gateway_failure", {
+      code: "BAD_REQUEST_ERROR",
+    });
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(RAW_GATEWAY_TEXT);
+    expect(log).not.toHaveBeenCalledWith(
       "[payment] gateway onFailure:",
       expect.objectContaining({ description: RAW_GATEWAY_TEXT }),
     );

@@ -245,10 +245,12 @@ export const storesService = {
         const store = mapStoreDoc(adminSnap.data(), adminSnap.id, "admin_store");
         if (store) return ok(store);
       }
-    } catch {
-      // fallback
+    } catch (err) {
+      // A read failure is not "this store does not exist": callers must be
+      // able to retry instead of showing a permanent missing-outlet state.
+      return directoryReadFailure(err);
     }
-    // Loop: list() is DEV-gated; byId must match — a prod lookup miss must
+    // Loop: list() is DEV-gated; byId must match - a prod lookup miss must
     // return null (honest not-found), never a mock store.
     return ok(null);
   },

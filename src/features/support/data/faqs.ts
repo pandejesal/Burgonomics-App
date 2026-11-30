@@ -31,10 +31,10 @@ export const LOCAL_FAQS: FaqItem[] = [
     category: "Pricing",
     question: "What makes up my total?",
     // Source: legalContent.ts § terms/pricing — item total less coupon, plus
-    // packaging and delivery fee (and an optional rider tip) is what you pay.
+    // packaging and delivery fee is what you pay.
     answer:
       "Checkout shows the full breakup before you pay: your item total, less any coupon discount, " +
-      "plus packaging and any delivery fee, plus an optional rider tip if you add one — that is the " +
+      "plus packaging and any delivery fee — that is the " +
       "amount you pay. GST is already inside the item prices and is never added on top. " +
       "The packaging charge is set by the outlet.",
   },

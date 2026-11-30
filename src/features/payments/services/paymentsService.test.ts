@@ -144,6 +144,31 @@ describe("paymentsService.createOrder - structured server refusals survive trans
       expect(res.data.amount).toBe(199);
     }
   });
+
+  it("fails closed when a 200 payment-order response has no payable amount", async () => {
+    fetchMock.mockResolvedValueOnce(
+      makeResponse(200, { razorpayOrderId: "order_rzp_no_amount", keyId: "rzp_test" }),
+    );
+    const res = await paymentsService.createOrder(VALID_INPUT);
+    expect(res.success).toBe(false);
+    if (!res.success) {
+      expect(res.error.code).toBe("GATEWAY_ERROR");
+      expect(res.error.message).toContain("no payable amount");
+      expect(res.error.retryable).toBe(true);
+    }
+  });
+
+  it("fails closed when a 200 payment-order response says zero paise", async () => {
+    fetchMock.mockResolvedValueOnce(
+      makeResponse(200, { razorpayOrderId: "order_rzp_zero", amountPaise: 0, keyId: "rzp_test" }),
+    );
+    const res = await paymentsService.createOrder(VALID_INPUT);
+    expect(res.success).toBe(false);
+    if (!res.success) {
+      expect(res.error.code).toBe("GATEWAY_ERROR");
+      expect(res.error.message).toContain("no payable amount");
+    }
+  });
 });
 
 /**

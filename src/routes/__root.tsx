@@ -65,7 +65,7 @@ import { profileRepository } from "@/features/profile/repositories/ProfileReposi
 import { APP } from "@/core/constants/app";
 import { logger } from "@/core/logging/logger";
 import { BrandMascot } from "@/shared/components/common/BrandMascot";
-import { appConfig, isProd } from "@/core/config/env";
+import { appConfig } from "@/core/config/env";
 import { GlobalErrorBoundary, GlobalErrorFallback } from "@/shared/components/error";
 import { getPlatform } from "@/shared/platform/platform";
 import { ConsumerRouteTransition } from "@/shared/components/common/ConsumerRouteTransition";
@@ -75,7 +75,7 @@ import { ConsumerRouteTransition } from "@/shared/components/common/ConsumerRout
 // syncing; this call only prevents the light-then-dark hydration flash.
 bootstrapThemeAuthority();
 
-if (typeof window !== "undefined" && !isProd()) {
+if (typeof window !== "undefined" && import.meta.env.DEV) {
   const keyId = appConfig.integrations.razorpayKeyId;
   const backend = appConfig.integrations.paymentsApiBaseUrl;
 

@@ -352,10 +352,27 @@ export class PaymentRepository {
       sel.activeStore.id,
       sel.fulfillment,
       contextAddressKey,
-      cart.lines.map((l) => [l.productId, l.quantity, l.unitPrice]),
+      cart.lines.map((l) => [
+        l.productId,
+        l.quantity,
+        l.unitPrice,
+        // Customizations/modifiers can change price or the food itself, and a
+        // line note is a kitchen instruction. Two baskets that differ here are
+        // NOT the same checkout, so a cached gateway order must not be reused.
+        l.customizations ?? null,
+        l.modifiers ?? null,
+        l.notes ?? null,
+      ]),
       cart.promo?.code || null,
       loyaltyPointsToRedeem || 0,
       tipAmount || 0,
+      // Everything else the order document carries: kitchen notes, mode-specific
+      // instructions, the dine-in table and the WhatsApp consent stamp.
+      checkoutSnapshot.notes,
+      checkoutSnapshot.fulfillmentInstructions,
+      checkout.tableNumber,
+      checkout.whatsappOptIn,
+      checkout.whatsappOptInAt,
     ]);
 
     const requestedInternalId =
@@ -425,10 +442,10 @@ export class PaymentRepository {
     // Keep the document and idempotency key, but reauthorize a discounted
     // gateway order server-side on every retry (coupon slot and storefront).
 
-    // The checkout token would normally come from the cart-prepare step
-    // and be signed by the backend. Mock: request one.
-    const prep = await cartRepository.prepareCheckout();
-    const checkoutToken = prep.success ? prep.data.checkoutToken : undefined;
+    // The server validates the basket, store and prices from `checkoutSnapshot`;
+    // there is no client-minted checkout token in the contract (the old
+    // `chk_<random>` value was a fabricated security artifact that the backend
+    // never read).
 
     // PAYMENTS_CONTRACT_SPEC §3: an internal `orders/{id}` doc MUST exist
     // before the gateway opens, so Razorpay binds to a real, unpaid server
@@ -503,7 +520,6 @@ export class PaymentRepository {
       //     the retry now sees `gatewayOrder: null` and no longer looks like a
       //     "fresh attempt".
       idempotencyKey: this.idempotencyKeyFor(JSON.stringify([fingerprint, internalOrderId])),
-      checkoutToken,
       checkoutSnapshot,
     });
     if (orderRes.success) {

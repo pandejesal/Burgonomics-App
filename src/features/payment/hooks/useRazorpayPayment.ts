@@ -253,10 +253,9 @@ export function useRazorpayPayment(options?: UseRazorpayPaymentOptions) {
           onFailure: (err) => {
             setStatus("failed");
             // P1-8: a gateway description is provider text, not customer copy
-            // (BAD_REQUEST_ERROR / bank decline strings, occasionally carrying
-            // card fragments). Log it raw and render the curated mapper
-            // output, exactly like `src/routes/payment.tsx`.
-            console.error("[payment] gateway onFailure:", err);
+            // and can carry card fragments. Log only the bounded code; the
+            // customer sees the curated mapper output.
+            logger.warn("payments.gateway_failure", { code: err.code });
             const message = toUserMessage(err);
             setFailure({ code: err.code, message, retryable: true });
             toast.error("Payment failed", { description: message });

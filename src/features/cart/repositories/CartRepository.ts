@@ -442,11 +442,18 @@ export class CartRepository {
     // expired (banner hides — honest) and say so.
     return ok({
       revalidated: false,
-      messages: ["Could not reverify menu prices — showing last known prices."],
+      messages: ["Could not reverify menu prices - showing last known prices."],
     });
   }
 
-  async prepareCheckout(): Promise<ApiResult<{ checkoutToken: string }>> {
+  /**
+   * Pre-navigation checkout readiness: the basket must exist. The old
+   * implementation also minted a random `chk_...` token, but the backend
+   * contract has no checkout-token field and never validated it; sending a
+   * client-invented value was a fabricated security artifact. Keep only the
+   * readiness check the cart route actually needs.
+   */
+  async prepareCheckout(): Promise<ApiResult<{ checkoutToken?: string }>> {
     const lines = useCartStore.getState().lines;
     if (!lines.length) {
       return {
@@ -454,9 +461,8 @@ export class CartRepository {
         error: { code: "EMPTY_CART", message: "Your cart is empty. Please add items to proceed." },
       };
     }
-    const res = ok({ checkoutToken: `chk_${generateSecureId(16)}` });
-    if (res.success) this.markSyncState();
-    return res;
+    this.markSyncState();
+    return ok({});
   }
 }
 
