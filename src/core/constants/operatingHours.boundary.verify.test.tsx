@@ -200,7 +200,7 @@ describe("E - source precedence", () => {
     expect(state.openLabel).toBe("08:00 AM");
   });
 
-  it("all sources absent -> default", () => {
+  it("all sources absent -> no schedule, closed", () => {
     const state = resolveOutletOpenState({ now });
     console.log(
       "E none observed " +
@@ -211,7 +211,8 @@ describe("E - source precedence", () => {
         }),
     );
     expect(state.source).toBe("default");
-    expect(state.openLabel).toBe("11:00 AM");
+    expect(state.isOpen).toBe(false);
+    expect(state.openLabel).toBe("");
   });
 });
 describe("F - istMinutesSinceMidnight is timezone-independent", () => {
@@ -255,8 +256,8 @@ describe("G - mixed 24-hour and 12-hour formats", () => {
   });
 });
 
-describe("Documented default window - locked facts", () => {
-  it("no hours at 04:35Z (10:05 IST) is closed with openLabel 11:00 AM", () => {
+describe("Fail-closed when no schedule is configured - locked facts", () => {
+  it("no hours at 04:35Z (10:05 IST) is closed and names no window", () => {
     const state = resolveOutletOpenState({ now: new Date("2026-11-26T04:35:00.000Z") });
     console.log(
       "default-closed observed " +
@@ -267,27 +268,26 @@ describe("Documented default window - locked facts", () => {
         }),
     );
     expect(state.isOpen).toBe(false);
-    expect(state.openLabel).toBe("11:00 AM");
+    expect(state.openLabel).toBe("");
   });
 
-  it("no hours at 06:00Z (11:30 IST) is OPEN on the 11:00-23:00 fallback", () => {
-    // NOTE: an independent reviewer flagged this fallback as failing OPEN - a
-    // missing/malformed hours document still allows ordering during 11:00-23:00.
-    // This assertion documents TODAY'S shipped behaviour; it is NOT an
-    // endorsement of that design. If the resolver is later hardened to fail
-    // closed, this test is the intended tripwire that must be updated with the
-    // new decision, not silently deleted.
+  it("no hours at 06:00Z (11:30 IST) is CLOSED: the 11:00-23:00 fallback was retired", () => {
+    // Tripwire honoured (2026-11-30): the fallback failed OPEN, so it was
+    // removed. An outlet with no configured schedule is closed at every hour
+    // and reports an explicit unconfigured state; no window is invented.
     const state = resolveOutletOpenState({ now: new Date("2026-11-26T06:00:00.000Z") });
     console.log(
-      "default-open observed " +
+      "unconfigured observed " +
         JSON.stringify({
           isOpen: state.isOpen,
           source: state.source,
           openLabel: state.openLabel,
         }),
     );
-    expect(state.isOpen).toBe(true);
+    expect(state.isOpen).toBe(false);
     expect(state.source).toBe("default");
-    expect(state.openLabel).toBe("11:00 AM");
+    expect(state.hoursUnconfigured).toBe(true);
+    expect(state.openLabel).toBe("");
+    expect(kitchenClosedMessage(state)).toBe("Outlet hours are not configured yet.");
   });
 });

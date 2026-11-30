@@ -46,8 +46,9 @@ export interface CheckoutFeesReady {
   expiresAt: number | null;
   /**
    * Branch's cash-on-delivery switch + ceiling. Optional because a persisted
-   * or older state may not carry it; readers fall back to
-   * `DEFAULT_CASH_ON_DELIVERY` and the create route remains the authority.
+   * or older state may not carry it. A missing block is NOT an implicit yes:
+   * cash stays refused until the server explicitly answers
+   * `enabled: true` (2026-11-30 fail-closed decision).
    */
   cashOnDelivery?: CashOnDeliveryQuote;
 }
@@ -157,11 +158,19 @@ export function isDeliveryQuoteRefusal(code: string | null | undefined): boolean
   return code === DELIVERY_QUOTE_REQUIRED || code === DELIVERY_QUOTE_EXPIRED;
 }
 
-/** The default the screen assumes until the server has answered. */
+/**
+ * The default until the server has explicitly confirmed cod. It is DISABLED:
+ * a quote that does not carry the branch's answer must never open cash as a
+ * side effect of a missing field (2026-11-30 fail-closed decision).
+ */
 export const DEFAULT_CASH_ON_DELIVERY: CashOnDeliveryQuote = {
-  enabled: true,
+  enabled: false,
   maxOrderValuePaise: null,
 };
+
+/** Shown while the quote has not told us whether cash is offered. */
+export const CASH_ON_DELIVERY_UNCONFIRMED_REASON =
+  "COD availability has not been confirmed — refresh the delivery quote.";
 
 /** Delivery is Razorpay-only; the sentence is shown on every disabled cash option. */
 export const DELIVERY_ONLINE_ONLY_REASON =
@@ -170,10 +179,14 @@ export const DELIVERY_ONLINE_ONLY_REASON =
 /**
  * Whether the cash option may be CHOSEN for this bill.
  *
+ * Fail-closed (2026-11-30): cash requires a READY quote AND the server's
+ * explicit `cashOnDelivery.enabled === true` AND a bill within the branch
+ * ceiling. A quote that is idle/loading/errored/unserviceable, or a ready
+ * quote that does not carry the field, is NOT permission to collect cash —
+ * both answer `allowed: false` with a reason.
+ *
  * Delivery is refused unconditionally — even while the quote is unknown, and
- * even when a restored quote still carries the retired branch flag. Counter
- * modes keep the old offline fallback, branch switch and ceiling: fail-open
- * while the quote is unknown, then binding once the server has answered.
+ * even when a restored quote still carries the retired branch flag.
  */
 export function cashOnDeliveryAvailability(
   state: CheckoutFeesState,
@@ -181,8 +194,13 @@ export function cashOnDeliveryAvailability(
   fulfillment: CheckoutOrderType | null,
 ): { allowed: boolean; reason: string | null } {
   if (fulfillment === "delivery") return { allowed: false, reason: DELIVERY_ONLINE_ONLY_REASON };
-  if (state.status !== "ready") return { allowed: true, reason: null };
-  const cod = state.cashOnDelivery ?? DEFAULT_CASH_ON_DELIVERY;
+  if (state.status !== "ready") {
+    return { allowed: false, reason: CASH_ON_DELIVERY_UNCONFIRMED_REASON };
+  }
+  const cod = state.cashOnDelivery;
+  if (!cod) {
+    return { allowed: false, reason: CASH_ON_DELIVERY_UNCONFIRMED_REASON };
+  }
   if (cod.enabled !== true) {
     return {
       allowed: false,

@@ -5,10 +5,10 @@ import { UpcomingBranches } from "./UpcomingBranches";
  * Owner-approved announcements at the bottom of Home.
  *
  * Visual language comes from the Burgonomics franchise deck: a deep forest
- * "field" with warm ceremony photography, a thin gold rule and bold Montserrat
+ * "field" with warm ceremony photography, a thin lime rule and bold Montserrat
  * headings (MonstroSolid stays reserved for the BURGONOMICS wordmark). Entries
  * use bold Montserrat subheads and regular Inter content, 16px titles and 14px
- * metadata, no gold body copy.
+ * metadata, no lime body copy.
  */
 export function HomeAnnouncements({
   content = approvedHomeContent,
@@ -40,7 +40,7 @@ export function HomeAnnouncements({
             <span className="type-caption text-primary-foreground/70">2025 — 2026</span>
           </div>
 
-          <div aria-hidden="true" className="mt-3 h-px w-16 bg-gold" />
+          <div aria-hidden="true" className="mt-3 h-px w-16 bg-brand-lime" />
 
           {ceremonyPhotos.length > 0 && (
             <div className="mt-3">
@@ -76,7 +76,9 @@ export function HomeAnnouncements({
                       {award.title}
                     </h3>
                     {award.year && (
-                      <span className="type-caption font-semibold text-gold">{award.year}</span>
+                      <span className="type-caption font-semibold text-brand-lime">
+                        {award.year}
+                      </span>
                     )}
                   </div>
                   {award.issuer && (

@@ -99,6 +99,7 @@ describe("useKitchenHours stability", () => {
       closeLabel: "10:00 PM",
       closedByStaff: false,
       hoursInvalid: false,
+      hoursUnconfigured: false,
     };
     expect(sameKitchenHoursState(base, { ...base })).toBe(true);
 
@@ -115,6 +116,9 @@ describe("useKitchenHours stability", () => {
       // while every other field stayed equal kept the old verdict, and the
       // banner went on promising the default reopening time.
       { hoursInvalid: !base.hoursInvalid },
+      // Same reason for the unconfigured flag: a schedule disappearing while
+      // every other field stayed equal must still republish the verdict.
+      { hoursUnconfigured: !base.hoursUnconfigured },
     ];
     for (const change of singleFieldChanges)
       expect(sameKitchenHoursState(base, { ...base, ...change }), JSON.stringify(change)).toBe(

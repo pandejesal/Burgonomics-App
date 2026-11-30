@@ -191,6 +191,7 @@ vi.mock("@/features/checkout", () => {
     deliveryQuoteId: "q_test",
     provider: "test",
     expiresAt: Date.now() + 3_600_000,
+    cashOnDelivery: { enabled: true, maxOrderValuePaise: null },
   };
   const readyView = {
     payEnabled: true,

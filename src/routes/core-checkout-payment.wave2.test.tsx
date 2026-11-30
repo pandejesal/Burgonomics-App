@@ -44,6 +44,9 @@ const fixture = vi.hoisted(() => {
       deliveryQuoteId: "q_wave2",
       provider: "borzo",
       expiresAt: 9_999_999_999_999,
+      // Fail-closed (2026-11-30): the server must say cash is offered before a
+      // counter order may use it. Delivery is still refused on fulfillment.
+      cashOnDelivery: { enabled: true, maxOrderValuePaise: null },
     },
     setOrderNotes: vi.fn(),
     bindNotesScope: vi.fn(),

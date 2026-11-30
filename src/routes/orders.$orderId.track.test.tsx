@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+﻿/** @vitest-environment jsdom */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import * as React from "react";
 import { act } from "react";
@@ -585,7 +585,7 @@ describe("7. 60-Second Cancellation Grace Flow", () => {
     expect(
       container.querySelector('[data-testid="whatsapp-support-link"]')?.getAttribute("href"),
     ).toBe(
-      `https://wa.me/917878848480?text=${encodeURIComponent(
+      `https://wa.me/916357680401?text=${encodeURIComponent(
         "Hello Burgonomics, I need help with order #BG-GRACE1",
       )}`,
     );
@@ -621,7 +621,7 @@ describe("7. 60-Second Cancellation Grace Flow", () => {
     expect(
       container.querySelector('[data-testid="whatsapp-support-link"]')?.getAttribute("href"),
     ).toBe(
-      `https://wa.me/917878848480?text=${encodeURIComponent(
+      `https://wa.me/916357680401?text=${encodeURIComponent(
         "Hello Burgonomics, I need help with order ord_grace_1",
       )}`,
     );
