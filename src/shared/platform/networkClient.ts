@@ -12,5 +12,13 @@ export type NativeNetworkClient = Pick<NetworkPlugin, "getStatus" | "addListener
  */
 export async function loadNativeNetworkClient(): Promise<NativeNetworkClient> {
   const { Network } = await import("@capacitor/network");
-  return Network;
+  // Never resolve an async function with the Capacitor plugin proxy itself:
+  // the proxy answers every property access, including `.then`, so the promise
+  // machinery treats it as a thenable and calls `Network.then()`, which throws
+  // `"Network.then()" is not implemented on android`. Resolve with a plain
+  // object that closes over the real methods instead.
+  return {
+    getStatus: () => Network.getStatus(),
+    addListener: (eventName, listener) => Network.addListener(eventName, listener),
+  };
 }
