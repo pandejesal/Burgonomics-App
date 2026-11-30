@@ -78,8 +78,13 @@
 	     a usage string for an API the app never calls is an App Review flag. -->
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>BURGONOMICS uses your location to show nearby stores and calculate delivery options.</string>
-	<!-- No NSCameraUsageDescription / NSPhotoLibraryUsageDescription: no camera
-	     or photo code ships. Re-add with the scanner/upload feature. -->
+	<!-- H5 (2026-11-30): the support form ships a photo upload
+	     (<input type="file" accept="image/*"> in CreateTicketForm). WKWebView
+	     offers "Take Photo" for it, and that crashes without this string. The
+	     photo-library and file options need no usage string on current iOS, so
+	     NSPhotoLibraryUsageDescription stays absent. -->
+	<key>NSCameraUsageDescription</key>
+	<string>BURGONOMICS uses the camera only when you choose to take a photo to attach to a support request.</string>
 	<key>WKAppBoundDomains</key>
 	<array>
 		<string>burgonomics.com</string>

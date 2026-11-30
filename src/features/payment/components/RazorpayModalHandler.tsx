@@ -44,6 +44,7 @@ export function RazorpayModalHandler({
               </div>
               <button
                 type="button"
+                aria-label="Close payment incomplete notice"
                 onClick={() => {
                   void HapticService.selection();
                   onCloseAbandonment();

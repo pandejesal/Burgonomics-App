@@ -239,7 +239,7 @@ export const PRIVACY_POLICY: LegalDocument = {
           kind: "list",
           items: [
             "Contact information: your mobile number (used for OTP sign-in and order updates) and an optional email address you add to your profile.",
-            "Profile information: your name, delivery addresses and any dietary preference you choose to record.",
+            "Profile information: your name, delivery addresses, and - only if you choose to add them in Edit Profile - your date of birth and gender.",
             "Order and transaction data: items ordered, customisation notes, order timestamps, and the payment reference returned by the payment gateway. We never receive or store your card number, UPI PIN or bank credentials.",
             "Device and usage data: app platform, IP address, and the push-notification token used to deliver order updates when notifications are enabled.",
             "Support information: messages, order references and photos you choose to attach when raising a support ticket.",
