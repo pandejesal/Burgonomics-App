@@ -125,6 +125,71 @@ describe("cashOnDeliveryAvailability", () => {
     expect(missing.allowed).toBe(false);
     expect(missing.reason ?? "").toContain("not been confirmed");
   });
+
+  it("refuses cash when fulfillment is null or unknown instead of falling through", () => {
+    const enabled = ready({ enabled: true, maxOrderValuePaise: null }, "takeaway");
+
+    // A missing mode is not a counter order; it must not skip the guard.
+    const missingMode = cashOnDeliveryAvailability(enabled, 11500, null);
+    expect(missingMode.allowed).toBe(false);
+    expect(missingMode.reason ?? "").toContain("takeaway and dine-in");
+
+    // An unrecognised mode (future/legacy value) is refused the same way.
+    for (const mode of ["pickup", "", "TAKEAWAY"] as unknown as CheckoutOrderType[]) {
+      const result = cashOnDeliveryAvailability(enabled, 11500, mode);
+      expect(result.allowed, `mode ${String(mode)}`).toBe(false);
+      expect(result.reason ?? "").toContain("takeaway and dine-in");
+    }
+
+    // Refused even before the quote is ready — the mode alone is decisive.
+    expect(cashOnDeliveryAvailability({ status: "loading" }, 11500, null).allowed).toBe(false);
+  });
+
+  it("refuses a capped branch when the bill is unknown, instead of skipping the ceiling", () => {
+    const capped = ready({ enabled: true, maxOrderValuePaise: 10000 }, "takeaway");
+    for (const bill of [null, undefined, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const result = cashOnDeliveryAvailability(capped, bill as number | null, "takeaway");
+      expect(result.allowed, `bill ${String(bill)}`).toBe(false);
+      expect(result.reason ?? "").toContain("order total is not available");
+    }
+
+    // Dine-in gets the same answer: the ceiling cannot be checked either way.
+    expect(
+      cashOnDeliveryAvailability(
+        ready({ enabled: true, maxOrderValuePaise: 10000 }, "dinein"),
+        null,
+        "dinein",
+      ).allowed,
+    ).toBe(false);
+  });
+
+  it("still allows enabled cash with no ceiling, whatever the bill state", () => {
+    const uncapped = ready({ enabled: true, maxOrderValuePaise: null }, "takeaway");
+    expect(cashOnDeliveryAvailability(uncapped, 11500, "takeaway")).toEqual({
+      allowed: true,
+      reason: null,
+    });
+    expect(cashOnDeliveryAvailability(uncapped, null, "takeaway")).toEqual({
+      allowed: true,
+      reason: null,
+    });
+    expect(
+      cashOnDeliveryAvailability(
+        ready({ enabled: true, maxOrderValuePaise: null }, "dinein"),
+        999999,
+        "dinein",
+      ),
+    ).toEqual({ allowed: true, reason: null });
+
+    // A capped branch under its ceiling is still allowed.
+    expect(
+      cashOnDeliveryAvailability(
+        ready({ enabled: true, maxOrderValuePaise: 10000 }, "takeaway"),
+        10000,
+        "takeaway",
+      ),
+    ).toEqual({ allowed: true, reason: null });
+  });
 });
 
 describe("the quote carries the branch's COD answer", () => {

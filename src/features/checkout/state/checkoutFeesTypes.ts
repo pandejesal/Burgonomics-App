@@ -177,6 +177,17 @@ export const DELIVERY_ONLINE_ONLY_REASON =
   "Delivery is paid online only. Please pay online with Razorpay.";
 
 /**
+ * Cash is a counter lane that exists for takeaway and dine-in only. A missing or
+ * unrecognised fulfillment mode is not permission to collect cash at a door.
+ */
+export const CASH_ON_DELIVERY_UNKNOWN_MODE_REASON =
+  "Cash on delivery is only available for takeaway and dine-in orders. Please pay online.";
+
+/** The bill is unknown, so a branch ceiling cannot be checked against it. */
+export const CASH_ON_DELIVERY_TOTAL_UNKNOWN_REASON =
+  "The order total is not available yet, so cash on delivery cannot be confirmed. Please pay online.";
+
+/**
  * Whether the cash option may be CHOSEN for this bill.
  *
  * Fail-closed (2026-11-30): cash requires a READY quote AND the server's
@@ -186,7 +197,10 @@ export const DELIVERY_ONLINE_ONLY_REASON =
  * both answer `allowed: false` with a reason.
  *
  * Delivery is refused unconditionally — even while the quote is unknown, and
- * even when a restored quote still carries the retired branch flag.
+ * even when a restored quote still carries the retired branch flag. Any
+ * fulfillment other than exactly `takeaway`/`dinein` is refused the same way.
+ * When the branch set a finite ceiling and the bill is null/NaN, the ceiling
+ * cannot be verified, so cash is refused instead of skipping the check.
  */
 export function cashOnDeliveryAvailability(
   state: CheckoutFeesState,
@@ -194,6 +208,10 @@ export function cashOnDeliveryAvailability(
   fulfillment: CheckoutOrderType | null,
 ): { allowed: boolean; reason: string | null } {
   if (fulfillment === "delivery") return { allowed: false, reason: DELIVERY_ONLINE_ONLY_REASON };
+  // An unknown/null mode must not fall through the delivery guard into "allowed".
+  if (fulfillment !== "takeaway" && fulfillment !== "dinein") {
+    return { allowed: false, reason: CASH_ON_DELIVERY_UNKNOWN_MODE_REASON };
+  }
   if (state.status !== "ready") {
     return { allowed: false, reason: CASH_ON_DELIVERY_UNCONFIRMED_REASON };
   }
@@ -208,16 +226,19 @@ export function cashOnDeliveryAvailability(
     };
   }
   const cap = cod.maxOrderValuePaise;
-  if (
-    typeof cap === "number" &&
-    Number.isFinite(cap) &&
-    typeof totalPaise === "number" &&
-    totalPaise > cap
-  ) {
-    return {
-      allowed: false,
-      reason: `Cash on delivery is available up to ₹${Math.floor(cap / 100)} for one order. Please pay online for this order.`,
-    };
+  const hasFiniteCap = typeof cap === "number" && Number.isFinite(cap);
+  if (hasFiniteCap) {
+    // A capped branch with an unknown bill cannot be cleared: skipping the
+    // ceiling check let an unbounded order through on a null total.
+    if (typeof totalPaise !== "number" || !Number.isFinite(totalPaise)) {
+      return { allowed: false, reason: CASH_ON_DELIVERY_TOTAL_UNKNOWN_REASON };
+    }
+    if (totalPaise > cap) {
+      return {
+        allowed: false,
+        reason: `Cash on delivery is available up to ₹${Math.floor(cap / 100)} for one order. Please pay online for this order.`,
+      };
+    }
   }
   return { allowed: true, reason: null };
 }

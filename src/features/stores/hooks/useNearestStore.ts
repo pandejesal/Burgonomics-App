@@ -17,13 +17,20 @@ export interface NearestStoreResult {
 
 /**
  * Checks if a store is currently open given its opening and closing hours string (e.g. "11:00" to "23:30" or "02:00").
+ *
+ * Fail-closed: hours that are missing, blank or whitespace-only are NOT a
+ * reason to announce "Open Now". An unconfigured schedule used to read as open
+ * and let customers order into a kitchen nobody had said was trading, so it now
+ * answers closed with an honest "Hours unavailable" status.
  */
 export function isStoreOpenAtTime(
-  hours: { open: string; close: string },
+  hours: { open?: string | null; close?: string | null } | null | undefined,
   currentDate: Date = new Date(),
 ): { isOpen: boolean; statusText: string } {
-  if (!hours?.open || !hours?.close) {
-    return { isOpen: true, statusText: "Open Now" };
+  const open = hours?.open?.trim() ?? "";
+  const close = hours?.close?.trim() ?? "";
+  if (!open || !close) {
+    return { isOpen: false, statusText: "Hours unavailable" };
   }
 
   const parseTimeToMinutes = (timeStr: string): number => {
@@ -42,8 +49,8 @@ export function isStoreOpenAtTime(
     return h * 60 + m;
   };
 
-  const openMinutes = parseTimeToMinutes(hours.open);
-  const closeMinutes = parseTimeToMinutes(hours.close);
+  const openMinutes = parseTimeToMinutes(open);
+  const closeMinutes = parseTimeToMinutes(close);
   const currentMinutes = currentDate.getHours() * 60 + currentDate.getMinutes();
 
   let isOpen: boolean;
@@ -65,9 +72,9 @@ export function isStoreOpenAtTime(
     if (minutesUntilClose <= 45) {
       return { isOpen: true, statusText: `Closes in ${minutesUntilClose} mins` };
     }
-    return { isOpen: true, statusText: `Open until ${hours.close}` };
+    return { isOpen: true, statusText: `Open until ${close}` };
   } else {
-    return { isOpen: false, statusText: `Closed • Opens at ${hours.open}` };
+    return { isOpen: false, statusText: `Closed • Opens at ${open}` };
   }
 }
 
