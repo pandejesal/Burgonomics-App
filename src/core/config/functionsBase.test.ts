@@ -58,9 +58,7 @@ describe("defaultFunctionsBase fail-closed configuration", () => {
 
     unsetBaseEnv();
     env.VITE_FIREBASE_PROJECT_ID = "demo-project";
-    expect(defaultFunctionsBase()).toBe(
-      "https://asia-south1-demo-project.cloudfunctions.net/api",
-    );
+    expect(defaultFunctionsBase()).toBe("https://asia-south1-demo-project.cloudfunctions.net/api");
   });
 
   it("refuses to build a fee URL from an unconfigured build", () => {

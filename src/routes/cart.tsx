@@ -430,9 +430,7 @@ function CartPage() {
             <button
               type="button"
               onClick={() => void onCheckout()}
-              disabled={
-                checkoutBusy || lines.length === 0 || !kitchen.isOpen || !totalsReady
-              }
+              disabled={checkoutBusy || lines.length === 0 || !kitchen.isOpen || !totalsReady}
               title={!kitchen.isOpen ? kitchenClosedMessage(kitchen) : undefined}
               className="flex min-h-12 min-w-0 flex-1 basis-[12rem] items-center justify-center gap-2 rounded-lg bg-primary px-4 py-3 type-button text-primary-foreground transition-colors hover:bg-primary-hover active:scale-[0.98] disabled:opacity-50 cursor-pointer"
             >

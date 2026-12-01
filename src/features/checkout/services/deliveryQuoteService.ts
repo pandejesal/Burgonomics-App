@@ -14,10 +14,7 @@
  */
 import { fail, ok, type ApiResult } from "@/core/network/http";
 import { httpClient } from "@/core/network/httpClient";
-import {
-  FunctionsBaseNotConfiguredError,
-  defaultFunctionsBase,
-} from "@/core/config/functionsBase";
+import { FunctionsBaseNotConfiguredError, defaultFunctionsBase } from "@/core/config/functionsBase";
 import { logger } from "@/core/logging/logger";
 import { STORE_NOT_LINKED, STORE_CLOSED } from "@/features/payments/utils/paymentFailure";
 import type {
