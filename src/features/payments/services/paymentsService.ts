@@ -183,6 +183,19 @@ async function backendPost<T>(path: string, body: unknown): Promise<T> {
 
 export const paymentsService = {
   async createOrder(input: CreateOrderInput): Promise<ApiResult<PaymentOrder>> {
+    // Fail closed: a gateway order is always bound to exactly one storefront —
+    // there is no default outlet. `storeId` is required by the type, but an
+    // untyped caller reaches here too, so this runtime check is the real
+    // boundary (moved here from the deleted core Razorpay wrapper).
+    const storeId = typeof input.storeId === "string" ? input.storeId.trim() : "";
+    if (!storeId) {
+      return fail(
+        "MISSING_STORE",
+        "A storefront is required before a payment order can be created.",
+        false,
+      );
+    }
+
     // NaN <= 0 is false: without the finite check, NaN/Infinity amounts
     // sailed through, serialized as null, and opened ₹0/NaN gateway orders.
     if (!Number.isFinite(input.amount) || input.amount <= 0) {
@@ -195,7 +208,11 @@ export const paymentsService = {
       // or dine-in payment (the server would refuse or mis-bill).
       const { deliveryQuoteId, ...rest } = input;
       const isDeliveryOrder = (input.orderType ?? input.fulfillment) === "delivery";
-      const payload = isDeliveryOrder && deliveryQuoteId ? { ...rest, deliveryQuoteId } : rest;
+      // `storeId` is written from the validated/trimmed value, never from `rest`.
+      const payload = {
+        ...(isDeliveryOrder && deliveryQuoteId ? { ...rest, deliveryQuoteId } : rest),
+        storeId,
+      };
       // PAYMENTS_CONTRACT_SPEC §1: the server answers with canonical names
       // (`razorpayOrderId`, `amountPaise`) plus legacy aliases (`orderId`,
       // `amount` in rupees). Read canonical first, fall back to legacy.
