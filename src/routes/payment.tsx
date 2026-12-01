@@ -268,6 +268,13 @@ function PaymentPage() {
   } = useCheckoutFees(feesOverride);
 
   const [totals, setTotals] = React.useState<CartTotals | null>(null);
+  // Audit 2026-12-01 §1: `burg.cart` line prices are caller-supplied (the
+  // device-local cart is writable) until the living menu confirms them on this
+  // mount. /payment is a public route, so a deep link with a tampered ₹1 line
+  // must never present that figure as the payable bill.
+  const [pricesVerified, setPricesVerified] = React.useState(false);
+  const [repriceFailed, setRepriceFailed] = React.useState(false);
+  const [repriceAttempt, setRepriceAttempt] = React.useState(0);
   // Authoritative-quote acceptance, same rule as checkout.tsx: the gateway
   // opens on the SERVER's validated amount, so a differing displayed total
   // must be accepted by the customer first. No rate is invented and no fee is
@@ -453,7 +460,10 @@ function PaymentPage() {
           Math.round(displayedBillTotal * 100),
           billingFulfillment,
         );
-  const zeroDueBill = !resume && totals !== null && !totalsFailed && displayedBillTotal === 0;
+  // No amount may be presented, and no payment may start, until the bill is
+  // computed from prices the live menu confirmed on this mount.
+  const billVerified = pricesVerified && !repriceFailed && !totalsFailed && totals !== null;
+  const zeroDueBill = !resume && billVerified && displayedBillTotal === 0;
   React.useEffect(() => {
     // Only a NATIVE UNCONFIRMED cold start is exempt: `isOnline` is false there
     // without any answer from the plugin, so the customer's choice is left
@@ -509,10 +519,72 @@ function PaymentPage() {
     }
   }, [resume, resumeOrderId, feesState]);
 
+  // Mount-time reprice against the living menu (same gate as checkout): until
+  // it answers, the cart bill is not computed at all, so no stale figure can
+  // become payable. A failed check is an error state with a retry, never a
+  // licence to charge the cached price. A resumed order bills the ORDER
+  // document — its prices were verified server-side, and the cart is never read.
+  //
+  // The line snapshot is read through a ref so the gate fires once per mount /
+  // retry, not on every cart mutation.
+  const linesRef = React.useRef(lines);
+  linesRef.current = lines;
   React.useEffect(() => {
     if (!hydrated) return;
+    if (resumeOrderId) {
+      setPricesVerified(true);
+      setRepriceFailed(false);
+      return;
+    }
+    let active = true;
+    const verifyPrices = (
+      cartRepository as {
+        validateAndRefreshPriceLock?: () => Promise<
+          ApiResult<{ revalidated: boolean; messages: string[] }>
+        >;
+      }
+    ).validateAndRefreshPriceLock;
+    // An empty basket has nothing to verify, and the repository answers
+    // `revalidated: false` for it — treating that as a failed check would leave
+    // the bill blocked once lines arrive. A partial repository double likewise
+    // has nothing to verify, so the surfaces below keep their previous
+    // behaviour.
+    if (linesRef.current.length === 0 || typeof verifyPrices !== "function") {
+      setPricesVerified(true);
+      return;
+    }
+    setPricesVerified(false);
+    setRepriceFailed(false);
+    const failReprice = (reason: unknown) => {
+      logger.warn("payment.price_recheck_failed", {
+        message: reason instanceof Error ? reason.message : String(reason),
+      });
+      setTotals(null);
+      setPricesVerified(false);
+      setRepriceFailed(true);
+    };
+    void verifyPrices.call(cartRepository).then(
+      (result) => {
+        if (!active) return;
+        if (result.success && result.data.revalidated) {
+          setPricesVerified(true);
+          return;
+        }
+        failReprice(result.success ? result.data.messages : result.error);
+      },
+      (err: unknown) => {
+        if (active) failReprice(err);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [hydrated, repriceAttempt, resumeOrderId]);
+
+  React.useEffect(() => {
+    if (!hydrated || !pricesVerified) return;
     void loadTotals();
-  }, [hydrated, lines, fulfillment, loadTotals, feesState]);
+  }, [hydrated, pricesVerified, lines, fulfillment, loadTotals, feesState]);
 
   if (!hydrated || !isBootstrapped) return <PaymentSkeleton />;
   if (!isAuthenticated) return <PaymentSkeleton />;
@@ -942,14 +1014,19 @@ function PaymentPage() {
       );
       return;
     }
-    // A retry must not start a payment while the bill is unknown/failed —
-    // the disabled CTA alone does not cover the FailurePanel Retry path.
-    if (totals === null || totalsFailed) {
+    // A retry must not start a payment while the bill is unknown, failed or
+    // still being re-checked against the live menu — the disabled CTA alone
+    // does not cover the FailurePanel Retry path.
+    if (!billVerified) {
       setStatus("idle");
       setPreflightIssue(
-        totalsFailed
-          ? "Couldn't compute your bill. Please retry above."
-          : "Your bill is still being computed.",
+        repriceFailed
+          ? "Couldn't re-check today's prices. Please retry above."
+          : totalsFailed
+            ? "Couldn't compute your bill. Please retry above."
+            : totals === null
+              ? "Your bill is still being computed."
+              : "We are re-checking today's prices. Please wait a moment.",
       );
       return;
     }
@@ -1023,7 +1100,7 @@ function PaymentPage() {
 
     // A known zero-due online bill uses the same server-validated zero-due
     // creator as cash checkout. Never open Razorpay or mint an unpaid draft.
-    if (!resume && totals !== null && !totalsFailed && displayedBillTotal === 0) {
+    if (!resume && billVerified && displayedBillTotal === 0) {
       await finishCash({ zeroDueOnly: true });
       return;
     }
@@ -1567,8 +1644,13 @@ function PaymentPage() {
                 To Pay
               </span>
               <span className="type-title-large font-black text-text tabular-nums">
-                {totals && quoteView.showTotal ? formatINR(finalPayable) : "—"}
+                {billVerified && quoteView.showTotal ? formatINR(finalPayable) : "—"}
               </span>
+              {!pricesVerified && !repriceFailed && (
+                <span className="type-caption text-text-secondary">
+                  Re-checking live menu prices…
+                </span>
+              )}
             </div>
             <AppButton
               size="lg"
@@ -1579,8 +1661,7 @@ function PaymentPage() {
                 terminalOrderId !== null ||
                 (!orderRepository.pendingCashAttempt() &&
                   (!fulfillmentSupported ||
-                    totals === null ||
-                    totalsFailed ||
+                    !billVerified ||
                     grandTotal < 0 ||
                     !isOnline ||
                     payBlocked ||
@@ -1595,24 +1676,28 @@ function PaymentPage() {
                       : fulfillmentBlockMessage
                     : !quoteView.payEnabled
                       ? (quoteView.message ?? "Getting delivery price")
-                      : storeNotLinked
-                        ? failure?.message
-                        : outletClosed
-                          ? failure?.message
-                          : payBlocked
-                            ? "We are confirming your payment — please do not pay again"
-                            : !isOnline
-                              ? "Back online to place your order"
-                              : totalsFailed
-                                ? "Couldn't compute your bill — retry above"
-                                : totals === null
-                                  ? "The bill is still being computed"
-                                  : undefined
+                      : repriceFailed
+                        ? "Couldn't re-check today's prices — retry above"
+                        : !pricesVerified
+                          ? "Re-checking live menu prices"
+                          : storeNotLinked
+                            ? failure?.message
+                            : outletClosed
+                              ? failure?.message
+                              : payBlocked
+                                ? "We are confirming your payment — please do not pay again"
+                                : !isOnline
+                                  ? "Back online to place your order"
+                                  : totalsFailed
+                                    ? "Couldn't compute your bill — retry above"
+                                    : totals === null
+                                      ? "The bill is still being computed"
+                                      : undefined
               }
               iconLeft={
                 (method === "online" || resume) &&
                 !payBlocked &&
-                (totals === null || totalsFailed || finalPayable !== 0) ? (
+                (!billVerified || finalPayable !== 0) ? (
                   <Lock className="h-4 w-4" />
                 ) : undefined
               }
@@ -1641,7 +1726,7 @@ function PaymentPage() {
                             ? resume
                               ? "Retry payment"
                               : "Retry checkout"
-                            : !resume && totals !== null && !totalsFailed && finalPayable === 0
+                            : !resume && billVerified && finalPayable === 0
                               ? "Place Zero-Due Order"
                               : method === "online" || resume || isDelivery
                                 ? "Pay Online"
@@ -1959,6 +2044,29 @@ function PaymentPage() {
             <Text variant="bodyMedium" tone="error">
               {preflightIssue}
             </Text>
+          </div>
+        )}
+
+        {/* The cart's persisted prices are estimates until the live menu
+            confirms them (audit 2026-12-01 §1). A failed re-check pauses
+            payment rather than charging a figure nobody verified. */}
+        {repriceFailed && (
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="flex items-center justify-between gap-3 rounded-xl border border-error/40 bg-error/5 p-4"
+          >
+            <Text variant="bodyMedium" tone="error">
+              Couldn&apos;t re-check today&apos;s prices. Payment is paused so you never pay an
+              outdated total.
+            </Text>
+            <AppButton
+              size="sm"
+              onClick={() => setRepriceAttempt((attempt) => attempt + 1)}
+              iconLeft={<RefreshCcw className="h-3.5 w-3.5" aria-hidden />}
+            >
+              Retry
+            </AppButton>
           </div>
         )}
 

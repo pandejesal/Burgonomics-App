@@ -133,7 +133,44 @@ function toPrepMinutes(value: unknown): number | undefined {
   return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
-export function mapProductDoc(data: any, docId: string): Product {
+/**
+ * Price normaliser for the `products` collection. Returns `null` for anything
+ * that is not a finite amount above zero: a priceless doc used to be mapped to
+ * `price: 0`, which rendered a sellable "Free" item and let the cart carry a
+ * zero-priced line into checkout. The doc is excluded instead — a menu entry
+ * with no price is a sync fault, not an offer.
+ */
+function toProductPrice(value: unknown): number | null {
+  const n =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && value.trim().length > 0
+        ? Number(value.trim())
+        : Number.NaN;
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** First non-empty string among the naming aliases the POS writes. */
+function firstNonEmptyString(...values: unknown[]): string | null {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim().length > 0) return value.trim();
+  }
+  return null;
+}
+
+/**
+ * Map one raw product doc into the client shape.
+ *
+ * FAILS CLOSED: a doc with no usable name or no finite price above zero is not
+ * a sellable product and returns `null`. Callers filter those out of lists and
+ * answer `null` for single-item reads, so the menu never advertises an item
+ * the money-time gate would refuse (or one priced at ₹0).
+ */
+export function mapProductDoc(data: any, docId: string): Product | null {
+  const productName = firstNonEmptyString(data?.name, data?.itemname);
+  const price = toProductPrice(data?.price);
+  if (productName === null || price === null) return null;
+
   const veg =
     data.isVeg !== undefined
       ? Boolean(data.isVeg)
@@ -145,7 +182,6 @@ export function mapProductDoc(data: any, docId: string): Product {
 
   const rawImageUrl =
     data.imageUrl || data.image || data.image_url || data.itemimage_url || undefined;
-  const productName = data.name || data.itemname || "Product";
   const imageUrl = resolveItemImage(productName, rawImageUrl);
 
   const badges = Array.isArray(data.badges) ? [...data.badges] : [];
@@ -178,9 +214,9 @@ export function mapProductDoc(data: any, docId: string): Product {
     id: docId,
     categoryId: data.categoryId || "uncategorized",
     categoryName: data.categoryName || data.categoryname || undefined,
-    name: data.name || data.itemname || "Product",
+    name: productName,
     description: data.description || data.itemdescription || "",
-    price: typeof data.price === "number" ? data.price : parseFloat(data.price) || 0,
+    price,
     compareAtPrice: data.compareAtPrice,
     discountPercentage: data.discountPercentage,
     veg,
@@ -211,8 +247,10 @@ export function mapProductDoc(data: any, docId: string): Product {
 }
 
 /** Map a raw product doc into the detail shape the customizer needs. */
-function toProductDetails(data: any, docId: string): ProductDetails {
+function toProductDetails(data: any, docId: string): ProductDetails | null {
   const baseProduct = mapProductDoc(data, docId);
+  // Unnamed or priceless docs are not sellable products (see mapProductDoc).
+  if (!baseProduct) return null;
   return {
     ...baseProduct,
     customizations: mapToCustomizationGroups(data.customizations || []),
@@ -275,7 +313,9 @@ async function fetchStoreProducts(restId: string | undefined): Promise<Product[]
   const snap = await getDocs(query(collection(db, "products"), where("restId", "==", restId)));
   const all: Product[] = [];
   snap.forEach((d) => {
-    all.push(mapProductDoc(d.data(), d.id));
+    // Priceless/unnamed rows are excluded, never rendered at ₹0.
+    const product = mapProductDoc(d.data(), d.id);
+    if (product) all.push(product);
   });
   return all;
 }
@@ -455,17 +495,28 @@ export const menuService = {
   async listCustomizations(productId: string): Promise<ApiResult<CustomizationGroup[]>> {
     try {
       const detail = await this.getProduct(productId);
-      if (!detail.success || !detail.data) return ok([]);
+      // A failed read is not "this item has no options": propagating it keeps
+      // the customizer from offering a required group it never saw.
+      if (!detail.success) {
+        return fail(detail.error.code, detail.error.message, detail.error.retryable);
+      }
+      if (!detail.data) return ok([]);
       return ok(detail.data.customizations || []);
-    } catch {
-      return ok([]);
+    } catch (e: any) {
+      console.error("Failed to list customizations", e);
+      return fail("MENU_FETCH_FAILED", "Could not load item options.");
     }
   },
 
   async listRelatedProducts(productId: string, storeId?: string): Promise<ApiResult<Product[]>> {
     try {
       const current = await this.getProduct(productId);
-      if (!current.success || !current.data) return ok([]);
+      // The caller already handles an empty rail, but a failed read must not be
+      // dressed up as "no related items".
+      if (!current.success) {
+        return fail(current.error.code, current.error.message, current.error.retryable);
+      }
+      if (!current.data) return ok([]);
       const restId = await resolveRestId(storeId);
       const all = await fetchStoreProductsCached(restId);
       return ok(
@@ -474,7 +525,11 @@ export const menuService = {
           .slice(0, 6),
       );
     } catch (e: any) {
-      return ok([]);
+      // The product page already falls back to an empty rail on a failure, so
+      // report it honestly instead of dressing a failed read as "no related
+      // items" (that hid an outage as a merchandising fact).
+      console.error("Failed to list related products", e);
+      return fail("MENU_FETCH_FAILED", "Could not load related items.");
     }
   },
 
@@ -485,8 +540,9 @@ export const menuService = {
       const all = await fetchStoreProductsCached(restId);
       const inStock = all.filter((p) => p.inStock !== false);
       return ok((inStock.length > 0 ? inStock : all).slice(0, 8));
-    } catch (e) {
-      return ok([]);
+    } catch (e: any) {
+      console.error("Failed to list popular products", e);
+      return fail("MENU_FETCH_FAILED", "Could not load popular items.");
     }
   },
 
@@ -496,8 +552,9 @@ export const menuService = {
       const all = await fetchStoreProductsCached(restId);
       const inStock = all.filter((p) => p.inStock !== false);
       return ok((inStock.length > 0 ? inStock : all).slice(0, 8));
-    } catch (e) {
-      return ok([]);
+    } catch (e: any) {
+      console.error("Failed to list featured products", e);
+      return fail("MENU_FETCH_FAILED", "Could not load featured items.");
     }
   },
 
@@ -598,8 +655,11 @@ export const menuService = {
           targetId: product.id,
         })),
       );
-    } catch {
-      return ok([]);
+    } catch (e: any) {
+      // Decorative chips, but an outage is still an outage: the search screen
+      // hides the section on failure instead of showing invented/empty results.
+      console.error("Failed to list trending items", e);
+      return fail("MENU_FETCH_FAILED", "Could not load trending items.");
     }
   },
 
@@ -638,7 +698,10 @@ export const menuService = {
           q,
           (snap) => {
             const all: Product[] = [];
-            snap.forEach((d) => all.push(mapProductDoc(d.data(), d.id)));
+            snap.forEach((d) => {
+              const product = mapProductDoc(d.data(), d.id);
+              if (product) all.push(product);
+            });
             callback(ok(deriveCategories(all)));
           },
           (err) => {
@@ -685,7 +748,8 @@ export const menuService = {
           (snap) => {
             let all: Product[] = [];
             snap.forEach((d) => {
-              all.push(mapProductDoc(d.data(), d.id));
+              const product = mapProductDoc(d.data(), d.id);
+              if (product) all.push(product);
             });
             if (categoryId) all = all.filter((p) => p.categoryId === categoryId);
             callback(
@@ -735,7 +799,10 @@ export const menuService = {
           query(collection(db, "products"), where("restId", "==", restId)),
           (snap) => {
             const products: Product[] = [];
-            snap.forEach((d) => products.push(mapProductDoc(d.data(), d.id)));
+            snap.forEach((d) => {
+              const product = mapProductDoc(d.data(), d.id);
+              if (product) products.push(product);
+            });
             const removedIds = snap
               .docChanges()
               .filter((change) => change.type === "removed")

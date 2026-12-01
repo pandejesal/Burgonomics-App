@@ -35,6 +35,7 @@ import { useAppConfig } from "@/core/state/appConfigStore";
 import { HapticService } from "@/core/services/haptics";
 import { AudioService } from "@/core/services/audio";
 import { toUserMessage } from "@/core/errors/userMessages";
+import type { ApiResult } from "@/core/network/http";
 import { cn } from "@/lib/utils";
 
 import { cartRepository, useCartStore, selectItemCount, PromoInput } from "@/features/cart";
@@ -317,6 +318,13 @@ export function CheckoutPage() {
   // Fail-closed billing: when the totals computation fails (e.g. no store
   // pricing available), PAY must stay disabled instead of charging ₹0.
   const [totalsFailed, setTotalsFailed] = React.useState(false);
+  // Prices persisted in `burg.cart` are caller-supplied estimates until the
+  // live menu has been read on this mount (audit 2026-12-01 §3). A direct
+  // /checkout deep link or a reload never went through the cart's own reprice,
+  // so checkout verifies before it presents a payable bill.
+  const [pricesVerified, setPricesVerified] = React.useState(false);
+  const [repriceFailed, setRepriceFailed] = React.useState(false);
+  const [repriceAttempt, setRepriceAttempt] = React.useState(0);
   const [busy, setBusy] = React.useState(false);
   // Loop 11: synchronous re-entry guard — setBusy is async, so rapid
   // double-tap fires handlePlaceOrder twice (double order creation) before
@@ -417,6 +425,61 @@ export function CheckoutPage() {
     return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
   };
 
+  // Mount-time reprice against the living menu (see `pricesVerified`). Until it
+  // answers, the bill is not computed at all, so no stale figure can become
+  // payable; a failed check is an error state with a retry, never a licence to
+  // charge the cached price.
+  //
+  // The line snapshot is read through a ref so the gate fires once per mount /
+  // retry instead of re-running on every quantity tap.
+  const linesRef = React.useRef(lines);
+  linesRef.current = lines;
+  React.useEffect(() => {
+    if (!hydrated) return;
+    let active = true;
+    const verifyPrices = (
+      cartRepository as {
+        validateAndRefreshPriceLock?: () => Promise<
+          ApiResult<{ revalidated: boolean; messages: string[] }>
+        >;
+      }
+    ).validateAndRefreshPriceLock;
+    // An empty basket has nothing to verify, and
+    // `validateAndRefreshPriceLock` answers `revalidated: false` for it — which
+    // the effect below would record as a failed re-check and leave the bill
+    // blocked once lines arrive. Route tests also replace the repository with a
+    // partial double; with nothing to verify, the surfaces below keep their
+    // previous behaviour.
+    if (linesRef.current.length === 0 || typeof verifyPrices !== "function") {
+      setPricesVerified(true);
+      return;
+    }
+    setPricesVerified(false);
+    setRepriceFailed(false);
+    const failReprice = (reason: unknown) => {
+      console.error("[checkout] price re-check failed:", reason);
+      setTotals(null);
+      setPricesVerified(false);
+      setRepriceFailed(true);
+    };
+    void verifyPrices.call(cartRepository).then(
+      (result) => {
+        if (!active) return;
+        if (result.success && result.data.revalidated) {
+          setPricesVerified(true);
+          return;
+        }
+        failReprice(result.success ? result.data.messages : result.error);
+      },
+      (err: unknown) => {
+        if (active) failReprice(err);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [hydrated, repriceAttempt]);
+
   const recompute = React.useCallback(async () => {
     const res = await cartRepository.calculateTotals();
     if (res.success) {
@@ -433,14 +496,17 @@ export function CheckoutPage() {
   }, []);
 
   React.useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || !pricesVerified) return;
     void recompute();
-  }, [hydrated, lines, fulfillment, promo, recompute, feesState]);
+  }, [hydrated, pricesVerified, lines, fulfillment, promo, recompute, feesState]);
 
   const rawGrandTotal = totals?.grandTotal ?? 0;
   // Owner decision 2026-11-25 (#1): the delivery tip is HIDDEN at launch, so
   // "To Pay" is the server's own total and carries no tip.
   const finalPayable = Math.max(0, rawGrandTotal);
+  // No amount may be presented, and no payment may start, until the bill is
+  // computed from VERIFIED line prices and the computation itself succeeded.
+  const billBlocked = totals === null || totalsFailed || repriceFailed || !pricesVerified;
   // Owner decision 2026-11-26: delivery is Razorpay-only. Counter cash keeps
   // the branch switch/ceiling from the quote; the create route re-checks it.
   const codAvailability = cashOnDeliveryAvailability(
@@ -1383,12 +1449,15 @@ export function CheckoutPage() {
                 {quoteView.packagingPending ? "Total so far" : "To Pay"}
               </p>
               <p className="type-price whitespace-nowrap text-xl text-text-primary">
-                {totals && quoteView.showTotal
+                {totals && !billBlocked && quoteView.showTotal
                   ? formatINR(acceptedServerTotal ?? finalPayable)
                   : "—"}
               </p>
-              {quoteView.packagingPending && (
+              {quoteView.packagingPending && !billBlocked && (
                 <p className="type-caption text-text-secondary">Excludes packaging</p>
+              )}
+              {!pricesVerified && !repriceFailed && (
+                <p className="type-caption text-text-secondary">Re-checking live menu prices…</p>
               )}
             </div>
             <button
@@ -1398,8 +1467,7 @@ export function CheckoutPage() {
                 terminalOrderId !== null ||
                 busy ||
                 !isOnline ||
-                totals === null ||
-                totalsFailed ||
+                billBlocked ||
                 !kitchen.isOpen ||
                 reconciliationPending ||
                 legacyNotesPending ||
@@ -1411,8 +1479,7 @@ export function CheckoutPage() {
                 terminalOrderId !== null ||
                 busy ||
                 !isOnline ||
-                totals === null ||
-                totalsFailed ||
+                billBlocked ||
                 !kitchen.isOpen ||
                 reconciliationPending ||
                 legacyNotesPending ||
@@ -1441,11 +1508,13 @@ export function CheckoutPage() {
                                 ? kitchenClosedMessage(kitchen)
                                 : !isOnline
                                   ? "Back online to place your order"
-                                  : totalsFailed
-                                    ? "Couldn't compute your bill — retry above"
-                                    : totals === null
-                                      ? "Bill is still being computed"
-                                      : undefined
+                                  : repriceFailed
+                                    ? "Couldn't re-check today's prices — retry above"
+                                    : totalsFailed
+                                      ? "Couldn't compute your bill — retry above"
+                                      : totals === null
+                                        ? "Bill is still being computed"
+                                        : undefined
               }
               className="flex min-h-12 min-w-0 flex-1 items-center justify-center gap-2 rounded-full bg-primary px-4 py-3 type-button text-primary-foreground shadow-sm transition-colors hover:bg-primary-hover active:scale-[0.98] disabled:opacity-50 cursor-pointer"
             >
@@ -1475,11 +1544,13 @@ export function CheckoutPage() {
                               ? "Kitchen closed"
                               : !isOnline
                                 ? "Offline — reconnect to pay"
-                                : totalsFailed
-                                  ? "Pay — bill unavailable"
-                                  : totals === null
-                                    ? "Pay — checking bill"
-                                    : `Pay ${formatINR(finalPayable)} securely`}
+                                : repriceFailed
+                                  ? "Pay — prices unverified"
+                                  : totalsFailed
+                                    ? "Pay — bill unavailable"
+                                    : totals === null
+                                      ? "Pay — checking bill"
+                                      : `Pay ${formatINR(finalPayable)} securely`}
               </span>
             </button>
           </div>
@@ -1550,6 +1621,29 @@ export function CheckoutPage() {
             <button
               type="button"
               onClick={() => void recompute()}
+              className="inline-flex min-h-11 shrink-0 cursor-pointer items-center rounded-full bg-error/15 px-4 type-button-sm transition-colors hover:bg-error/25"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {/* Audit 2026-12-01 §3: the cart's stored prices are estimates until the
+            live menu confirms them. A failed re-check pauses payment rather
+            than charging a figure nobody verified. */}
+        {repriceFailed && (
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-large)] border border-error/30 bg-error/10 p-4 type-body-medium text-error"
+          >
+            <span>
+              Couldn&apos;t re-check today&apos;s prices. Checkout is paused so you never pay an
+              outdated total.
+            </span>
+            <button
+              type="button"
+              onClick={() => setRepriceAttempt((attempt) => attempt + 1)}
               className="inline-flex min-h-11 shrink-0 cursor-pointer items-center rounded-full bg-error/15 px-4 type-button-sm transition-colors hover:bg-error/25"
             >
               Retry
@@ -1910,7 +2004,7 @@ export function CheckoutPage() {
             <div className="flex items-start justify-between gap-3 border-t border-divider pt-3 type-title-medium text-text-primary">
               <span>{quoteView.packagingPending ? "Total so far" : "To Pay"}</span>
               <span className="type-price shrink-0 whitespace-nowrap text-right text-lg text-text-primary">
-                {totals && quoteView.showTotal ? formatINR(finalPayable) : "—"}
+                {!billBlocked && quoteView.showTotal ? formatINR(finalPayable) : "—"}
               </span>
             </div>
             {/* CLS fix: the caveat used to be INSERTED when the quote resolved,

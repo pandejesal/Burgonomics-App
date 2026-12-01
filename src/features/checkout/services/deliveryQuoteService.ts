@@ -14,7 +14,10 @@
  */
 import { fail, ok, type ApiResult } from "@/core/network/http";
 import { httpClient } from "@/core/network/httpClient";
-import { defaultFunctionsBase } from "@/core/config/functionsBase";
+import {
+  FunctionsBaseNotConfiguredError,
+  defaultFunctionsBase,
+} from "@/core/config/functionsBase";
 import { logger } from "@/core/logging/logger";
 import { STORE_NOT_LINKED, STORE_CLOSED } from "@/features/payments/utils/paymentFailure";
 import type {
@@ -304,6 +307,20 @@ export async function requestCheckoutFees(
     }
     return ok(parsed);
   } catch (err) {
+    // A missing Functions base is a build configuration fault, not a transient
+    // network failure: retrying can never fix it, so it must not offer a retry
+    // and must never fall back to a guessed production project.
+    if (err instanceof FunctionsBaseNotConfiguredError) {
+      logger.warn("checkout.fees_base_unconfigured", {
+        orderType: ctx.orderType,
+        variable: err.variable,
+      });
+      return fail(
+        "CHECKOUT_FEES_NOT_CONFIGURED",
+        "Order pricing isn't available on this build. Please contact support.",
+        false,
+      );
+    }
     // An unlinked outlet (409 STORE_NOT_LINKED) can never quote fees — every
     // retry fails identically, so say so with no retry affordance instead of a
     // generic "try again". httpClient preserves the response status/body code

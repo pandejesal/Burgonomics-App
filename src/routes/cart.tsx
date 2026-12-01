@@ -13,6 +13,7 @@ import { useKitchenHours } from "@/shared/hooks/useKitchenHours";
 import { KitchenClosedBanner } from "@/shared/components/feedback/KitchenClosedBanner";
 import { kitchenClosedMessage } from "@/core/constants/operatingHours";
 import { formatINR } from "@/core/utils/format";
+import type { ApiResult } from "@/core/network/http";
 import { toUserMessage } from "@/core/errors/userMessages";
 import { includedGst } from "@/shared/pricing/pricingEngine";
 
@@ -65,6 +66,19 @@ function CartPage() {
 
   const [totals, setTotals] = React.useState<CartTotals | null>(null);
   const [computing, setComputing] = React.useState(false);
+  // Fail-closed billing (mirrors checkout.tsx): a totals computation failure
+  // used to be dropped on the floor, leaving the PREVIOUS basket's total on
+  // screen with Proceed to Checkout still enabled. A stale bill must never
+  // stand behind a live CTA.
+  const [totalsFailed, setTotalsFailed] = React.useState(false);
+  // Prices persisted in `burg.cart` are caller-supplied ESTIMATES until the
+  // live menu has been read on this mount: `addItem` stores whatever
+  // `unitPrice` the route passed, and a stale (or hand-edited) cart can carry
+  // a ₹1 line straight into the payable total. Verified before any amount is
+  // presented as final.
+  const [pricesVerified, setPricesVerified] = React.useState(false);
+  const [repriceFailed, setRepriceFailed] = React.useState(false);
+  const [repriceAttempt, setRepriceAttempt] = React.useState(0);
   const [confirmClear, setConfirmClear] = React.useState(false);
   const [checkoutBusy, setCheckoutBusy] = React.useState(false);
   const [fulfillmentOpen, setFulfillmentOpen] = React.useState(false);
@@ -166,13 +180,75 @@ function CartPage() {
     setComputing(true);
     const res = await cartRepository.calculateTotals();
     setComputing(false);
-    if (res.success) setTotals(res.data);
+    if (res.success) {
+      setTotals(res.data);
+      setTotalsFailed(false);
+      return;
+    }
+    // Fail closed: log the raw failure (never customer copy) and drop the
+    // stale totals so the summary cannot keep quoting the previous basket.
+    console.error("[cart] totals recompute failed:", res.error);
+    setTotalsFailed(true);
+    setTotals(null);
   }, []);
 
+  // Mount-time reprice against the living menu. `revalidateWithProducts`
+  // replaces caller-supplied line prices with the catalogue price and flips
+  // 86'd lines to unavailable, so nothing downstream ever prices an estimate;
+  // until it answers, the route renders a "re-checking" state instead of an
+  // amount. A failed check is an error state, never a licence to charge the
+  // cached figure.
+  //
+  // The ref keeps the line snapshot readable without re-running the check on
+  // every quantity tap (the effect must fire once per mount / retry).
+  const linesRef = React.useRef(lines);
+  linesRef.current = lines;
   React.useEffect(() => {
     if (!hydrated) return;
+    let active = true;
+    const verifyPrices = (
+      cartRepository as {
+        validateAndRefreshPriceLock?: () => Promise<
+          ApiResult<{ revalidated: boolean; messages: string[] }>
+        >;
+      }
+    ).validateAndRefreshPriceLock;
+    // Empty cart / a partial repository double: nothing to verify, so the
+    // empty state and existing route tests keep their behaviour.
+    if (linesRef.current.length === 0 || typeof verifyPrices !== "function") {
+      setPricesVerified(true);
+      return;
+    }
+    setPricesVerified(false);
+    setRepriceFailed(false);
+    const failReprice = (reason: unknown) => {
+      console.error("[cart] price re-check failed:", reason);
+      setTotals(null);
+      setPricesVerified(false);
+      setRepriceFailed(true);
+    };
+    void verifyPrices.call(cartRepository).then(
+      (result) => {
+        if (!active) return;
+        if (result.success && result.data.revalidated) {
+          setPricesVerified(true);
+          return;
+        }
+        failReprice(result.success ? result.data.messages : result.error);
+      },
+      (err: unknown) => {
+        if (active) failReprice(err);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [hydrated, repriceAttempt]);
+
+  React.useEffect(() => {
+    if (!hydrated || !pricesVerified) return;
     void recompute();
-  }, [hydrated, lines, fulfillment, promo, recompute]);
+  }, [hydrated, pricesVerified, lines, fulfillment, promo, recompute]);
 
   if (!hydrated) return <CartSkeleton />;
 
@@ -305,6 +381,10 @@ function CartPage() {
   // Owner decision 2026-11-25 (#1): the delivery tip is hidden at launch and is
   // part of NO total — "To Pay" is food + packaging + delivery only.
   const finalToPay = Math.max(0, subtotal - discountAmount + packagingFee + deliveryFee);
+  // Only a total computed from VERIFIED line prices may be presented as
+  // payable. Neither a failed re-check nor a failed computation keeps the
+  // previous figure on screen.
+  const totalsReady = pricesVerified && !totalsFailed && totals !== null;
 
   return (
     <AppShell
@@ -337,16 +417,22 @@ function CartPage() {
             <div>
               <p className="text-sm font-medium text-text-secondary">Estimated Total</p>
               <p className="type-price whitespace-nowrap text-xl text-text-primary">
-                {formatINR(finalToPay)}
+                {totalsReady ? formatINR(finalToPay) : "—"}
               </p>
               <p className="type-caption font-semibold text-text-secondary">
-                Packaging and delivery fee calculated at checkout
+                {!pricesVerified && !repriceFailed
+                  ? "Re-checking live menu prices…"
+                  : totalsFailed || repriceFailed
+                    ? "Bill unavailable — checkout is paused"
+                    : "Packaging and delivery fee calculated at checkout"}
               </p>
             </div>
             <button
               type="button"
               onClick={() => void onCheckout()}
-              disabled={checkoutBusy || lines.length === 0 || !kitchen.isOpen}
+              disabled={
+                checkoutBusy || lines.length === 0 || !kitchen.isOpen || !totalsReady
+              }
               title={!kitchen.isOpen ? kitchenClosedMessage(kitchen) : undefined}
               className="flex min-h-12 min-w-0 flex-1 basis-[12rem] items-center justify-center gap-2 rounded-lg bg-primary px-4 py-3 type-button text-primary-foreground transition-colors hover:bg-primary-hover active:scale-[0.98] disabled:opacity-50 cursor-pointer"
             >
@@ -360,6 +446,31 @@ function CartPage() {
       <div className="mx-auto max-w-[520px] space-y-6 px-5 py-6 sm:px-6">
         {/* Kitchen closed: menu browsing stays open, checkout is gated. */}
         <KitchenClosedBanner />
+
+        {/* Fail-closed billing: a bill that could not be computed or re-checked
+            is shown as an error with a retry, and the CTA stays disabled — the
+            old behaviour silently kept the previous basket's total. */}
+        {(totalsFailed || repriceFailed) && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-large)] border border-error/30 bg-error/10 p-4 type-caption text-error"
+          >
+            <p className="min-w-0 flex-1">
+              {totalsFailed
+                ? "We couldn't compute your bill just now, so checkout is paused. You will never be charged a stale total."
+                : "We couldn't re-check today's prices, so checkout is paused. You will never pay an outdated total."}
+            </p>
+            <button
+              type="button"
+              onClick={() =>
+                totalsFailed ? void recompute() : setRepriceAttempt((attempt) => attempt + 1)
+              }
+              className="min-h-11 shrink-0 rounded-full border border-error/40 px-4 font-semibold text-error hover:bg-error/10"
+            >
+              {totalsFailed ? "Retry bill" : "Retry price check"}
+            </button>
+          </div>
+        )}
 
         {/* Offline change notice. The cart lives on THIS device (zustand
             persist → `burg.cart`); nothing is queued for a server, so this must
@@ -459,18 +570,33 @@ function CartPage() {
             tip is hidden at launch: no selector, no copy, no total. */}
 
         {/* Transparent Financial Bill Breakdown — packaging and the courier fare
-            are only known at checkout (R8/P2). */}
-        <BillBreakdown
-          subtotal={subtotal}
-          discountAmount={discountAmount}
-          coinsRedeemed={0}
-          deliveryFee={deliveryFee}
-          deliveryFeeKnown={false}
-          packagingKnown={false}
-          packagingFee={packagingFee}
-          gstAmount={gst}
-          fulfillment={fulfillment ?? undefined}
-        />
+            are only known at checkout (R8/P2). Rendered only from verified
+            totals; an unverified or failed bill keeps its own honest state
+            instead of printing cached line prices as a payable breakdown. */}
+        {totalsReady ? (
+          <BillBreakdown
+            subtotal={subtotal}
+            discountAmount={discountAmount}
+            coinsRedeemed={0}
+            deliveryFee={deliveryFee}
+            deliveryFeeKnown={false}
+            packagingKnown={false}
+            packagingFee={packagingFee}
+            gstAmount={gst}
+            fulfillment={fulfillment ?? undefined}
+          />
+        ) : (
+          <p
+            role="status"
+            className="rounded-[var(--radius-large)] border border-divider bg-bg-secondary p-4 type-caption text-text-secondary"
+          >
+            {!pricesVerified && !repriceFailed && !totalsFailed
+              ? "Re-checking live menu prices before showing your bill…"
+              : totalsFailed
+                ? "Your bill couldn't be computed. Retry above to see the breakdown."
+                : "Today's prices couldn't be verified, so no bill is shown until they are."}
+          </p>
+        )}
       </div>
 
       <ConfirmDialog
