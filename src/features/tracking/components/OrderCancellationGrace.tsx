@@ -15,11 +15,19 @@ interface OrderCancellationGraceProps {
   onCancelled?: () => void;
 }
 
-/** Whole seconds elapsed since an ISO timestamp; 0 when unparseable. */
-function secondsSince(iso?: string): number {
-  if (!iso) return 0;
+/**
+ * Whole seconds elapsed since an ISO timestamp; `null` when the timestamp is
+ * missing or unparseable.
+ *
+ * Returning 0 here used to mean "placed just now", which granted a full 60s
+ * cancellation window off a timestamp we could not read. Unknown placement time
+ * must not buy grace — it lands in the call-the-store branch instead, matching
+ * the route-level `CancellationGraceCard`.
+ */
+function secondsSince(iso?: string): number | null {
+  if (!iso) return null;
   const at = Date.parse(iso);
-  if (Number.isNaN(at)) return 0;
+  if (!Number.isFinite(at)) return null;
   return Math.max(0, Math.floor((Date.now() - at) / 1000));
 }
 
@@ -43,7 +51,7 @@ export function OrderCancellationGrace({ order, onCancelled }: OrderCancellation
     return order.placedAt || fallback;
   }, [order.placedAt, order]);
 
-  const [elapsed, setElapsed] = useState(() => secondsSince(anchoredAt));
+  const [elapsed, setElapsed] = useState<number | null>(() => secondsSince(anchoredAt));
   const [isCancelling, setIsCancelling] = useState(false);
 
   useEffect(() => {
@@ -52,13 +60,15 @@ export function OrderCancellationGrace({ order, onCancelled }: OrderCancellation
     return () => window.clearInterval(id);
   }, [anchoredAt]);
 
-  const remaining = Math.max(0, GRACE_SECONDS - elapsed);
+  // No readable placement time → no countdown and no free-cancel grant.
+  const hasPlacementTime = elapsed !== null;
+  const remaining = elapsed !== null ? Math.max(0, GRACE_SECONDS - elapsed) : 0;
 
   const cancellableStatus = statusIs(order, "placed", "pending");
   const supportStatus = statusIs(order, "preparing", "accepted", "confirmed");
 
   // 2. Inside the grace window on a still-cancellable status → countdown banner.
-  const showCountdown = cancellableStatus && remaining > 0;
+  const showCountdown = hasPlacementTime && cancellableStatus && remaining > 0;
 
   const handleCancel = useCallback(async () => {
     if (isCancelling) return;
@@ -152,7 +162,9 @@ export function OrderCancellationGrace({ order, onCancelled }: OrderCancellation
       <div className="space-y-3 rounded-3xl border border-divider bg-surface p-5 text-text shadow-md">
         <span className="block type-title-large text-text">Need help or cancellation?</span>
         <span className="block text-sm leading-relaxed text-text-secondary">
-          The free-cancellation window has closed — our team can still assist you.
+          {hasPlacementTime
+            ? "The free-cancellation window has closed — our team can still assist you."
+            : "We couldn't confirm when this order was placed, so the free-cancellation window can't be verified here — our team can still assist you."}
         </span>
 
         <div className="flex flex-wrap items-center gap-2.5 border-t border-divider pt-3">

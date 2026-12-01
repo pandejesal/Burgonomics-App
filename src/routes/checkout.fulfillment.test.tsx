@@ -813,7 +813,6 @@ describe("checkout — normal modes keep their order behaviour", () => {
    * cash order the branch would never have admitted.
    */
   it("refuses an accepted ₹600 reprice above the ₹500 cap without a second cash order", async () => {
-    usePaymentStore.getState().setMethod("cash");
     fixture.cart.calculateTotals.mockResolvedValue(totals(400, 400));
     seedSelection("takeaway", store);
     useCheckoutStore.setState({ checkoutFees: cappedCashQuote("takeaway") });
@@ -824,6 +823,7 @@ describe("checkout — normal modes keep their order behaviour", () => {
       },
     });
     await mount();
+    await act(async () => usePaymentStore.getState().setMethod("cash"));
     await act(async () => payButton().click());
     await act(async () => {});
 
@@ -894,7 +894,6 @@ describe("checkout — normal modes keep their order behaviour", () => {
    * safe recovery instead of switching tender into a possible replay.
    */
   it("keeps the cash tender and safe recovery when the decline cannot be retired", async () => {
-    usePaymentStore.getState().setMethod("cash");
     fixture.cart.calculateTotals.mockResolvedValue(totals(400, 400));
     seedSelection("takeaway", store);
     useCheckoutStore.setState({ checkoutFees: cappedCashQuote("takeaway") });
@@ -905,6 +904,7 @@ describe("checkout — normal modes keep their order behaviour", () => {
       },
     });
     await mount();
+    await act(async () => usePaymentStore.getState().setMethod("cash"));
     await act(async () => payButton().click());
 
     expect(cashCreationCalls()).toHaveLength(1);
@@ -933,7 +933,6 @@ describe("checkout — normal modes keep their order behaviour", () => {
 
   /** r4 Medium: a rejecting retirement promise must not strand PAY behind busy. */
   it("keeps PAY usable when retirement rejects, with the pending attempt preserved", async () => {
-    usePaymentStore.getState().setMethod("cash");
     fixture.cart.calculateTotals.mockResolvedValue(totals(400, 400));
     seedSelection("takeaway", store);
     useCheckoutStore.setState({ checkoutFees: cappedCashQuote("takeaway") });
@@ -944,6 +943,7 @@ describe("checkout — normal modes keep their order behaviour", () => {
       },
     });
     await mount();
+    await act(async () => usePaymentStore.getState().setMethod("cash"));
     await act(async () => payButton().click());
 
     expect(cashCreationCalls()).toHaveLength(1);

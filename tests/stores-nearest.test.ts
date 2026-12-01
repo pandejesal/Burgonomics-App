@@ -97,6 +97,32 @@ describe("Prompt 08: Store Locator, Geofencing & Branch Switching Suite", () => 
       expect(res.isOpen).toBe(true);
       expect(res.statusText).toBe("Closes in 30 mins");
     });
+
+    it("fails closed on unconfigured hours instead of claiming Open Now", () => {
+      const afternoon = new Date("2026-09-01T14:30:00");
+
+      // A store doc with no schedule is not proof the kitchen is trading.
+      const empty = isStoreOpenAtTime({}, afternoon);
+      expect(empty.isOpen).toBe(false);
+      expect(empty.statusText).toBe("Hours unavailable");
+      expect(empty.statusText).not.toContain("Open");
+
+      // Blank / whitespace-only strings are the same unknown, not "open".
+      for (const blank of [
+        { open: "", close: "" },
+        { open: "11:00 AM", close: "" },
+        { open: "", close: "11:30 PM" },
+        { open: "   ", close: "   " },
+      ]) {
+        const res = isStoreOpenAtTime(blank, afternoon);
+        expect(res.isOpen, JSON.stringify(blank)).toBe(false);
+        expect(res.statusText, JSON.stringify(blank)).toBe("Hours unavailable");
+      }
+
+      // Null / undefined hours never read as open either.
+      expect(isStoreOpenAtTime(null, afternoon).isOpen).toBe(false);
+      expect(isStoreOpenAtTime(undefined, afternoon).isOpen).toBe(false);
+    });
   });
 
   describe("3. Cart Safety on Store Switch", () => {
