@@ -1,9 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fail, ok } from "@/core/network/http";
 import type { MenuCategory } from "@/features/menu/services/menuService";
+import { getDocs } from "firebase/firestore";
 
-// No Firebase initialization or provider reads: all aggregate inputs are hermetic.
-vi.mock("@/core/services/firebase/firestoreService", () => ({ firestoreService: {} }));
+// Real firestoreService, stubbed Firestore client: the catalogue reads under
+// test execute their actual query → throw path without Firebase init.
+vi.mock("firebase/firestore", () => ({
+  collection: vi.fn(() => ({})),
+  query: vi.fn(() => ({})),
+  where: vi.fn(() => ({})),
+  orderBy: vi.fn(() => ({})),
+  limit: vi.fn(() => ({})),
+  getDocs: vi.fn(),
+  getDoc: vi.fn(),
+  doc: vi.fn(() => ({})),
+  Timestamp: { now: vi.fn() },
+}));
+vi.mock("@/core/config/firebase", () => ({ db: {} }));
 vi.mock("@/features/menu/services/menuService", () => ({
   menuService: { listHomeCatalog: vi.fn() },
 }));
@@ -81,7 +94,23 @@ describe("selected-store shortcut provenance", () => {
     expect(shortcuts[3].members.map(({ id }) => id)).toEqual(["pp-coffee"]);
   });
 
-  it("keeps valid selected-store categories when optional image metadata fails", async () => {
+  it("turns a permission-denied catalogue read into HOME_UPSTREAM, not an empty home", async () => {
+    const denied = Object.assign(new Error("Missing or insufficient permissions."), {
+      code: "permission-denied",
+    });
+    vi.mocked(getDocs).mockRejectedValue(denied);
+    // Drop the stub so the REAL homeService.getCategories runs → real
+    // firestoreService.getCategories → rejected getDocs.
+    vi.mocked(homeService.getCategories).mockRestore();
+
+    const categories = await homeService.getCategories();
+    expect(categories).toMatchObject({
+      success: false,
+      error: { code: "HOME_UPSTREAM", message: "Unable to load categories" },
+    });
+
+    // The same real failure inside the aggregate degrades only the image
+    // metadata: the store's own product-derived categories survive.
     const loadedCategory: MenuCategory = {
       id: "pp-sides",
       name: "Sides",
@@ -91,10 +120,8 @@ describe("selected-store shortcut provenance", () => {
     vi.mocked(menuService.listHomeCatalog).mockResolvedValue(
       ok({ products: [], categories: [loadedCategory] }),
     );
-    vi.mocked(homeService.getCategories).mockResolvedValue(
-      fail("HOME_UPSTREAM", "Metadata unavailable"),
-    );
     const result = await homeService.getHome("selected-store");
     expect(result).toMatchObject({ success: true, data: { categories: [loadedCategory] } });
+    expect(getDocs).toHaveBeenCalled();
   });
 });

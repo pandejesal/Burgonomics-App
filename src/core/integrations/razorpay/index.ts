@@ -27,7 +27,12 @@ export interface RazorpayAdapter {
   createOrder(input: {
     amount: number;
     receipt: string;
-    storeId?: string;
+    /**
+     * Required: a gateway order is always bound to one storefront. There is no
+     * default outlet — a missing store would silently mint the order against
+     * whichever store happened to be hard-coded.
+     */
+    storeId: string;
     fulfillment?: string;
   }): Promise<RazorpayOrderIntent>;
   openCheckout(
@@ -40,11 +45,21 @@ export interface RazorpayAdapter {
 export const razorpayAdapter: RazorpayAdapter = {
   name: "razorpay",
   async createOrder(input) {
+    // Fail closed: never mint a gateway order against a guessed storefront.
+    // `storeId` is required in the type, but untyped/`any` callers reach here
+    // too, so the runtime guard is the real boundary.
+    const storeId = typeof input.storeId === "string" ? input.storeId.trim() : "";
+    if (!storeId) {
+      throw new Error(
+        "razorpayAdapter.createOrder: storeId is required — refusing to create a gateway order without a real storefront.",
+      );
+    }
+
     const res = await paymentsService.createOrder({
       amount: input.amount,
       currency: "INR",
       receipt: input.receipt,
-      storeId: input.storeId || "str_ahmedabad_01",
+      storeId,
       // PAYMENTS_CONTRACT_SPEC §1: `orderType` is canonical; `fulfillment`
       // stays as the legacy alias. This legacy wrapper has no internal
       // order id to bind (the canonical path is PaymentRepository, which

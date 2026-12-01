@@ -1,6 +1,11 @@
 /**
  * Firestore service — centralized Firestore operations for the customer app.
  * All queries go through here for consistency and testability.
+ *
+ * Catalogue reads PROPAGATE failures. A permission denial, an index error or a
+ * network failure must not look like an honestly empty catalogue — the caller
+ * (homeService) translates the thrown error into its `HOME_UPSTREAM` failure so
+ * Home can render an error state instead of a truthful-looking empty page.
  */
 
 import { db } from "@/core/config/firebase";
@@ -27,91 +32,69 @@ import type {
 
 export const firestoreService = {
   async getBanners(): Promise<any[]> {
-    try {
-      const snap = await getDocs(
-        query(collection(db, "banners"), where("active", "==", true), orderBy("order", "asc")),
-      );
-      return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-    } catch {
-      return [];
-    }
+    const snap = await getDocs(
+      query(collection(db, "banners"), where("active", "==", true), orderBy("order", "asc")),
+    );
+    return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
   },
 
   async getCategories(): Promise<any[]> {
-    try {
-      const snap = await getDocs(
-        query(collection(db, "categories"), where("active", "==", true), orderBy("order", "asc")),
-      );
-      return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-    } catch {
-      return [];
-    }
+    const snap = await getDocs(
+      query(collection(db, "categories"), where("active", "==", true), orderBy("order", "asc")),
+    );
+    return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
   },
 
   async getFeaturedOffers(): Promise<any[]> {
-    try {
-      const snap = await getDocs(
-        query(
-          collection(db, "offers"),
-          where("active", "==", true),
-          orderBy("priority", "desc"),
-          limit(10),
-        ),
-      );
-      return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-    } catch {
-      return [];
-    }
+    const snap = await getDocs(
+      query(
+        collection(db, "offers"),
+        where("active", "==", true),
+        orderBy("priority", "desc"),
+        limit(10),
+      ),
+    );
+    return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
   },
 
   async getBestSellers(storeId: string): Promise<any[]> {
-    try {
-      const snap = await getDocs(
-        query(
-          collection(db, "products"),
-          where("branchId", "==", storeId),
-          where("isBestSeller", "==", true),
-          where("inStock", "==", true),
-          limit(10),
-        ),
-      );
-      return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-    } catch {
-      return [];
-    }
+    const snap = await getDocs(
+      query(
+        collection(db, "products"),
+        where("branchId", "==", storeId),
+        where("isBestSeller", "==", true),
+        where("inStock", "==", true),
+        limit(10),
+      ),
+    );
+    return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
   },
 
   async getPopularCombos(storeId: string): Promise<any[]> {
-    try {
-      const snap = await getDocs(
-        query(
-          collection(db, "combos"),
-          where("branchId", "==", storeId),
-          where("inStock", "==", true),
-          limit(10),
-        ),
-      );
-      return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-    } catch {
-      return [];
-    }
+    const snap = await getDocs(
+      query(
+        collection(db, "combos"),
+        where("branchId", "==", storeId),
+        where("inStock", "==", true),
+        limit(10),
+      ),
+    );
+    return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
   },
 
   async getRecommendations(storeId: string): Promise<any[]> {
-    try {
-      const snap = await getDocs(
-        query(
-          collection(db, "recommendations"),
-          where("storeId", "==", storeId),
-          where("active", "==", true),
-          orderBy("priority", "desc"),
-          limit(10),
-        ),
-      );
-      return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-    } catch {
-      return [];
-    }
+    // The `recommendations` composite index (storeId + active + priority) is
+    // deployed, so an index error here is a real failure worth surfacing.
+    const snap = await getDocs(
+      query(
+        collection(db, "recommendations"),
+        where("storeId", "==", storeId),
+        where("active", "==", true),
+        orderBy("priority", "desc"),
+        limit(10),
+      ),
+    );
+    return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
   },
 
   async getRecentlyViewed(): Promise<any[]> {
