@@ -17,6 +17,7 @@ import type {
   PaymentStatus,
 } from "@/features/payments/models";
 import { appConfig } from "@/core/config/env";
+import { FunctionsBaseNotConfiguredError, defaultPaymentsBase } from "@/core/config/functionsBase";
 import { logger } from "@/core/logging/logger";
 import { secureStorage, SECURE_KEYS } from "@/core/storage/secureStorage";
 import { usePaymentStore } from "@/features/payments/state/paymentStore";
@@ -68,18 +69,33 @@ export interface CreateOrderInput {
   checkoutSnapshot?: Record<string, any>;
 }
 
+/**
+ * Payment route base. The legacy `VITE_PAYMENTS_API_BASE_URL` wins when a build
+ * sets it; otherwise the canonical Cloud Functions base plus `/payments`.
+ * `defaultPaymentsBase()` fails closed, so an unconfigured build can no longer
+ * fall through to the owner's production project.
+ */
 const getPaymentBaseUrl = (): string => {
-  if (appConfig.integrations.paymentsApiBaseUrl) {
-    return appConfig.integrations.paymentsApiBaseUrl.replace(/\/$/, "");
+  const configured = appConfig.integrations.paymentsApiBaseUrl.trim();
+  if (configured) {
+    return configured.replace(/\/$/, "");
   }
-  return "https://asia-south1-burgonomics-7faa8.cloudfunctions.net/api/payments";
+  return defaultPaymentsBase();
 };
+
+/**
+ * A build with no backend configured cannot be fixed by retrying, so this is
+ * reported non-retryable and never as a generic gateway error.
+ */
+const notConfigured = () =>
+  fail(
+    "PAYMENTS_NOT_CONFIGURED",
+    "Online payments aren't available on this build. Please contact support.",
+    false,
+  );
 
 async function backendPost<T>(path: string, body: unknown): Promise<T> {
   const base = getPaymentBaseUrl();
-  if (!base) {
-    throw new Error("Payment API endpoint is not configured.");
-  }
 
   const token = await secureStorage.get(SECURE_KEYS.ACCESS_TOKEN);
   const headers: Record<string, string> = {
@@ -252,6 +268,10 @@ export const paymentsService = {
       }
       return ok(order);
     } catch (err) {
+      if (err instanceof FunctionsBaseNotConfiguredError) {
+        logger.warn("payments.base_unconfigured");
+        return notConfigured();
+      }
       const message = err instanceof Error ? err.message : "Payment gateway communication error";
       logger.error("payments.create_order_failed", err as Error);
       // Preserve structured server refusals exactly as the verify path does
@@ -367,6 +387,10 @@ export const paymentsService = {
         };
         return ok(normalized);
       } catch (err) {
+        if (err instanceof FunctionsBaseNotConfiguredError) {
+          logger.warn("payments.verify_base_unconfigured");
+          return notConfigured();
+        }
         const code = (err as any)?.code;
         const statusCode = (err as any)?.statusCode;
         const message = err instanceof Error ? err.message : "Payment verification failed";

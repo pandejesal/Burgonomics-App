@@ -1,5 +1,6 @@
 import { fail, ok, type ApiResult } from "@/core/network/http";
 import { auth } from "@/core/config/firebase";
+import { FunctionsBaseNotConfiguredError, functionsApiRoot } from "@/core/config/functionsBase";
 import {
   normalizeNotificationCategory,
   type AppNotification,
@@ -20,19 +21,19 @@ async function getIdToken(): Promise<string | null> {
   }
 }
 
-/** Base URL for the server-owned notification routes (register/unregister/prefs). */
+/**
+ * Base URL for the server-owned notification routes (register/unregister/prefs).
+ * Resolved through `functionsApiRoot()` so a deployment that only set
+ * `VITE_PAYMENTS_API_BASE_URL` keeps working and an unconfigured build throws
+ * `FunctionsBaseNotConfiguredError` instead of naming the production project.
+ * A throw is not cached.
+ */
 let cachedApiBase: string | null = null;
 
 async function resolveApiBase(): Promise<string> {
   if (cachedApiBase) return cachedApiBase;
   const { appConfig } = await import("@/core/config/env");
-  const paymentsBase = (
-    appConfig.integrations.paymentsApiBaseUrl ||
-    "https://asia-south1-burgonomics-7faa8.cloudfunctions.net/api/payments"
-  ).replace(/\/$/, "");
-  cachedApiBase = paymentsBase.endsWith("/payments")
-    ? paymentsBase.slice(0, -"/payments".length)
-    : paymentsBase;
+  cachedApiBase = functionsApiRoot(appConfig.integrations.paymentsApiBaseUrl);
   return cachedApiBase;
 }
 
@@ -59,7 +60,14 @@ export type NotificationPreferencesSyncResult =
   | { status: "unauthorized" }
   | { status: "forbidden" }
   | { status: "retryable"; code: "offline" | "server" }
-  | { status: "failed"; code: "not_found" | "bad_request" | "invalid_response" };
+  | {
+      status: "failed";
+      /**
+       * `not_configured` is the build-fault code: the app has no Functions base
+       * at all, so no retry can succeed and nothing was sent anywhere.
+       */
+      code: "not_found" | "bad_request" | "invalid_response" | "not_configured";
+    };
 
 export interface NotificationPreferencesSyncInput {
   installationId: string;
@@ -196,6 +204,10 @@ export async function getNotificationPreferences(
       stale: body.stale === true,
     };
   } catch (err: unknown) {
+    if (err instanceof FunctionsBaseNotConfiguredError) {
+      logger.warn("notifications.preferencesReadBaseUnconfigured");
+      return { status: "failed", code: "not_configured" };
+    }
     logger.warn("notifications.preferencesReadError", {
       message: err instanceof Error ? err.message : String(err),
     });
@@ -299,6 +311,10 @@ export async function updateNotificationPreferences(
       stale: body.stale === true,
     };
   } catch (err: unknown) {
+    if (err instanceof FunctionsBaseNotConfiguredError) {
+      logger.warn("notifications.preferencesWriteBaseUnconfigured");
+      return { status: "failed", code: "not_configured" };
+    }
     logger.warn("notifications.preferencesWriteError", {
       message: err instanceof Error ? err.message : String(err),
     });
@@ -480,6 +496,16 @@ export const notificationsService = {
       logger.info("notifications.tokenRegistered", { tokenLength: token.length });
       return ok(null);
     } catch (err: any) {
+      // A build with no Functions base is a configuration fault, not a flaky
+      // network: report it non-retryable and never pretend a retry can fix it.
+      if (err instanceof FunctionsBaseNotConfiguredError) {
+        logger.warn("notifications.registerDeviceTokenBaseUnconfigured");
+        return fail(
+          "NOTIFICATIONS_NOT_CONFIGURED",
+          "Push registration isn't available on this build. Please contact support.",
+          false,
+        );
+      }
       logger.warn("notifications.registerDeviceTokenError", {
         tokenLength: typeof token === "string" ? token.length : 0,
         message: err?.message || String(err),

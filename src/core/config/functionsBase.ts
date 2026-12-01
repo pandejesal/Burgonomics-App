@@ -14,12 +14,16 @@
  *
  * Fails CLOSED: there is no baked-in project id. A build that configured none
  * of the three sources used to silently target the owner's production project
- * (`burgonomics-7faa8`) from every environment — a local or staging build then
- * wrote/read real production data. A missing base is a configuration error and
- * must be named as one, not guessed.
+ * from every environment — a local or staging build then wrote/read real
+ * production data. A missing base is a configuration error and must be named as
+ * one, not guessed. The production project id is deliberately absent from this
+ * file (comments included), and `noProductionProjectLiteral.test.ts` fails the
+ * suite if it — or any other src module — ever names it again.
  *
  * NOTE: `VITE_PAYMENTS_API_BASE_URL` ends in `/api/payments`, so it is NOT a
- * valid base for sibling routes such as `/checkout/fees`.
+ * valid base for sibling routes such as `/checkout/fees`. Use
+ * `functionsApiRoot()` for those and `defaultPaymentsBase()` for the payment
+ * routes.
  */
 
 /** Every variable that can name the Functions base, in resolution order. */
@@ -55,4 +59,30 @@ export function defaultFunctionsBase(): string {
   const projectId = env.VITE_FIREBASE_PROJECT_ID;
   if (projectId) return `https://asia-south1-${projectId}.cloudfunctions.net/api`;
   throw new FunctionsBaseNotConfiguredError();
+}
+
+const PAYMENTS_SEGMENT = "/payments";
+
+/**
+ * `<Functions base>/payments` — the origin of the payment routes.
+ * Fails closed through `defaultFunctionsBase()`; never guesses a project.
+ */
+export function defaultPaymentsBase(): string {
+  const base = defaultFunctionsBase();
+  return base.endsWith(PAYMENTS_SEGMENT) ? base : `${base}${PAYMENTS_SEGMENT}`;
+}
+
+/**
+ * API root for the server-owned routes that sit beside `/payments`
+ * (notifications, coupons, account deletion, support). A deployment that only
+ * set the legacy `VITE_PAYMENTS_API_BASE_URL` keeps working — its trailing
+ * `/payments` segment is stripped — otherwise the canonical base is used, which
+ * fails closed when the build configured nothing.
+ */
+export function functionsApiRoot(configuredPaymentsBase = ""): string {
+  const configured = configuredPaymentsBase.trim().replace(/\/+$/, "");
+  if (!configured) return defaultFunctionsBase();
+  return configured.endsWith(PAYMENTS_SEGMENT)
+    ? configured.slice(0, -PAYMENTS_SEGMENT.length).replace(/\/+$/, "")
+    : configured;
 }

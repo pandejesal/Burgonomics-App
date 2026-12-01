@@ -98,11 +98,13 @@ export function NotificationSyncNotice({
           ? "This account can't change notification settings."
           : errorCode === "not_found"
             ? "Notification settings aren't available on this app build. Your choices are stored on this device."
-            : errorCode === "bad_request"
-              ? "We couldn't save these settings. Please update the app or try again."
-              : errorCode === "invalid_response"
-                ? "The server returned an unexpected response. Your choices are stored on this device."
-                : "We couldn't save these settings yet.";
+            : errorCode === "not_configured"
+              ? "Notification settings aren't available on this app build. Your choices are stored on this device."
+              : errorCode === "bad_request"
+                ? "We couldn't save these settings. Please update the app or try again."
+                : errorCode === "invalid_response"
+                  ? "The server returned an unexpected response. Your choices are stored on this device."
+                  : "We couldn't save these settings yet.";
     return (
       <p role="alert" className="text-[11px] font-medium text-red-500">
         {copy}

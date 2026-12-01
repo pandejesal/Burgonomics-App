@@ -5,6 +5,8 @@
  * endpoints. Latency + validation only; state lives in the store.
  */
 import { delay, fail, ok, type ApiResult } from "@/core/network/http";
+import { FunctionsBaseNotConfiguredError, functionsApiRoot } from "@/core/config/functionsBase";
+import { logger } from "@/core/logging/logger";
 import type { ProfileInput, UserProfile } from "@/features/profile/models";
 import { isSyntheticEmail } from "@/features/profile/state/profileStore";
 
@@ -97,13 +99,10 @@ export const profileService = {
       if (!user) return fail("UNAUTHORIZED", "Not logged in");
 
       const token = await user.getIdToken(true);
-      const paymentsBase = (
-        appConfig.integrations.paymentsApiBaseUrl ||
-        "https://asia-south1-burgonomics-7faa8.cloudfunctions.net/api/payments"
-      ).replace(/\/$/, "");
-      const apiBase = paymentsBase.endsWith("/payments")
-        ? paymentsBase.slice(0, -"/payments".length)
-        : paymentsBase;
+      // Same API root as every other server-owned route. This used to fall back
+      // to the owner's production project when no env var was set, so a local
+      // build could delete a real account. `functionsApiRoot` fails closed.
+      const apiBase = functionsApiRoot(appConfig.integrations.paymentsApiBaseUrl);
       const res = await fetch(`${apiBase}/auth/deleteAccount`, {
         method: "POST",
         headers: {
@@ -127,6 +126,14 @@ export const profileService = {
       const ticketId = `del_${Date.now().toString(36)}`;
       return ok({ ticketId });
     } catch (err: any) {
+      if (err instanceof FunctionsBaseNotConfiguredError) {
+        logger.warn("profile.delete_account_base_unconfigured");
+        return fail(
+          "PROFILE_NOT_CONFIGURED",
+          "Account deletion isn't available on this build. Please contact support.",
+          false,
+        );
+      }
       console.error("Account deletion request failed:", err);
       return fail("SERVER_ERROR", `Failed to reach deletion service: ${err?.message || err}`);
     }

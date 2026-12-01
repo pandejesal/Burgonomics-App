@@ -44,7 +44,9 @@ export type NotificationSyncErrorCode =
   | "server"
   | "not_found"
   | "bad_request"
-  | "invalid_response";
+  | "invalid_response"
+  /** The build has no Functions base at all — retrying can never succeed. */
+  | "not_configured";
 
 /** Install-global UI preferences. Notification prefs deliberately live in
  * `notificationPrefsStore` keyed by uid, not here. */

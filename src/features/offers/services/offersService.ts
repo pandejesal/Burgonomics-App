@@ -1,5 +1,6 @@
 import { fail, ok, type ApiResult } from "@/core/network/http";
 import { appConfig } from "@/core/config/env";
+import { FunctionsBaseNotConfiguredError, functionsApiRoot } from "@/core/config/functionsBase";
 import { secureStorage, SECURE_KEYS } from "@/core/storage/secureStorage";
 import type { AppliedOffer, Offer, OfferBundle } from "@/features/offers/models";
 import type { Fulfillment } from "@/features/stores/models/Store";
@@ -68,13 +69,14 @@ interface AvailableCouponDto {
   validToMs: number | null;
 }
 
+/**
+ * The coupon routes live on the same API host as the server-owned routes, not
+ * under `/payments`. `functionsApiRoot()` strips the legacy payments segment and
+ * fails closed when the build configured no backend — the baked-in production
+ * project is gone.
+ */
 function apiBase(): string {
-  const configured = appConfig.integrations.paymentsApiBaseUrl;
-  if (configured) {
-    // The coupon routes live on the same API host, not under /payments.
-    return configured.replace(/\/payments\/?$/, "").replace(/\/$/, "");
-  }
-  return "https://asia-south1-burgonomics-7faa8.cloudfunctions.net/api";
+  return functionsApiRoot(appConfig.integrations.paymentsApiBaseUrl);
 }
 
 async function authHeaders(): Promise<Record<string, string>> {
@@ -169,6 +171,13 @@ export const offersService = {
         refreshIntervalSeconds: REFRESH_INTERVAL_SECONDS,
       });
     } catch (error) {
+      if (error instanceof FunctionsBaseNotConfiguredError) {
+        return fail(
+          "OFFERS_NOT_CONFIGURED",
+          "Offers aren't available on this build. Please contact support.",
+          false,
+        );
+      }
       console.error("[offers] list failed:", error);
       return fail("OFFERS_UNAVAILABLE", "Could not load offers. Please try again.", true);
     }
@@ -237,6 +246,13 @@ export const offersService = {
         status >= 500,
       );
     } catch (error) {
+      if (error instanceof FunctionsBaseNotConfiguredError) {
+        return fail(
+          "COUPON_CHECK_NOT_CONFIGURED",
+          "Coupon checks aren't available on this build. Please contact support.",
+          false,
+        );
+      }
       console.error("[offers] quote failed:", error);
       return fail(
         "COUPON_CHECK_UNAVAILABLE",

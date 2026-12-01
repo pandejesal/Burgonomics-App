@@ -27,6 +27,10 @@ function notificationFailureMessage(code: string): string {
       return "Another device changed these preferences. Review the conflict.";
     case "not_found":
       return "Notification settings aren't available on this app build. Your choices are stored on this device.";
+    case "not_configured":
+      // Same honest copy as `not_found`: this build has no backend configured,
+      // so the customer's choices stay on the device instead of syncing.
+      return "Notification settings aren't available on this app build. Your choices are stored on this device.";
     case "bad_request":
       return "We couldn't save these settings. Please update the app or try again.";
     case "invalid_response":

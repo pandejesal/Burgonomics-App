@@ -24,6 +24,8 @@
  */
 import { fail, ok, type ApiResult } from "@/core/network/http";
 import { auth } from "@/core/config/firebase";
+import { FunctionsBaseNotConfiguredError, defaultFunctionsBase } from "@/core/config/functionsBase";
+import { logger } from "@/core/logging/logger";
 import { fetchMyTickets, type TicketReadRow } from "@/features/support/services/ticketReads";
 import type {
   BackendTicket,
@@ -136,14 +138,13 @@ async function authHeaders(): Promise<Record<string, string>> {
 }
 
 /**
- * Base URL of the live Cloud Functions backend (same resolution as the
- * Petpooja gateway — env override, then the canonical project URL).
+ * Base URL of the live Cloud Functions backend. Single-sourced through
+ * `defaultFunctionsBase()`, so the env override / project id resolution is
+ * shared with every other caller and a build that configured nothing fails
+ * closed instead of naming the owner's production project.
  */
 function liveFunctionsBase(): string {
-  const env = import.meta.env as Record<string, string | undefined>;
-  if (env.VITE_FUNCTIONS_API_URL) return env.VITE_FUNCTIONS_API_URL.replace(/\/$/, "");
-  const projectId = env.VITE_FIREBASE_PROJECT_ID || "burgonomics-7faa8";
-  return `https://asia-south1-${projectId}.cloudfunctions.net/api`;
+  return defaultFunctionsBase();
 }
 
 /**
@@ -296,6 +297,14 @@ export const supportService = {
         suggestion: input.suggestion,
       });
     } catch (err) {
+      if (err instanceof FunctionsBaseNotConfiguredError) {
+        logger.warn("support.feedback_base_unconfigured");
+        return fail(
+          "SUPPORT_NOT_CONFIGURED",
+          "Feedback isn't available on this build. Please contact support.",
+          false,
+        );
+      }
       const message =
         err instanceof Error ? err.message : "Could not send feedback. Please try again.";
       return fail("FEEDBACK_SUBMIT_FAILED", message, true);
@@ -354,6 +363,14 @@ export const supportService = {
         createdAt: data.createdAt,
       });
     } catch (err) {
+      if (err instanceof FunctionsBaseNotConfiguredError) {
+        logger.warn("support.ticket_base_unconfigured");
+        return fail(
+          "SUPPORT_NOT_CONFIGURED",
+          "Support isn't available on this build. Please contact support.",
+          false,
+        );
+      }
       const message =
         err instanceof Error ? err.message : "Could not reach support. Please try again.";
       return fail("TICKET_SUBMIT_FAILED", message, true);
