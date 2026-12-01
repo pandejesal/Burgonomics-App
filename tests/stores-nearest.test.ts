@@ -113,6 +113,10 @@ describe("Prompt 08: Store Locator, Geofencing & Branch Switching Suite", () => 
         { open: "11:00 AM", close: "" },
         { open: "", close: "11:30 PM" },
         { open: "   ", close: "   " },
+        // Non-empty but unreadable schedules must not be coerced to 00:00.
+        { open: "lunch", close: "dinner" },
+        { open: "25:00", close: "26:00" },
+        { open: "11:00", close: "11:70" },
       ]) {
         const res = isStoreOpenAtTime(blank, afternoon);
         expect(res.isOpen, JSON.stringify(blank)).toBe(false);

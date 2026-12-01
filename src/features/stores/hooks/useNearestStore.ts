@@ -33,15 +33,17 @@ export function isStoreOpenAtTime(
     return { isOpen: false, statusText: "Hours unavailable" };
   }
 
-  const parseTimeToMinutes = (timeStr: string): number => {
+  const parseTimeToMinutes = (timeStr: string): number | null => {
     // Supports "11:00", "11:00 AM", "23:30", "11:30 PM"
     const cleaned = timeStr.trim().toUpperCase();
     const isPM = cleaned.includes("PM");
     const isAM = cleaned.includes("AM");
     const timePart = cleaned.replace(/[^0-9:]/g, "");
+    if (!/^\d{1,2}:\d{2}$/.test(timePart)) return null;
     const [hStr, mStr] = timePart.split(":");
-    let h = parseInt(hStr, 10) || 0;
-    const m = parseInt(mStr, 10) || 0;
+    let h = parseInt(hStr, 10);
+    const m = parseInt(mStr, 10);
+    if (!Number.isInteger(h) || !Number.isInteger(m) || h > 23 || m > 59) return null;
 
     if (isPM && h < 12) h += 12;
     if (isAM && h === 12) h = 0;
@@ -51,6 +53,11 @@ export function isStoreOpenAtTime(
 
   const openMinutes = parseTimeToMinutes(open);
   const closeMinutes = parseTimeToMinutes(close);
+  // A non-empty but unreadable schedule ("abc", "lunch") must not be coerced
+  // to midnight and then announce an open/closed verdict.
+  if (openMinutes === null || closeMinutes === null) {
+    return { isOpen: false, statusText: "Hours unavailable" };
+  }
   const currentMinutes = currentDate.getHours() * 60 + currentDate.getMinutes();
 
   let isOpen: boolean;
