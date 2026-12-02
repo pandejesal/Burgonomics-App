@@ -8,15 +8,7 @@ import {
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from "@firebase/rules-unit-testing";
-import {
-  Timestamp,
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  setDoc,
-  updateDoc,
-} from "firebase/firestore";
+import { Timestamp, collection, doc, getDoc, getDocs, setDoc, updateDoc } from "firebase/firestore";
 
 /**
  * sec/rules-branch-customer-gate.
@@ -43,7 +35,8 @@ import {
  */
 
 const projectId = "burgonomics-test-rules";
-const rootRulesPath = process.env.CANDIDATE_RULES_PATH ?? resolve(__dirname, "../../../firestore.rules");
+const rootRulesPath =
+  process.env.CANDIDATE_RULES_PATH ?? resolve(__dirname, "../../../firestore.rules");
 const mirrorRulesPath = resolve(__dirname, "../../firestore.rules");
 const hash = (value: Buffer) => createHash("sha256").update(value).digest("hex");
 
@@ -63,9 +56,9 @@ describe("branch gate, customer ledger and ticket history privileges", () => {
     // Canonical root copy, core mirror (the file this suite is running against)
     // and partner mirror must be byte-identical.
     expect(hash(readFileSync(mirrorRulesPath))).toBe(hash(canonical));
-    expect(hash(readFileSync(resolve(__dirname, "../../../burgonomics-partner/firestore.rules")))).toBe(
-      hash(canonical),
-    );
+    expect(
+      hash(readFileSync(resolve(__dirname, "../../../burgonomics-partner/firestore.rules"))),
+    ).toBe(hash(canonical));
     environment = await initializeTestEnvironment({
       projectId,
       firestore: {
@@ -172,7 +165,8 @@ describe("branch gate, customer ledger and ticket history privileges", () => {
     environment
       .authenticatedContext(STAFF_UID, { role: "branch_owner", branchIds: GATE_IDS })
       .firestore();
-  const brandDb = () => environment.authenticatedContext(BRAND_UID, { role: "brand_owner" }).firestore();
+  const brandDb = () =>
+    environment.authenticatedContext(BRAND_UID, { role: "brand_owner" }).firestore();
 
   describe("branches: the customer gate is server-owned", () => {
     it("DENIES a branch owner opening a closed outlet with {active:true}", async () => {
@@ -190,15 +184,21 @@ describe("branch gate, customer ledger and ticket history privileges", () => {
     });
 
     it("DENIES a status transition INTO the gate mirror 'inactive'", async () => {
-      await assertFails(updateDoc(doc(staffDb(), "branches", "gate_launch"), { status: "inactive" }));
+      await assertFails(
+        updateDoc(doc(staffDb(), "branches", "gate_launch"), { status: "inactive" }),
+      );
     });
 
     it("ALLOWS the lifecycle status 'coming_soon' on a launch outlet", async () => {
-      await assertSucceeds(updateDoc(doc(staffDb(), "branches", "gate_launch"), { status: "coming_soon" }));
+      await assertSucceeds(
+        updateDoc(doc(staffDb(), "branches", "gate_launch"), { status: "coming_soon" }),
+      );
     });
 
     it("ALLOWS an ordinary branch field update", async () => {
-      await assertSucceeds(updateDoc(doc(staffDb(), "branches", "gate_open"), { name: "Renamed Outlet" }));
+      await assertSucceeds(
+        updateDoc(doc(staffDb(), "branches", "gate_open"), { name: "Renamed Outlet" }),
+      );
     });
   });
 
@@ -213,7 +213,9 @@ describe("branch gate, customer ledger and ticket history privileges", () => {
     });
 
     it("DENIES a brand owner planting role/claim projections", async () => {
-      await assertFails(updateDoc(doc(brandDb(), "customers", CUSTOMER_UID), { role: "brand_owner" }));
+      await assertFails(
+        updateDoc(doc(brandDb(), "customers", CUSTOMER_UID), { role: "brand_owner" }),
+      );
       await assertFails(updateDoc(doc(brandDb(), "customers", CUSTOMER_UID), { isAdmin: true }));
     });
 
@@ -240,7 +242,9 @@ describe("branch gate, customer ledger and ticket history privileges", () => {
     it("DENIES a branch owner re-pricing a synced item", async () => {
       await assertFails(updateDoc(doc(staffDb(), "menu", BRANCH, "items", "item_1"), { price: 1 }));
       await assertFails(
-        updateDoc(doc(staffDb(), "menu", BRANCH, "items", "item_1"), { petpoojaItemId: "POS-OTHER" }),
+        updateDoc(doc(staffDb(), "menu", BRANCH, "items", "item_1"), {
+          petpoojaItemId: "POS-OTHER",
+        }),
       );
     });
 
@@ -253,12 +257,16 @@ describe("branch gate, customer ledger and ticket history privileges", () => {
 
   describe("tickets: timeline is append-only and frozen once resolved", () => {
     it("DENIES emptying the timeline of a resolved ticket", async () => {
-      await assertFails(updateDoc(doc(staffDb(), "support_tickets", "ticket_resolved"), { timeline: [] }));
+      await assertFails(
+        updateDoc(doc(staffDb(), "support_tickets", "ticket_resolved"), { timeline: [] }),
+      );
     });
 
     it("ALLOWS a benign resolved-ticket update", async () => {
       await assertSucceeds(
-        updateDoc(doc(staffDb(), "support_tickets", "ticket_resolved"), { updatedAt: Timestamp.now() }),
+        updateDoc(doc(staffDb(), "support_tickets", "ticket_resolved"), {
+          updatedAt: Timestamp.now(),
+        }),
       );
     });
 
