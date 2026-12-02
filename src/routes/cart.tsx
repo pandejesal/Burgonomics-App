@@ -634,4 +634,3 @@ function CartSkeleton() {
     </AppShell>
   );
 }
-

@@ -2369,4 +2369,3 @@ function PaymentSkeleton() {
     </AppShell>
   );
 }
-

@@ -759,4 +759,3 @@ function MenuPage() {
     </AppShell>
   );
 }
-

@@ -465,4 +465,3 @@ function ProductPage() {
     </AppShell>
   );
 }
-
