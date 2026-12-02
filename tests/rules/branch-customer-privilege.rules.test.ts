@@ -28,16 +28,21 @@ import { Timestamp, collection, doc, getDoc, getDocs, setDoc, updateDoc } from "
  *
  * Plus the ticket-timeline append-only fix and the server-only tripwires.
  *
- * The canonical rules live at the monorepo root; the copy this suite loads is
- * the `burgonomics-foundation-core` mirror, and the partner mirror is
- * byte-identical. The hash assertion below is what keeps the three in sync -
- * it fails if either mirror drifts from the root file.
+ * The deployed rules live in the backend monorepo; this repo's `firestore.rules`
+ * is a mirror. CI checks out the deployed file and points CANDIDATE_RULES_PATH at
+ * it, so the hash assertion below proves this suite runs the shipped bytes and
+ * fails when the mirror drifts. Cross-repo equality with the partner checkout is
+ * NOT asserted here - a repository cannot see its siblings, and CI checks out
+ * each separately. That guard lives in the monorepo drift check
+ * (scripts/firestore-rules-drift.mjs + its CI job).
  */
 
 const projectId = "burgonomics-test-rules";
-const rootRulesPath =
-  process.env.CANDIDATE_RULES_PATH ?? resolve(__dirname, "../../../firestore.rules");
 const mirrorRulesPath = resolve(__dirname, "../../firestore.rules");
+// Same defaulting as the sibling rules suites: without a candidate checked out,
+// the mirror is both sides of the comparison rather than an ENOENT outside the
+// repository.
+const candidateRulesPath = process.env.CANDIDATE_RULES_PATH ?? mirrorRulesPath;
 const hash = (value: Buffer) => createHash("sha256").update(value).digest("hex");
 
 const STAFF_UID = "branch_owner_1";
@@ -52,13 +57,10 @@ describe("branch gate, customer ledger and ticket history privileges", () => {
   let environment: RulesTestEnvironment;
 
   beforeAll(async () => {
-    const canonical = readFileSync(rootRulesPath);
-    // Canonical root copy, core mirror (the file this suite is running against)
-    // and partner mirror must be byte-identical.
+    const canonical = readFileSync(candidateRulesPath);
+    // The file this suite runs against must be byte-identical to the mirror, and
+    // (in CI) to the deployed copy CI checked out. One assertion, no sibling repo.
     expect(hash(readFileSync(mirrorRulesPath))).toBe(hash(canonical));
-    expect(
-      hash(readFileSync(resolve(__dirname, "../../../burgonomics-partner/firestore.rules"))),
-    ).toBe(hash(canonical));
     environment = await initializeTestEnvironment({
       projectId,
       firestore: {
