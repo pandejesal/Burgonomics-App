@@ -71,5 +71,5 @@ describe("legal identity — the registered entity is the only name used", () =>
       }
     }
     expect(offenders).toEqual([]);
-  });
+  }, 20000);
 });

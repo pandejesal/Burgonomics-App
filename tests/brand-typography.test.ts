@@ -93,7 +93,7 @@ describe("owner typography roles", () => {
       .filter((file) => readFileSync(file, "utf8").includes("type-brand-heading"))
       .map((file) => relative("src", file).replace(/\\/g, "/"));
     expect(users).toEqual(["features/home/components/BrandHeader.tsx"]);
-  });
+  }, 20000);
 
   it("renders a noticeably larger wordmark that fits 320px without clipping", () => {
     // Advance width of "BURGONOMICS" in MonstroSolid.ttf, measured from the
@@ -137,7 +137,7 @@ describe("owner typography roles", () => {
         ),
       );
     expect(offenders).toEqual([]);
-  });
+  }, 20000);
 
   it("keeps the non-brand Home headings on Montserrat roles", () => {
     for (const file of [

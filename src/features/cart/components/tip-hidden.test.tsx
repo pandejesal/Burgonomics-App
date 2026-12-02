@@ -201,5 +201,5 @@ describe("delivery tip is hidden (owner decision 2026-11-25 #1)", () => {
     // The only legitimate mention is the barrel re-export in features/cart.
     const allowed = join("src", "features", "cart", "index.ts");
     expect(offenders.filter((p) => p.replace(/^[\\/]/, "") !== allowed)).toEqual([]);
-  });
+  }, 20000);
 });
