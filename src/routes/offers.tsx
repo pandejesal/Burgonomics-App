@@ -121,6 +121,7 @@ const CURATED_PROMO_CODES = new Set([
   // F1 (staging 2026-11-21, Test 8): the coupon would take nothing off. The
   // server's own sentence must reach the customer instead of a generic error.
   "COUPON_NO_DISCOUNT",
+  "COUPON_USAGE_UNAVAILABLE",
   "OFFER_INELIGIBLE",
   "OFFER_NOT_FOUND",
   "OFFER_ERROR",
