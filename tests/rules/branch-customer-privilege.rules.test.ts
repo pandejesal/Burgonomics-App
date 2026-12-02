@@ -1,0 +1,280 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+  type RulesTestEnvironment,
+} from "@firebase/rules-unit-testing";
+import {
+  Timestamp,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  updateDoc,
+} from "firebase/firestore";
+
+/**
+ * sec/rules-branch-customer-gate.
+ *
+ * Two client privileges that no app flow uses:
+ *
+ *  1. `branches` update was a DENYLIST that omitted `active`/`status`, so a
+ *     branch_owner token could PATCH `{active: true}` and reopen an outlet
+ *     without POST /stores/setOperatingStatus. The backend CONSUMES `active`
+ *     (settlementMath franchise-fee applicability, resolveStoreWrite closure,
+ *     POS sync membership), and branchReopenOnUpdate() only clamps
+ *     `acceptingOrdersStatus`, so a flip underneath a closed outlet sailed
+ *     through every earlier conjunct.
+ *  2. `customers` update granted isBrandOwner() an UNMASKED write, so a brand
+ *     client could rewrite `grillCoins`/`loyaltyPoints` with no
+ *     `coin_transactions` ledger row.
+ *
+ * Plus the ticket-timeline append-only fix and the server-only tripwires.
+ *
+ * The canonical rules live at the monorepo root; the copy this suite loads is
+ * the `burgonomics-foundation-core` mirror, and the partner mirror is
+ * byte-identical. The hash assertion below is what keeps the three in sync -
+ * it fails if either mirror drifts from the root file.
+ */
+
+const projectId = "burgonomics-test-rules";
+const rootRulesPath = process.env.CANDIDATE_RULES_PATH ?? resolve(__dirname, "../../../firestore.rules");
+const mirrorRulesPath = resolve(__dirname, "../../firestore.rules");
+const hash = (value: Buffer) => createHash("sha256").update(value).digest("hex");
+
+const STAFF_UID = "branch_owner_1";
+const BRAND_UID = "brand_owner_1";
+const CUSTOMER_UID = "cust_100";
+// Three gate shapes. GATE_IDS[0] is also the branch the menu/ticket fixtures
+// hang off, i.e. the outlet this operator owns.
+const GATE_IDS = ["gate_open", "gate_closed", "gate_launch"];
+const BRANCH = GATE_IDS[0];
+
+describe("branch gate, customer ledger and ticket history privileges", () => {
+  let environment: RulesTestEnvironment;
+
+  beforeAll(async () => {
+    const canonical = readFileSync(rootRulesPath);
+    // Canonical root copy, core mirror (the file this suite is running against)
+    // and partner mirror must be byte-identical.
+    expect(hash(readFileSync(mirrorRulesPath))).toBe(hash(canonical));
+    expect(hash(readFileSync(resolve(__dirname, "../../../burgonomics-partner/firestore.rules")))).toBe(
+      hash(canonical),
+    );
+    environment = await initializeTestEnvironment({
+      projectId,
+      firestore: {
+        rules: canonical.toString("utf8"),
+        host: "127.0.0.1",
+        port: Number(process.env.FIRESTORE_EMULATOR_PORT ?? 8080),
+      },
+    });
+  });
+
+  afterAll(async () => {
+    if (environment) await environment.cleanup();
+  });
+
+  beforeEach(async () => {
+    await environment.clearFirestore();
+    await environment.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await Promise.all([
+        // F06: authorization is fail-closed on `users/{uid}.active`.
+        // The token carries `branchIds` because `ownsBranch` reads it; without
+        // the list the helper raises on `in`, which the emulator reports as an
+        // evaluation error (fail-closed, but it would mask the ALLOWED cases).
+        setDoc(doc(db, "admins", STAFF_UID), {
+          role: "branch_owner",
+          branchId: GATE_IDS[0],
+          branchIds: GATE_IDS,
+        }),
+        setDoc(doc(db, "users", STAFF_UID), {
+          role: "branch_owner",
+          active: true,
+          branchIds: GATE_IDS,
+        }),
+        setDoc(doc(db, "admins", BRAND_UID), { role: "brand_owner" }),
+        setDoc(doc(db, "users", BRAND_UID), { role: "brand_owner", active: true }),
+        // Three outlet shapes. `active`/`status` only appear in a diff when the
+        // patch actually CHANGES them (a no-op write is not a change, which is
+        // why the denied cases below each get an outlet seeded opposite).
+        setDoc(doc(db, "branches", "gate_open"), {
+          name: "Gate Open",
+          city: "Surat",
+          active: true,
+          status: "active",
+        }),
+        setDoc(doc(db, "branches", "gate_closed"), {
+          name: "Gate Closed",
+          city: "Surat",
+          active: false,
+          status: "inactive",
+        }),
+        setDoc(doc(db, "branches", "gate_launch"), {
+          name: "Gate Launch",
+          city: "Surat",
+          active: false,
+          status: "paused",
+        }),
+        setDoc(doc(db, "customers", CUSTOMER_UID), {
+          customerId: CUSTOMER_UID,
+          fullName: "Rahul Patel",
+          phone: "+919876543210",
+          loyaltyPoints: 250,
+          grillCoins: 40,
+        }),
+        setDoc(doc(db, "menu", BRANCH, "items", "item_1"), {
+          name: "Hero Burger",
+          description: "Double patty",
+          price: 299,
+          petpoojaItemId: "POS-1",
+          inStock: true,
+        }),
+        setDoc(doc(db, "support_tickets", "ticket_resolved"), {
+          ticketNumber: "T-1",
+          branchId: BRANCH,
+          customerId: "cust_other",
+          status: "resolved",
+          timeline: [
+            { action: "ticket_created", actorRole: "customer" },
+            { action: "ticket_resolved", actorRole: "branch_owner" },
+          ],
+          updatedAt: Timestamp.fromMillis(1_700_000_000_000),
+        }),
+        setDoc(doc(db, "support_tickets", "ticket_open"), {
+          ticketNumber: "T-2",
+          branchId: BRANCH,
+          customerId: "cust_other",
+          status: "open",
+          timeline: [{ action: "ticket_created", actorRole: "customer" }],
+          updatedAt: Timestamp.fromMillis(1_700_000_000_000),
+        }),
+        setDoc(doc(db, "settlement_payments", `${BRANCH}_2026-11`), {
+          branchId: BRANCH,
+          monthKey: "2026-11",
+          netPaidPaise: 100000,
+        }),
+        setDoc(doc(db, "petpooja_store_status_events", "ss_restid_1"), {
+          restId: "restid_1",
+          status: "closed",
+        }),
+      ]);
+    });
+  });
+
+  const staffDb = () =>
+    environment
+      .authenticatedContext(STAFF_UID, { role: "branch_owner", branchIds: GATE_IDS })
+      .firestore();
+  const brandDb = () => environment.authenticatedContext(BRAND_UID, { role: "brand_owner" }).firestore();
+
+  describe("branches: the customer gate is server-owned", () => {
+    it("DENIES a branch owner opening a closed outlet with {active:true}", async () => {
+      await assertFails(updateDoc(doc(staffDb(), "branches", "gate_closed"), { active: true }));
+      // The brand arm is bound by the same top-level guard.
+      await assertFails(updateDoc(doc(brandDb(), "branches", "gate_closed"), { active: true }));
+    });
+
+    it("DENIES a branch owner closing a live outlet with {active:false}", async () => {
+      await assertFails(updateDoc(doc(staffDb(), "branches", "gate_open"), { active: false }));
+    });
+
+    it("DENIES a status transition INTO the gate mirror 'active'", async () => {
+      await assertFails(updateDoc(doc(staffDb(), "branches", "gate_launch"), { status: "active" }));
+    });
+
+    it("DENIES a status transition INTO the gate mirror 'inactive'", async () => {
+      await assertFails(updateDoc(doc(staffDb(), "branches", "gate_launch"), { status: "inactive" }));
+    });
+
+    it("ALLOWS the lifecycle status 'coming_soon' on a launch outlet", async () => {
+      await assertSucceeds(updateDoc(doc(staffDb(), "branches", "gate_launch"), { status: "coming_soon" }));
+    });
+
+    it("ALLOWS an ordinary branch field update", async () => {
+      await assertSucceeds(updateDoc(doc(staffDb(), "branches", "gate_open"), { name: "Renamed Outlet" }));
+    });
+  });
+
+  describe("customers: brand writes are masked against the server-owned ledger", () => {
+    it("DENIES a brand owner minting grillCoins", async () => {
+      const target = doc(brandDb(), "customers", CUSTOMER_UID);
+      await assertFails(updateDoc(target, { grillCoins: 99999 }));
+      await assertFails(updateDoc(target, { loyaltyPoints: 99999 }));
+      const stored = await assertSucceeds(getDoc(doc(brandDb(), "customers", CUSTOMER_UID)));
+      expect(stored.data()?.grillCoins).toBe(40);
+      expect(stored.data()?.loyaltyPoints).toBe(250);
+    });
+
+    it("DENIES a brand owner planting role/claim projections", async () => {
+      await assertFails(updateDoc(doc(brandDb(), "customers", CUSTOMER_UID), { role: "brand_owner" }));
+      await assertFails(updateDoc(doc(brandDb(), "customers", CUSTOMER_UID), { isAdmin: true }));
+    });
+
+    it("ALLOWS a benign brand profile update", async () => {
+      await assertSucceeds(
+        updateDoc(doc(brandDb(), "customers", CUSTOMER_UID), { fullName: "Rahul P." }),
+      );
+    });
+  });
+
+  describe("server-only ledgers have no client read at any role", () => {
+    for (const collectionName of ["settlement_payments", "petpooja_store_status_events"]) {
+      it(`DENIES brand and branch reads of ${collectionName}`, async () => {
+        const id = collectionName === "settlement_payments" ? `${BRANCH}_2026-11` : "ss_restid_1";
+        await assertFails(getDoc(doc(brandDb(), collectionName, id)));
+        await assertFails(getDoc(doc(staffDb(), collectionName, id)));
+        // A collection query must not be a way around the document deny either.
+        await assertFails(getDocs(collection(brandDb(), collectionName)));
+      });
+    }
+  });
+
+  describe("menu/{branchId}/items: operational writes only", () => {
+    it("DENIES a branch owner re-pricing a synced item", async () => {
+      await assertFails(updateDoc(doc(staffDb(), "menu", BRANCH, "items", "item_1"), { price: 1 }));
+      await assertFails(
+        updateDoc(doc(staffDb(), "menu", BRANCH, "items", "item_1"), { petpoojaItemId: "POS-OTHER" }),
+      );
+    });
+
+    it("ALLOWS a branch owner 86-ing an item", async () => {
+      await assertSucceeds(
+        updateDoc(doc(staffDb(), "menu", BRANCH, "items", "item_1"), { inStock: false }),
+      );
+    });
+  });
+
+  describe("tickets: timeline is append-only and frozen once resolved", () => {
+    it("DENIES emptying the timeline of a resolved ticket", async () => {
+      await assertFails(updateDoc(doc(staffDb(), "support_tickets", "ticket_resolved"), { timeline: [] }));
+    });
+
+    it("ALLOWS a benign resolved-ticket update", async () => {
+      await assertSucceeds(
+        updateDoc(doc(staffDb(), "support_tickets", "ticket_resolved"), { updatedAt: Timestamp.now() }),
+      );
+    });
+
+    it("DENIES rewriting an existing open-ticket entry but ALLOWS appending one", async () => {
+      const target = doc(staffDb(), "support_tickets", "ticket_open");
+      await assertFails(
+        updateDoc(target, { timeline: [{ action: "ticket_created", actorRole: "someone_else" }] }),
+      );
+      await assertSucceeds(
+        updateDoc(target, {
+          timeline: [
+            { action: "ticket_created", actorRole: "customer" },
+            { action: "ticket_message", actorRole: "branch_owner" },
+          ],
+        }),
+      );
+    });
+  });
+});

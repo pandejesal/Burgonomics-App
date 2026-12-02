@@ -650,18 +650,27 @@ describe("Firestore Security Rules — ticket audit state (lease + terminal lock
     }
   });
 
-  it("22. [TERM-NOTE-FALLBACK-ALLOW] the shipped useTicket.ts reply still lands on a resolved ticket", async (context) => {
+  it("22. [TERM-NOTE-FALLBACK-DENY] the retired useTicket.ts timeline reply no longer lands on a resolved ticket", async (context) => {
     if (!emulatorAvailable) return context.skip();
     const branchDb = testEnv!.authenticatedContext("branch_owner_1").firestore();
     await seedResolvedNote("support_tickets", TICKET_ID, "resolved");
 
-    // Exactly the payload useTicket.ts:190-193 sends (timeline + updatedAt) —
-    // the one client write that stays legitimate on terminal documents.
-    await assertSucceeds(
+    // sec/rules-branch-customer-gate: this case used to PIN the append
+    // (`timeline: arrayUnion(...)`, cited as useTicket.ts:190-193) as the one
+    // legitimate client write on a terminal ticket. That fallback no longer
+    // exists: useTicket.addMessage posts /tickets/message (server-verified
+    // identity) and updateTicket throws, and neither app contains an
+    // `arrayUnion` call any more (grep: zero hits). A resolved ticket's history
+    // is therefore frozen - emptying or extending it off-ledger is denied - and
+    // only the harmless `updatedAt` touch remains for a client.
+    await assertFails(
       updateDoc(doc(branchDb, "support_tickets", TICKET_ID), {
         timeline: arrayUnion({ action: "message_added", message: "reply to a closed case" }),
         updatedAt: Timestamp.now(),
       }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(branchDb, "support_tickets", TICKET_ID), { updatedAt: Timestamp.now() }),
     );
   });
 
