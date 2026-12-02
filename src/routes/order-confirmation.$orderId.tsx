@@ -582,4 +582,3 @@ function ConfirmationSkeleton() {
   );
 }
 
-export default OrderConfirmationPage;

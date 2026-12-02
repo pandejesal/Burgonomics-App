@@ -228,5 +228,3 @@ function Body() {
     </AppShell>
   );
 }
-
-export default Page;

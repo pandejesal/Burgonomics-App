@@ -2370,4 +2370,3 @@ function PaymentSkeleton() {
   );
 }
 
-export default PaymentPage;

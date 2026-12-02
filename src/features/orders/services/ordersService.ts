@@ -39,6 +39,7 @@
  * changing the repository interface (see `OrderRepository.subscribe`).
  */
 import { delay, fail, ok, type ApiResult } from "@/core/network/http";
+import { httpClient } from "@/core/network/httpClient";
 import type {
   Order,
   OrderListQuery,
@@ -1514,7 +1515,6 @@ export const ordersService = {
     // Auth: `authSetup` injects the Firebase ID token on every `httpClient`
     // request, so no header plumbing is needed here.
     const { defaultFunctionsBase } = await import("@/core/config/functionsBase");
-    const { httpClient } = await import("@/core/network/httpClient");
     try {
       // `httpClient` throws a typed error for non-2xx; the server is idempotent
       // (`alreadyCancelled`), so a user retry converges.

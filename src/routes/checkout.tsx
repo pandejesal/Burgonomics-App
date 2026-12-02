@@ -169,7 +169,7 @@ export const Route = createFileRoute("/checkout")({
   component: CheckoutPage,
 });
 
-export function CheckoutPage() {
+function CheckoutPage() {
   const navigate = useNavigate();
   const hydrated = useHydrated();
 
@@ -2102,4 +2102,3 @@ export function CheckoutPage() {
   );
 }
 
-export default CheckoutPage;

@@ -218,4 +218,3 @@ function Body() {
   );
 }
 
-export default Page;

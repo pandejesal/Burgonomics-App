@@ -370,4 +370,3 @@ function OrderHistoryPage() {
   );
 }
 
-export default OrderHistoryPage;

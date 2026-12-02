@@ -458,4 +458,3 @@ function FeedbackForm({ onSubmitted }: { onSubmitted: () => void }) {
   );
 }
 
-export default Page;

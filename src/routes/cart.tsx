@@ -635,4 +635,3 @@ function CartSkeleton() {
   );
 }
 
-export default CartPage;
