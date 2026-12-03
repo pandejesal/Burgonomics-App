@@ -64,10 +64,16 @@ export function PhoneLoginForm({
         {/* Phone Input with +91 Country Badge */}
         <div className="flex flex-col gap-2 w-full min-w-0 mx-auto">
           <div className="flex items-stretch gap-2 w-full min-w-0">
-            <div
-              aria-label="Country code"
-              className="flex min-h-[56px] shrink-0 items-center justify-center rounded-[var(--radius-medium)] border-[1.5px] border-divider bg-surface px-3.5 type-body-large font-medium text-text-primary shadow-low"
-            >
+            {/*
+              The badge is decorative layout, not a landmark: `aria-label` on a
+              generic div has no role to attach a name to, so assistive tech
+              drops it (axe `aria-prohibited-attr`/incomplete). The label is
+              real text instead, visually hidden and announced before the code.
+              `sr-only` is absolutely positioned, so the badge's rendered box is
+              unchanged.
+            */}
+            <div className="flex min-h-[56px] shrink-0 items-center justify-center rounded-[var(--radius-medium)] border-[1.5px] border-divider bg-surface px-3.5 type-body-large font-medium text-text-primary shadow-low">
+              <span className="sr-only">Country code</span>
               <span>{COUNTRY_CODE}</span>
             </div>
             <div className="flex-1 min-w-0">
