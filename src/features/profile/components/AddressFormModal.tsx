@@ -1,5 +1,6 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
+import * as TanStackRouter from "@tanstack/react-router";
 import { X, Home, Briefcase, MapPin, Navigation } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -113,6 +114,63 @@ interface AddressFormModalProps {
   onSuccess?: () => void;
 }
 
+/** Held in-app navigation from TanStack Router's `useBlocker` resolver. */
+interface PendingNavigation {
+  proceed: () => void;
+  reset: () => void;
+}
+
+/**
+ * Router access that survives suites which partially mock the router module
+ * (no `useRouter` export): the sheet renders unguarded there instead of
+ * crashing, and `DirtyAddressNavGuard` stays unmounted. A namespace import
+ * (not named bindings) keeps such suites importing this file — member access
+ * happens at runtime below, never at module-bind time. The `beforeunload`
+ * reload guard below is unaffected.
+ */
+const useMaybeRouter: (opts: { warn?: boolean }) => unknown =
+  typeof TanStackRouter.useRouter === "function"
+    ? (opts) => TanStackRouter.useRouter(opts)
+    : () => null;
+
+/**
+ * In-app navigation guard for the dirty address sheet. Mounted only when a
+ * TanStack Router is present (standalone unit tests render the sheet with no
+ * provider, where `useRouter({ warn: false })` returns null and the guard
+ * stays unmounted instead of crashing on a missing router). While the sheet
+ * is dirty it holds tab-bar/back navigation and routes the decision through
+ * the sheet's own discard confirm via `onBlocked`; a clean sheet never
+ * blocks.
+ */
+function DirtyAddressNavGuard({
+  active,
+  onBlocked,
+}: {
+  active: boolean;
+  onBlocked: (nav: PendingNavigation) => void;
+}) {
+  const onBlockedRef = React.useRef(onBlocked);
+  React.useEffect(() => {
+    onBlockedRef.current = onBlocked;
+  });
+  const activeRef = React.useRef(active);
+  React.useEffect(() => {
+    activeRef.current = active;
+  });
+  const blocker = TanStackRouter.useBlocker({
+    shouldBlockFn: () => activeRef.current,
+    // Reloads stay on the sheet's own `beforeunload` listener below.
+    enableBeforeUnload: false,
+    withResolver: true,
+  });
+  React.useEffect(() => {
+    if (blocker.status === "blocked") {
+      onBlockedRef.current({ proceed: blocker.proceed, reset: blocker.reset });
+    }
+  }, [blocker]);
+  return null;
+}
+
 /**
  * AddressFormModal — Modal bottom-sheet for creating and editing delivery addresses.
  * Handles address tag selection (Home, Work, Other), a draggable map pin with
@@ -185,6 +243,10 @@ export function AddressFormModal({
     status: locationStatus,
     isLoading: isLocating,
   } = useLocationPermission();
+  // Null outside a <RouterProvider> (standalone unit tests) or under a
+  // partial router mock: the nav guard in the portal below stays unmounted
+  // there instead of crashing.
+  const router = useMaybeRouter({ warn: false });
 
   const reverseGeocode = React.useCallback(async (lat: number, lng: number) => {
     const token = ++geocodeTokenRef.current;
@@ -377,7 +439,24 @@ export function AddressFormModal({
 
   // Back out of the confirm step and put focus back where it was, so a
   // keyboard user continues from the field they were editing.
+  // A held router navigation waits here until the customer answers the same
+  // discard confirm the X/backdrop/Escape paths use: Discard resumes it via
+  // `proceed()`, Keep editing (or Escape) drops it via `reset()`.
+  const pendingNavRef = React.useRef<PendingNavigation | null>(null);
+
+  const handleNavBlocked = React.useCallback((nav: PendingNavigation) => {
+    pendingNavRef.current = nav;
+    confirmReturnFocusRef.current =
+      typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    setConfirmingDiscard(true);
+  }, []);
+
   const cancelDiscard = React.useCallback(() => {
+    const pending = pendingNavRef.current;
+    pendingNavRef.current = null;
+    pending?.reset();
     setConfirmingDiscard(false);
     const target = confirmReturnFocusRef.current;
     confirmReturnFocusRef.current = null;
@@ -388,8 +467,13 @@ export function AddressFormModal({
   }, []);
 
   const discardAndClose = () => {
+    const pending = pendingNavRef.current;
+    pendingNavRef.current = null;
     setConfirmingDiscard(false);
-    onClose();
+    // A held navigation unmounts the sheet on proceed, so there is nothing
+    // left to close; a plain X/backdrop/Escape close has no held navigation.
+    if (pending) pending.proceed();
+    else onClose();
   };
 
   const requestClose = () => {
@@ -412,7 +496,8 @@ export function AddressFormModal({
   });
 
   // A reload would drop the typed address just like a close: warn on it while
-  // the form is dirty. Route-change blocking is not wired up here (see report).
+  // the form is dirty. In-app (tab bar / back) navigation is held by
+  // `DirtyAddressNavGuard` and routed through the same discard confirm.
   React.useEffect(() => {
     if (!isOpen || !dirty || typeof window === "undefined") return undefined;
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -658,6 +743,9 @@ export function AddressFormModal({
         className="relative w-full max-w-[500px] max-h-[90dvh] bg-surface rounded-t-3xl sm:rounded-3xl border border-divider shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-8 sm:slide-in-from-bottom-0 duration-300 outline-none"
         onClick={(e) => e.stopPropagation()}
       >
+        {router != null ? (
+          <DirtyAddressNavGuard active={dirty} onBlocked={handleNavBlocked} />
+        ) : null}
         {/* Header */}
         <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between gap-3 border-b border-divider bg-surface p-4 sm:p-5">
           <h3 id="address-modal-title" className="type-headline-medium text-text">

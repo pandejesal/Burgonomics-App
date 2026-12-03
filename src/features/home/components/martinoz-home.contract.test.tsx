@@ -108,7 +108,6 @@ const bundle: HomeBundle = {
   bestSellers: [],
   popularCombos: [],
   recommendations: [],
-  recentlyViewed: [],
   quickReorder: [],
 };
 

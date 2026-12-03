@@ -8,7 +8,6 @@ const firestore = vi.hoisted(() => ({
   getBestSellers: vi.fn(),
   getPopularCombos: vi.fn(),
   getRecommendations: vi.fn(),
-  getRecentlyViewed: vi.fn(),
   getQuickReorder: vi.fn(),
 }));
 
@@ -29,7 +28,6 @@ beforeEach(() => {
   firestore.getBestSellers.mockResolvedValue([]);
   firestore.getPopularCombos.mockResolvedValue([]);
   firestore.getRecommendations.mockResolvedValue([]);
-  firestore.getRecentlyViewed.mockResolvedValue([]);
   firestore.getQuickReorder.mockResolvedValue([]);
 });
 
@@ -47,5 +45,16 @@ describe("Home aggregate does not load order history", () => {
     const result = await homeService.getHome("store-A");
     expect(result.success).toBe(true);
     expect(firestore.getQuickReorder).not.toHaveBeenCalled();
+  });
+
+  it("does not advertise a recently-viewed rail that can never exist", async () => {
+    const result = await homeService.getHome("store-A", "uid-1");
+    expect(result.success).toBe(true);
+    if (!result.success) throw new Error(result.error.message);
+    // No `users/{uid}/recentViews` collection is written anywhere, so a
+    // server read could only ever return []. The field was removed (not
+    // stubbed): Home must not promise a rail that can never exist.
+    expect(result.data).not.toHaveProperty("recentlyViewed");
+    expect("getRecentlyViewed" in homeService).toBe(false);
   });
 });

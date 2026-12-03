@@ -866,10 +866,13 @@ export class OrderRepository {
     return ok({ phone: res.data?.store.phone ?? null });
   }
 
-  /** Placeholder — hooked up when the invoice service ships. */
+  /**
+   * Invoice service has not shipped. Fail closed (never `ok({ url: null })`)
+   * so no caller can render a download that produces nothing.
+   */
   async downloadInvoice(id: string): Promise<ApiResult<{ url: string | null }>> {
     void id;
-    return ok({ url: null });
+    return fail("INVOICE_UNAVAILABLE", "Invoices are not available yet. Please try again later.");
   }
 
   /**

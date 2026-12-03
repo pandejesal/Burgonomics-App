@@ -126,7 +126,6 @@ function bundle(categoryId: string, categoryName: string): HomeBundle {
     bestSellers: [],
     popularCombos: [],
     recommendations: [],
-    recentlyViewed: [],
     quickReorder: [],
   };
 }

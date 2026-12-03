@@ -9,7 +9,6 @@ const firestore = vi.hoisted(() => ({
   getBestSellers: vi.fn(),
   getPopularCombos: vi.fn(),
   getRecommendations: vi.fn(),
-  getRecentlyViewed: vi.fn(),
   getQuickReorder: vi.fn(),
 }));
 vi.mock("@/core/services/firebase/firestoreService", () => ({ firestoreService: firestore }));

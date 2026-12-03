@@ -24,6 +24,19 @@ import { describe, expect, it, vi } from "vitest";
 
 // --- Hermetic collaborators (same set the owned components pull in) --------
 vi.mock("@tanstack/react-router", () => ({
+  // AddressFormModal (imported below for its rendered classes) reads these
+  // at module scope; this suite never provides a router, so both stay inert:
+  // no provider → the sheet's in-app nav guard stays unmounted, and the
+  // `beforeunload` reload guard is untouched.
+  useRouter: () => null,
+  useBlocker: () => ({
+    status: "idle",
+    current: undefined,
+    next: undefined,
+    action: undefined,
+    proceed: undefined,
+    reset: undefined,
+  }),
   Link: ({
     to,
     params: _params,

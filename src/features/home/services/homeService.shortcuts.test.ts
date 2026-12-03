@@ -42,7 +42,6 @@ beforeEach(() => {
   vi.spyOn(homeService, "getBestSellers").mockResolvedValue(ok([]));
   vi.spyOn(homeService, "getPopularCombos").mockResolvedValue(ok([]));
   vi.spyOn(homeService, "getRecommendations").mockResolvedValue(ok([]));
-  vi.spyOn(homeService, "getRecentlyViewed").mockResolvedValue(ok([]));
 });
 
 afterEach(() => {
