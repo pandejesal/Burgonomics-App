@@ -118,7 +118,9 @@ test("cold launch: guest / lands on /stores with exactly the two seeded stores",
     await expect(cards).toHaveCount(0);
     await expect(page.getByText("No stores found", { exact: true })).toHaveCount(0);
     await grantSeededLocation(page, proof);
-    await page.getByRole("button", { name: "Use my current location", exact: true }).click();
+    // The name carries the visible label first ("Nearby, use my current
+    // location") so WCAG 2.5.3 holds; match on the descriptive half.
+    await page.getByRole("button", { name: /use my current location/i }).click();
     await dismissNearestSuggestion(page);
   }
   await expect(cards).toHaveCount(2);

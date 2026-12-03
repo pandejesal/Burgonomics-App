@@ -494,6 +494,9 @@ function StoreSelectionPage() {
                 </button>
               )}
             </div>
+            {/* WCAG 2.5.3: the visible label ("Nearby") must be part of the
+                accessible name, or a voice-control user who says what they see
+                cannot activate this control. The description follows it. */}
             <AppButton
               variant="outlined"
               size="sm"
@@ -501,7 +504,7 @@ function StoreSelectionPage() {
               iconLeft={<Locate className="h-4 w-4" aria-hidden />}
               onClick={() => void onUseLocation()}
               loading={permission.status === "prompting"}
-              aria-label="Use my current location"
+              aria-label="Nearby, use my current location"
             >
               Nearby
             </AppButton>
