@@ -79,6 +79,9 @@ jobs:
   android:
     name: Android debug build
     runs-on: ubuntu-latest
+    # Compile + JVM unit tests, cold Gradle cache: a wedged daemon or a hung
+    # test must fail the job instead of holding a runner for six hours.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -96,4 +99,11 @@ jobs:
       - run: npm run build:mobile -- --mode staging
       - run: npx cap sync android
       - run: ./gradlew assembleDebug
+        working-directory: android
+      # assembleDebug compiles the app but never executes the JVM unit tests in
+      # android/app/src/test/java (the popup/Maps handoff guards). Without this
+      # step a Java regression compiles green and ships. No continue-on-error and
+      # no retry: a failing test must fail the PR.
+      - name: Gradle debug unit tests
+        run: ./gradlew testDebugUnitTest --stacktrace
         working-directory: android
