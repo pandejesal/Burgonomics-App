@@ -15,4 +15,7 @@ ASC_API_KEY_BASE64 (base64 .p8), ASC_KEY_ID, ASC_ISSUER_ID, APPLE_TEAM_ID, IOS_C
 ## Apple web association
 Set build environment TEAM_ID to the real Apple application-identifier prefix. Native CI maps APPLE_TEAM_ID secret to TEAM_ID. Every npm production/mobile build generates AASA; unset omits it, invalid fails and removes stale output. Host generated JSON without redirects; merge both app entries when sharing a host. No placeholder document is committed.
 
+## Store association check (Android + iOS)
+assetlinks.json (Android) and the Apple association file (iOS) are generated from TEAM_ID and the release signing fingerprint at build time, never hand-edited. Before store submission, verify per host: fetch `https://<each-applinks-host>/.well-known/assetlinks.json` and `/apple-app-site-association` (no redirects, correct content-type) and confirm the fingerprint/team and package/bundle ids match the release build. A mismatch fails open to the browser — same as today — it never grants the app a URL it should not handle.
+
 Simulator jobs use an explicit macOS-only non-live fixture and --mode staging to compile without account credentials. These jobs never archive/export a store artifact. Production Android and Apple archive jobs still require all production configuration secrets and fail clearly if absent. Do not submit simulator artifacts.

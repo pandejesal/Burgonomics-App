@@ -1,0 +1,57 @@
+package com.burgonomics;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+/**
+ * Guards the Razorpay popup's cleartext and JS-bridge policy.
+ *
+ * The popup exists so Razorpay/bank/OTP pages keep `window.opener` and can
+ * report the payment result, and so the locally-written receipt document can
+ * print through `window.BurgonomicsPrint`. Two rules keep that from becoming
+ * a bridge into a remote page:
+ *
+ *  1. `http:` is never loaded in-popup. Bank and OTP pages are HTTPS, and an
+ *     http: document is network-modifiable, so it is handed to the OS browser
+ *     instead (the navigation policy in `shouldOverrideUrlLoading`).
+ *  2. The print bridge belongs to the local receipt document only. The first
+ *     network navigation strips it in `onPageStarted`, before that page's
+ *     scripts run (`shouldDetachPrintBridge`).
+ *
+ * The bridge itself exposes exactly one method, `print()`: it hands the
+ * WebView to Android's PrintManager and reads nothing back (no cookies, no
+ * DOM, no storage).
+ */
+public class MainActivityPopupHardeningTest {
+
+    @Test
+    public void networkNavigationsLoseThePrintBridge() {
+        assertTrue(MainActivity.shouldDetachPrintBridge("http"));
+        assertTrue(MainActivity.shouldDetachPrintBridge("https"));
+    }
+
+    @Test
+    public void localPopupDocumentsKeepThePrintBridge() {
+        // about:blank is how the popup boots and how the receipt HTML is
+        // written; data:/blob: are the other local-document shapes.
+        assertFalse(MainActivity.shouldDetachPrintBridge("about"));
+        assertFalse(MainActivity.shouldDetachPrintBridge("data"));
+        assertFalse(MainActivity.shouldDetachPrintBridge("blob"));
+        assertFalse(MainActivity.shouldDetachPrintBridge("javascript"));
+        // External-app schemes never carried the bridge either.
+        assertFalse(MainActivity.shouldDetachPrintBridge("upi"));
+        assertFalse(MainActivity.shouldDetachPrintBridge("intent"));
+        assertFalse(MainActivity.shouldDetachPrintBridge(null));
+    }
+
+    @Test
+    public void receiptJobNameFallsBackInsteadOfPrintingABlankTitle() {
+        assertEquals("Burgonomics receipt", MainActivity.ReceiptPrinter.jobName(null));
+        assertEquals("Burgonomics receipt", MainActivity.ReceiptPrinter.jobName(""));
+        assertEquals("Burgonomics receipt", MainActivity.ReceiptPrinter.jobName("   "));
+        assertEquals("Order BG-1", MainActivity.ReceiptPrinter.jobName("  Order BG-1  "));
+    }
+}
