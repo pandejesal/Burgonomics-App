@@ -69,6 +69,9 @@ public class MainActivityPopupHardeningTest {
         assertFalse(MainActivity.shouldAttachPrintBridge("intent"));
         assertFalse(MainActivity.shouldAttachPrintBridge("file"));
     }
+
+    @Test
+    public void receiptJobNameFallsBackWhenBlank() {
         assertEquals("Burgonomics receipt", MainActivity.ReceiptPrinter.jobName(null));
         assertEquals("Burgonomics receipt", MainActivity.ReceiptPrinter.jobName(""));
         assertEquals("Burgonomics receipt", MainActivity.ReceiptPrinter.jobName("   "));
