@@ -1,11 +1,29 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { useCallback, useState, useEffect, useRef } from "react";
-import { Home, Briefcase, MapPin, Navigation } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Briefcase,
+  Home,
+  MapPin,
+  Navigation,
+} from "lucide-react";
 import { AppButton } from "@/shared/components/common/AppButton";
 import { TextField } from "@/shared/components/common/TextField";
 import { Text } from "@/shared/components/common/Text";
 import { cn } from "@/lib/utils";
+import {
+  describePinFieldProblem,
+  formatPinCoordinate,
+  isValidPin,
+  nudgePin,
+  parsePinCoordinate,
+  type PinAxis,
+  type PinDirection,
+} from "@/features/addresses/utils/pinCoordinates";
 import { addressRepository } from "@/features/addresses/repositories/AddressRepository";
 import type { Address, AddressLabel } from "@/features/addresses/models";
 import { useProfileStore } from "@/features/profile/state/profileStore";
@@ -56,7 +74,27 @@ const LABELS: Array<{ value: AddressLabel; label: string; Icon: typeof Home }> =
   { value: "other", label: "Other", Icon: MapPin },
 ];
 
+/**
+ * Keyboard equivalents of dragging the marker. The step is a typed constant in
+ * pinCoordinates so the buttons, the tests and the clamps agree.
+ */
+const NUDGE_CONTROLS: Array<{ direction: PinDirection; label: string; Icon: typeof ArrowUp }> = [
+  { direction: "north", label: "Move pin north", Icon: ArrowUp },
+  { direction: "west", label: "Move pin west", Icon: ArrowLeft },
+  { direction: "east", label: "Move pin east", Icon: ArrowRight },
+  { direction: "south", label: "Move pin south", Icon: ArrowDown },
+];
+
 const DEFAULT_CENTER = { lat: 23.0225, lng: 72.5714 }; // Default Ahmedabad, Gujarat
+
+/** Large camera/scroll motion is the vestibular trigger the preference targets. */
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
 
 // Helper component to center map when coordinates change programmatically
 function MapController({ center }: { center: { lat: number; lng: number } }) {
@@ -64,11 +102,7 @@ function MapController({ center }: { center: { lat: number; lng: number } }) {
   useEffect(() => {
     // prefers-reduced-motion: jump straight to the pin instead of animating
     // the flight — large camera motion is the vestibular trigger to avoid.
-    const reduceMotion =
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduceMotion) {
+    if (prefersReducedMotion()) {
       map.setView(center, map.getZoom());
     } else {
       map.flyTo(center, map.getZoom());
@@ -118,6 +152,17 @@ export function AddressForm({ initial, onCancel, onSaved }: Props) {
   const [pinPlaced, setPinPlaced] = useState(
     () => Number.isFinite(initial?.lat) && Number.isFinite(initial?.lng),
   );
+  // Text mirrors of the pin, so the same position can be typed instead of
+  // dragged. Seeded only from coordinates the address already has.
+  const [pinDraft, setPinDraft] = useState(() => ({
+    lat: Number.isFinite(initial?.lat) ? formatPinCoordinate(initial?.lat as number) : "",
+    lng: Number.isFinite(initial?.lng) ? formatPinCoordinate(initial?.lng as number) : "",
+  }));
+  // Field problems are held back until the customer leaves the field, so a
+  // half-typed "-" or "23." is not shouted at mid-keystroke.
+  const [pinFieldTouched, setPinFieldTouched] = useState({ lat: false, lng: false });
+  // (0, 0) parses as two valid numbers but is not a deliverable place.
+  const [pinDraftRejected, setPinDraftRejected] = useState(false);
 
   const markerRef = useRef<L.Marker>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -179,6 +224,69 @@ export function AddressForm({ initial, onCancel, onSaved }: Props) {
     }
   }, []);
 
+  // --- Delivery pin ---------------------------------------------------------
+  // One entry point for "the customer confirmed this position": a map tap, a
+  // marker drag, GPS, typed coordinates and the nudge buttons all funnel
+  // through commitPin so the map, the draft fields and the submit gate can
+  // never disagree about where the pin is.
+  const commitPin = useCallback((lat: number, lng: number) => {
+    autoLocatedRef.current = true;
+    if (!isValidPin({ lat, lng })) {
+      // Keep the last good map center on screen, but refuse to persist it.
+      setPinPlaced(false);
+      return;
+    }
+    setMapCenter({ lat, lng });
+    setPinPlaced(true);
+  }, []);
+
+  // Pointer/GPS sources also mirror the number into the inputs so the
+  // coordinates on screen are always the ones that will be submitted.
+  const commitPinFromMap = useCallback(
+    (lat: number, lng: number, geocode: boolean) => {
+      commitPin(lat, lng);
+      setPinDraft({ lat: formatPinCoordinate(lat), lng: formatPinCoordinate(lng) });
+      setPinFieldTouched({ lat: false, lng: false });
+      setPinDraftRejected(false);
+      if (geocode) void reverseGeocode(lat, lng);
+    },
+    [commitPin, reverseGeocode],
+  );
+
+  const handlePinDraftChange = (axis: PinAxis, raw: string) => {
+    const next = { ...pinDraft, [axis]: raw };
+    setPinDraft(next);
+
+    const lat = parsePinCoordinate(next.lat, "lat");
+    const lng = parsePinCoordinate(next.lng, "lng");
+    // Typed digits must never masquerade as a confirmed pin: an unparseable
+    // or out-of-range pair clears the gate instead of keeping a stale one.
+    setPinDraftRejected(lat === 0 && lng === 0);
+    commitPin(lat, lng);
+  };
+
+  const handlePinDraftBlur = (axis: PinAxis) => {
+    setPinFieldTouched((touched) => ({ ...touched, [axis]: true }));
+    // Geocode once per completed edit rather than on every keystroke, which
+    // would fire a Nominatim request per character.
+    const lat = parsePinCoordinate(pinDraft.lat, "lat");
+    const lng = parsePinCoordinate(pinDraft.lng, "lng");
+    if (isValidPin({ lat, lng })) void reverseGeocode(lat, lng);
+  };
+
+  const handleNudge = (direction: PinDirection) => {
+    const lat = parsePinCoordinate(pinDraft.lat, "lat");
+    const lng = parsePinCoordinate(pinDraft.lng, "lng");
+    if (!isValidPin({ lat, lng })) return;
+    const next = nudgePin({ lat, lng }, direction);
+    commitPinFromMap(next.lat, next.lng, false);
+  };
+
+  const latitudeProblem = pinFieldTouched.lat ? describePinFieldProblem(pinDraft.lat, "lat") : null;
+  const longitudeProblem = pinFieldTouched.lng
+    ? describePinFieldProblem(pinDraft.lng, "lng")
+    : null;
+
   useEffect(() => {
     if (!initial?.lat) {
       void requestLocation();
@@ -187,38 +295,34 @@ export function AddressForm({ initial, onCancel, onSaved }: Props) {
 
   useEffect(() => {
     if (!initial?.lat && locationStatus === "granted" && userCoords && !autoLocatedRef.current) {
-      autoLocatedRef.current = true;
-      setMapCenter(userCoords);
-      setPinPlaced(true);
-      reverseGeocode(userCoords.lat, userCoords.lng);
+      commitPinFromMap(userCoords.lat, userCoords.lng, true);
     }
-  }, [locationStatus, userCoords, initial?.lat, reverseGeocode]);
+  }, [locationStatus, userCoords, initial?.lat, commitPinFromMap]);
 
   const onMarkerDragEnd = useCallback(() => {
     const marker = markerRef.current;
     if (marker != null) {
       // A user-confirmed pin disables GPS auto-locate: a first fix that
       // resolves after the drag must not yank the pin back.
-      autoLocatedRef.current = true;
       const position = marker.getLatLng();
-      setMapCenter({ lat: position.lat, lng: position.lng });
-      setPinPlaced(true);
-      reverseGeocode(position.lat, position.lng);
+      commitPinFromMap(position.lat, position.lng, true);
     }
-  }, [reverseGeocode]);
+  }, [commitPinFromMap]);
 
   const handleMapClick = useCallback(
     (lat: number, lng: number) => {
-      autoLocatedRef.current = true;
-      setMapCenter({ lat, lng });
-      setPinPlaced(true);
-      void reverseGeocode(lat, lng);
+      commitPinFromMap(lat, lng, true);
     },
-    [reverseGeocode],
+    [commitPinFromMap],
   );
 
   const handleInputFocus = (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    e.target.scrollIntoView({ behavior: "smooth", block: "center" });
+    // The reveal scroll is decorative: honour prefers-reduced-motion instead
+    // of animating the page under a keyboard user.
+    e.target.scrollIntoView({
+      behavior: prefersReducedMotion() ? "auto" : "smooth",
+      block: "center",
+    });
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -261,8 +365,11 @@ export function AddressForm({ initial, onCancel, onSaved }: Props) {
     }
 
     if (!pinPlaced) {
-      setError("Please tap the map or use 'Locate Me' to confirm your delivery pin location.");
-      toast.error("Please tap the map or use 'Locate Me' to confirm your delivery pin location.");
+      const message = pinDraftRejected
+        ? "Latitude 0 and longitude 0 are in the ocean. Enter the coordinates of your delivery address."
+        : "Please tap the map, drag the pin, or enter your latitude and longitude to confirm your delivery pin location.";
+      setError(message);
+      toast.error(message);
       setBusy(false);
       return;
     }
@@ -323,7 +430,7 @@ export function AddressForm({ initial, onCancel, onSaved }: Props) {
       <div className="space-y-1.5 text-center">
         <h2 className="type-headline-large text-text">Where's the food going?</h2>
         <p className="type-body-medium text-text-secondary">
-          Tap the map or drag the pin to set your exact location
+          Tap the map, drag the pin, or type coordinates below to set your exact location
         </p>
       </div>
 
@@ -361,9 +468,7 @@ export function AddressForm({ initial, onCancel, onSaved }: Props) {
             onClick={async () => {
               const result = await requestLocation();
               if (result?.coords) {
-                setMapCenter(result.coords);
-                setPinPlaced(true);
-                void reverseGeocode(result.coords.lat, result.coords.lng);
+                commitPinFromMap(result.coords.lat, result.coords.lng, true);
               }
             }}
             disabled={isLocating}
@@ -386,8 +491,8 @@ export function AddressForm({ initial, onCancel, onSaved }: Props) {
         locationStatus === "blocked" ||
         locationStatus === "unavailable") && (
         <p role="status" className="type-caption text-text-secondary text-center">
-          Location unavailable — drag the pin manually, or enable location in your browser settings
-          and tap Locate Me.
+          Location unavailable — enter your latitude and longitude below, or enable location in your
+          browser settings and tap Locate Me.
         </p>
       )}
 
@@ -399,6 +504,72 @@ export function AddressForm({ initial, onCancel, onSaved }: Props) {
         onSubmit={submit}
         className="space-y-5 bg-surface rounded-[var(--radius-large)] p-1"
       >
+        {/* Keyboard path to the same pin the map sets. The Leaflet marker is a
+            div icon with no focus target, so without this a keyboard user with
+            location denied can never confirm a pin — and delivery checkout
+            refuses to run without one. */}
+        <fieldset className="rounded-[var(--radius-large)] border border-divider bg-bg-secondary/60 p-4">
+          <legend className="type-label-large px-1 text-text-secondary">
+            Delivery pin coordinates
+          </legend>
+          <p className="type-caption mb-3 text-text-secondary">
+            Type both values, or nudge the pin. This sets the same pin as the map above.
+          </p>
+          <div className="grid grid-cols-2 gap-3">
+            <TextField
+              id="address-latitude"
+              label="Latitude"
+              inputMode="decimal"
+              autoComplete="off"
+              spellCheck={false}
+              value={pinDraft.lat}
+              onFocus={handleInputFocus}
+              onChange={(e) => handlePinDraftChange("lat", e.target.value)}
+              onBlur={() => handlePinDraftBlur("lat")}
+              helper="Between −90 and 90"
+              error={latitudeProblem ?? undefined}
+            />
+            <TextField
+              id="address-longitude"
+              label="Longitude"
+              inputMode="decimal"
+              autoComplete="off"
+              spellCheck={false}
+              value={pinDraft.lng}
+              onFocus={handleInputFocus}
+              onChange={(e) => handlePinDraftChange("lng", e.target.value)}
+              onBlur={() => handlePinDraftBlur("lng")}
+              helper="Between −180 and 180"
+              error={longitudeProblem ?? undefined}
+            />
+          </div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <p role="status" className="type-caption text-text-secondary">
+              {pinPlaced
+                ? `Pin set at ${formatPinCoordinate(mapCenter.lat)}, ${formatPinCoordinate(mapCenter.lng)}`
+                : "No pin set yet — type both coordinates or use the map."}
+            </p>
+            <div
+              role="group"
+              aria-label="Nudge the delivery pin"
+              className="grid grid-cols-2 gap-1.5"
+            >
+              {NUDGE_CONTROLS.map(({ direction, label, Icon }) => (
+                <button
+                  key={direction}
+                  type="button"
+                  onClick={() => handleNudge(direction)}
+                  disabled={!pinPlaced}
+                  aria-label={label}
+                  className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-[var(--radius-small)] border border-divider bg-surface text-text-secondary transition-colors hover:border-primary/40 hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Icon className="h-4 w-4" aria-hidden />
+                </button>
+              ))}
+            </div>
+          </div>
+        </fieldset>
+
         <fieldset>
           <legend className="type-label-large mb-3 text-text-secondary">Save as</legend>
           <div className="flex gap-3">
