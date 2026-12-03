@@ -4,6 +4,7 @@ import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -22,6 +23,9 @@ import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
 
 public class MainActivity extends BridgeActivity {
+
+    /** Name the receipt popup exposes to its own document as `window.BurgonomicsPrint`. */
+    static final String PRINT_BRIDGE_NAME = "BurgonomicsPrint";
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -70,7 +74,7 @@ public class MainActivity extends BridgeActivity {
                 public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                     Uri url = request.getUrl();
                     String scheme = url.getScheme();
-                    if ("http".equals(scheme) || "https".equals(scheme)) {
+                    if ("https".equals(scheme)) {
                         // Google Maps belongs to another app. Enabling multiple windows sent
                         // every target="_blank" link (including the tracker's "Open in Google
                         // Maps") into this popup, where loading the web map left the customer
@@ -90,6 +94,15 @@ public class MainActivity extends BridgeActivity {
                         }
                         return false;
                     }
+                    if ("http".equals(scheme)) {
+                        // Cleartext is never loaded inside the popup: bank and OTP pages
+                        // are HTTPS, and an http: document is network-modifiable, so it
+                        // must never share a WebView with the print bridge. The OS
+                        // browser (or a viewer the user chose) handles it instead.
+                        // Always consumed: falling through would load it in-popup.
+                        openExternally(url);
+                        return true;
+                    }
                     if (isInternalScheme(scheme)) {
                         // about:blank / data: / blob: / javascript: are how the popup itself
                         // boots (and how Razorpay's receipt window writes its content). Sending
@@ -99,6 +112,18 @@ public class MainActivity extends BridgeActivity {
                     // UPI and bank app links belong to other apps.
                     openExternally(url);
                     return true;
+                }
+
+                @Override
+                public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                    super.onPageStarted(view, url, favicon);
+                    // The print bridge belongs to the locally-written receipt document
+                    // only. Any network navigation (Razorpay, bank, OTP, error page)
+                    // loses it before its scripts run, so a remote page can never
+                    // call window.BurgonomicsPrint.
+                    if (url != null && shouldDetachPrintBridge(Uri.parse(url).getScheme())) {
+                        view.removeJavascriptInterface(PRINT_BRIDGE_NAME);
+                    }
                 }
             }
         );
@@ -113,7 +138,10 @@ public class MainActivity extends BridgeActivity {
         // Receipt printing (A6-c11): `window.print()` is a no-op inside a plain
         // WebView, so the receipt page had a "Print / Save as PDF" button that
         // did nothing. The bridge hands this popup to Android's PrintManager.
-        popup.addJavascriptInterface(new ReceiptPrinter(popup), "BurgonomicsPrint");
+        // Scoped: the popup opens on about:blank (the receipt HTML is written
+        // into it), and onPageStarted above strips the bridge on the first
+        // network navigation, so only the local receipt document ever sees it.
+        popup.addJavascriptInterface(new ReceiptPrinter(popup), PRINT_BRIDGE_NAME);
 
         dialog.show();
         WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
@@ -177,6 +205,21 @@ public class MainActivity extends BridgeActivity {
             default:
                 return false;
         }
+    }
+
+    /**
+     * Whether a navigation to `scheme` must lose the `BurgonomicsPrint` bridge.
+     *
+     * The bridge exists only for the locally-written receipt document (the
+     * popup opens on `about:blank` and the receipt HTML is written into it).
+     * Any network navigation hands the popup to a remote document — Razorpay,
+     * a bank, an OTP page — which must never see a JavascriptInterface, so the
+     * bridge is detached in `onPageStarted` before that page's scripts run.
+     * Unit testable without an Android runtime; pinned by
+     * MainActivityPopupHardeningTest and the vitest source guard.
+     */
+    static boolean shouldDetachPrintBridge(String scheme) {
+        return "http".equals(scheme) || "https".equals(scheme);
     }
 
     /** Opens a URL outside this app. Returns false when nothing can handle it. */

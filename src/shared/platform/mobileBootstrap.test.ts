@@ -64,6 +64,9 @@ describe("resolveAppUrl custom-scheme hosts", () => {
     // A lookalike of a real route is not that route.
     expect(resolveAppUrl("burgonomics://ordersevil.com/x")).toBeNull();
     expect(resolveAppUrl("burgonomics://checkout.razorpay.com/pay")).toBeNull();
+    // A single-label unknown host is not a route either.
+    expect(resolveAppUrl("burgonomics://evil/x")).toBeNull();
+    expect(resolveAppUrl("burgonomics://evil")).toBeNull();
   });
 
   it("keeps the empty-host form working (burgonomics:///path)", () => {
@@ -77,5 +80,56 @@ describe("resolveAppUrl custom-scheme hosts", () => {
 
   it.each(derivedRouteHosts())("routes burgonomics://%s/... into the app", (host) => {
     expect(resolveAppUrl(`burgonomics://${host}/probe?q=1`)).toBe(`/${host}/probe?q=1`);
+  });
+});
+
+describe("resolveAppUrl hardening: traversal and foreign schemes", () => {
+  it.each([
+    "intent://orders/x#Intent;scheme=burgonomics;end",
+    "file:///etc/passwd",
+    "data:text/html,<script>alert(1)</script>",
+    "upi://pay?pa=evil@bank",
+    "ftp://burgonomics.com/orders",
+    "tel:+911234567890",
+    "content://media/external/images/1",
+    "burgonomics:orders/x",
+  ])("rejects the foreign scheme %s", (input) => {
+    expect(resolveAppUrl(input)).toBeNull();
+  });
+
+  it.each([
+    "burgonomics://orders/%2e%2e/x",
+    "burgonomics://orders/%2E%2E/%2E%2E/evil",
+    "burgonomics://orders/..%2f..%2fx",
+    "burgonomics://orders/%2f%2fevil.com",
+    "burgonomics://orders/%5c..%5cx",
+    "burgonomics://orders/%c0%ae/x",
+    "burgonomics://orders/%252e%252e/x",
+    "burgonomics://orders//..//evil",
+    "burgonomics:///..%2f..%2fevil",
+    "https://burgonomics.com/%2e%2e/evil",
+  ])("keeps encoded traversal %s inside the app or rejects it — never external", (input) => {
+    // The WHATWG parser normalises dot segments before the allowlist runs,
+    // so these collapse to in-app paths; nothing here may ever become an
+    // external navigation target (no scheme, no protocol-relative host).
+    const result = resolveAppUrl(input);
+    expect(
+      result === null || (/^\/(?!\/)/.test(result) && !/^[a-z][a-z0-9+.-]*:/i.test(result)),
+    ).toBe(true);
+  });
+
+  it("never emits an external URL for hostile custom-scheme input", () => {
+    for (const input of [
+      "burgonomics://evil/x",
+      "burgonomics://evil.com/x",
+      "burgonomics://orders/%2e%2e/%2e%2e/..%2fetc",
+      "burgonomics:////evil.com/phish",
+    ]) {
+      const result = resolveAppUrl(input);
+      if (result !== null) {
+        expect(result).toMatch(/^\/(?!\/)/);
+        expect(result).not.toMatch(/^[a-z][a-z0-9+.-]*:/i);
+      }
+    }
   });
 });
