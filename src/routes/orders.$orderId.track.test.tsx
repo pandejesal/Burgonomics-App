@@ -505,7 +505,7 @@ describe("7. 60-Second Cancellation Grace Flow", () => {
     await unmount();
   });
 
-  it("opens the confirm dialog, cancels via the service, and does NOT promise a refund the client cannot perform", async () => {
+  it("opens the confirm dialog, cancels via the service, and names the store-confirmed refund on a paid order", async () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     const onOrderCancelled = vi.fn();
     const { container, unmount } = await mount(
@@ -515,12 +515,17 @@ describe("7. 60-Second Cancellation Grace Flow", () => {
     container.querySelector<HTMLButtonElement>('[data-testid="cancel-order-button"]')!.click();
     await act(async () => {});
 
-    expect(confirmSpy).toHaveBeenCalledWith("Cancel this order?");
+    expect(confirmSpy).toHaveBeenCalledWith(
+      "Cancel this order? Your payment will be refunded once the store confirms.",
+    );
     expect(ordersService.cancelOrder).toHaveBeenCalledWith("ord_grace_1");
     // REFUND TRUTH: the client never initiates a refund (cancelOrder writes
-    // only the CANCELLED status), so the refund claim is shown ONLY when the
-    // order carries a server-written "refunded" payment marker.
-    expect(toast.success).toHaveBeenCalledWith("Order cancelled.");
+    // only the CANCELLED status), and the server queues a PENDING refund that
+    // staff must approve — so a paid order always names the store
+    // confirmation instead of promising an automatic refund.
+    expect(toast.success).toHaveBeenCalledWith(
+      "Order cancelled. Any payment will be refunded once the store confirms.",
+    );
     // Route reloads with the CANCELLED order the service returned.
     expect(onOrderCancelled).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -531,7 +536,7 @@ describe("7. 60-Second Cancellation Grace Flow", () => {
     await unmount();
   });
 
-  it("claims the refund only when the order itself records a refunded payment", async () => {
+  it("keeps naming the store-confirmed refund when the order itself records a refunded payment", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     // The route reads the refund marker from the CANCELLED doc the SERVICE
     // returns — server-written truth, not the locally mounted prop.
@@ -554,7 +559,9 @@ describe("7. 60-Second Cancellation Grace Flow", () => {
     container.querySelector<HTMLButtonElement>('[data-testid="cancel-order-button"]')!.click();
     await act(async () => {});
 
-    expect(toast.success).toHaveBeenCalledWith("Order cancelled. Your refund has been initiated.");
+    expect(toast.success).toHaveBeenCalledWith(
+      "Order cancelled. Any payment will be refunded once the store confirms.",
+    );
     await unmount();
   });
 

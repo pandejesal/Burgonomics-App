@@ -34,6 +34,7 @@ import {
   type Order,
 } from "@/features/orders";
 import { resolveReceiptMoney } from "@/features/orders/utils/receiptMoney";
+import { orderPaymentState } from "@/features/orders/utils/paymentState";
 import {
   DeliveryStepTracker,
   LiveOrderMap,
@@ -514,6 +515,8 @@ export function CancellationGraceCard({ order, onOrderCancelled }: CancellationG
   const storePhone = useStorePhone(order);
   // Live countdown: re-render every second while the card is mounted.
   const [, setTick] = React.useState(0);
+  const [busy, setBusy] = React.useState(false);
+  const [cancelError, setCancelError] = React.useState<string | null>(null);
   React.useEffect(() => {
     const timer = setInterval(() => setTick((t) => t + 1), 1000);
     return () => clearInterval(timer);
@@ -529,6 +532,11 @@ export function CancellationGraceCard({ order, onOrderCancelled }: CancellationG
   const remainingSec = Math.max(0, 60 - elapsed);
 
   const statusCode = order.status.code.toUpperCase();
+  // A captured online payment changes what the grace card may promise: the
+  // server queues a PENDING refund that staff must approve, so a paid order
+  // must never read "free of charge" without naming the store confirmation.
+  // Unpaid / cash orders keep today's copy — no money is at stake.
+  const isPaidOnline = orderPaymentState(order) === "paid";
   const inGrace = CANCELLABLE_STATUS_CODES.has(statusCode) && remainingSec > 0;
   const showCallStore = !inGrace && CALL_STORE_STATUS_CODES.has(statusCode);
 
@@ -556,27 +564,54 @@ export function CancellationGraceCard({ order, onOrderCancelled }: CancellationG
   )}`;
 
   const handleCancel = async () => {
+    if (busy) return;
     // Honest copy: the client only flips the order status (no refund call
-    // exists anywhere client-side), so promising an "instant full refund" was
-    // a promise with no mechanism — refund handling is the store's policy,
-    // applied outside the app.
-    if (!window.confirm("Cancel this order?")) return;
-    const res = await ordersService.cancelOrder(order.id);
+    // exists anywhere client-side), so promising an automatic refund was a
+    // promise with no mechanism — a captured payment is refunded only once
+    // the store confirms, applied outside the app.
+    if (
+      !window.confirm(
+        isPaidOnline
+          ? "Cancel this order? Your payment will be refunded once the store confirms."
+          : "Cancel this order?",
+      )
+    )
+      return;
+    setBusy(true);
+    setCancelError(null);
+    let res: Awaited<ReturnType<typeof ordersService.cancelOrder>>;
+    try {
+      res = await ordersService.cancelOrder(order.id);
+    } catch {
+      res = {
+        success: false,
+        error: {
+          code: "CANCEL_REQUEST_FAILED",
+          message: "We couldn't cancel this order. Please call the store.",
+        },
+      };
+    } finally {
+      setBusy(false);
+    }
     if (res.success && res.data) {
       // Keep the orders store coherent with the CANCELLED doc the service
       // just persisted, then reload the route state.
       useOrdersStore.getState().upsert(res.data);
       onOrderCancelled?.(res.data);
       toast.success(
-        res.data.payment?.status === "refunded"
-          ? "Order cancelled. Your refund has been initiated."
+        isPaidOnline
+          ? "Order cancelled. Any payment will be refunded once the store confirms."
           : "Order cancelled.",
       );
     } else {
       // `res.success && res.data` leaves ApiSuccess<null> in the else branch,
       // so the failure message must be read behind an explicit !success check.
+      // The server's own refusal (e.g. a captured payment the store must
+      // handle) is surfaced verbatim — never replaced with a generic failure.
       const failureMessage = !res.success ? res.error.message : undefined;
-      toast.error(failureMessage || "We couldn't cancel this order. Please call the store.");
+      const message = failureMessage || "We couldn't cancel this order. Please call the store.";
+      setCancelError(message);
+      toast.error(message);
     }
   };
 
@@ -595,7 +630,9 @@ export function CancellationGraceCard({ order, onOrderCancelled }: CancellationG
               Cancellation Grace Period: {remainingSec}s remaining
             </h3>
             <p className="text-sm leading-relaxed text-text-secondary">
-              Cancel free of charge before the kitchen starts grilling.
+              {isPaidOnline
+                ? "You can still cancel. Any payment will be refunded once the store confirms."
+                : "Cancel free of charge before the kitchen starts grilling."}
             </p>
           </div>
         </div>
@@ -619,10 +656,16 @@ export function CancellationGraceCard({ order, onOrderCancelled }: CancellationG
           type="button"
           data-testid="cancel-order-button"
           onClick={() => void handleCancel()}
-          className="min-h-11 w-full rounded-xl border border-divider bg-bg-secondary py-2.5 text-sm font-semibold text-text transition-colors hover:bg-surface cursor-pointer"
+          disabled={busy}
+          className="min-h-11 w-full rounded-xl border border-divider bg-bg-secondary py-2.5 text-sm font-semibold text-text transition-colors hover:bg-surface cursor-pointer disabled:opacity-60"
         >
-          Cancel Order
+          {busy ? "Cancelling…" : "Cancel Order"}
         </button>
+        {cancelError ? (
+          <p data-testid="cancel-error" role="alert" className="text-sm leading-relaxed text-error">
+            {cancelError}
+          </p>
+        ) : null}
       </div>
     );
   }

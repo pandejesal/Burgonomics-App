@@ -335,7 +335,15 @@ export function calculateOrderTotals(input: PricingCalculationInput): Calculated
   subtotal = round2(subtotal);
 
   const validItemDiscount = Math.max(0, Number(itemDiscount) || 0);
-  const validPromoDiscount = Math.max(0, Number(promoDiscount) || 0);
+  // A stored promo discount is never trusted above the basket: a stale quote
+  // (basket shrank after apply) or a hand-edited persisted promo must not
+  // render a discount larger than the subtotal. The authoritative re-quote
+  // happens in CartRepository/validateCart; this is the display floor that
+  // keeps the invariant `promoDiscount <= subtotal` true for every caller.
+  const validPromoDiscount = Math.min(
+    Math.max(0, Number(promoDiscount) || 0),
+    Math.max(0, round2(subtotal - validItemDiscount)),
+  );
 
   // Discounts are applied against the GST-inclusive amount, so the GST we
   // report afterwards is exactly the tax embedded in what is being charged.

@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { Timer, XCircle, Phone, MessageCircle } from "lucide-react";
 
 import type { Order } from "@/features/orders/models";
+import { orderPaymentState } from "@/features/orders/utils/paymentState";
 import { ordersService } from "@/features/orders/services/ordersService";
 import { useStorePhone } from "@/features/orders/hooks/useStorePhone";
 import { isSafeTelNumber } from "@/shared/utils/urlSafety";
@@ -70,6 +71,11 @@ export function OrderCancellationGrace({ order, onCancelled }: OrderCancellation
   // 2. Inside the grace window on a still-cancellable status → countdown banner.
   const showCountdown = hasPlacementTime && cancellableStatus && remaining > 0;
 
+  // A captured online payment changes what this card may promise: the server
+  // queues a PENDING refund that staff must approve, so a paid order must
+  // never claim an automatic refund. Unpaid / cash orders keep today's copy.
+  const isPaidOnline = orderPaymentState(order) === "paid";
+
   const handleCancel = useCallback(async () => {
     if (isCancelling) return;
     setIsCancelling(true);
@@ -79,14 +85,18 @@ export function OrderCancellationGrace({ order, onCancelled }: OrderCancellation
         toast.error(res.error.message || "Could not cancel the order. Please call the store.");
         return;
       }
-      toast.success("Order cancelled. Any payment is being refunded to the original method.");
+      toast.success(
+        isPaidOnline
+          ? "Order cancelled. Any payment will be refunded once the store confirms."
+          : "Order cancelled. Any payment is being refunded to the original method.",
+      );
       onCancelled?.();
     } catch {
       toast.error("Could not cancel the order. Please call the store.");
     } finally {
       setIsCancelling(false);
     }
-  }, [isCancelling, order.id, onCancelled]);
+  }, [isCancelling, isPaidOnline, order.id, onCancelled]);
 
   // 3. Window closed (or kitchen already accepted) → help / support CTAs.
   const showSupport = !showCountdown && (remaining === 0 || supportStatus || !cancellableStatus);
@@ -122,11 +132,13 @@ export function OrderCancellationGrace({ order, onCancelled }: OrderCancellation
             </div>
             <div className="min-w-0">
               <span className="block text-sm font-semibold text-text">
-                Free cancellation for{" "}
+                {isPaidOnline ? "Cancellation available for " : "Free cancellation for "}
                 <span className="tabular-nums">0:{String(remaining).padStart(2, "0")}</span> more
               </span>
               <span className="block text-sm leading-relaxed text-text-secondary">
-                Cancel now — any payment is refunded to the original method.
+                {isPaidOnline
+                  ? "Cancel now — any payment will be refunded once the store confirms."
+                  : "Cancel now — any payment is refunded to the original method."}
               </span>
             </div>
           </div>

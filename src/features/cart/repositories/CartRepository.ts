@@ -123,12 +123,14 @@ export class CartRepository {
     };
     s.addLine(line);
     this.markSyncState();
+    await this.refreshPromoForBasket();
     return ok(line);
   }
 
   async updateQuantity(lineId: string, quantity: number): Promise<ApiResult<void>> {
     useCartStore.getState().updateQuantity(lineId, quantity);
     this.markSyncState();
+    await this.refreshPromoForBasket();
     return ok(undefined);
   }
 
@@ -141,6 +143,7 @@ export class CartRepository {
   async removeItem(lineId: string): Promise<ApiResult<void>> {
     useCartStore.getState().removeLine(lineId);
     this.markSyncState();
+    await this.refreshPromoForBasket();
     return ok(undefined);
   }
 
@@ -271,6 +274,28 @@ export class CartRepository {
     }
     s.setPromo(null);
     return ok(undefined);
+  }
+
+  /**
+   * Re-quote the applied coupon against the basket as it is NOW. Every basket
+   * mutation (add / quantity / remove) changes what the server would grant,
+   * so a discount quoted for the old basket must not be trusted for the new
+   * one — removing items could otherwise leave a discount larger than the
+   * subtotal, and adding items would under-quote a still-valid coupon.
+   *
+   * Policy mirrors `validateCart`: a fresh quote updates the discount, a
+   * definitive refusal (minimum no longer met, expired, …) clears the coupon,
+   * and an unreachable authority keeps it — a network blip must not delete a
+   * discount the customer chose.
+   */
+  private async refreshPromoForBasket(): Promise<void> {
+    const promo = useCartStore.getState().promo;
+    if (!promo) return;
+    if (useCartStore.getState().lines.length === 0) return;
+    const res = await this.applyPromo({ code: promo.code, offerId: promo.offerId });
+    if (!res.success && !res.error.retryable) {
+      useCartStore.getState().setPromo(null);
+    }
   }
 
   // -- Validation / checkout hand-off ---------------------------------
