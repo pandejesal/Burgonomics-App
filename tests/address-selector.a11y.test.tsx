@@ -88,7 +88,7 @@ const keydown = async (el: HTMLElement, key: string) => {
 };
 
 describe("AddressSelector radio semantics + keyboard selection (F1)", () => {
-  it("exposes a radiogroup with one focusable radio per address", async () => {
+  it("exposes a radiogroup with a single tab stop at the selected address", async () => {
     await mount(
       <AddressSelector
         addresses={[HOME, WORK]}
@@ -101,7 +101,8 @@ describe("AddressSelector radio semantics + keyboard selection (F1)", () => {
     expect(host!.querySelector('[role="radiogroup"]')).not.toBeNull();
     const items = radios();
     expect(items).toHaveLength(2);
-    for (const item of items) expect(item.getAttribute("tabindex")).toBe("0");
+    // Roving tabindex (lane 4): exactly one tab stop — the selected option.
+    expect(items.map((item) => item.getAttribute("tabindex"))).toEqual(["0", "-1"]);
   });
 
   it("reflects selection through aria-checked", async () => {
@@ -142,7 +143,7 @@ describe("AddressSelector radio semantics + keyboard selection (F1)", () => {
     haptic.mockRestore();
   });
 
-  it("ignores keyless keys (arrows/Tab do not select)", async () => {
+  it("moves selection with arrows (APG) while Tab alone never selects", async () => {
     const onSelect = vi.fn();
     await mount(
       <AddressSelector
@@ -153,7 +154,13 @@ describe("AddressSelector radio semantics + keyboard selection (F1)", () => {
       />,
     );
 
+    // ArrowDown from the unselected WORK wraps to the next option and selects
+    // it — standard radiogroup arrow behavior (lane 4).
     await keydown(radios()[1], "ArrowDown");
+    expect(onSelect).toHaveBeenCalledWith(HOME);
+
+    // Tab is not a selection key: pressing it changes nothing.
+    onSelect.mockClear();
     await keydown(radios()[1], "Tab");
     expect(onSelect).not.toHaveBeenCalled();
   });

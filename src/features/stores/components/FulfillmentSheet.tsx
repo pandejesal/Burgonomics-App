@@ -7,6 +7,7 @@ import { AppBadge } from "@/shared/components/common/AppBadge";
 import { Text } from "@/shared/components/common/Text";
 import type { Fulfillment, Store } from "@/features/stores/models/Store";
 import { storeSupportsFulfillment } from "@/features/stores/state/storeStore";
+import { useRovingRadioGroup } from "@/shared/a11y/useRovingRadioGroup";
 import { MAX_PICKUP_DISTANCE_KM } from "@/features/stores/utils/serviceArea";
 
 /**
@@ -149,6 +150,17 @@ export function FulfillmentSheet({
     storeSupportsFulfillment(store, selected) &&
     !isPickupTooFar(store, selected);
 
+  // APG roving tabindex: one tab stop, arrows move the local `selected` state.
+  // Unsupported options are natively disabled, so arrows and Tab skip them.
+  const { tabIndexFor, handleGroupKeyDown } = useRovingRadioGroup(
+    options.map(({ key, supported }) => ({ id: key, disabled: !supported })),
+    selected,
+    (id) => {
+      const option = options.find((candidate) => candidate.key === id);
+      if (option?.supported) setSelected(id);
+    },
+  );
+
   return (
     <BottomSheet
       open={open}
@@ -156,7 +168,12 @@ export function FulfillmentSheet({
       title={title}
       description={store ? `Choose how you'd like your order from ${store.name}.` : undefined}
     >
-      <div role="radiogroup" aria-label="Fulfillment method" className="flex flex-col gap-2">
+      <div
+        role="radiogroup"
+        aria-label="Fulfillment method"
+        className="flex flex-col gap-2"
+        onKeyDown={handleGroupKeyDown}
+      >
         {options.map(({ key, title: t, Icon, description, supported, detail }) => {
           const active = selected === key;
           const disabled = !supported;
@@ -168,6 +185,8 @@ export function FulfillmentSheet({
               aria-checked={active}
               aria-disabled={disabled}
               disabled={disabled}
+              data-roving-value={key}
+              tabIndex={tabIndexFor(key)}
               onClick={() => !disabled && setSelected(key)}
               className={cn(
                 "group flex min-h-[88px] w-full items-start gap-3 rounded-[var(--radius-large)] border-[1.5px] p-4 text-left transition-all",

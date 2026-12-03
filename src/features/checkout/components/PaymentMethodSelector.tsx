@@ -2,6 +2,7 @@ import * as React from "react";
 import { CreditCard, Banknote, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { HapticService } from "@/core/services/haptics";
+import { useRovingRadioGroup } from "@/shared/a11y/useRovingRadioGroup";
 import type { PaymentMethod } from "@/features/payments/models";
 
 interface PaymentMethodSelectorProps {
@@ -33,6 +34,31 @@ export function PaymentMethodSelector({
   // customer would see cash disappear with no explanation. `aria-disabled`
   // keeps the option perceivable while the click guard below blocks selection.
   const cashReasonId = "payment-method-cash-reason";
+
+  type PaymentOptionId = "online" | "cash";
+  const selectOption = (id: PaymentOptionId) => {
+    if (id === "cash") {
+      if (cashBlocked) return;
+      void HapticService.selection();
+      onSelectMethod("cash");
+      return;
+    }
+    void HapticService.selection();
+    onSelectMethod("upi");
+  };
+
+  // APG roving tabindex: one tab stop, arrows move `selectedMethod`. A
+  // blocked cash tender is skipped by arrows and — while unselected — stays
+  // out of the tab order; its reason and click guard below are unchanged.
+  const paymentOptions: { id: PaymentOptionId; disabled?: boolean }[] = [
+    { id: "online" },
+    { id: "cash", disabled: cashBlocked },
+  ];
+  const { tabIndexFor, handleGroupKeyDown } = useRovingRadioGroup(
+    paymentOptions,
+    selectedMethod === "cash" ? "cash" : "online",
+    selectOption,
+  );
   return (
     <div className={cn("space-y-3", className)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -49,16 +75,20 @@ export function PaymentMethodSelector({
         </span>
       </div>
 
-      <div role="radiogroup" aria-label="Payment method" className="space-y-2.5">
+      <div
+        role="radiogroup"
+        aria-label="Payment method"
+        className="space-y-2.5"
+        onKeyDown={handleGroupKeyDown}
+      >
         {/* Razorpay Online */}
         <button
           type="button"
           role="radio"
           aria-checked={selectedMethod !== "cash"}
-          onClick={() => {
-            void HapticService.selection();
-            onSelectMethod("upi");
-          }}
+          data-roving-value="online"
+          tabIndex={tabIndexFor("online")}
+          onClick={() => selectOption("online")}
           className={cn(
             "flex min-h-[64px] w-full cursor-pointer select-none items-center justify-between gap-3 rounded-[var(--radius-large)] border p-4 text-left transition-colors",
             selectedMethod !== "cash"
@@ -102,11 +132,9 @@ export function PaymentMethodSelector({
           aria-checked={selectedMethod === "cash"}
           aria-disabled={cashBlocked || undefined}
           aria-describedby={cashBlocked ? cashReasonId : undefined}
-          onClick={() => {
-            if (cashBlocked) return;
-            void HapticService.selection();
-            onSelectMethod("cash");
-          }}
+          data-roving-value="cash"
+          tabIndex={tabIndexFor("cash")}
+          onClick={() => selectOption("cash")}
           className={cn(
             "flex min-h-[64px] w-full cursor-pointer select-none items-center justify-between gap-3 rounded-[var(--radius-large)] border p-4 text-left transition-colors",
             cashBlocked && "cursor-not-allowed opacity-60",
