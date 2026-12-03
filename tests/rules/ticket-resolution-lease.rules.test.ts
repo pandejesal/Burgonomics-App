@@ -40,9 +40,11 @@ import {
  *       string write used to sail through the old mask completely.
  *
  * Same mask on both arms and both collections: a direct client update may
- * advance workflow only (status/resolution/assignedTo/timeline/
- * lastActivityAt/updatedAt), and on a terminal document only the shipped
- * useTicket.ts note fallback (timeline + updatedAt) stays writable.
+ * advance workflow only (status/resolution/assignedTo/lastActivityAt/
+ * updatedAt). `timeline` is NOT in that set any more: it is server-only
+ * (sec/rules-status-timeline), written exclusively by the /tickets/* routes
+ * through the Admin SDK, and on a terminal document only `updatedAt` stays
+ * writable for a client.
  */
 
 const PROJECT_ID = "burgonomics-test-rules";
@@ -54,7 +56,6 @@ const WORKFLOW_MASK_KEYS = [
   "status",
   "resolution",
   "assignedTo",
-  "timeline",
   "lastActivityAt",
   "updatedAt",
 ];
@@ -237,30 +238,35 @@ describe("Firestore Security Rules — ticket audit state (lease + terminal lock
     if (!emulatorAvailable) return context.skip();
     const brandDb = testEnv!.authenticatedContext("brand_owner_1").firestore();
 
+    // No `timeline` here: it left the client mask (see test 6). Every other
+    // workflow key is still advanceable by brand authority.
     await assertSucceeds(
       updateDoc(doc(brandDb, "support_tickets", TICKET_ID), {
         status: "in_progress",
         resolution: "investigating with the branch",
         assignedTo: { tier: "branch" },
-        timeline: arrayUnion({ action: "note_added", message: "brand follow-up" }),
         lastActivityAt: Timestamp.now(),
         updatedAt: Timestamp.now(),
       }),
     );
   });
 
-  it("6. [LEASE-TIMELINE-FALLBACK-ALLOW] the real client fallback payload still passes on both collections", async (context) => {
+  it("6. [LEASE-TIMELINE-DENY] a client timeline write is refused on both collections", async (context) => {
     if (!emulatorAvailable) return context.skip();
     const brandDb = testEnv!.authenticatedContext("brand_owner_1").firestore();
 
-    // useTicket.ts addMessage legacy fallback: timeline + updatedAt only.
-    await assertSucceeds(
+    // sec/rules-status-timeline: this case used to PIN the retired
+    // useTicket.ts addMessage fallback (`timeline: arrayUnion(...)` + updatedAt)
+    // as an allowed write. `timeline` is now absent from the client mask, so
+    // ANY change to it - this append included - is refused. The only real writer
+    // is POST /tickets/message -> tickets.service.ts arrayUnion (Admin SDK).
+    await assertFails(
       updateDoc(doc(brandDb, "support_tickets", TICKET_ID), {
         timeline: arrayUnion({ action: "message_added", message: "hello" }),
         updatedAt: Timestamp.now(),
       }),
     );
-    await assertSucceeds(
+    await assertFails(
       updateDoc(doc(brandDb, "tickets", LEGACY_ID), {
         timeline: arrayUnion({ action: "message_added", message: "hello" }),
         updatedAt: Timestamp.now(),
@@ -275,7 +281,6 @@ describe("Firestore Security Rules — ticket audit state (lease + terminal lock
     await assertSucceeds(
       updateDoc(doc(branchDb, "support_tickets", TICKET_ID), {
         status: "in_progress",
-        timeline: arrayUnion({ action: "note_added", message: "branch picked it up" }),
         updatedAt: Timestamp.now(),
       }),
     );
@@ -326,17 +331,21 @@ describe("Firestore Security Rules — ticket audit state (lease + terminal lock
     // Every mask key is individually writable by brand authority.
     for (const key of WORKFLOW_MASK_KEYS) {
       const value =
-        key === "timeline"
-          ? arrayUnion({ action: "note_added", message: `mask ${key}` })
-          : key === "assignedTo"
-            ? { tier: "developer_team" }
-            : key === "lastActivityAt" || key === "updatedAt"
-              ? Timestamp.now()
-              : key === "status"
-                ? "in_progress"
-                : "mask check";
+        key === "assignedTo"
+          ? { tier: "developer_team" }
+          : key === "lastActivityAt" || key === "updatedAt"
+            ? Timestamp.now()
+            : key === "status"
+              ? "in_progress"
+              : "mask check";
       await assertSucceeds(updateDoc(doc(brandDb, "support_tickets", TICKET_ID), { [key]: value }));
     }
+    // `timeline` is deliberately NOT a mask key - it is server-only.
+    await assertFails(
+      updateDoc(doc(brandDb, "support_tickets", TICKET_ID), {
+        timeline: arrayUnion({ action: "note_added", message: "mask timeline" }),
+      }),
+    );
   });
 
   it("11. [LEASE-DELETEFIELD-DENY] the workflow mask cannot be satisfied by erasure", async (context) => {

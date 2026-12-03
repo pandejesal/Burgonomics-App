@@ -404,11 +404,24 @@ describe("Firestore Security Rules — CRM Hierarchy & RBAC", () => {
 
   it("19. [TICKET-STAFF-MASK-ALLOW] Branch staff CAN advance workflow fields (incl dotted assignedTo.tier)", async () => {
     const branch1Db = testEnv.authenticatedContext("branch_owner_1").firestore();
+    // `timeline` is server-only (sec/rules-status-timeline) and is covered by
+    // test 19b below; the rest of the workflow mask stays client-advanceable.
     await assertSucceeds(
       updateDoc(doc(branch1Db, "support_tickets", "tkt_rules_01"), {
         status: "in_progress",
         resolution: "Looking into it",
         "assignedTo.tier": "branch",
+      }),
+    );
+  });
+
+  it("19b. [TICKET-TIMELINE-DENY] Branch staff CANNOT write the ticket timeline", async () => {
+    const branch1Db = testEnv.authenticatedContext("branch_owner_1").firestore();
+    // The old guard was `after.hasAll(before)`: set membership, so an append, a
+    // reorder or a backdated prepend all passed. The /tickets/* routes write it
+    // through the Admin SDK, so the client mask no longer contains it.
+    await assertFails(
+      updateDoc(doc(branch1Db, "support_tickets", "tkt_rules_01"), {
         timeline: [{ action: "message_added" }],
       }),
     );

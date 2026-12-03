@@ -26,7 +26,7 @@ import { Timestamp, collection, doc, getDoc, getDocs, setDoc, updateDoc } from "
  *     client could rewrite `grillCoins`/`loyaltyPoints` with no
  *     `coin_transactions` ledger row.
  *
- * Plus the ticket-timeline append-only fix and the server-only tripwires.
+ * Plus the ticket-timeline server-only fix and the server-only tripwires.
  *
  * The deployed rules live in the backend monorepo; this repo's `firestore.rules`
  * is a mirror. CI checks out the deployed file and points CANDIDATE_RULES_PATH at
@@ -191,9 +191,36 @@ describe("branch gate, customer ledger and ticket history privileges", () => {
       );
     });
 
+    // sec/rules-status-timeline: the guard is an ALLOWLIST, not a denylist of
+    // 'active'/'inactive'. Backend consumers normalise with
+    // `.trim().toLowerCase()` (settlementMath.ts:189-194 treats 'inactive' and
+    // 'closed' as fee-inapplicable; item86ingSync.ts:1554-1560 reports the POS
+    // closed on 'paused'/'inactive'), so a case or spacing variant of a gate
+    // mirror moved the fee decision while the literal comparison passed.
+    // Seeded `gate_open.status = 'active'`, so every value below is a real diff.
+    for (const variant of ["ACTIVE", "INACTIVE", " closed ", "open", "draft", ""]) {
+      it(`DENIES the non-lifecycle status ${JSON.stringify(variant)} on a client write`, async () => {
+        await assertFails(
+          updateDoc(doc(staffDb(), "branches", "gate_open"), { status: variant }),
+        );
+        // The brand arm is bound by the same top-level guard.
+        await assertFails(
+          updateDoc(doc(brandDb(), "branches", "gate_open"), { status: variant }),
+        );
+      });
+    }
+
     it("ALLOWS the lifecycle status 'coming_soon' on a launch outlet", async () => {
       await assertSucceeds(
         updateDoc(doc(staffDb(), "branches", "gate_launch"), { status: "coming_soon" }),
+      );
+    });
+
+    it("ALLOWS the lifecycle status 'paused'", async () => {
+      // gate_open holds 'active', so this is a real transition onto an
+      // allowlisted lifecycle value, not a no-op write.
+      await assertSucceeds(
+        updateDoc(doc(staffDb(), "branches", "gate_open"), { status: "paused" }),
       );
     });
 
@@ -257,7 +284,7 @@ describe("branch gate, customer ledger and ticket history privileges", () => {
     });
   });
 
-  describe("tickets: timeline is append-only and frozen once resolved", () => {
+  describe("tickets: timeline is server-only and frozen once resolved", () => {
     it("DENIES emptying the timeline of a resolved ticket", async () => {
       await assertFails(
         updateDoc(doc(staffDb(), "support_tickets", "ticket_resolved"), { timeline: [] }),
@@ -272,19 +299,81 @@ describe("branch gate, customer ledger and ticket history privileges", () => {
       );
     });
 
-    it("DENIES rewriting an existing open-ticket entry but ALLOWS appending one", async () => {
-      const target = doc(staffDb(), "support_tickets", "ticket_open");
+    // sec/rules-status-timeline: the old guard was `after.size() >= before.size()
+    // && after.hasAll(before)` - set membership over a list, not order or
+    // provenance. Appending, reordering, back-dating and duplicate-replacing all
+    // kept every stored value, so a client owned the incident audit trail. The
+    // server route (POST /tickets/message -> tickets.service.ts arrayUnion,
+    // Admin SDK) is the only timeline writer, so `timeline` is out of the client
+    // mask entirely and ANY change to it is refused.
+    it("DENIES an APPEND to an open ticket's timeline", async () => {
       await assertFails(
-        updateDoc(target, { timeline: [{ action: "ticket_created", actorRole: "someone_else" }] }),
-      );
-      await assertSucceeds(
-        updateDoc(target, {
+        updateDoc(doc(staffDb(), "support_tickets", "ticket_open"), {
           timeline: [
             { action: "ticket_created", actorRole: "customer" },
             { action: "ticket_message", actorRole: "branch_owner" },
           ],
         }),
       );
+    });
+
+    it("DENIES a REORDER of an open ticket's timeline", async () => {
+      // Seed a two-entry trail, then write the same members in the other order:
+      // `after.hasAll(before)` was true, so the old guard allowed this.
+      await environment.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), "support_tickets", "ticket_open"), {
+          ticketNumber: "T-2",
+          branchId: BRANCH,
+          customerId: "cust_other",
+          status: "open",
+          timeline: [
+            { action: "ticket_created", actorRole: "customer" },
+            { action: "ticket_message", actorRole: "customer" },
+          ],
+          updatedAt: Timestamp.fromMillis(1_700_000_000_000),
+        });
+      });
+      await assertFails(
+        updateDoc(doc(staffDb(), "support_tickets", "ticket_open"), {
+          timeline: [
+            { action: "ticket_message", actorRole: "customer" },
+            { action: "ticket_created", actorRole: "customer" },
+          ],
+        }),
+      );
+    });
+
+    it("DENIES PREPENDING a backdated entry to an open ticket's timeline", async () => {
+      await assertFails(
+        updateDoc(doc(staffDb(), "support_tickets", "ticket_open"), {
+          timeline: [
+            { action: "ticket_created", actorRole: "customer", at: Timestamp.fromMillis(1) },
+            { action: "ticket_created", actorRole: "customer" },
+          ],
+        }),
+      );
+    });
+
+    it("ALLOWS a benign non-timeline update on an open ticket", async () => {
+      await assertSucceeds(
+        updateDoc(doc(staffDb(), "support_tickets", "ticket_open"), {
+          status: "in_progress",
+          lastActivityAt: Timestamp.now(),
+        }),
+      );
+    });
+
+    it("ALLOWS the server (Admin SDK) path to append the timeline", async () => {
+      // Rules are bypassed for the Admin SDK, which is how the /tickets/*
+      // routes write: prove the guard above did not cut the only real writer.
+      await environment.withSecurityRulesDisabled(async (context) => {
+        await updateDoc(doc(context.firestore(), "support_tickets", "ticket_open"), {
+          timeline: [
+            { action: "ticket_created", actorRole: "customer" },
+            { action: "ticket_message", actorRole: "branch_owner" },
+          ],
+        });
+      });
     });
   });
 });
