@@ -13,6 +13,7 @@ import { useKitchenHours } from "@/shared/hooks/useKitchenHours";
 import { KitchenClosedBanner } from "@/shared/components/feedback/KitchenClosedBanner";
 import { kitchenClosedMessage } from "@/core/constants/operatingHours";
 import { formatINR } from "@/core/utils/format";
+import { PayableLiveTotal } from "@/shared/components/common/PayableLiveTotal";
 import type { ApiResult } from "@/core/network/http";
 import { toUserMessage } from "@/core/errors/userMessages";
 import { includedGst } from "@/shared/pricing/pricingEngine";
@@ -416,9 +417,11 @@ function CartPage() {
           <div className="mx-auto flex max-w-[520px] flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-sm font-medium text-text-secondary">Estimated Total</p>
-              <p className="type-price whitespace-nowrap text-xl text-text-primary">
-                {totalsReady ? formatINR(finalToPay) : "—"}
-              </p>
+              <PayableLiveTotal
+                label="Estimated total"
+                display={totalsReady ? formatINR(finalToPay) : "—"}
+                className="type-price whitespace-nowrap text-xl text-text-primary"
+              />
               <p className="type-caption font-semibold text-text-secondary">
                 {!pricesVerified && !repriceFailed
                   ? "Re-checking live menu prices…"

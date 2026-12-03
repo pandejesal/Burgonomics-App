@@ -7,6 +7,24 @@ interface DeliveryStepTrackerProps {
   onAdvanceDevStatus?: () => void;
 }
 
+/**
+ * Announces stage changes without double-speaking the page title: silent on
+ * first mount (the title/heading already names the screen), then "Stage
+ * name. Stage description." on every subsequent change.
+ */
+function useStageAnnouncement(stageName: string, stageDescription: string): string {
+  const isFirstMount = React.useRef(true);
+  const [announcement, setAnnouncement] = React.useState("");
+  React.useEffect(() => {
+    if (isFirstMount.current) {
+      isFirstMount.current = false;
+      return;
+    }
+    setAnnouncement(`${stageName}. ${stageDescription}`);
+  }, [stageName, stageDescription]);
+  return announcement;
+}
+
 export function DeliveryStepTracker({ tracking, onAdvanceDevStatus }: DeliveryStepTrackerProps) {
   const {
     currentStage,
@@ -39,6 +57,18 @@ export function DeliveryStepTracker({ tracking, onAdvanceDevStatus }: DeliverySt
   // step renders as future until the server records the payment.
   const displayStage = paymentUnresolved ? 0 : currentStage;
 
+  // (Computed before the cancelled early return so the single announcement
+  // hook below speaks exactly what the screen shows.)
+  const hasCourierDetails = Boolean(riderName || riderPhone || riderVehicleNumber);
+  const courierUnconfirmed = currentStage === 3 && !isTakeawayOrDineIn && !hasCourierDetails;
+  const earlyDescription = courierUnconfirmed
+    ? "Out for delivery — courier details appear after dispatch"
+    : stageDescription;
+  const stageAnnouncement = useStageAnnouncement(
+    stageName,
+    isCancelled ? stageDescription : earlyDescription,
+  );
+
   if (isCancelled) {
     return (
       <div className="space-y-3 rounded-3xl border border-error/30 bg-error/10 p-5">
@@ -50,17 +80,16 @@ export function DeliveryStepTracker({ tracking, onAdvanceDevStatus }: DeliverySt
           <span>{stageName}</span>
         </div>
         <p className="text-sm leading-relaxed text-text-secondary">{stageDescription}</p>
+        <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          {stageAnnouncement}
+        </p>
       </div>
     );
   }
 
-  // Stage copy must not claim a courier exists before dispatch has actually
-  // assigned one (DISPATCH / TRANSIT / READY land ahead of rider details).
-  const hasCourierDetails = Boolean(riderName || riderPhone || riderVehicleNumber);
-  const courierUnconfirmed = currentStage === 3 && !isTakeawayOrDineIn && !hasCourierDetails;
-  const description = courierUnconfirmed
-    ? "Out for delivery — courier details appear after dispatch"
-    : stageDescription;
+  // `description` stays the name the banner and steps read; it aliases the
+  // pre-return computation so the announcement hook speaks the same copy.
+  const description = earlyDescription;
 
   const steps = [
     {
@@ -105,6 +134,11 @@ export function DeliveryStepTracker({ tracking, onAdvanceDevStatus }: DeliverySt
             <span>{stageName}</span>
           </h2>
           <p className="mt-1 text-sm leading-relaxed text-text-secondary">{description}</p>
+          {/* Stage changes are announced here; silent on first mount so the
+              page title is not double-spoken. */}
+          <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+            {stageAnnouncement}
+          </p>
         </div>
 
         {isDelivered ? (
@@ -149,7 +183,11 @@ export function DeliveryStepTracker({ tracking, onAdvanceDevStatus }: DeliverySt
             const Icon = step.icon;
 
             return (
-              <div key={step.stage} className="group flex flex-col items-center text-center">
+              <div
+                key={step.stage}
+                className="group flex flex-col items-center text-center"
+                aria-current={isActive ? "step" : undefined}
+              >
                 <div
                   className={`flex h-9 w-9 items-center justify-center rounded-full border transition-all duration-300 ${
                     isCompleted

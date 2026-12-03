@@ -1,0 +1,118 @@
+/** @vitest-environment jsdom */
+/**
+ * A11Y lane 2 (1) — order status changes must be announced on tracking.
+ *
+ * Pre-fix DeliveryStepTracker advances only colour/scale: no live region and
+ * no aria-current, so a blind customer never hears the stage change. These
+ * tests fail against the pre-fix source and pin:
+ *  - exactly one polite, atomic live region (no double-speaking quantity/ETA),
+ *  - silence on first mount (the page title already announces the screen),
+ *  - the region text updates on stage change,
+ *  - the active step exposes aria-current="step" (and only the active step).
+ */
+import * as React from "react";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { DeliveryStepTracker } from "./DeliveryStepTracker";
+import type { PorterTrackingState } from "../hooks/usePorterLiveTracking";
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+let root: Root | null = null;
+let host: HTMLDivElement | null = null;
+
+const mount = async (ui: React.ReactElement) => {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => root!.render(ui));
+};
+
+afterEach(async () => {
+  if (root) await act(async () => root!.unmount());
+  root = null;
+  host = null;
+  document.body.innerHTML = "";
+});
+
+const tracking = (over: Partial<PorterTrackingState>): PorterTrackingState => ({
+  currentStage: 2,
+  stageName: "Freshly Grilling in Kitchen",
+  stageDescription: "Chefs are assembling your fresh artisanal smash burgers.",
+  etaMinutes: 20,
+  storeLocation: null,
+  dropLocation: null,
+  riderLocation: null,
+  partnerName: "TestPartner",
+  isTakeawayOrDineIn: false,
+  isDelivered: false,
+  isCancelled: false,
+  isReconnecting: false,
+  paymentState: "paid",
+  ...over,
+});
+
+const liveRegions = () => Array.from(host!.querySelectorAll('[role="status"][aria-live="polite"]'));
+
+describe("DeliveryStepTracker stage announcements (a11y)", () => {
+  it("exposes exactly one polite, atomic live region", async () => {
+    await mount(<DeliveryStepTracker tracking={tracking({})} />);
+    const regions = liveRegions();
+    expect(regions).toHaveLength(1);
+    expect(regions[0].getAttribute("aria-atomic")).toBe("true");
+  });
+
+  it("stays silent on first mount so it cannot double-speak the page title", async () => {
+    await mount(<DeliveryStepTracker tracking={tracking({})} />);
+    expect(liveRegions()[0].textContent).toBe("");
+  });
+
+  it("announces the new stage name and description on stage change", async () => {
+    await mount(<DeliveryStepTracker tracking={tracking({})} />);
+    await act(async () => {
+      root!.render(
+        <DeliveryStepTracker
+          tracking={tracking({
+            currentStage: 3,
+            stageName: "Out for Delivery",
+            stageDescription: "Your courier is on the way with your feast.",
+            riderName: "Test Rider",
+          })}
+        />,
+      );
+    });
+    expect(liveRegions()).toHaveLength(1);
+    expect(liveRegions()[0].textContent).toBe(
+      "Out for Delivery. Your courier is on the way with your feast.",
+    );
+  });
+
+  it("marks only the active step with aria-current", async () => {
+    await mount(
+      <DeliveryStepTracker tracking={tracking({ currentStage: 2, paymentState: "paid" })} />,
+    );
+    const current = host!.querySelectorAll('[aria-current="step"]');
+    expect(current).toHaveLength(1);
+    expect(current[0].textContent).toContain("Grilling");
+  });
+
+  it("announces a cancellation instead of leaving the terminal state silent", async () => {
+    await mount(<DeliveryStepTracker tracking={tracking({})} />);
+    await act(async () => {
+      root!.render(
+        <DeliveryStepTracker
+          tracking={tracking({
+            currentStage: 1,
+            isCancelled: true,
+            stageName: "Order Cancelled",
+            stageDescription: "Your refund is on its way.",
+          })}
+        />,
+      );
+    });
+    expect(liveRegions()).toHaveLength(1);
+    expect(liveRegions()[0].textContent).toBe("Order Cancelled. Your refund is on its way.");
+  });
+});

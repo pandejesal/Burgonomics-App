@@ -67,6 +67,7 @@ import { logger } from "@/core/logging/logger";
 import { BrandMascot } from "@/shared/components/common/BrandMascot";
 import { appConfig } from "@/core/config/env";
 import { GlobalErrorBoundary, GlobalErrorFallback } from "@/shared/components/error";
+import { RouteA11y } from "@/shared/components/common/RouteA11y";
 import { getPlatform } from "@/shared/platform/platform";
 import { ConsumerRouteTransition } from "@/shared/components/common/ConsumerRouteTransition";
 
@@ -312,6 +313,8 @@ function RootComponent() {
 
   return (
     <GlobalErrorBoundary>
+      {/* First in tab order on every screen: skip link + route-change focus. */}
+      <RouteA11y />
       <QueryClientProvider client={queryClient}>
         <ConsumerRouteTransition>
           <Outlet />

@@ -332,6 +332,8 @@ function TrackOrderPage() {
                 void HapticService.selection();
                 setReceiptOpen(!receiptOpen);
               }}
+              aria-expanded={receiptOpen}
+              aria-controls="order-receipt-panel"
               className="flex min-h-11 w-full items-center justify-between gap-3 p-4 text-left transition-colors hover:bg-bg-secondary cursor-pointer"
             >
               <div className="flex items-center gap-3">
@@ -352,7 +354,10 @@ function TrackOrderPage() {
             </button>
 
             {receiptOpen && (
-              <div className="space-y-4 border-t border-divider bg-bg-secondary/40 p-4">
+              <div
+                id="order-receipt-panel"
+                className="space-y-4 border-t border-divider bg-bg-secondary/40 p-4"
+              >
                 <div className="space-y-2.5">
                   {order.items?.map((item, i) => (
                     <div key={i} className="flex justify-between gap-3 text-sm">

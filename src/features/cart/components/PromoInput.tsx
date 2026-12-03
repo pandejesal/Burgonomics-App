@@ -86,6 +86,8 @@ export function PromoInput({ applied, onChanged, showBrowseLink = true }: Props)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const promoErrorId = "promo-code-error";
+
   const apply = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!code.trim() || busy) return;
@@ -147,6 +149,8 @@ export function PromoInput({ applied, onChanged, showBrowseLink = true }: Props)
               }}
               placeholder="Enter coupon code"
               aria-label="Coupon code"
+              aria-invalid={error ? true : false}
+              aria-describedby={error ? promoErrorId : undefined}
               autoCapitalize="characters"
               autoCorrect="off"
               spellCheck={false}
@@ -158,7 +162,7 @@ export function PromoInput({ applied, onChanged, showBrowseLink = true }: Props)
           </AppButton>
         </div>
         {error && (
-          <Text variant="caption" tone="error" role="alert">
+          <Text id={promoErrorId} variant="caption" tone="error" role="alert">
             {error}
           </Text>
         )}

@@ -109,12 +109,14 @@ export function OrderCancellationGrace({ order, onCancelled }: OrderCancellation
 
   if (showCountdown) {
     const pct = Math.round((remaining / GRACE_SECONDS) * 100);
+    // The 1s countdown must stay out of every live region: a ticking
+    // role="status" would make AT speak every second for a full minute and
+    // bury all other output. The state itself is announced once, below.
     return (
-      <div
-        role="status"
-        aria-live="polite"
-        className="space-y-4 rounded-3xl border border-divider bg-surface p-5 text-text shadow-md"
-      >
+      <div className="space-y-4 rounded-3xl border border-divider bg-surface p-5 text-text shadow-md">
+        <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          Free cancellation is open. Cancel order.
+        </p>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             <div className="grid h-9 w-9 place-items-center rounded-xl bg-primary/10 text-primary-text motion-safe:animate-pulse">

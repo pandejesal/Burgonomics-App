@@ -34,6 +34,7 @@ import { Skeleton } from "@/shared/components/feedback/Skeleton";
 import { Spinner } from "@/shared/components/feedback/Spinner";
 import { useHydrated } from "@/shared/hooks/useHydrated";
 import { formatINR } from "@/core/utils/format";
+import { PayableLiveTotal } from "@/shared/components/common/PayableLiveTotal";
 import { logger } from "@/core/logging/logger";
 import { toUserMessage } from "@/core/errors/userMessages";
 import { ConfirmDialog } from "@/shared/components/common/ConfirmDialog";
@@ -1643,9 +1644,11 @@ function PaymentPage() {
               <span className="text-[10px] uppercase tracking-wider text-text-secondary font-bold">
                 To Pay
               </span>
-              <span className="type-title-large font-black text-text tabular-nums">
-                {billVerified && quoteView.showTotal ? formatINR(finalPayable) : "—"}
-              </span>
+              <PayableLiveTotal
+                label="To Pay"
+                display={billVerified && quoteView.showTotal ? formatINR(finalPayable) : "—"}
+                className="type-title-large font-black text-text tabular-nums"
+              />
               {!pricesVerified && !repriceFailed && (
                 <span className="type-caption text-text-secondary">
                   Re-checking live menu prices…
