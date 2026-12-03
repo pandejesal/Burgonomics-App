@@ -53,7 +53,7 @@ afterEach(async () => {
 describe("PaymentMethodSelector blocked cash tender", () => {
   const reason = "Cash is not offered on this outlet right now.";
 
-  it("keeps the blocked option focusable with its reason in the accessible description", async () => {
+  it("keeps the blocked option perceivable with its reason outside the tab order", async () => {
     await mount(
       <PaymentMethodSelector
         selectedMethod="upi"
@@ -61,13 +61,17 @@ describe("PaymentMethodSelector blocked cash tender", () => {
         cashDisabledReason={reason}
       />,
     );
+    const options = Array.from(host!.querySelectorAll<HTMLButtonElement>('button[role="radio"]'));
+    const online = options[0];
     const cash = cashOption();
 
-    // Reachable by Tab: no native disabled, no negative tabindex.
+    // Roving tabindex (lane 4): the single tab stop sits on the selected
+    // option. A blocked, unselected tender is skipped by Tab and arrows but
+    // stays rendered with its reason, so SR browse mode still announces why
+    // cash is gone.
+    expect(online.tabIndex).toBe(0);
+    expect(cash.tabIndex).toBe(-1);
     expect(cash.disabled).toBe(false);
-    expect(cash.tabIndex).toBeGreaterThanOrEqual(0);
-    cash.focus();
-    expect(document.activeElement).toBe(cash);
 
     // The block is announced instead of merely titled.
     expect(cash.getAttribute("aria-disabled")).toBe("true");

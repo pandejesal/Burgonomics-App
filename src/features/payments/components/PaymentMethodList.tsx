@@ -6,6 +6,7 @@ import type { PaymentMethod } from "@/features/payments/models";
 import { selectObservedOffline, useAppConfig } from "@/core/state/appConfigStore";
 import { motion } from "motion/react";
 import { toast } from "sonner";
+import { useRovingRadioGroup } from "@/shared/a11y/useRovingRadioGroup";
 
 /** The route's decision for THIS bill; the list must not recompute it. */
 export interface CashEligibility {
@@ -79,13 +80,47 @@ export function PaymentMethodList({ value, onChange, disabled, cashEligibility }
       : []),
   ];
 
+  // While unconfirmed the online option stays blocked (fail closed) but
+  // the copy must not claim the customer is offline.
+  const onlineBlocked = observedOffline || onlineUnknown;
+  // The blocked online reason stays on the option (aria-describedby) and is
+  // additionally surfaced on the group, so entering the radiogroup announces
+  // the unavailable option and why even though arrows skip it.
+  const onlineReasonId = "payment-option-online-reason";
+
+  const selectOption = (id: "online" | "cash") => {
+    if (id === "online" && onlineBlocked) {
+      toast.error("Offline Mode", {
+        description: "Please connect to the internet to use online payments.",
+      });
+      return;
+    }
+    onChange(id);
+  };
+
+  // APG roving tabindex: one tab stop, arrows move `value`. A blocked online
+  // option is skipped by arrows and — while unselected — stays out of the tab
+  // order; its reason and click guard are unchanged.
+  const { tabIndexFor, handleGroupKeyDown } = useRovingRadioGroup(
+    options.map((option) => ({
+      id: option.id,
+      disabled: Boolean(disabled) || (option.id === "online" && onlineBlocked),
+    })),
+    value === "online" || value === "cash" ? value : null,
+    selectOption,
+  );
+
   return (
-    <div role="radiogroup" aria-label="How would you like to pay?" className="flex flex-col gap-3">
+    <div
+      role="radiogroup"
+      aria-label="How would you like to pay?"
+      aria-describedby={onlineBlocked ? onlineReasonId : undefined}
+      className="flex flex-col gap-3"
+      onKeyDown={handleGroupKeyDown}
+    >
       {options.map(({ id, title, description, Icon, accentClass }) => {
         const selected = value === id;
-        // While unconfirmed the online option stays blocked (fail closed) but
-        // the copy must not claim the customer is offline.
-        const isDisabledOption = id === "online" && (observedOffline || onlineUnknown);
+        const isDisabledOption = id === "online" && onlineBlocked;
         // A blocked option stays focusable: a native `disabled` button leaves
         // the tab order and takes its inside reason with it, so a keyboard/SR
         // customer would lose the explanation. `aria-disabled` keeps the
@@ -103,15 +138,9 @@ export function PaymentMethodList({ value, onChange, disabled, cashEligibility }
             aria-disabled={optionBlocked || undefined}
             aria-describedby={isDisabledOption ? reasonId : undefined}
             disabled={disabled || undefined}
-            onClick={() => {
-              if (isDisabledOption) {
-                toast.error("Offline Mode", {
-                  description: "Please connect to the internet to use online payments.",
-                });
-                return;
-              }
-              onChange(id);
-            }}
+            data-roving-value={id}
+            tabIndex={tabIndexFor(id)}
+            onClick={() => selectOption(id)}
             whileTap={{ scale: isDisabledOption ? 1 : 0.98 }}
             className={cn(
               "relative flex w-full items-start gap-4 rounded-2xl border bg-surface p-4 text-left transition-all duration-200",

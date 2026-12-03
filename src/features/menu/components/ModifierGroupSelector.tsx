@@ -2,6 +2,7 @@ import * as React from "react";
 import { Check, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { HapticService } from "@/core/services/haptics";
+import { useRovingRadioGroup } from "@/shared/a11y/useRovingRadioGroup";
 import type { CustomizationGroup, CustomizationOption } from "../models";
 
 export type ModifierSelections = Record<string, string[]>; // groupId -> optionIds
@@ -33,6 +34,19 @@ export function ModifierGroupSelector({
     void HapticService.selection();
     onToggleOption(group.id, option.id);
   };
+
+  // Single-select groups are real radiogroups: one tab stop, arrows move the
+  // selection through the existing `selectedOptionIds`/`onToggleOption` model.
+  // Out-of-stock options are natively disabled, so arrows and Tab skip them.
+  // Multi-select groups are checkbox groups and stay fully tabbable.
+  const { tabIndexFor, handleGroupKeyDown } = useRovingRadioGroup(
+    group.options.map((opt) => ({ id: opt.id, disabled: !!opt.outOfStock })),
+    isSingle ? (selectedOptionIds[0] ?? null) : null,
+    (id) => {
+      const opt = group.options.find((candidate) => candidate.id === id);
+      if (opt) handleOptionClick(opt);
+    },
+  );
 
   const selectedCount = selectedOptionIds.length;
 
@@ -70,7 +84,12 @@ export function ModifierGroupSelector({
 
       {/* Real buttons, not clickable divs: each option is focusable by Tab and
           activated by Enter/Space, and reports its own selection state. */}
-      <div role={isSingle ? "radiogroup" : "group"} aria-label={group.name} className="space-y-2">
+      <div
+        role={isSingle ? "radiogroup" : "group"}
+        aria-label={group.name}
+        className="space-y-2"
+        onKeyDown={isSingle ? handleGroupKeyDown : undefined}
+      >
         {group.options.map((opt) => {
           const isSelected = selectedOptionIds.includes(opt.id);
           const isOutOfStock = !!opt.outOfStock;
@@ -82,6 +101,8 @@ export function ModifierGroupSelector({
               role={isSingle ? "radio" : "checkbox"}
               aria-checked={isSelected}
               disabled={isOutOfStock}
+              data-roving-value={isSingle ? opt.id : undefined}
+              tabIndex={isSingle ? tabIndexFor(opt.id) : undefined}
               onClick={() => handleOptionClick(opt)}
               className={cn(
                 "w-full text-left flex items-center justify-between gap-3 p-3.5 rounded-xl border transition-all select-none cursor-pointer",

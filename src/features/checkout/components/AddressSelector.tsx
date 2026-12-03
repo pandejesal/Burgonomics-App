@@ -11,6 +11,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { cn } from "@/lib/utils";
 import { HapticService } from "@/core/services/haptics";
+import { useRovingRadioGroup } from "@/shared/a11y/useRovingRadioGroup";
 import type { Address } from "@/features/addresses/models";
 import type { Store } from "@/features/stores/models/Store";
 import { DEFAULT_DELIVERY_RADIUS_KM } from "@/features/stores/utils/serviceArea";
@@ -61,6 +62,17 @@ export function AddressSelector({
     onSelectAddress(addr);
   };
 
+  // APG roving tabindex: one tab stop per group, arrows move selection.
+  // Selection stays in the caller's model (`selectedAddress`/`onSelectAddress`).
+  const { tabIndexFor, handleGroupKeyDown } = useRovingRadioGroup(
+    addresses.map((addr) => ({ id: addr.id })),
+    selectedAddress?.id ?? null,
+    (id) => {
+      const addr = addresses.find((candidate) => candidate.id === id);
+      if (addr) selectAddress(addr);
+    },
+  );
+
   return (
     <div className={cn("space-y-3", className)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -88,7 +100,12 @@ export function AddressSelector({
           </Link>
         </div>
       ) : (
-        <div role="radiogroup" aria-label="Delivery addresses" className="space-y-2.5">
+        <div
+          role="radiogroup"
+          aria-label="Delivery addresses"
+          className="space-y-2.5"
+          onKeyDown={handleGroupKeyDown}
+        >
           {addresses.map((addr) => {
             const isSelected = selectedAddress?.id === addr.id;
 
@@ -124,7 +141,8 @@ export function AddressSelector({
                   type="button"
                   role="radio"
                   aria-checked={isSelected}
-                  tabIndex={0}
+                  data-roving-value={addr.id}
+                  tabIndex={tabIndexFor(addr.id)}
                   onClick={() => selectAddress(addr)}
                   onKeyDown={(event) => {
                     // Native buttons already activate on Enter/Space; handling
