@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { useAuthStore } from "@/features/auth/state/authStore";
 import { RecaptchaHost } from "@/features/auth/components/RecaptchaHost";
 import { sanitizePhone, validateOtp, validatePhone } from "@/features/auth/utils/validators";
+import { useDialogA11y } from "@/features/menu/utils/dialogA11y";
 import { HapticService } from "@/core/services/haptics";
 import { toUserMessage } from "@/core/errors/userMessages";
 
@@ -14,6 +15,9 @@ interface QuickAuthSheetProps {
   onClose: () => void;
   onSuccess: () => void;
 }
+
+const TITLE_ID = "checkout-auth-title";
+const DESCRIPTION_ID = "checkout-auth-description";
 
 export function QuickAuthSheet({ isOpen, onClose, onSuccess }: QuickAuthSheetProps) {
   const [phone, setPhone] = React.useState("");
@@ -24,6 +28,20 @@ export function QuickAuthSheet({ isOpen, onClose, onSuccess }: QuickAuthSheetPro
   const requestOtp = useAuthStore((s) => s.requestOtp);
   const verifyOtp = useAuthStore((s) => s.verifyOtp);
 
+  const panelRef = React.useRef<HTMLDivElement>(null);
+  const phoneInputRef = React.useRef<HTMLInputElement>(null);
+
+  // The sheet is a real modal: Escape, focus entry, Tab trap, focus restore to
+  // the pay button and a scroll lock all come from the shared dialog helper —
+  // a portal `aria-modal` with only an Escape listener let Tab walk into the
+  // page (and the app-shell pay bar) behind it.
+  useDialogA11y({
+    open: isOpen,
+    onClose,
+    containerRef: panelRef,
+    initialFocusRef: phoneInputRef,
+  });
+
   // Reset sheet state every time it opens so stale OTP/phone never leaks between attempts.
   React.useEffect(() => {
     if (isOpen) {
@@ -33,15 +51,11 @@ export function QuickAuthSheet({ isOpen, onClose, onSuccess }: QuickAuthSheetPro
     }
   }, [isOpen]);
 
-  // ESC to close
+  // Returning from the OTP step ("Change Number") unmounts the focused button,
+  // which would drop focus on <body> while the dialog is still open.
   React.useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [isOpen, onClose]);
+    if (isOpen && step === "phone") phoneInputRef.current?.focus({ preventScroll: true });
+  }, [isOpen, step]);
 
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -107,11 +121,14 @@ export function QuickAuthSheet({ isOpen, onClose, onSuccess }: QuickAuthSheetPro
         <div
           className="fixed inset-0 z-[70] flex items-end justify-center bg-text-primary/40 p-0 backdrop-blur-sm sm:items-center sm:p-4 dark:bg-background/70"
           onClick={onClose}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Login to continue"
         >
           <motion.div
+            ref={panelRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={TITLE_ID}
+            aria-describedby={DESCRIPTION_ID}
+            tabIndex={-1}
             initial={{ opacity: 0, y: 64 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 64 }}
@@ -128,8 +145,12 @@ export function QuickAuthSheet({ isOpen, onClose, onSuccess }: QuickAuthSheetPro
                   <Lock className="h-4 w-4" aria-hidden />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="type-title-large text-text-primary">1-Tap Instant Login</h3>
-                  <p className="type-caption text-text-secondary">Sign in to continue</p>
+                  <h3 id={TITLE_ID} className="type-title-large text-text-primary">
+                    1-Tap Instant Login
+                  </h3>
+                  <p id={DESCRIPTION_ID} className="type-caption text-text-secondary">
+                    Sign in to continue
+                  </p>
                 </div>
               </div>
               <button
@@ -157,6 +178,7 @@ export function QuickAuthSheet({ isOpen, onClose, onSuccess }: QuickAuthSheetPro
                     </span>
                     <input
                       id="checkout-phone"
+                      ref={phoneInputRef}
                       type="tel"
                       required
                       maxLength={10}
@@ -165,7 +187,6 @@ export function QuickAuthSheet({ isOpen, onClose, onSuccess }: QuickAuthSheetPro
                       value={phone}
                       onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
                       className="min-h-11 w-full bg-transparent text-base font-semibold text-text-primary outline-none"
-                      autoFocus
                     />
                   </div>
                 </div>
