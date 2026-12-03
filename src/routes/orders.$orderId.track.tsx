@@ -745,5 +745,3 @@ function TrackSkeleton() {
     </AppShell>
   );
 }
-
-export default TrackOrderPage;
