@@ -167,6 +167,37 @@ describe("PaymentMethodList roving radiogroup (online)", () => {
   });
 });
 
+describe("PaymentMethodList blocked reason at group level (observed offline)", () => {
+  it("exposes the blocked online reason in the radiogroup's accessible description", async () => {
+    const { PaymentMethodList } = await load();
+    await mountList(PaymentMethodList, "cash", false);
+    const group = document.querySelector('[role="radiogroup"]');
+    expect(group).not.toBeNull();
+    const describedBy = group!.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    const description = (describedBy ?? "")
+      .split(/\s+/)
+      .map((id) => document.getElementById(id)?.textContent ?? "")
+      .join(" ");
+    expect(description).toContain("Requires internet connection");
+
+    // The option itself is unchanged: still rendered, still blocked, still guarded.
+    const online = onlineButton()!;
+    expect(online.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById("payment-option-online-reason")?.textContent).toContain(
+      "Requires internet connection",
+    );
+  });
+
+  it("carries no group description when nothing is blocked", async () => {
+    const { PaymentMethodList } = await load();
+    await mountList(PaymentMethodList, "online", true);
+    expect(
+      document.querySelector('[role="radiogroup"]')!.getAttribute("aria-describedby"),
+    ).toBeNull();
+  });
+});
+
 describe("PaymentMethodList roving radiogroup (observed offline)", () => {
   it("keeps the blocked-but-selected online option as the single tab stop and skips it with arrows", async () => {
     const { PaymentMethodList } = await load();

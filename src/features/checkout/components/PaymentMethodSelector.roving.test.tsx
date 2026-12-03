@@ -136,3 +136,30 @@ describe("PaymentMethodSelector roving radiogroup", () => {
     expect(onSelectMethod).toHaveBeenCalledWith("cash");
   });
 });
+
+describe("PaymentMethodSelector blocked reason at group level", () => {
+  const reason = "Cash is not offered on this outlet right now.";
+
+  it("exposes the blocked cash reason in the radiogroup's accessible description", async () => {
+    await mount("upi", reason);
+    const group = host!.querySelector('[role="radiogroup"]');
+    expect(group).not.toBeNull();
+    const describedBy = group!.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    const description = (describedBy ?? "")
+      .split(/\s+/)
+      .map((id) => document.getElementById(id)?.textContent ?? "")
+      .join(" ");
+    expect(description).toContain(reason);
+
+    // The option itself is unchanged: still rendered, still blocked, still guarded.
+    const cash = radios()[1];
+    expect(cash.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById("payment-method-cash-reason")?.textContent).toContain(reason);
+  });
+
+  it("carries no group description when nothing is blocked", async () => {
+    await mount("upi");
+    expect(host!.querySelector('[role="radiogroup"]')!.getAttribute("aria-describedby")).toBeNull();
+  });
+});

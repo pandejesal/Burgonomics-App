@@ -78,6 +78,7 @@ export function PaymentMethodSelector({
       <div
         role="radiogroup"
         aria-label="Payment method"
+        aria-describedby={cashBlocked ? cashReasonId : undefined}
         className="space-y-2.5"
         onKeyDown={handleGroupKeyDown}
       >

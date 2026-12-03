@@ -83,6 +83,10 @@ export function PaymentMethodList({ value, onChange, disabled, cashEligibility }
   // While unconfirmed the online option stays blocked (fail closed) but
   // the copy must not claim the customer is offline.
   const onlineBlocked = observedOffline || onlineUnknown;
+  // The blocked online reason stays on the option (aria-describedby) and is
+  // additionally surfaced on the group, so entering the radiogroup announces
+  // the unavailable option and why even though arrows skip it.
+  const onlineReasonId = "payment-option-online-reason";
 
   const selectOption = (id: "online" | "cash") => {
     if (id === "online" && onlineBlocked) {
@@ -110,6 +114,7 @@ export function PaymentMethodList({ value, onChange, disabled, cashEligibility }
     <div
       role="radiogroup"
       aria-label="How would you like to pay?"
+      aria-describedby={onlineBlocked ? onlineReasonId : undefined}
       className="flex flex-col gap-3"
       onKeyDown={handleGroupKeyDown}
     >
