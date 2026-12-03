@@ -48,7 +48,27 @@ public class MainActivityPopupHardeningTest {
     }
 
     @Test
-    public void receiptJobNameFallsBackInsteadOfPrintingABlankTitle() {
+    public void onlyLocalDocumentsQualifyForThePrintBridge() {
+        // The receipt popup (window.open("") + document.write) and Razorpay's
+        // receipt window shapes.
+        assertTrue(MainActivity.shouldAttachPrintBridge(null));
+        assertTrue(MainActivity.shouldAttachPrintBridge(""));
+        assertTrue(MainActivity.shouldAttachPrintBridge("about"));
+        assertTrue(MainActivity.shouldAttachPrintBridge("data"));
+        assertTrue(MainActivity.shouldAttachPrintBridge("blob"));
+    }
+
+    @Test
+    public void networkAndExternalDocumentsNeverQualifyForThePrintBridge() {
+        // Payment popups open straight onto these, so they are never given
+        // the bridge — not even briefly before their first navigation.
+        assertFalse(MainActivity.shouldAttachPrintBridge("http"));
+        assertFalse(MainActivity.shouldAttachPrintBridge("https"));
+        assertFalse(MainActivity.shouldAttachPrintBridge("javascript"));
+        assertFalse(MainActivity.shouldAttachPrintBridge("upi"));
+        assertFalse(MainActivity.shouldAttachPrintBridge("intent"));
+        assertFalse(MainActivity.shouldAttachPrintBridge("file"));
+    }
         assertEquals("Burgonomics receipt", MainActivity.ReceiptPrinter.jobName(null));
         assertEquals("Burgonomics receipt", MainActivity.ReceiptPrinter.jobName(""));
         assertEquals("Burgonomics receipt", MainActivity.ReceiptPrinter.jobName("   "));
