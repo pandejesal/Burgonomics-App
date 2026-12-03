@@ -444,10 +444,10 @@ describe("Firestore Security Rules — ticket audit state (lease + terminal lock
 
   it("14. [LEASE-DUAL-ROLE-DENY] a caller matching BOTH arms is still bounded by the shared mask", async (context) => {
     if (!emulatorAvailable) return context.skip();
-    // admins doc role branch_owner (branch_01) while the ID token carries
-    // role brand_owner. ownsBranch() short-circuits on the brand claim, so
-    // this caller reaches both arm shapes — the identical helper is the only
-    // thing that keeps the bound.
+    // admins-doc role branch_owner (branch_01); the fixture ID token ALSO
+    // carries a stale brand_owner claim (sec/rules-demotion-authority: the
+    // registry doc is now the SOLE role authority, so the claim confers
+    // nothing - this caller reaches only the branch arm).
     const dualDb = testEnv!
       .authenticatedContext("dual_role_1", { role: "brand_owner", branchIds: ["branch_01"] })
       .firestore();
@@ -472,15 +472,19 @@ describe("Firestore Security Rules — ticket audit state (lease + terminal lock
       }),
     );
 
-    // Probe that the brand CLAIM is live (not just the branch doc): reads of
-    // payment_audits are isBrandOwner()-only. A branch-only caller cannot read
-    // this, so the dual shape is actually two-capability, not two arms of one.
+    // Probe that the stale brand CLAIM is dead (sec/rules-demotion-authority):
+    // reads of payment_audits are isBrandOwner()-only, and the admins doc
+    // says branch_owner. A branch-only caller cannot read this - the stale
+    // claim must not smuggle brand reads past demotion.
     await testEnv!.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), "payment_audits", "probe_dual"), {
         seeded: true,
       });
     });
-    await assertSucceeds(getDoc(doc(dualDb, "payment_audits", "probe_dual")));
+    await assertFails(
+      getDoc(doc(dualDb, "payment_audits", "probe_dual")),
+      "A stale brand_owner token claim without a brand registry doc must not read the payment ledger",
+    );
   });
 
   it("15. [LEASE-ASSIGNEDTO-SHAPE-DENY] only a well-formed single-tier map passes", async (context) => {

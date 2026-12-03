@@ -86,6 +86,20 @@ describe("Firestore Security Rules — CRM Hierarchy & RBAC", () => {
         name: "Nehrunagar Operator",
       });
 
+      // sec/rules-demotion-authority: the `admins/{uid}` registry is the SOLE
+      // role authority - a token claim alone grants nothing. Staff fixtures
+      // that assert ALLOWs therefore need a registry doc, not just a claim.
+      await setDoc(doc(db, "admins", "support_1"), {
+        email: "support@burgonomics.com",
+        role: "support",
+        name: "Support Operator",
+      });
+      await setDoc(doc(db, "admins", "regional_1"), {
+        email: "regional@burgonomics.com",
+        role: "regional_manager",
+        name: "Regional Operator",
+      });
+
       // Existing Customer
       await setDoc(doc(db, "customers", "cust_100"), {
         customerId: "cust_100",
@@ -320,6 +334,53 @@ describe("Firestore Security Rules — CRM Hierarchy & RBAC", () => {
         notes: "Extra napkins please",
       }),
     );
+  });
+
+  it("13c. [BRANCH-DEMOTED-DENY] a demoted operator whose ID token still carries the old role is DENIED immediately", async () => {
+    // sec/rules-demotion-authority: the `admins/{uid}` registry is the SOLE
+    // role authority. The demoted actor below still presents a live ID token
+    // with `role: branch_owner` (valid for up to ~1h after demotion), but
+    // their registry doc is gone - the exact write 13b allows must fail.
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, "admins", "demoted_owner_1"), {
+        email: "demoted@burgonomics.com",
+        role: "branch_owner",
+        branchId: "branch_01",
+        name: "Demoted Operator",
+      });
+      await setDoc(doc(db, "users", "demoted_owner_1"), {
+        role: "branch_owner",
+        active: true,
+      });
+    });
+    // Sanity: with the registry doc present, the 13b write is allowed.
+    const beforeDb = testEnv
+      .authenticatedContext("demoted_owner_1", { role: "branch_owner" })
+      .firestore();
+    await assertSucceeds(
+      updateDoc(doc(beforeDb, "orders", "order_501"), {
+        notes: "Pre-demotion note",
+      }),
+    );
+    // Demotion lands: registry doc deleted (what setUserCustomClaims does on
+    // revoke), users profile stays active - the suspension lane is separate.
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await deleteDoc(doc(db, "admins", "demoted_owner_1"));
+    });
+    // Same live token, same write: now DENIED.
+    const demotedDb = testEnv
+      .authenticatedContext("demoted_owner_1", { role: "branch_owner" })
+      .firestore();
+    await assertFails(
+      updateDoc(doc(demotedDb, "orders", "order_501"), {
+        notes: "Post-demotion note",
+      }),
+      "A demoted operator must lose branch writes the moment the registry doc is gone",
+    );
+    // And the branch read goes with it (ownsBranch is unreachable without a role).
+    await assertFails(getDoc(doc(demotedDb, "orders", "order_501")));
   });
 
   it("14. [BRANCH-MUTATE-TOTALS-DENY] Branch Owner cannot tamper with order totals or pricing", async () => {

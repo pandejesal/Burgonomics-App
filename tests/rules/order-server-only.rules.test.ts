@@ -275,8 +275,11 @@ describe("Firestore Security Rules — DEC-01 order server-only fields (all clie
       });
 
       // F06: staff authorization is fail-closed on `users/{uid}.active`. Every
-      // privileged fixture needs an ACTIVE profile document, including the
-      // claims-only operator (the token-claim arm is gated too).
+      // privileged fixture needs an ACTIVE profile document.
+      // sec/rules-demotion-authority: the registry doc is the SOLE role
+      // authority, so the claims-only operator below (no `admins` doc) is
+      // denied outright - the users doc just keeps the suspension gate
+      // exercised for the documented roles.
       for (const [uid, role] of [
         ["brand_owner_1", "brand_owner"],
         ["developer_1", "developer"],

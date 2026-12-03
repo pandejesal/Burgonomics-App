@@ -101,9 +101,11 @@ beforeEach(async () => {
   });
 });
 
-// Production ID tokens always carry a `role` custom claim (the rules read
-// request.auth.token.role directly in hasRole, so an emulator token without it
-// is not a faithful fixture). Each context therefore mirrors the real claim.
+// Production ID tokens carry a `role` custom claim, so each context mirrors a
+// real claim. sec/rules-demotion-authority: rules NO LONGER read that claim
+// for role decisions (the `admins/{uid}` registry is the sole authority) -
+// the mirrored claims above are inert for authorization, and any divergence
+// between claim and registry doc resolves in favour of the doc.
 const staffDb = () => env.authenticatedContext(STAFF_UID, { role: "branch_staff" }).firestore();
 const brandDb = () => env.authenticatedContext(BRAND_UID, { role: "brand_owner" }).firestore();
 const customerDb = () => env.authenticatedContext(CUSTOMER_UID, { role: "customer" }).firestore();

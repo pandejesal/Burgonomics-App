@@ -106,6 +106,11 @@ describe("Firestore Security Rules — branch_announcements is branch-scoped", (
         role: "branch_owner",
         branchId: "branch_02",
       });
+      // sec/rules-demotion-authority: the `admins/{uid}` registry is the SOLE
+      // role authority - token claims alone grant nothing. Operator fixtures
+      // that assert ALLOWs therefore need a registry doc, not just a claim.
+      await setDoc(doc(db, "admins", "support_1"), { role: "support" });
+      await setDoc(doc(db, "admins", "regional_1"), { role: "regional_manager" });
       await setDoc(doc(db, "branch_announcements", ANNOUNCEMENT_DOC), {
         branchId: "branch_01",
         branchName: "Burgonomics Navrangpura",
