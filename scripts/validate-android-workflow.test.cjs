@@ -28,8 +28,11 @@
 //      spends the release keystore on an ordinary commit. That must not cost the
 //      repository its native compile coverage: `.github/workflows/ci.yml` must
 //      keep an unconditional Android job that builds the bundle in staging mode,
-//      syncs Capacitor and assembles debug. The two gates are separate on
-//      purpose; this file asserts both sides so neither can be traded away.
+//      syncs Capacitor, assembles debug and runs the JVM unit tests
+//      (`./gradlew testDebugUnitTest`). assembleDebug only compiles, so without
+//      that last step `android/app/src/test/java` never executes and a Java
+//      regression stays green. The two gates are separate on purpose; this file
+//      asserts both sides so neither can be traded away.
 //
 // Run:  node --test scripts/validate-android-workflow.test.cjs
 "use strict";
@@ -819,6 +822,9 @@ function inspectManualReleaseTriggers(document) {
 /**
  * Problems with the independent Android compile job in ci.yml. Empty means the
  * PR-time native compile coverage is intact and needs no production input.
+ * `assembleDebug` compiles without running the sources under
+ * android/app/src/test/java, so `testDebugUnitTest` is a separate requirement:
+ * its absence is exactly how a Java regression reaches main.
  * @param {object} document parsed workflow
  * @returns {string[]}
  */
@@ -835,11 +841,25 @@ function inspectCompileCoverage(document) {
   if (unsafeFlag(job["continue-on-error"]))
     problems.push("Android compile job must not set continue-on-error");
 
+  // A job-level flag is not the only way to hide a red test: a single step may
+  // carry its own continue-on-error, which turns a failed assertion into a green
+  // job that only mentions the failure in the log.
+  for (const step of Array.isArray(job.steps) ? job.steps : []) {
+    if (unsafeFlag(step && step["continue-on-error"])) {
+      problems.push(
+        `Android compile job step "${step.run || step.name || step.uses}" must not set continue-on-error — a hidden failure is not coverage`,
+      );
+    }
+  }
+
   const runBlocks = (Array.isArray(job.steps) ? job.steps : []).map(stepRun);
   const requirements = [
     [/npm\s+run\s+build:mobile\b/, /--mode\s+staging/, "staging mobile bundle build"],
     [/\bcap\s+sync\s+android\b/, null, "Capacitor Android sync"],
     [/\bgradlew\s+assembleDebug\b/, null, "Gradle assembleDebug"],
+    // assembleDebug only compiles: android/app/src/test/java never runs, so a
+    // Java regression passes CI. The unit-test task must stay pinned here.
+    [/\bgradlew\s+testDebugUnitTest\b/, null, "Gradle testDebugUnitTest (JVM unit tests)"],
   ];
   for (const [pattern, extra, label] of requirements) {
     const found = runBlocks.some((run) => pattern.test(run) && (extra === null || extra.test(run)));
@@ -960,6 +980,7 @@ test("compile guard: rejects a missing, gated or production-dependent Android jo
           { run: "npm run build:mobile -- --mode staging" },
           { run: "npx cap sync android" },
           { run: "./gradlew assembleDebug" },
+          { run: "./gradlew testDebugUnitTest --stacktrace" },
         ],
       },
     },
@@ -979,6 +1000,14 @@ test("compile guard: rejects a missing, gated or production-dependent Android jo
   skipped.jobs[COMPILE_JOB]["continue-on-error"] = "true";
   assert.match(inspectCompileCoverage(skipped).join("\n"), /must not set continue-on-error/);
 
+  // A per-step flag hides a red assertion just as effectively as a job-level one.
+  const hiddenTestFailure = healthy();
+  hiddenTestFailure.jobs[COMPILE_JOB].steps[3]["continue-on-error"] = true;
+  assert.match(
+    inspectCompileCoverage(hiddenTestFailure).join("\n"),
+    /must not set continue-on-error/,
+  );
+
   const prodSecret = healthy();
   prodSecret.jobs[COMPILE_JOB].steps[0].env = {
     MOBILE_PRODUCTION_ENV: "${{ secrets.MOBILE_PRODUCTION_ENV }}",
@@ -995,6 +1024,7 @@ test("compile guard: rejects a missing, gated or production-dependent Android jo
     ["staging mobile bundle", "npm run build:mobile"],
     ["Capacitor Android sync", "npx cap sync android"],
     ["Gradle assembleDebug", "./gradlew assembleDebug"],
+    ["Gradle testDebugUnitTest", "./gradlew testDebugUnitTest"],
   ];
   for (const [label, command] of cases) {
     const dropped = healthy();
