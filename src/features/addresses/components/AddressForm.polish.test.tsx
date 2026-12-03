@@ -136,6 +136,8 @@ it("exposes stable field ids with associated labels", async () => {
     "address-city",
     "address-state",
     "address-pincode",
+    "address-latitude",
+    "address-longitude",
   ]) {
     expect(field(id), id).not.toBeNull();
     const label = document.querySelector<HTMLElement>(`label[for="${id}"]`);
@@ -375,6 +377,169 @@ it("jumps the map instantly under prefers-reduced-motion instead of flying", asy
 
   // Without the preference the animated flyTo stays the behavior.
   Reflect.deleteProperty(window, "matchMedia");
-  await mount(<AddressForm onCancel={vi.fn()} onSaved={vi.fn()} />);
+  const animated = await mount(<AddressForm onCancel={vi.fn()} onSaved={vi.fn()} />);
   expect(map.flyTo).toHaveBeenCalled();
+  // Unmount: a leaked form keeps the same `address-entry-form` id and would
+  // steal getElementById() from later tests' submissions.
+  await animated.cleanup();
+});
+
+// --- Keyboard-operable delivery pin ----------------------------------------
+// The Leaflet marker is a div icon: no focus target, no keyboard gesture. With
+// geolocation denied there was no way to confirm a pin, so no address could be
+// saved and delivery checkout refused. These tests drive the typed-coordinate
+// path with zero map interaction.
+
+async function typeAddressFields() {
+  await act(async () => typeInto(field("address-line1"), "B-42, Sunshine Heights"));
+  await act(async () => typeInto(field("address-city"), "Ahmedabad"));
+  await act(async () => typeInto(field("address-state"), "Gujarat"));
+  await act(async () => typeInto(field("address-pincode"), "380001"));
+}
+
+it("saves from typed coordinates with geolocation denied and no map interaction", async () => {
+  loc.current = {
+    request: vi.fn(async () => ({ status: "denied" as const })),
+    coords: null,
+    status: "denied",
+    isLoading: false,
+  };
+  vi.mocked(addressRepository.create).mockResolvedValue({
+    success: true,
+    data: { id: "addr_keyboard_1" },
+  } as never);
+  const onSaved = vi.fn();
+  const { cleanup } = await mount(<AddressForm onCancel={vi.fn()} onSaved={onSaved} />);
+
+  await typeAddressFields();
+  // Separate events: exactly how a person types, one field at a time.
+  await act(async () => typeInto(field("address-latitude"), "19.076"));
+  await act(async () => typeInto(field("address-longitude"), "72.877"));
+
+  await submitForm();
+
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith({ id: "addr_keyboard_1" }), {
+    timeout: 5000,
+  });
+  expect(addressRepository.create).toHaveBeenCalledWith(
+    expect.objectContaining({ lat: 19.076, lng: 72.877, city: "Ahmedabad" }),
+  );
+  expect(document.querySelector("[role=alert]")).toBeNull();
+
+  await cleanup();
+});
+
+it("refuses a non-numeric coordinate pair", async () => {
+  const { cleanup } = await mount(<AddressForm onCancel={vi.fn()} onSaved={vi.fn()} />);
+  await typeAddressFields();
+  await act(async () => typeInto(field("address-latitude"), "twenty"));
+  await act(async () => typeInto(field("address-longitude"), "72.877"));
+
+  await submitForm();
+
+  await vi.waitFor(
+    () =>
+      expect(document.querySelector("[role=alert]")?.textContent).toContain(
+        "confirm your delivery pin location",
+      ),
+    { timeout: 5000 },
+  );
+  expect(addressRepository.create).not.toHaveBeenCalled();
+
+  await cleanup();
+});
+
+it("refuses out-of-range coordinates", async () => {
+  const { cleanup } = await mount(<AddressForm onCancel={vi.fn()} onSaved={vi.fn()} />);
+  await typeAddressFields();
+  await act(async () => typeInto(field("address-latitude"), "123.4"));
+  await act(async () => typeInto(field("address-longitude"), "72.877"));
+
+  await submitForm();
+
+  await vi.waitFor(
+    () =>
+      expect(document.querySelector("[role=alert]")?.textContent).toContain(
+        "confirm your delivery pin location",
+      ),
+    { timeout: 5000 },
+  );
+  expect(addressRepository.create).not.toHaveBeenCalled();
+
+  await cleanup();
+});
+
+it("refuses (0, 0) — Null Island is not a delivery address", async () => {
+  const { cleanup } = await mount(<AddressForm onCancel={vi.fn()} onSaved={vi.fn()} />);
+  await typeAddressFields();
+  await act(async () => typeInto(field("address-latitude"), "0"));
+  await act(async () => typeInto(field("address-longitude"), "0"));
+
+  await submitForm();
+
+  await vi.waitFor(
+    () => expect(document.querySelector("[role=alert]")?.textContent).toContain("ocean"),
+    { timeout: 5000 },
+  );
+  expect(addressRepository.create).not.toHaveBeenCalled();
+
+  await cleanup();
+});
+
+it("moves the pin with the nudge buttons and saves the nudged coordinates", async () => {
+  vi.mocked(addressRepository.create).mockResolvedValue({
+    success: true,
+    data: { id: "addr_nudged_1" },
+  } as never);
+  const onSaved = vi.fn();
+  const { cleanup } = await mount(<AddressForm onCancel={vi.fn()} onSaved={onSaved} />);
+  await typeAddressFields();
+  await act(async () => typeInto(field("address-latitude"), "19.076"));
+  await act(async () => typeInto(field("address-longitude"), "72.877"));
+
+  const east = document.querySelector<HTMLButtonElement>('button[aria-label="Move pin east"]');
+  expect(east).not.toBeNull();
+  expect(east!.disabled).toBe(false);
+  await act(async () => east!.click());
+
+  expect(field("address-longitude").value).toBe("72.878");
+  await submitForm();
+  await vi.waitFor(
+    () =>
+      expect(addressRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ lat: 19.076, lng: 72.878 }),
+      ),
+    { timeout: 5000 },
+  );
+
+  await cleanup();
+});
+
+it("reveals a focused field without animated scrolling under prefers-reduced-motion", async () => {
+  const scrollIntoView = vi.fn();
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = scrollIntoView as unknown as typeof original;
+
+  Object.defineProperty(window, "matchMedia", {
+    value: vi.fn(() => ({
+      matches: true,
+      media: "(prefers-reduced-motion: reduce)",
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+    configurable: true,
+    writable: true,
+  });
+
+  const { cleanup } = await mount(<AddressForm onCancel={vi.fn()} onSaved={vi.fn()} />);
+  await act(async () => field("address-line1").focus());
+
+  expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "auto", block: "center" });
+
+  await cleanup();
+  Element.prototype.scrollIntoView = original;
 });

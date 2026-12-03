@@ -46,9 +46,19 @@ export interface DialogA11yOptions {
   open: boolean;
   onClose: () => void;
   containerRef: React.RefObject<HTMLElement | null>;
+  /**
+   * Optional landing target for the first focus move (e.g. the phone field).
+   * Falls back to the container's first focusable element, then the container.
+   */
+  initialFocusRef?: React.RefObject<HTMLElement | null>;
 }
 
-export function useDialogA11y({ open, onClose, containerRef }: DialogA11yOptions): void {
+export function useDialogA11y({
+  open,
+  onClose,
+  containerRef,
+  initialFocusRef,
+}: DialogA11yOptions): void {
   const onCloseRef = React.useRef(onClose);
   onCloseRef.current = onClose;
 
@@ -65,7 +75,11 @@ export function useDialogA11y({ open, onClose, containerRef }: DialogA11yOptions
     document.documentElement.style.overflow = "hidden";
 
     const focusables = () => (container ? getFocusableElements(container) : []);
-    const initial = focusables()[0] ?? container;
+    const preferred = initialFocusRef?.current;
+    const initial =
+      (preferred && container?.contains(preferred) ? preferred : undefined) ??
+      focusables()[0] ??
+      container;
     initial?.focus?.({ preventScroll: true });
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -97,5 +111,5 @@ export function useDialogA11y({ open, onClose, containerRef }: DialogA11yOptions
       // for us), but only while it is still in the document.
       if (opener && document.contains(opener)) opener.focus({ preventScroll: true });
     };
-  }, [open, containerRef]);
+  }, [open, containerRef, initialFocusRef]);
 }
