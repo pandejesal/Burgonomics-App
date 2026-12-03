@@ -48,7 +48,10 @@ vi.mock("@/features/tracking", () => ({
   usePorterLiveTracking: () => ({ storeLocation: null, dropLocation: null, paymentState: "paid" }),
 }));
 vi.mock("@tanstack/react-router", () => ({
+  // Mirrors the real createFileRoute shape: the returned route exposes the
+  // options object (the code-split route page is read from `options.component`).
   createFileRoute: () => (options: { component: React.ComponentType }) => ({
+    options,
     ...options,
     useParams: () => ({ orderId: "order-a" }),
   }),
@@ -69,8 +72,13 @@ vi.mock("firebase/firestore", () => ({
   getDoc: async () => ({ exists: () => true, data: () => fixture.raw }),
 }));
 
-import TrackOrderPage from "./orders.$orderId.track";
+import { Route as TrackRoute } from "./orders.$orderId.track";
 import { useAuthStore } from "@/features/auth/state/authStore";
+
+// The route page is code-split (no module-level export), so read it off the
+// route options — the same handle the router renders.
+const TrackOrderPage = (TrackRoute as unknown as { options: { component: React.ComponentType } })
+  .options.component;
 
 const makeOrder = (): Order => ({
   id: "order-a",
