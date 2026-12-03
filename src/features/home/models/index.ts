@@ -56,7 +56,6 @@ export interface HomeBundle {
   bestSellers: MenuItem[];
   popularCombos: Combo[];
   recommendations: RecommendationItem[];
-  recentlyViewed: MenuItem[];
   /**
    * @deprecated Home no longer loads reorder history. Always empty; the field
    * survives only so persisted/consumer shapes keep type-checking. Reordering

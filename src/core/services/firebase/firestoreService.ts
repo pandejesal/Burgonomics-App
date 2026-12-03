@@ -97,11 +97,6 @@ export const firestoreService = {
     return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
   },
 
-  async getRecentlyViewed(): Promise<any[]> {
-    // TODO: Implement based on user's view history
-    return [];
-  },
-
   async getQuickReorder(userId: string): Promise<any[]> {
     // Real reorder rail: the customer's most recent orders (either id
     // shape — customerId new docs, userId legacy), newest first. Empty

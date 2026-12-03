@@ -132,14 +132,6 @@ export const homeService = {
       return fail("HOME_UPSTREAM", "Unable to load recommendations");
     }
   },
-  async getRecentlyViewed(): Promise<ApiResult<any[]>> {
-    try {
-      const items = await firestoreService.getRecentlyViewed();
-      return ok(items);
-    } catch (error) {
-      return fail("HOME_UPSTREAM", "Unable to load recently viewed");
-    }
-  },
 
   /**
    * Aggregated home bundle — the shape the real backend is expected to
@@ -153,17 +145,22 @@ export const homeService = {
    * read the customer's order history on every Home load (and for guests
    * after sign-in churn). Reordering now lives on the empty cart, behind its
    * own authenticated, bounded read.
+   *
+   * There is deliberately NO recently-viewed rail: no `users/{uid}/recentViews`
+   * collection is written anywhere, so a server read could only ever return
+   * []. The field was removed (not stubbed) so Home never promises a rail
+   * that can never exist. The only real recency signal is the in-memory
+   * `menuStore.recentlyViewed` (capped at 12, session-local).
    */
   async getHome(storeId: string, userId?: string): Promise<ApiResult<HomeBundle>> {
     void userId;
-    const [banners, catalog, firestoreCategories, featuredOffers, recommendations, recentlyViewed] =
+    const [banners, catalog, firestoreCategories, featuredOffers, recommendations] =
       await Promise.all([
         this.getBanners(),
         menuService.listHomeCatalog(storeId),
         this.getCategories(), // Firestore categories (for images)
         this.getFeaturedOffers(),
         this.getRecommendations(storeId),
-        this.getRecentlyViewed(),
       ]);
 
     // Catalog failures reach Home's error state, not successful empty food rails.
@@ -190,7 +187,6 @@ export const homeService = {
       featuredOffers: featuredOffers.success ? featuredOffers.data : [],
       ...selectHomeMerchandising(catalog.data.products),
       recommendations: recommendations.success ? recommendations.data : [],
-      recentlyViewed: recentlyViewed.success ? recentlyViewed.data : [],
       // Deprecated: Home never loads reorder history. Kept for bundle-shape
       // compatibility with persisted/consumer code, always empty.
       quickReorder: [],

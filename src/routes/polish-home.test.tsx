@@ -23,7 +23,6 @@ const fixture = vi.hoisted(() => ({
     bestSellers: [{ id: "product_1", name: "Test Burger", price: 199 }],
     popularCombos: [{ id: "combo_1", name: "Test Combo", price: 299 }],
     recommendations: [],
-    recentlyViewed: [],
     quickReorder: [{ id: "quick_1", orderId: "order_1", title: "Test Burger" }],
   },
 }));

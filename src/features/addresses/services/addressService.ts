@@ -20,9 +20,9 @@
  *    never cleared by a no-op request (F11).
  *  - Raw exception text is logged for telemetry only; customers see the
  *    curated message (P1-8 `core/errors/userMessages`).
- *  - Reads: `list()` is the remote read path and is not wired to the UI yet.
- *    `AddressRepository.list()` still serves the locally hydrated store —
- *    see the repository header for that documented hydration gap (F3).
+ *  - Reads: `list()` is the remote read path behind `AddressRepository.hydrate()`,
+ *    which the profile-addresses and checkout routes call on mount — see the
+ *    repository header for that documented hydration path.
  *
  * State is held inside the addressStore; this file only encapsulates
  * validation so the swap to HTTP is a body-only change per method.

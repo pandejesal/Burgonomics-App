@@ -23,7 +23,6 @@ const EMPTY_BUNDLE: HomeBundle = {
   bestSellers: [],
   popularCombos: [],
   recommendations: [],
-  recentlyViewed: [],
   quickReorder: [],
 };
 

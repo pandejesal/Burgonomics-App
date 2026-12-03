@@ -25,7 +25,6 @@ function makeBundle(storeId: string, user?: string, categoryName = "Classic Burg
     bestSellers: [],
     popularCombos: [],
     recommendations: [],
-    recentlyViewed: [],
     quickReorder: [
       {
         id: `${storeId}-${user ?? "guest"}-reorder`,
