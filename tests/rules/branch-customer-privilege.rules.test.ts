@@ -200,13 +200,9 @@ describe("branch gate, customer ledger and ticket history privileges", () => {
     // Seeded `gate_open.status = 'active'`, so every value below is a real diff.
     for (const variant of ["ACTIVE", "INACTIVE", " closed ", "open", "draft", ""]) {
       it(`DENIES the non-lifecycle status ${JSON.stringify(variant)} on a client write`, async () => {
-        await assertFails(
-          updateDoc(doc(staffDb(), "branches", "gate_open"), { status: variant }),
-        );
+        await assertFails(updateDoc(doc(staffDb(), "branches", "gate_open"), { status: variant }));
         // The brand arm is bound by the same top-level guard.
-        await assertFails(
-          updateDoc(doc(brandDb(), "branches", "gate_open"), { status: variant }),
-        );
+        await assertFails(updateDoc(doc(brandDb(), "branches", "gate_open"), { status: variant }));
       });
     }
 

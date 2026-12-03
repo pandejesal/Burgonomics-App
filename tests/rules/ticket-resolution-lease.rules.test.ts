@@ -52,13 +52,7 @@ const EMULATOR_PORT = Number(process.env.FIRESTORE_EMULATOR_PORT ?? 8080);
 
 const TICKET_ID = "sup_lease_1";
 const LEGACY_ID = "tkt_lease_1";
-const WORKFLOW_MASK_KEYS = [
-  "status",
-  "resolution",
-  "assignedTo",
-  "lastActivityAt",
-  "updatedAt",
-];
+const WORKFLOW_MASK_KEYS = ["status", "resolution", "assignedTo", "lastActivityAt", "updatedAt"];
 
 describe("Firestore Security Rules — ticket audit state (lease + terminal lock) stays server-owned", () => {
   let testEnv: RulesTestEnvironment | null = null;
