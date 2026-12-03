@@ -918,7 +918,13 @@ describe("payment route — terminal stale receipts and bound cash confirmation"
 
     const blockedPay = buttonWithText("Payment under review");
     expect(blockedPay).toBeDefined();
-    expect(blockedPay!.disabled).toBe(true);
+    // Blocked but perceivable: focusable with aria-disabled (no native
+    // disabled); the reason is in the accessible description, not title-only.
+    expect(blockedPay!.disabled).toBe(false);
+    expect(blockedPay!.getAttribute("aria-disabled")).toBe("true");
+    const reviewDescribedBy = blockedPay!.getAttribute("aria-describedby");
+    expect(reviewDescribedBy).toBeTruthy();
+    expect(document.getElementById(reviewDescribedBy!)?.textContent).toContain("do not pay again");
     await act(async () => blockedPay!.click());
     await act(async () => {});
     expect(fixture.createCashOrder).toHaveBeenCalledTimes(1);

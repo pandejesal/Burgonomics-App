@@ -510,15 +510,22 @@ function cappedCashQuote(fulfillment: Fulfillment): CheckoutFeesState {
 }
 
 describe("checkout — null fulfillment is an honest, blocking state", () => {
-  it("shows the unselected chooser and disables PAY before any preflight can run", async () => {
+  it("shows the unselected chooser and blocks PAY before any preflight can run", async () => {
     await mount();
 
     expect(container.textContent).toContain("Choose how you'd like your order");
     expect(container.textContent).not.toContain("1. Delivery Details");
-    expect(payButton().disabled).toBe(true);
+    // Blocked but perceivable: focusable with aria-disabled (no native
+    // disabled); the reason is in the accessible description, not title-only.
+    expect(payButton().disabled).toBe(false);
     expect(payButton().getAttribute("aria-disabled")).toBe("true");
     expect(payButton().textContent).toContain("Choose fulfillment");
     expect(payButton().title).toContain("fulfillment");
+    const chooserDescribedBy = payButton().getAttribute("aria-describedby");
+    expect(chooserDescribedBy).toBeTruthy();
+    expect(document.getElementById(chooserDescribedBy!)?.textContent).toContain(
+      "Choose a fulfillment method",
+    );
 
     // Belt-and-braces: even a programmatic activation must not reach cart
     // validation, order creation, or the payment gateway.
@@ -542,7 +549,9 @@ describe("checkout — null fulfillment is an honest, blocking state", () => {
     // Owner decision 2026-11-25 (#1): a legacy banked tip is never SHOWN, but
     // the block this case exists for is unchanged — no mode, no order.
     expect(container.textContent).not.toContain("Delivery Partner Tip");
-    expect(payButton().disabled).toBe(true);
+    // Blocked but perceivable: focusable with aria-disabled (no native disabled).
+    expect(payButton().disabled).toBe(false);
+    expect(payButton().getAttribute("aria-disabled")).toBe("true");
     await act(async () => payButton().click());
     await act(async () => {});
 
@@ -557,7 +566,15 @@ describe("checkout — null fulfillment is an honest, blocking state", () => {
 
     expect(container.textContent).toContain("Select an outlet");
     expect(container.textContent).not.toContain("1. Delivery Details");
-    expect(payButton().disabled).toBe(true);
+    // Blocked but perceivable: focusable with aria-disabled, and the outlet
+    // reason is in the accessible description — not title-only.
+    expect(payButton().disabled).toBe(false);
+    expect(payButton().getAttribute("aria-disabled")).toBe("true");
+    const outletDescribedBy = payButton().getAttribute("aria-describedby");
+    expect(outletDescribedBy).toBeTruthy();
+    expect(document.getElementById(outletDescribedBy!)?.textContent).toContain(
+      "Select an outlet to continue.",
+    );
     await act(async () => payButton().click());
     await act(async () => {});
 
@@ -572,7 +589,9 @@ describe("checkout — null fulfillment is an honest, blocking state", () => {
     // Honest unavailable state + the same outlet exit, never a guessed mode.
     expect(container.textContent).toContain("This outlet is not offering");
     expect(container.textContent).toContain("Choose Outlet");
-    expect(payButton().disabled).toBe(true);
+    // Blocked but perceivable: focusable with aria-disabled (no native disabled).
+    expect(payButton().disabled).toBe(false);
+    expect(payButton().getAttribute("aria-disabled")).toBe("true");
     await act(async () => payButton().click());
     await act(async () => {});
 
@@ -591,7 +610,9 @@ describe("checkout — null fulfillment is an honest, blocking state", () => {
     expect(container.querySelector('input[value="delivery"]')).toBeNull();
     expect(container.querySelector('input[value="dinein"]')).toBeNull();
     expect(container.textContent).toContain("This outlet is not offering");
-    expect(payButton().disabled).toBe(true);
+    // Blocked but perceivable: focusable with aria-disabled (no native disabled).
+    expect(payButton().disabled).toBe(false);
+    expect(payButton().getAttribute("aria-disabled")).toBe("true");
     await act(async () => payButton().click());
     expect(fixture.createOrder).not.toHaveBeenCalled();
     expect(fixture.createPaymentOrder).not.toHaveBeenCalled();
@@ -599,7 +620,9 @@ describe("checkout — null fulfillment is an honest, blocking state", () => {
 
   it("unblocks PAY when the menu/store flow supplies an explicit supported choice", async () => {
     await mount();
-    expect(payButton().disabled).toBe(true);
+    // Blocked but perceivable until the choice lands (no native disabled).
+    expect(payButton().disabled).toBe(false);
+    expect(payButton().getAttribute("aria-disabled")).toBe("true");
 
     await act(async () => useStoreSelection.getState().setFulfillment("takeaway"));
     // Fixture only: the quote must belong to the mode just selected (D3). The
@@ -620,7 +643,15 @@ describe("checkout — null fulfillment is an honest, blocking state", () => {
     useCheckoutStore.setState({ checkoutFees: readyQuoteFor("delivery") });
     await mount();
 
-    expect(payButton().disabled).toBe(true);
+    // Blocked but perceivable: focusable with aria-disabled, and the reason
+    // wiring matches the title sentence (quote belongs to another mode).
+    expect(payButton().disabled).toBe(false);
+    expect(payButton().getAttribute("aria-disabled")).toBe("true");
+    const mismatchDescribedBy = payButton().getAttribute("aria-describedby");
+    expect(mismatchDescribedBy).toBeTruthy();
+    expect(document.getElementById(mismatchDescribedBy!)?.textContent).toBe(
+      payButton().getAttribute("title"),
+    );
     await act(async () => payButton().click());
     await act(async () => {});
 
@@ -1583,7 +1614,15 @@ describe("checkout — terminal stale receipts and original-scope confirmation",
     expect(container.textContent).toContain(postedId);
     expect(fixture.cart.clear).not.toHaveBeenCalled();
     expect(fixture.navigate).not.toHaveBeenCalled();
-    expect(payButton().disabled).toBe(true);
+    // Terminal: blocked but perceivable — focusable with aria-disabled, and
+    // the do-not-pay-again reason is in the accessible description.
+    expect(payButton().disabled).toBe(false);
+    expect(payButton().getAttribute("aria-disabled")).toBe("true");
+    const terminalDescribedBy = payButton().getAttribute("aria-describedby");
+    expect(terminalDescribedBy).toBeTruthy();
+    expect(document.getElementById(terminalDescribedBy!)?.textContent).toBe(
+      `Order ${postedId} placed — do not pay again`,
+    );
     await act(async () => payButton().click());
     await act(async () => {});
     expect(cashCreationCalls()).toHaveLength(1);

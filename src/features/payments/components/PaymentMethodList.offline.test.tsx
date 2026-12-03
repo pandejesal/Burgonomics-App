@@ -187,8 +187,9 @@ describe("unconfirmed native start", () => {
     expect(changes).toEqual([]);
     expect(toastWarning).not.toHaveBeenCalled();
 
-    // The option is disabled, but the copy makes no offline claim.
-    expect(onlineButton()?.disabled).toBe(true);
+    // The option is blocked but stays focusable, and the copy makes no offline claim.
+    expect(onlineButton()?.disabled).toBe(false);
+    expect(onlineButton()?.getAttribute("aria-disabled")).toBe("true");
     expect(bodyText()).toContain("Checking connection");
     expect(bodyText()).not.toContain("Requires internet connection");
     expect(bodyText()).not.toContain("Offline");
@@ -394,5 +395,82 @@ describe("counter cash fallback stays available when cash is permitted", () => {
     expect(bodyText()).toContain("Pay with cash, card, or UPI at the counter when you collect");
     expect(bodyText()).not.toContain("Cash on Delivery");
     expect(bodyText()).not.toContain("Pay with cash at your doorstep when food is delivered");
+  });
+});
+
+describe("blocked option stays perceivable and inoperable", () => {
+  function describedByText(button: HTMLButtonElement): string | null {
+    const id = button.getAttribute("aria-describedby");
+    if (!id) return null;
+    return document.getElementById(id)?.textContent ?? null;
+  }
+
+  it("keeps the blocked online option focusable with its reason in the accessible description", async () => {
+    setNative(true);
+    const { PaymentMethodList, useStoreSelection, cashEligibility } = await load();
+    useStoreSelection.setState({ fulfillment: "delivery" });
+
+    await mountList(PaymentMethodList, "online", cashEligibility());
+    const online = onlineButton();
+    if (!online) throw new Error("online payment option is not rendered");
+
+    // Reachable by Tab: no native disabled, no negative tabindex.
+    expect(online.disabled).toBe(false);
+    expect(online.tabIndex).toBeGreaterThanOrEqual(0);
+    online.focus();
+    expect(document.activeElement).toBe(online);
+
+    // The block is announced instead of living in an unreachable tooltip.
+    expect(online.getAttribute("aria-disabled")).toBe("true");
+    const describedBy = online.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    expect(describedByText(online)).toContain("Checking connection");
+  });
+
+  it("cannot be selected by click or keyboard activation while blocked", async () => {
+    setNative(true);
+    const { PaymentMethodList, useStoreSelection, cashEligibility } = await load();
+    useStoreSelection.setState({ fulfillment: "delivery" });
+
+    const { changes } = await mountList(PaymentMethodList, "online", cashEligibility());
+    const online = onlineButton();
+    if (!online) throw new Error("online payment option is not rendered");
+
+    // Mouse/touch activation is refused with an explanation, not a selection.
+    await act(async () => online.click());
+    expect(changes).toEqual([]);
+    expect(toastError).toHaveBeenCalled();
+
+    // Keyboard activation dispatches a click on a native button; the same
+    // guard must refuse it (jsdom does not synthesize the click, so the
+    // click path above is the behavioural proof).
+    online.focus();
+    online.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await act(async () => {});
+    expect(changes).toEqual([]);
+    // The pre-existing selection is untouched: still online, never moved.
+    expect(online.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("leaves the healthy option unchanged: no block semantics, still selectable", async () => {
+    const restore = setNavigatorOnline(true);
+    try {
+      setNative(false);
+      const { PaymentMethodList, useStoreSelection, cashEligibility } = await load();
+      useStoreSelection.setState({ fulfillment: "delivery" });
+
+      const { changes } = await mountList(PaymentMethodList, "online", cashEligibility());
+      const online = onlineButton();
+      if (!online) throw new Error("online payment option is not rendered");
+
+      expect(online.disabled).toBe(false);
+      expect(online.getAttribute("aria-disabled")).toBeNull();
+      expect(online.getAttribute("aria-describedby")).toBeNull();
+
+      await act(async () => online.click());
+      expect(changes).toEqual(["online"]);
+    } finally {
+      restore();
+    }
   });
 });

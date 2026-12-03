@@ -408,8 +408,10 @@ describe("M3 — checkout recompute failure blocks PAY and clears the stale bill
     expect(container.textContent).toContain("Couldn't compute your bill");
     // … the stale ₹299 bill must be gone …
     expect(container.textContent).not.toContain("299");
-    // … and PAY must be locked against paying an unknown total.
-    expect(buttonWithText("PAY")?.disabled).toBe(true);
+    // … and PAY must be locked against paying an unknown total — blocked
+    // but perceivable: focusable with aria-disabled, never native-disabled.
+    expect(buttonWithText("PAY")?.disabled).toBe(false);
+    expect(buttonWithText("PAY")?.getAttribute("aria-disabled")).toBe("true");
     // No raw internal diagnostic text anywhere on screen.
     expect(container.textContent).not.toContain(RAW_PRICING_TEXT);
 
@@ -435,8 +437,11 @@ describe("M4 — payment totals failure is visible, retryable, and not a fabrica
     expect(container.textContent).toContain("Couldn't compute your bill");
     expect(buttonWithText("Retry")).toBeDefined();
     expect(container.textContent).not.toContain(RAW_PRICING_TEXT);
-    // PAY is not usable against an unknown total (and no fake ₹0 is presented).
-    expect(buttonWithText("Pay Online")?.disabled).toBe(true);
+    // PAY is not usable against an unknown total (and no fake ₹0 is
+    // presented) — blocked but perceivable: focusable with aria-disabled,
+    // never native-disabled.
+    expect(buttonWithText("Pay Online")?.disabled).toBe(false);
+    expect(buttonWithText("Pay Online")?.getAttribute("aria-disabled")).toBe("true");
 
     // Retry with a successful recompute clears the failure and prices the order.
     fixture.cart.calculateTotals.mockResolvedValueOnce(okTotals(299));
@@ -727,7 +732,7 @@ describe("D-01 — STORE_NOT_LINKED is shown honestly and is not retryable", () 
     });
   });
 
-  it("payment screen: server copy, no Retry, pay button stays disabled", async () => {
+  it("payment screen: server copy, no Retry, pay button stays blocked", async () => {
     await mount(PaymentPage);
     const pay = buttonWithText("Pay Online");
     expect(pay?.disabled).toBe(false);
@@ -747,10 +752,16 @@ describe("D-01 — STORE_NOT_LINKED is shown honestly and is not retryable", () 
     expect(retry, "a retryable CTA must not be offered").toBeUndefined();
     expect(fixture.openCheckout).not.toHaveBeenCalled();
     const unavailable = buttonWithText("Ordering unavailable");
-    expect(unavailable?.disabled).toBe(true);
+    // Blocked but perceivable: focusable with aria-disabled, and the server
+    // sentence is in the accessible description — not title-only.
+    expect(unavailable?.disabled).toBe(false);
+    expect(unavailable?.getAttribute("aria-disabled")).toBe("true");
+    const unavailableDescribedBy = unavailable?.getAttribute("aria-describedby");
+    expect(unavailableDescribedBy).toBeTruthy();
+    expect(document.getElementById(unavailableDescribedBy!)?.textContent).toContain(serverMessage);
   });
 
-  it("checkout screen: server copy, PAY disabled, no retry invite", async () => {
+  it("checkout screen: server copy, PAY blocked, no retry invite", async () => {
     await mount(CheckoutPage);
     const pay = buttonWithText("PAY");
     expect(pay?.disabled).toBe(false);
@@ -760,7 +771,15 @@ describe("D-01 — STORE_NOT_LINKED is shown honestly and is not retryable", () 
     expect(container.textContent).toContain(serverMessage);
     expect(fixture.openCheckout).not.toHaveBeenCalled();
     const after = buttonWithText("ONLINE ORDERING UNAVAILABLE");
-    expect(after?.disabled).toBe(true);
+    // Blocked but perceivable: focusable with aria-disabled, and the refusal
+    // is in the accessible description — not title-only.
+    expect(after?.disabled).toBe(false);
+    expect(after?.getAttribute("aria-disabled")).toBe("true");
+    const afterDescribedBy = after?.getAttribute("aria-describedby");
+    expect(afterDescribedBy).toBeTruthy();
+    expect(document.getElementById(afterDescribedBy!)?.textContent).toContain(
+      "This outlet isn't taking online orders yet.",
+    );
   });
 
   it("clears the online refusal when the customer switches to counter cash", async () => {
@@ -770,7 +789,11 @@ describe("D-01 — STORE_NOT_LINKED is shown honestly and is not retryable", () 
     await mount(CheckoutPage);
     await act(async () => buttonWithText("PAY")!.click());
     await act(async () => {});
-    expect(buttonWithText("ONLINE ORDERING UNAVAILABLE")?.disabled).toBe(true);
+    // Blocked but perceivable: focusable with aria-disabled (no native disabled).
+    expect(buttonWithText("ONLINE ORDERING UNAVAILABLE")?.disabled).toBe(false);
+    expect(buttonWithText("ONLINE ORDERING UNAVAILABLE")?.getAttribute("aria-disabled")).toBe(
+      "true",
+    );
 
     // A different payment method is a new path to place the order; the online
     // refusal must not keep the button dead forever.
@@ -791,7 +814,11 @@ describe("D-01 — STORE_NOT_LINKED is shown honestly and is not retryable", () 
     await act(async () => buttonWithText("PAY")!.click());
     await act(async () => {});
     expect(fixture.createPaymentOrder).toHaveBeenCalledTimes(2);
-    expect(buttonWithText("ONLINE ORDERING UNAVAILABLE")?.disabled).toBe(true);
+    // Blocked but perceivable after the re-attempt (no native disabled).
+    expect(buttonWithText("ONLINE ORDERING UNAVAILABLE")?.disabled).toBe(false);
+    expect(buttonWithText("ONLINE ORDERING UNAVAILABLE")?.getAttribute("aria-disabled")).toBe(
+      "true",
+    );
   });
 });
 
@@ -1009,7 +1036,15 @@ describe("R8 — payment is gated on a live delivery quote", () => {
 
     const pay = buttonWithText("ONLINE ORDERING UNAVAILABLE");
     expect(pay).toBeDefined();
-    expect(pay?.disabled).toBe(true);
+    // Blocked but perceivable: focusable with aria-disabled, and the refusal
+    // is in the accessible description — not title-only.
+    expect(pay?.disabled).toBe(false);
+    expect(pay?.getAttribute("aria-disabled")).toBe("true");
+    const payDescribedBy = pay?.getAttribute("aria-describedby");
+    expect(payDescribedBy).toBeTruthy();
+    expect(document.getElementById(payDescribedBy!)?.textContent).toContain(
+      "This outlet isn't taking online orders yet.",
+    );
     expect(container.textContent).toContain("This outlet isn't taking online orders yet.");
     // A retry can never work at an unlinked outlet.
     expect(buttonWithText("Retry")).toBeUndefined();
@@ -1033,7 +1068,15 @@ describe("R8 — payment is gated on a live delivery quote", () => {
 
     const pay = buttonWithText("PAY — PRICE UNAVAILABLE");
     expect(pay).toBeDefined();
-    expect(pay?.disabled).toBe(true);
+    // Blocked but perceivable: focusable with aria-disabled (no native
+    // disabled); the quote message is in the accessible description.
+    expect(pay?.disabled).toBe(false);
+    expect(pay?.getAttribute("aria-disabled")).toBe("true");
+    const feeDescribedBy = pay?.getAttribute("aria-describedby");
+    expect(feeDescribedBy).toBeTruthy();
+    expect(document.getElementById(feeDescribedBy!)?.textContent).toContain(
+      "We couldn't load your order price. Please try again.",
+    );
     expect(pay?.textContent ?? "").not.toMatch(/delivery/i);
 
     const retry = buttonWithText("Retry");
