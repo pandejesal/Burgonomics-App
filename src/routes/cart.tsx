@@ -387,6 +387,15 @@ function CartPage() {
   // previous figure on screen.
   const totalsReady = pricesVerified && !totalsFailed && totals !== null;
 
+  // The checkout CTA stays in the tab order while blocked: a native
+  // `disabled` button is unfocusable and the kitchen-closed reason (which
+  // lives only in `title`) is unreachable to keyboard and touch AT.
+  // `aria-disabled` plus an associated reason keeps the block perceivable
+  // while the click guard below makes it a no-op. The block condition is
+  // unchanged, so checkout still gates on exactly the same states.
+  const checkoutBlocked = checkoutBusy || lines.length === 0 || !kitchen.isOpen || !totalsReady;
+  const checkoutBlockReason = !kitchen.isOpen ? kitchenClosedMessage(kitchen) : undefined;
+
   return (
     <AppShell
       title="Your Cart"
@@ -432,14 +441,23 @@ function CartPage() {
             </div>
             <button
               type="button"
-              onClick={() => void onCheckout()}
-              disabled={checkoutBusy || lines.length === 0 || !kitchen.isOpen || !totalsReady}
-              title={!kitchen.isOpen ? kitchenClosedMessage(kitchen) : undefined}
-              className="flex min-h-12 min-w-0 flex-1 basis-[12rem] items-center justify-center gap-2 rounded-lg bg-primary px-4 py-3 type-button text-primary-foreground transition-colors hover:bg-primary-hover active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+              onClick={() => {
+                if (checkoutBlocked) return;
+                void onCheckout();
+              }}
+              aria-disabled={checkoutBlocked || undefined}
+              aria-describedby={checkoutBlockReason ? "cart-checkout-block-reason" : undefined}
+              title={checkoutBlockReason}
+              className="flex min-h-12 min-w-0 flex-1 basis-[12rem] items-center justify-center gap-2 rounded-lg bg-primary px-4 py-3 type-button text-primary-foreground transition-colors hover:bg-primary-hover active:scale-[0.98] disabled:opacity-50 cursor-pointer aria-disabled:opacity-50"
             >
               <span>{!kitchen.isOpen ? "Kitchen Closed" : "Proceed to Checkout"}</span>
               <ArrowRight className="h-4 w-4 stroke-[2.5px]" />
             </button>
+            {checkoutBlockReason ? (
+              <span id="cart-checkout-block-reason" className="sr-only">
+                {checkoutBlockReason}
+              </span>
+            ) : null}
           </div>
         </div>
       }

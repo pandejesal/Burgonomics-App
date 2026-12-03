@@ -342,9 +342,21 @@ describe("payment route — unknown bill must not be payable (synthetic scenario
     expect(alert?.textContent).toContain("Couldn't compute your bill");
     expect(buttonWithText("Retry")).toBeDefined();
 
-    // THE FIX UNDER TEST: CTA disabled until the bill is actually computed.
-    expect(pay!.disabled).toBe(true);
+    // THE FIX UNDER TEST: CTA blocked until the bill is actually computed —
+    // focusable with the reason in the accessible description (aria-disabled
+    // + describedby), never native-disabled with a title-only reason.
+    expect(pay!.disabled).toBe(false);
+    expect(pay!.getAttribute("aria-disabled")).toBe("true");
     expect(pay!.getAttribute("title")).toContain("Couldn't compute your bill");
+    const describedBy = pay!.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy!)?.textContent).toContain(
+      "Couldn't compute your bill",
+    );
+
+    // Keyboard/SR reachability: the blocked CTA takes focus.
+    pay!.focus();
+    expect(document.activeElement).toBe(pay);
 
     // Retry re-runs the failed computation (the route's own error-path action).
     const callsAfterMount = fixture.calculateTotals.mock.calls.length;
@@ -369,8 +381,16 @@ describe("payment route — unknown bill must not be payable (synthetic scenario
 
     const pay = buttonWithText("Pay Online");
     expect(pay).toBeDefined();
-    expect(pay!.disabled).toBe(true);
+    expect(pay!.disabled).toBe(false);
+    expect(pay!.getAttribute("aria-disabled")).toBe("true");
     expect(pay!.getAttribute("title")).toContain("still being computed");
+    const describedBy = pay!.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy!)?.textContent).toContain("still being computed");
+
+    // Keyboard/SR reachability: the blocked CTA takes focus.
+    pay!.focus();
+    expect(document.activeElement).toBe(pay);
 
     await act(async () => pay!.click());
     await act(async () => {});

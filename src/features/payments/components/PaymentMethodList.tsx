@@ -83,9 +83,15 @@ export function PaymentMethodList({ value, onChange, disabled, cashEligibility }
     <div role="radiogroup" aria-label="How would you like to pay?" className="flex flex-col gap-3">
       {options.map(({ id, title, description, Icon, accentClass }) => {
         const selected = value === id;
-        // While unconfirmed the online option stays disabled (fail closed) but
+        // While unconfirmed the online option stays blocked (fail closed) but
         // the copy must not claim the customer is offline.
         const isDisabledOption = id === "online" && (observedOffline || onlineUnknown);
+        // A blocked option stays focusable: a native `disabled` button leaves
+        // the tab order and takes its inside reason with it, so a keyboard/SR
+        // customer would lose the explanation. `aria-disabled` keeps the
+        // option perceivable while the click guard below blocks selection.
+        const optionBlocked = Boolean(disabled) || isDisabledOption;
+        const reasonId = `payment-option-${id}-reason`;
 
         return (
           <motion.button
@@ -94,7 +100,9 @@ export function PaymentMethodList({ value, onChange, disabled, cashEligibility }
             type="button"
             role="radio"
             aria-checked={selected}
-            disabled={disabled || isDisabledOption}
+            aria-disabled={optionBlocked || undefined}
+            aria-describedby={isDisabledOption ? reasonId : undefined}
+            disabled={disabled || undefined}
             onClick={() => {
               if (isDisabledOption) {
                 toast.error("Offline Mode", {
@@ -146,7 +154,12 @@ export function PaymentMethodList({ value, onChange, disabled, cashEligibility }
                   </span>
                 )}
               </div>
-              <Text variant="bodyMedium" tone="secondary" className="mt-1 leading-relaxed">
+              <Text
+                variant="bodyMedium"
+                tone="secondary"
+                id={reasonId}
+                className="mt-1 leading-relaxed"
+              >
                 {description}
               </Text>
             </div>

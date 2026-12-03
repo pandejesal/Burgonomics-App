@@ -568,6 +568,50 @@ function CheckoutPage() {
   // different path and must stay offerable once the customer switches to it;
   // switching back to online re-offers the attempt (the server answers again).
   const onlineOrderingUnavailable = orderingUnavailable && paymentMethod !== "cash";
+  // The pay CTA stays in the tab order while blocked: a native `disabled`
+  // button is unfocusable and its `title` reason is unreachable to keyboard
+  // and touch AT. `aria-disabled` plus an associated reason keeps the block
+  // perceivable while the click guard below makes it a no-op. Ordering
+  // itself still gates on exactly the same conditions.
+  const placeOrderBlocked =
+    terminalOrderId !== null ||
+    busy ||
+    !isOnline ||
+    billBlocked ||
+    !kitchen.isOpen ||
+    reconciliationPending ||
+    legacyNotesPending ||
+    onlineOrderingUnavailable ||
+    !fulfillmentSupported ||
+    (isAuthenticated && !quoteView.payEnabled);
+  const placeOrderBlockReason =
+    terminalOrderId !== null
+      ? `Order ${terminalOrderId} placed — do not pay again`
+      : !fulfillmentSupported
+        ? !fulfillment
+          ? "Choose a fulfillment method"
+          : fulfillmentBlockMessage
+        : onlineOrderingUnavailable
+          ? "This outlet isn't taking online orders yet."
+          : !isAuthenticated
+            ? "Sign in to continue"
+            : !quoteView.payEnabled
+              ? (quoteView.message ?? "Getting delivery price")
+              : reconciliationPending
+                ? "We are confirming your payment — please do not pay again"
+                : legacyNotesPending
+                  ? "Review your saved cooking note in the cart first"
+                  : !kitchen.isOpen
+                    ? kitchenClosedMessage(kitchen)
+                    : !isOnline
+                      ? "Back online to place your order"
+                      : repriceFailed
+                        ? "Couldn't re-check today's prices — retry above"
+                        : totalsFailed
+                          ? "Couldn't compute your bill — retry above"
+                          : totals === null
+                            ? "Bill is still being computed"
+                            : undefined;
   // R8: the server refused the payment because the courier quote was missing or
   // had expired. Re-quote the CURRENT address, then surface the updated figure
   // through the existing price dialog — never open Razorpay on the stale one.
@@ -1469,61 +1513,14 @@ function CheckoutPage() {
             </div>
             <button
               type="button"
-              onClick={() => void handlePlaceOrder()}
-              disabled={
-                terminalOrderId !== null ||
-                busy ||
-                !isOnline ||
-                billBlocked ||
-                !kitchen.isOpen ||
-                reconciliationPending ||
-                legacyNotesPending ||
-                onlineOrderingUnavailable ||
-                !fulfillmentSupported ||
-                (isAuthenticated && !quoteView.payEnabled)
-              }
-              aria-disabled={
-                terminalOrderId !== null ||
-                busy ||
-                !isOnline ||
-                billBlocked ||
-                !kitchen.isOpen ||
-                reconciliationPending ||
-                legacyNotesPending ||
-                onlineOrderingUnavailable ||
-                !fulfillmentSupported ||
-                (isAuthenticated && !quoteView.payEnabled)
-              }
-              title={
-                terminalOrderId !== null
-                  ? `Order ${terminalOrderId} placed — do not pay again`
-                  : !fulfillmentSupported
-                    ? !fulfillment
-                      ? "Choose a fulfillment method"
-                      : fulfillmentBlockMessage
-                    : onlineOrderingUnavailable
-                      ? "This outlet isn't taking online orders yet."
-                      : !isAuthenticated
-                        ? "Sign in to continue"
-                        : !quoteView.payEnabled
-                          ? (quoteView.message ?? "Getting delivery price")
-                          : reconciliationPending
-                            ? "We are confirming your payment — please do not pay again"
-                            : legacyNotesPending
-                              ? "Review your saved cooking note in the cart first"
-                              : !kitchen.isOpen
-                                ? kitchenClosedMessage(kitchen)
-                                : !isOnline
-                                  ? "Back online to place your order"
-                                  : repriceFailed
-                                    ? "Couldn't re-check today's prices — retry above"
-                                    : totalsFailed
-                                      ? "Couldn't compute your bill — retry above"
-                                      : totals === null
-                                        ? "Bill is still being computed"
-                                        : undefined
-              }
-              className="flex min-h-12 min-w-0 flex-1 items-center justify-center gap-2 rounded-full bg-primary px-4 py-3 type-button text-primary-foreground shadow-sm transition-colors hover:bg-primary-hover active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+              onClick={() => {
+                if (placeOrderBlocked) return;
+                void handlePlaceOrder();
+              }}
+              aria-disabled={placeOrderBlocked || undefined}
+              aria-describedby={placeOrderBlockReason ? "checkout-pay-block-reason" : undefined}
+              title={placeOrderBlockReason}
+              className="flex min-h-12 min-w-0 flex-1 items-center justify-center gap-2 rounded-full bg-primary px-4 py-3 type-button text-primary-foreground shadow-sm transition-colors hover:bg-primary-hover active:scale-[0.98] disabled:opacity-50 cursor-pointer aria-disabled:opacity-50"
             >
               <Lock className="h-4 w-4 stroke-[2.5px]" />
               <span>
@@ -1560,6 +1557,11 @@ function CheckoutPage() {
                                       : `Pay ${formatINR(finalPayable)} securely`}
               </span>
             </button>
+            {placeOrderBlockReason ? (
+              <span id="checkout-pay-block-reason" className="sr-only">
+                {placeOrderBlockReason}
+              </span>
+            ) : null}
           </div>
         </div>
       }

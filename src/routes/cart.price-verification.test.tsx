@@ -229,7 +229,10 @@ describe("cart totals recompute failure (fail closed)", () => {
     const alert = container.querySelector('[role="alert"]');
     expect(alert, "fail-closed billing alert").not.toBeNull();
     expect(alert!.textContent?.toLowerCase()).toContain("couldn't compute your bill");
-    expect(checkoutButton()?.disabled).toBe(true);
+    // Blocked but perceivable: focusable with aria-disabled (no native
+    // disabled); the visible alert carries the reason on this screen.
+    expect(checkoutButton()?.disabled).toBe(false);
+    expect(checkoutButton()?.getAttribute("aria-disabled")).toBe("true");
     // Raw error text never reaches customer copy.
     expect(container.textContent).not.toContain("pricing config missing");
   });
@@ -263,7 +266,10 @@ describe("cart mount-time price verification", () => {
     // is not even computed from the persisted ₹1 line.
     expect(summary()?.textContent?.toLowerCase()).toContain("re-checking");
     expect(summary()?.textContent).not.toContain("1.00");
-    expect(checkoutButton()?.disabled).toBe(true);
+    // Blocked but perceivable: focusable with aria-disabled (no native
+    // disabled) while the live menu has not answered.
+    expect(checkoutButton()?.disabled).toBe(false);
+    expect(checkoutButton()?.getAttribute("aria-disabled")).toBe("true");
     expect(fixture.calculateTotals).not.toHaveBeenCalled();
     expect(container.querySelector('[data-testid="bill-breakdown"]')).toBeNull();
 
@@ -294,7 +300,10 @@ describe("cart mount-time price verification", () => {
     const alert = container.querySelector('[role="alert"]');
     expect(alert, "reprice failure alert").not.toBeNull();
     expect(alert!.textContent?.toLowerCase()).toContain("couldn't re-check today's prices");
-    expect(checkoutButton()?.disabled).toBe(true);
+    // Blocked but perceivable: focusable with aria-disabled (no native
+    // disabled); the visible alert carries the reason on this screen.
+    expect(checkoutButton()?.disabled).toBe(false);
+    expect(checkoutButton()?.getAttribute("aria-disabled")).toBe("true");
     expect(summary()?.textContent).not.toContain("199.00");
   });
 });

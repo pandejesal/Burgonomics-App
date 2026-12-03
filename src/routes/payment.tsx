@@ -1630,6 +1630,52 @@ function PaymentPage() {
       ? "Choose how you'd like this order: delivery, takeaway or dine-in."
       : "This outlet is not offering your selected order type right now.";
 
+  // The pay CTA stays in the tab order while blocked: a native `disabled`
+  // button is unfocusable and its `title` reason is unreachable to keyboard
+  // and touch AT. `aria-disabled` plus an associated reason keeps the block
+  // perceivable while the click guard below makes it a no-op. Native
+  // `disabled` remains only for the transient processing state (`busy`
+  // without a block), exactly as before. The block condition reproduces the
+  // previous `disabled` expression one-for-one, so no previously placeable
+  // order becomes unplaceable and no blocked tap can start payment.
+  const payCtaBlocked =
+    terminalOrderId !== null ||
+    (!orderRepository.pendingCashAttempt() &&
+      (!fulfillmentSupported ||
+        !billVerified ||
+        grandTotal < 0 ||
+        !isOnline ||
+        payBlocked ||
+        !quoteView.payEnabled));
+  // The visible `title` reason, now also exposed through `aria-describedby`
+  // so keyboard and touch AT can reach it. Same branches, same copy.
+  const payBlockReason =
+    terminalOrderId !== null
+      ? `Order ${terminalOrderId} placed — do not pay again`
+      : !fulfillmentSupported
+        ? !fulfillment
+          ? "Choose a fulfillment method"
+          : fulfillmentBlockMessage
+        : !quoteView.payEnabled
+          ? (quoteView.message ?? "Getting delivery price")
+          : repriceFailed
+            ? "Couldn't re-check today's prices — retry above"
+            : !pricesVerified
+              ? "Re-checking live menu prices"
+              : storeNotLinked
+                ? failure?.message
+                : outletClosed
+                  ? failure?.message
+                  : payBlocked
+                    ? "We are confirming your payment — please do not pay again"
+                    : !isOnline
+                      ? "Back online to place your order"
+                      : totalsFailed
+                        ? "Couldn't compute your bill — retry above"
+                        : totals === null
+                          ? "The bill is still being computed"
+                          : undefined;
+
   return (
     <AppShell
       title="Secure Checkout"
@@ -1657,46 +1703,16 @@ function PaymentPage() {
             </div>
             <AppButton
               size="lg"
-              className="flex-1 max-w-[280px] h-12 rounded-xl text-base font-bold shadow-md shadow-primary/20 active:scale-[0.98] transition-transform"
-              onClick={() => void startPayment()}
-              loading={busy && !payBlocked}
-              disabled={
-                terminalOrderId !== null ||
-                (!orderRepository.pendingCashAttempt() &&
-                  (!fulfillmentSupported ||
-                    !billVerified ||
-                    grandTotal < 0 ||
-                    !isOnline ||
-                    payBlocked ||
-                    !quoteView.payEnabled))
-              }
-              title={
-                terminalOrderId !== null
-                  ? `Order ${terminalOrderId} placed — do not pay again`
-                  : !fulfillmentSupported
-                    ? !fulfillment
-                      ? "Choose a fulfillment method"
-                      : fulfillmentBlockMessage
-                    : !quoteView.payEnabled
-                      ? (quoteView.message ?? "Getting delivery price")
-                      : repriceFailed
-                        ? "Couldn't re-check today's prices — retry above"
-                        : !pricesVerified
-                          ? "Re-checking live menu prices"
-                          : storeNotLinked
-                            ? failure?.message
-                            : outletClosed
-                              ? failure?.message
-                              : payBlocked
-                                ? "We are confirming your payment — please do not pay again"
-                                : !isOnline
-                                  ? "Back online to place your order"
-                                  : totalsFailed
-                                    ? "Couldn't compute your bill — retry above"
-                                    : totals === null
-                                      ? "The bill is still being computed"
-                                      : undefined
-              }
+              className={`flex-1 max-w-[280px] h-12 rounded-xl text-base font-bold shadow-md shadow-primary/20 active:scale-[0.98] transition-transform${payCtaBlocked ? " opacity-40" : ""}`}
+              onClick={() => {
+                if (payCtaBlocked) return;
+                void startPayment();
+              }}
+              loading={busy && !payCtaBlocked}
+              disabled={busy && !payCtaBlocked}
+              aria-disabled={payCtaBlocked || undefined}
+              aria-describedby={payBlockReason ? "payment-pay-block-reason" : undefined}
+              title={payBlockReason}
               iconLeft={
                 (method === "online" || resume) &&
                 !payBlocked &&
@@ -1735,6 +1751,11 @@ function PaymentPage() {
                                 ? "Pay Online"
                                 : "Place Order"}
             </AppButton>
+            {payBlockReason ? (
+              <span id="payment-pay-block-reason" className="sr-only">
+                {payBlockReason}
+              </span>
+            ) : null}
           </div>
         </div>
       }

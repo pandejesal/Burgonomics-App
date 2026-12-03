@@ -444,8 +444,16 @@ describe("payment route — missing/invalid fulfillment blocks every payment pat
 
     const pay = buttonWithText("Choose fulfillment");
     expect(pay).toBeDefined();
-    expect(pay!.disabled).toBe(true);
+    // Blocked but perceivable: focusable with aria-disabled (no native
+    // disabled); the reason is in the accessible description, not title-only.
+    expect(pay!.disabled).toBe(false);
+    expect(pay!.getAttribute("aria-disabled")).toBe("true");
     expect(pay!.getAttribute("title")).toContain("fulfillment");
+    const nullModeDescribedBy = pay!.getAttribute("aria-describedby");
+    expect(nullModeDescribedBy).toBeTruthy();
+    expect(document.getElementById(nullModeDescribedBy!)?.textContent).toContain(
+      "Choose a fulfillment method",
+    );
 
     const alert = container.querySelector('[role="alert"]');
     expect(alert?.textContent).toContain("Choose how you'd like this order");
@@ -470,7 +478,9 @@ describe("payment route — missing/invalid fulfillment blocks every payment pat
 
     const pay = buttonWithText("Choose fulfillment");
     expect(pay).toBeDefined();
-    expect(pay!.disabled).toBe(true);
+    // Blocked but perceivable: focusable with aria-disabled (no native disabled).
+    expect(pay!.disabled).toBe(false);
+    expect(pay!.getAttribute("aria-disabled")).toBe("true");
     expect(container.textContent).toContain("not offering your selected order type");
     await act(async () => pay!.click());
     await act(async () => {});
@@ -485,7 +495,9 @@ describe("payment route — missing/invalid fulfillment blocks every payment pat
 
     const pay = buttonWithText("Choose fulfillment");
     expect(pay).toBeDefined();
-    expect(pay!.disabled).toBe(true);
+    // Blocked but perceivable: focusable with aria-disabled (no native disabled).
+    expect(pay!.disabled).toBe(false);
+    expect(pay!.getAttribute("aria-disabled")).toBe("true");
     expect(container.textContent).toContain("Choose an outlet");
 
     const review = buttonWithText("Review Checkout");
@@ -733,7 +745,9 @@ describe("payment route — observed offline never re-opens payable delivery cas
     // Honest CTA while offline: no cash request is started from this state.
     const pay = buttonWithText("Pay Online");
     expect(pay).toBeDefined();
-    expect(pay!.disabled).toBe(true);
+    // Blocked but perceivable: focusable with aria-disabled (no native disabled).
+    expect(pay!.disabled).toBe(false);
+    expect(pay!.getAttribute("aria-disabled")).toBe("true");
     await act(async () => {
       pay!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     });

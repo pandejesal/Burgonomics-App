@@ -369,8 +369,14 @@ describe("payment route — persisted cart prices are not payable before re-chec
     expect(stickyBar()).not.toContain("1.00");
     const pay = buttonWithText("Pay Online");
     expect(pay).toBeDefined();
-    expect(pay!.disabled).toBe(true);
+    // Blocked but perceivable: focusable with aria-disabled (no native
+    // disabled); the reason is in the accessible description, not title-only.
+    expect(pay!.disabled).toBe(false);
+    expect(pay!.getAttribute("aria-disabled")).toBe("true");
     expect(pay!.getAttribute("title")).toContain("Re-checking");
+    const describedBy = pay!.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy!)?.textContent).toContain("Re-checking");
 
     // The bill is not even computed from the unverified line.
     expect(fixture.calculateTotals).not.toHaveBeenCalled();
@@ -402,7 +408,10 @@ describe("payment route — persisted cart prices are not payable before re-chec
     const alert = container.querySelector('[role="alert"]');
     expect(alert, "reprice failure alert").not.toBeNull();
     expect(alert!.textContent?.toLowerCase()).toContain("couldn't re-check today's prices");
-    expect(buttonWithText("Pay Online")!.disabled).toBe(true);
+    // Blocked but perceivable: focusable with aria-disabled (no native
+    // disabled); the visible alert carries the reason on this screen.
+    expect(buttonWithText("Pay Online")!.disabled).toBe(false);
+    expect(buttonWithText("Pay Online")!.getAttribute("aria-disabled")).toBe("true");
     expect(stickyBar()).not.toContain("1.00");
     // Raw transport text never reaches customer copy.
     expect(container.textContent).not.toContain("MENU_FETCH_FAILED");
@@ -420,7 +429,9 @@ describe("payment route — persisted cart prices are not payable before re-chec
     });
 
     await mountPayment();
-    expect(buttonWithText("Pay Online")!.disabled).toBe(true);
+    // Blocked but perceivable: focusable with aria-disabled (no native disabled).
+    expect(buttonWithText("Pay Online")!.disabled).toBe(false);
+    expect(buttonWithText("Pay Online")!.getAttribute("aria-disabled")).toBe("true");
 
     await act(async () => buttonWithText("Retry")!.click());
     await act(async () => {});

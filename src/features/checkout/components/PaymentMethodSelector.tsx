@@ -28,6 +28,11 @@ export function PaymentMethodSelector({
   cashDisabledReason = null,
 }: PaymentMethodSelectorProps) {
   const cashBlocked = typeof cashDisabledReason === "string" && cashDisabledReason.length > 0;
+  // A blocked cash tender stays focusable: a native `disabled` button leaves
+  // the tab order and takes its inside reason with it, so a keyboard/SR
+  // customer would see cash disappear with no explanation. `aria-disabled`
+  // keeps the option perceivable while the click guard below blocks selection.
+  const cashReasonId = "payment-method-cash-reason";
   return (
     <div className={cn("space-y-3", className)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -96,7 +101,7 @@ export function PaymentMethodSelector({
           role="radio"
           aria-checked={selectedMethod === "cash"}
           aria-disabled={cashBlocked || undefined}
-          disabled={cashBlocked}
+          aria-describedby={cashBlocked ? cashReasonId : undefined}
           onClick={() => {
             if (cashBlocked) return;
             void HapticService.selection();
@@ -122,7 +127,7 @@ export function PaymentMethodSelector({
                     ? "Pay at Pickup Counter"
                     : "Pay at Dine-In Counter"}
               </p>
-              <p className="type-caption text-text-secondary break-words">
+              <p id={cashReasonId} className="type-caption text-text-secondary break-words">
                 {cashBlocked
                   ? cashDisabledReason
                   : "Pay in cash or via QR upon receiving your order"}
