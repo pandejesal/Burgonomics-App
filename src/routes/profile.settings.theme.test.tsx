@@ -40,8 +40,12 @@ vi.mock("@/features/profile/repositories/ProfileRepository", () => ({
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 
-import { Page, ThemePreferenceControl } from "./profile.settings";
+import { Route } from "./profile.settings";
+import { ThemePreferenceControl } from "@/features/settings/components/ThemePreferenceControl";
 import { useSettingsStore } from "@/features/settings/state/settingsStore";
+
+const Page = (Route as unknown as { options: { component: React.ComponentType } }).options
+  .component;
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
