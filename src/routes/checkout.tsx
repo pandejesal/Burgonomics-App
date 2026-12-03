@@ -28,6 +28,7 @@ import { KitchenClosedBanner } from "@/shared/components/feedback/KitchenClosedB
 import { kitchenClosedMessage } from "@/core/constants/operatingHours";
 import { logger } from "@/core/logging/logger";
 import { formatINR } from "@/core/utils/format";
+import { PayableLiveTotal } from "@/shared/components/common/PayableLiveTotal";
 import { ConfirmDialog } from "@/shared/components/common/ConfirmDialog";
 import { needsRepriceAcceptance } from "@/features/checkout/utils/repriceAcceptance";
 import { hasUnreviewedLegacyNotes } from "@/features/checkout/utils/orderNotes";
@@ -1448,11 +1449,17 @@ function CheckoutPage() {
                     ("To Pay ₹109" beside "Total so far … excludes packaging"). */}
                 {quoteView.packagingPending ? "Total so far" : "To Pay"}
               </p>
-              <p className="type-price whitespace-nowrap text-xl text-text-primary">
-                {totals && !billBlocked && quoteView.showTotal
-                  ? formatINR(acceptedServerTotal ?? finalPayable)
-                  : "—"}
-              </p>
+              {/* The sticky bar owns this screen's payable announcement; the
+                  in-flow "To Pay" row below stays silent so AT hears one region. */}
+              <PayableLiveTotal
+                label={quoteView.packagingPending ? "Total so far" : "To Pay"}
+                display={
+                  totals && !billBlocked && quoteView.showTotal
+                    ? formatINR(acceptedServerTotal ?? finalPayable)
+                    : "—"
+                }
+                className="type-price whitespace-nowrap text-xl text-text-primary"
+              />
               {quoteView.packagingPending && !billBlocked && (
                 <p className="type-caption text-text-secondary">Excludes packaging</p>
               )}

@@ -177,7 +177,13 @@ async function mount() {
   await act(async () => {});
 }
 
-const notice = () => container.querySelector('[role="status"]');
+// The cart page now (by design) hosts two status regions: this offline
+// notice and the payable-total live region. Target the notice by its own
+// copy so the helper cannot mistake the total for the notice.
+const notice = () =>
+  Array.from(container.querySelectorAll('[role="status"]')).find((element) =>
+    (element.textContent ?? "").toLowerCase().includes("saved on this device"),
+  ) ?? null;
 
 describe("offline cart notice", () => {
   it("says the cart is saved on this device and re-checked at checkout", async () => {

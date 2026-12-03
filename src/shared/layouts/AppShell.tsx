@@ -41,6 +41,8 @@ export function AppShell({
       {consentPlacement !== "inline" && <ConsentBanner />}
       {showTopBar && title && <TopBar title={title} backTo={backTo} rightSlot={rightSlot} />}
       <main
+        id="main-content"
+        tabIndex={-1}
         className={cn(
           "min-h-[calc(100dvh-3.5rem-env(safe-area-inset-top,0px))]",
           !showTopBar && "pt-[env(safe-area-inset-top,0px)]",
