@@ -58,6 +58,7 @@ const EVENT_IDS = [
   "checkout.fees_invalid_response",
   "checkout.fees_request_failed",
   "checkout.fees_store_not_linked",
+  "error-sink.beacon_failed",
   "GlobalErrorBoundary.caught",
   "GlobalErrorBoundary.unhandledrejection",
   "GlobalErrorBoundary.window_error",

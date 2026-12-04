@@ -2,6 +2,11 @@ import { useCallback, useState, useEffect, useRef } from "react";
 
 import { isNative } from "@/shared/platform/platform";
 import { logger } from "@/core/logging/logger";
+import {
+  currentScopedUid,
+  onAuthUidChange,
+  scopedStorageKey,
+} from "@/features/auth/utils/scopedPersistence";
 
 /**
  * Location-permission hook.
@@ -100,7 +105,50 @@ async function requestBrowser(): Promise<{
   });
 }
 
-const CACHE_KEY = "burg.cached_coords";
+export const COORDS_CACHE_BASE_KEY = "burg.cached_coords";
+
+/**
+ * Resolves the coords cache key for `uid` (current session by default).
+ *
+ * Signed-in sessions read/write `burg.cached_coords::<uid>` so precise
+ * location never leaks across accounts on a shared device. Anonymous
+ * (pre-login) grants use the bare base key — there is no uid to scope to —
+ * and the login/logout boundary below purges it, so guest coords never leak
+ * into (or out of) an account.
+ */
+export function coordsStorageKey(uid?: string | null): string {
+  return scopedStorageKey(COORDS_CACHE_BASE_KEY, uid === undefined ? currentScopedUid() : uid);
+}
+
+/**
+ * Drops the anonymous (pre-login) coords row. Called on every identity
+ * boundary — login, logout and account switch — so precise guest location
+ * never survives into an account, out of one, or onto the next device user.
+ * Scoped (`::uid`) rows are untouched: ordinary logout keeps them for the
+ * returning customer, and only an erasure logout purges them (see
+ * `USER_SCOPED_CACHE_KEYS`).
+ */
+export function clearAnonymousCoordsCache(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(COORDS_CACHE_BASE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+let lastCoordsUid: string | null | undefined;
+onAuthUidChange((nextUid) => {
+  const current = nextUid ?? null;
+  // A real identity transition always drops the anonymous row. The first
+  // observation of an already-signed-in session does too: the module loaded
+  // after login, so any bare row predates the account and is stale. A first
+  // observation of a guest session clears nothing — that row is live.
+  if (lastCoordsUid === undefined ? current !== null : current !== lastCoordsUid) {
+    clearAnonymousCoordsCache();
+  }
+  lastCoordsUid = current;
+});
 
 interface InitialLocationState {
   status: PermissionStatus;
@@ -119,9 +167,10 @@ interface InitialLocationState {
 function readInitialLocationState(): InitialLocationState {
   const idle: InitialLocationState = { status: "idle", coords: null, error: null };
   if (typeof window === "undefined") return idle;
+  const resolvedKey = coordsStorageKey();
   let saved: string | null;
   try {
-    saved = window.localStorage.getItem(CACHE_KEY);
+    saved = window.localStorage.getItem(resolvedKey);
   } catch {
     return idle;
   }
@@ -145,10 +194,10 @@ function readInitialLocationState(): InitialLocationState {
   } catch {
     // Unparseable — fall through to purge below.
   }
-  // Corrupt or wrong-shaped payload: clear the bad key so the next read
-  // starts clean, and surface denied + null (never "granted").
+  // Corrupt or wrong-shaped payload: clear that scope's key so the next
+  // read starts clean, and surface denied + null (never "granted").
   try {
-    window.localStorage.removeItem(CACHE_KEY);
+    window.localStorage.removeItem(resolvedKey);
   } catch {
     // ignore storage errors
   }
@@ -169,7 +218,7 @@ export function readCachedCoords(): Coords | null {
   // eslint-disable-next-line no-useless-assignment -- initial value is a fallback only
   let saved: string | null = null;
   try {
-    saved = window.localStorage.getItem(CACHE_KEY);
+    saved = window.localStorage.getItem(coordsStorageKey());
   } catch {
     return null;
   }
@@ -234,7 +283,7 @@ export function useLocationPermission() {
                     lng: position.coords.longitude,
                   };
                   setCoords(newCoords);
-                  window.localStorage.setItem(CACHE_KEY, JSON.stringify(newCoords));
+                  window.localStorage.setItem(coordsStorageKey(), JSON.stringify(newCoords));
                 }
               },
             );
@@ -247,7 +296,7 @@ export function useLocationPermission() {
                   lng: position.coords.longitude,
                 };
                 setCoords(newCoords);
-                window.localStorage.setItem(CACHE_KEY, JSON.stringify(newCoords));
+                window.localStorage.setItem(coordsStorageKey(), JSON.stringify(newCoords));
               },
               (err) => {
                 setError(err?.message || "Location watch failed.");
@@ -301,7 +350,7 @@ export function useLocationPermission() {
 
     if (result.status === "granted" && result.coords) {
       setCoords(result.coords);
-      window.localStorage.setItem(CACHE_KEY, JSON.stringify(result.coords));
+      window.localStorage.setItem(coordsStorageKey(), JSON.stringify(result.coords));
       setError(null);
     } else {
       setError(result.error || "Unable to acquire location.");

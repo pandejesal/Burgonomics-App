@@ -98,6 +98,7 @@ vi.mock("@/features/stores", () => ({
   }),
   storeSupportsFulfillment: () => true,
   useLocationPermission: () => fixture.permission,
+  coordsStorageKey: () => "burg.cached_coords",
 }));
 vi.mock("@/features/addresses/state/addressStore", () => ({
   useAddressStore: (selector: (s: any) => unknown) => selector(fixture.addressState),

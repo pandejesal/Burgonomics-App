@@ -11,6 +11,8 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { classifyError, type ClassifiedErrorDetails } from "@/core/errors/errorClassifier";
+import { templateRoutePath } from "@/core/errors/routeTemplate";
+import { isDev } from "@/core/config";
 import { logger } from "@/core/logging/logger";
 import { reportAppError } from "@/lib/error-reporting";
 import { BrandMascot } from "@/shared/components/common/BrandMascot";
@@ -22,6 +24,52 @@ export interface GlobalErrorFallbackProps {
   description?: string;
   compact?: boolean;
   showDiagnostics?: boolean;
+}
+
+export interface DiagnosticsCopyOptions {
+  /**
+   * DEV only: include the raw message, stack and user agent. Production
+   * callers must pass false — the safe report below is the only copy text
+   * that may reach a clipboard in a release build.
+   */
+  includeTechnical: boolean;
+  online: boolean;
+  userAgent: string;
+  route: string;
+}
+
+/**
+ * Builds the clipboard text for the error fallback.
+ *
+ * Production (`includeTechnical: false`) carries the curated classifier code
+ * and category, a templated route and a timestamp — never the raw message /
+ * stack (Firestore paths, order ids, fetch URLs) and never the user agent.
+ * Exported so the redaction is unit-testable.
+ */
+export function buildDiagnosticsCopyText(
+  details: Pick<
+    ClassifiedErrorDetails,
+    "category" | "errorCode" | "originalMessage" | "technicalDetails"
+  >,
+  opts: DiagnosticsCopyOptions,
+): string {
+  if (opts.includeTechnical) {
+    return `BURGONOMICS ERROR DIAGNOSTICS
+Category: ${details.category}
+Error Code: ${details.errorCode || "N/A"}
+Message: ${details.originalMessage}
+Timestamp: ${new Date().toISOString()}
+Online Status: ${opts.online ? "Online" : "Offline"}
+User Agent: ${opts.userAgent}
+
+Technical Details:
+${details.technicalDetails || "None provided"}`;
+  }
+  return `BURGONOMICS ERROR REPORT
+Error Code: ${details.errorCode || "N/A"}
+Category: ${details.category}
+Route: ${templateRoutePath(opts.route)}
+Timestamp: ${new Date().toISOString()}`;
 }
 
 export function GlobalErrorFallback({
@@ -62,17 +110,17 @@ export function GlobalErrorFallback({
     }, 400);
   };
 
-  const handleCopyDiagnostics = () => {
-    const info = `BURGONOMICS ERROR DIAGNOSTICS
-Category: ${details.category}
-Error Code: ${details.errorCode || "N/A"}
-Message: ${details.originalMessage}
-Timestamp: ${new Date().toISOString()}
-Online Status: ${online ? "Online" : "Offline"}
-User Agent: ${typeof navigator !== "undefined" ? navigator.userAgent : "N/A"}
+  // Production never sees raw diagnostics, even when a caller passes
+  // showDiagnostics: the technical panel and the raw copy are DEV-only.
+  const allowTechnical = showDiagnostics && isDev();
 
-Technical Details:
-${details.technicalDetails || "None provided"}`;
+  const handleCopyDiagnostics = () => {
+    const info = buildDiagnosticsCopyText(details, {
+      includeTechnical: allowTechnical,
+      online,
+      userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "N/A",
+      route: typeof window !== "undefined" ? window.location.pathname : "/",
+    });
 
     navigator.clipboard.writeText(info).then(() => {
       setCopied(true);
@@ -152,13 +200,17 @@ ${details.technicalDetails || "None provided"}`;
             </div>
           </div>
 
-          {/* Badge & Code */}
+          {/* Badge & Code — the curated code is the only identifier-safe
+              reference; it renders in every build. */}
           <div className="mt-4 flex items-center justify-center gap-2">
             <span
               className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-bold uppercase tracking-wider ${details.badgeColor}`}
             >
               {details.badgeLabel}
             </span>
+            {details.errorCode && (
+              <span className="text-[11px] font-mono text-text-tertiary">{details.errorCode}</span>
+            )}
             <span
               className={`inline-flex items-center gap-1 text-xs font-medium ${
                 online
@@ -212,8 +264,10 @@ ${details.technicalDetails || "None provided"}`;
             </a>
           </div>
 
-          {/* Collapsible Technical Diagnostics */}
-          {showDiagnostics && details.technicalDetails && (
+          {/* Collapsible Technical Diagnostics — DEV only. Release builds
+              render the curated error code above and nothing else, so raw
+              messages, stacks and user agents can never be copied out. */}
+          {allowTechnical && details.technicalDetails && (
             <div className="mt-6 w-full text-left border-t border-border/60 pt-4">
               <button
                 type="button"

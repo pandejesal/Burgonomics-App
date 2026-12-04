@@ -128,12 +128,18 @@ export const USER_SCOPED_CACHE_KEYS = [
   "burg.checkout", // checkout notes / fulfilment draft
   "burgonomics.pendingCashOrder.v1", // M4 replay intent; may carry an order id (privacy)
   ["burg", "pendingCashOrder", "v1"].join("."), // retired key, until one-time migration/erasure
+  "burg.cached_coords", // precise GPS fix (per-uid scope; anonymous base purged on identity boundaries)
+  "burgonomics_customer_tickets", // free-text support tickets (phone/address/order detail)
+  "burg.pendingOnlineDraft.v1", // online-checkout replay intent (order/store/address ids)
 ] as const;
 
 /**
  * Removes every `baseKey::uid` row for ONE uid. Never falls back to the
  * unscoped legacy keys: those are the guest scope, not this account's.
- * Returns the keys actually removed so the caller can log an audit trail.
+ * Also sweeps the retired single-colon `${baseKey}:${uid}` variant some
+ * writers used before the `::` convention, so no per-uid row of a listed
+ * base survives under either separator. Returns the keys actually removed
+ * so the caller can log an audit trail.
  */
 export function purgeScopedLocalCaches(
   uid: string | null | undefined,
@@ -142,14 +148,15 @@ export function purgeScopedLocalCaches(
   if (!uid || typeof window === "undefined") return [];
   const removed: string[] = [];
   for (const baseKey of baseKeys) {
-    const key = scopedStorageKey(baseKey, uid);
-    try {
-      if (window.localStorage.getItem(key) === null) continue;
-      window.localStorage.removeItem(key);
-      removed.push(key);
-    } catch {
-      // Restricted/quota-frozen storage: nothing can be purged locally; the
-      // server-side erasure still stands and the caller logs the miss.
+    for (const key of [scopedStorageKey(baseKey, uid), `${baseKey}:${uid}`]) {
+      try {
+        if (window.localStorage.getItem(key) === null) continue;
+        window.localStorage.removeItem(key);
+        removed.push(key);
+      } catch {
+        // Restricted/quota-frozen storage: nothing can be purged locally; the
+        // server-side erasure still stands and the caller logs the miss.
+      }
     }
   }
   return removed;
