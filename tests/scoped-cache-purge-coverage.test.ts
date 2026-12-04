@@ -9,13 +9,11 @@
  * deletion left them on the device.
  *
  * The static scan below pins the invariant going forward: every per-uid
- * (`::uid` or legacy `:uid`) localStorage key constructed under
- * `src/features/**` must appear in `USER_SCOPED_CACHE_KEYS`, so a future
+ * (`::uid`, legacy `:uid`, or dot-suffixed `.uid`) localStorage key constructed
+ * under `src/features/**` must appear in `USER_SCOPED_CACHE_KEYS`, so a future
  * scoped writer cannot be forgotten. Deliberately out of scope (different
  * conventions, separate lanes):
- * - `sessionStorage` per-uid keys (tab lifetime, e.g. payment reconciliation);
- * - dot-suffixed keys (e.g. `burg.notifPrefs.v1.<uid>`) — flagged as a
- *   follow-up, not covered by the `::` purge builder.
+ * - `sessionStorage` per-uid keys (tab lifetime, e.g. payment reconciliation).
  */
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -77,8 +75,8 @@ function resolveBase(expr: string, consts: Map<string, string>): string | null {
  * Every per-uid localStorage key base constructed under src/features:
  * - `scopedStorageKey(BASE, …)` first arguments,
  * - `…StorageKey("literal", …)` call-site literals (generic helpers),
- * - `` `${BASE}:…${uid}` `` / `` `${BASE}::${uid}` `` templates in files
- *   that touch localStorage.
+ * - `` `${BASE}:…${uid}` `` / `` `${BASE}::${uid}` `` / `` `${BASE}.${uid}` ``
+ *   templates in files that touch localStorage.
  */
 function discoverScopedBases(files: string[], consts: Map<string, string>): string[] {
   const bases = new Set<string>();
@@ -95,7 +93,7 @@ function discoverScopedBases(files: string[], consts: Map<string, string>): stri
       bases.add(match[1]);
     }
     if (!text.includes("localStorage")) continue;
-    for (const match of text.matchAll(/\$\{([^}]+)\}::?\$\{\s*uid\s*\}/g)) {
+    for (const match of text.matchAll(/\$\{([^}]+)\}(?:::|\.|:)\$\{\s*uid\s*\}/g)) {
       const resolved = resolveBase(match[1], consts);
       if (resolved) bases.add(resolved);
     }
@@ -137,6 +135,8 @@ describe("scoped cache purge coverage", () => {
     const discovered = discoverScopedBases(files, consts);
 
     expect(discovered.length).toBeGreaterThan(0);
+    // Dot-suffixed writer (`notificationPrefsStorageKey`) must be discovered.
+    expect(discovered).toContain("burg.notifPrefs.v1");
     const missing = discovered.filter(
       (base) => !(USER_SCOPED_CACHE_KEYS as readonly string[]).includes(base),
     );

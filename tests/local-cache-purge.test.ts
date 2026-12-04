@@ -20,6 +20,7 @@ import {
 
 const UID_A = "uid_deleted";
 const UID_B = "uid_other";
+const NOTIF_PREFS_BASE = "burg.notifPrefs.v1";
 
 describe("purgeScopedLocalCaches (F10)", () => {
   beforeEach(() => {
@@ -43,6 +44,26 @@ describe("purgeScopedLocalCaches (F10)", () => {
     for (const base of USER_SCOPED_CACHE_KEYS) {
       expect(window.localStorage.getItem(scopedStorageKey(base, UID_A))).toBeNull();
     }
+  });
+
+  it("purges dot-separated notification prefs for the deleted uid only", () => {
+    const mine = `${NOTIF_PREFS_BASE}.${UID_A}`;
+    const other = `${NOTIF_PREFS_BASE}.${UID_B}`;
+    const retired = `${NOTIF_PREFS_BASE}:${UID_A}`;
+    window.localStorage.setItem(mine, JSON.stringify({ offers: false, uid: UID_A }));
+    window.localStorage.setItem(other, JSON.stringify({ offers: true, uid: UID_B }));
+    window.localStorage.setItem(retired, JSON.stringify({ offers: false, uid: UID_A }));
+
+    const removed = purgeScopedLocalCaches(UID_A);
+
+    expect(removed).toContain(mine);
+    expect(removed).toContain(retired);
+    expect(window.localStorage.getItem(mine)).toBeNull();
+    expect(window.localStorage.getItem(retired)).toBeNull();
+    expect(window.localStorage.getItem(other)).not.toBeNull();
+    expect(window.localStorage.getItem(`${NOTIF_PREFS_BASE}::${UID_B}`)).not.toBeNull();
+    expect(window.localStorage.getItem(NOTIF_PREFS_BASE)).toBe(`{"owner":"guest"}`);
+    expect(USER_SCOPED_CACHE_KEYS).toContain(NOTIF_PREFS_BASE);
   });
 
   it("leaves the other account's scopes and the guest scope intact", () => {
