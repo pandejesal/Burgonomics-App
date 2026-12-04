@@ -131,15 +131,16 @@ export const USER_SCOPED_CACHE_KEYS = [
   "burg.cached_coords", // precise GPS fix (per-uid scope; anonymous base purged on identity boundaries)
   "burgonomics_customer_tickets", // free-text support tickets (phone/address/order detail)
   "burg.pendingOnlineDraft.v1", // online-checkout replay intent (order/store/address ids)
+  "burg.notifPrefs.v1", // per-account notification consent (dot-scoped: `.uid`)
 ] as const;
 
 /**
- * Removes every `baseKey::uid` row for ONE uid. Never falls back to the
- * unscoped legacy keys: those are the guest scope, not this account's.
- * Also sweeps the retired single-colon `${baseKey}:${uid}` variant some
- * writers used before the `::` convention, so no per-uid row of a listed
- * base survives under either separator. Returns the keys actually removed
- * so the caller can log an audit trail.
+ * Removes every per-uid row of a listed base for ONE uid. Never falls back to
+ * the unscoped legacy keys: those are the guest scope, not this account's.
+ * Sweeps all three separators writers have used — `::`, the retired `:`, and
+ * the dot form (`burg.notifPrefs.v1.<uid>`) of the per-account prefs store —
+ * so no per-uid row of a listed base survives in any of them. Returns the keys
+ * actually removed so the caller can log an audit trail.
  */
 export function purgeScopedLocalCaches(
   uid: string | null | undefined,
@@ -148,7 +149,7 @@ export function purgeScopedLocalCaches(
   if (!uid || typeof window === "undefined") return [];
   const removed: string[] = [];
   for (const baseKey of baseKeys) {
-    for (const key of [scopedStorageKey(baseKey, uid), `${baseKey}:${uid}`]) {
+    for (const key of [scopedStorageKey(baseKey, uid), `${baseKey}:${uid}`, `${baseKey}.${uid}`]) {
       try {
         if (window.localStorage.getItem(key) === null) continue;
         window.localStorage.removeItem(key);
