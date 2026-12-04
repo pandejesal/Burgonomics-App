@@ -16,6 +16,7 @@ import {
   useStoreSelection,
   storeSupportsFulfillment,
   useLocationPermission,
+  coordsStorageKey,
   type Store,
 } from "@/features/stores";
 import {
@@ -160,7 +161,9 @@ function StoreSelectionPage() {
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      const saved = window.localStorage.getItem("burg.cached_coords");
+      // Scoped resolver: signed-in sessions cache under `::uid`, guests
+      // under the bare key. Existence (not the value) drives the default.
+      const saved = window.localStorage.getItem(coordsStorageKey());
       if (saved) {
         setSortBy("distance");
       }
