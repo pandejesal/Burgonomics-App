@@ -841,6 +841,21 @@ export class OrderRepository {
   }
 
   /**
+   * Send a star rating to the store (POST /orders/rate, server-owned).
+   * The card keeps its on-device copy only as an offline cache: success is
+   * reported only on a real 2xx, failures keep the form so the customer can
+   * retry. No store mutation — ratings do not change order state.
+   */
+  async submitRating(input: {
+    orderId: string;
+    stars: number;
+    tags?: string[];
+    comment?: string;
+  }): Promise<ApiResult<{ ok: true }>> {
+    return this.service.submitRating(input);
+  }
+
+  /**
    * PAYMENTS_CONTRACT_SPEC §3: an order created BEFORE the gateway opened is
    * "payment pending" — a failed verification must mark it failed (never
    * leave a phantom pending order, and never mark it paid client-side).

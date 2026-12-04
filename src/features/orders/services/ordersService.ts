@@ -23,6 +23,10 @@
  *                                            cancellable window re-checked in
  *                                            the status transaction; rider-
  *                                            cancel intent + coin restore)
+ *   POST /orders/rate (server)            → submitRating (ownership +
+ *                                            rateable window re-checked
+ *                                            server-side; 409 when already
+ *                                            rated or no longer rateable)
  *   Firestore `orders` (read-only observe)→ finalizePaidOrder /
  *                                            markPaymentFailed (server-truth
  *                                            observation; never writes —
@@ -1575,6 +1579,98 @@ export const ordersService = {
     // poll; this call is best-effort and never changes the returned result.
     void this.refreshOrder(id);
     return ok(cancelled);
+  },
+
+  /**
+   * Customer star rating — SERVER-FIRST (POST /orders/rate).
+   *
+   * The card keeps its on-device copy only as an offline cache: success is
+   * reported ONLY on a real 2xx from the server, which re-checks ownership
+   * and the rateable window inside its own transaction. `httpClient` throws
+   * a typed error for non-2xx; the server is idempotent per account, so a
+   * user retry after a transport failure converges instead of duplicating.
+   */
+  async submitRating(input: {
+    orderId: string;
+    stars: number;
+    tags?: string[];
+    comment?: string;
+  }): Promise<ApiResult<{ ok: true }>> {
+    const orderId = typeof input.orderId === "string" ? input.orderId.trim() : "";
+    if (!orderId) {
+      return fail("MISSING_CONTEXT", "An order id is required to send your rating.", false);
+    }
+    if (!Number.isInteger(input.stars) || input.stars < 1 || input.stars > 5) {
+      return fail("INVALID_RATING", "Please select a star rating between 1 and 5.", false);
+    }
+    const payload: { orderId: string; stars: number; tags?: string[]; comment?: string } = {
+      orderId,
+      stars: input.stars,
+    };
+    if (input.tags !== undefined) payload.tags = input.tags;
+    if (typeof input.comment === "string" && input.comment.trim()) {
+      payload.comment = input.comment.trim();
+    }
+    let base: string;
+    try {
+      const { defaultFunctionsBase } = await import("@/core/config/functionsBase");
+      base = defaultFunctionsBase();
+    } catch {
+      return fail(
+        "RATING_NOT_CONFIGURED",
+        "Ratings are not available in this build. Please try again later.",
+        false,
+      );
+    }
+    // Auth: `authSetup` injects the Firebase ID token on every `httpClient`
+    // request, so no header plumbing is needed here.
+    try {
+      await httpClient.post<unknown>(`${base}/orders/rate`, payload, {
+        retry: { attempts: 1, backoffMs: 400 },
+      });
+      return ok({ ok: true as const });
+    } catch (err: unknown) {
+      const transport = err as {
+        status?: number;
+        code?: string;
+        response?: { data?: { code?: string; error?: { code?: string } } };
+      } | null;
+      const { logger } = await import("@/core/logging/logger");
+      logger.warn("ordersService.rating_server_refused", {
+        id: orderId,
+        status: transport?.status,
+        message: err instanceof Error ? err.message : String(err),
+      });
+      const serverCode =
+        transport?.response?.data?.error?.code ??
+        transport?.response?.data?.code ??
+        transport?.code;
+      if (transport?.status === 409) {
+        return fail(serverCode ?? "ALREADY_RATED", "This order was already rated.", false);
+      }
+      if (transport?.status === 404) {
+        return fail(
+          serverCode ?? "NOT_FOUND",
+          "We couldn't find this order on the server. Please check your order history.",
+          false,
+        );
+      }
+      if (transport?.status === 403) {
+        return fail(
+          serverCode ?? "NOT_OWNER",
+          "This order belongs to a different account, so it can't be rated here.",
+          false,
+        );
+      }
+      // The server's own refusal copy is deliberately NOT echoed: an
+      // unexpected 5xx or a transport failure must read as a retryable
+      // failure the customer can act on, never as success.
+      return fail(
+        serverCode ?? "RATING_REQUEST_FAILED",
+        "We couldn't send your rating. Please check your connection and try again.",
+        transport?.status === undefined || transport.status >= 500,
+      );
+    }
   },
 
   /** Placeholder — real reorder will re-create a cart on the backend. */
