@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   RotateCcw,
@@ -38,14 +38,29 @@ export function OrderHistoryCard({ order }: OrderHistoryCardProps) {
     cancelPendingReorder,
   } = useReorderItems();
 
-  // Ratings have no backend yet: persist on-device so a submitted rating
-  // survives reload, and say so honestly — never "Thank you, the store got
-  // it" theater for feedback that evaporates.
+  // Ratings are server-owned (POST /orders/rate). The on-device entry is only
+  // an offline/optimistic cache: a fresh device drafts stars/tags into the
+  // form, and ONLY a real 2xx flips the entry to sent — the visible success
+  // copy must never claim the store received a rating that never left.
   const ratingKey = `burgonomics.ratings.${order.id}`;
-  const readSavedRating = (): { stars: number; tags: string[] } | null => {
+  const readSavedRating = (): { stars: number; tags: string[]; sent: boolean } | null => {
     try {
       const raw = localStorage.getItem(ratingKey);
-      return raw ? (JSON.parse(raw) as { stars: number; tags: string[] }) : null;
+      if (!raw) return null;
+      const parsed: unknown = JSON.parse(raw);
+      if (typeof parsed !== "object" || parsed === null) return null;
+      const { stars, tags, sent } = parsed as {
+        stars?: unknown;
+        tags?: unknown;
+        sent?: unknown;
+      };
+      if (typeof stars !== "number" || !Number.isInteger(stars) || stars < 1 || stars > 5) {
+        return null;
+      }
+      const cleanTags = Array.isArray(tags)
+        ? tags.filter((tag): tag is string => typeof tag === "string")
+        : [];
+      return { stars, tags: cleanTags, sent: sent === true };
     } catch {
       return null;
     }
@@ -53,7 +68,12 @@ export function OrderHistoryCard({ order }: OrderHistoryCardProps) {
   const savedRating = readSavedRating();
   const [rating, setRating] = useState<number | null>(savedRating?.stars ?? null);
   const [selectedTags, setSelectedTags] = useState<string[]>(savedRating?.tags ?? []);
-  const [ratingSubmitted, setRatingSubmitted] = useState(savedRating !== null);
+  const [ratingSubmitted, setRatingSubmitted] = useState(savedRating?.sent === true);
+  const [ratingError, setRatingError] = useState<string | null>(null);
+  const [isSubmittingRating, setIsSubmittingRating] = useState(false);
+  // Synchronous double-tap guard: React state lands after the tick, so two
+  // clicks in the same frame would both pass an `isSubmittingRating` check.
+  const submittingRatingRef = useRef(false);
 
   const shortCode = order.shortCode || order.id.slice(-6).toUpperCase();
   const isTerminal =
@@ -85,13 +105,35 @@ export function OrderHistoryCard({ order }: OrderHistoryCardProps) {
   };
 
   const handleSaveRating = () => {
-    if (!rating) return;
-    try {
-      localStorage.setItem(ratingKey, JSON.stringify({ stars: rating, tags: selectedTags }));
-    } catch {
-      // Private mode: still show submitted for this view.
-    }
-    setRatingSubmitted(true);
+    if (!rating || submittingRatingRef.current) return;
+    submittingRatingRef.current = true;
+    setIsSubmittingRating(true);
+    setRatingError(null);
+    const stars = rating;
+    const tags = selectedTags;
+    void orderRepository
+      .submitRating({ orderId: order.id, stars, tags })
+      .then((result) => {
+        if (result.success) {
+          try {
+            localStorage.setItem(ratingKey, JSON.stringify({ stars, tags, sent: true }));
+          } catch {
+            // Private mode: still show the server-confirmed success for this view.
+          }
+          setRatingSubmitted(true);
+        } else {
+          // Honest failure: no success copy, the form stays so the customer
+          // can retry. A 409 means the server already holds a rating.
+          setRatingError(result.error.message);
+        }
+      })
+      .catch(() => {
+        setRatingError("We couldn't send your rating. Please check your connection and try again.");
+      })
+      .finally(() => {
+        submittingRatingRef.current = false;
+        setIsSubmittingRating(false);
+      });
   };
 
   return (
@@ -199,10 +241,20 @@ export function OrderHistoryCard({ order }: OrderHistoryCardProps) {
               <button
                 type="button"
                 onClick={handleSaveRating}
-                className="min-h-11 w-full cursor-pointer rounded-full bg-primary px-4 py-2 type-button-sm text-primary-foreground transition-colors hover:bg-primary-hover"
+                disabled={isSubmittingRating}
+                className="min-h-11 w-full cursor-pointer rounded-full bg-primary px-4 py-2 type-button-sm text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-wait disabled:opacity-50"
               >
                 Submit Review
               </button>
+
+              {ratingError && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-[var(--radius-medium)] border border-error/30 bg-error/10 p-3 type-caption text-error"
+                >
+                  <span>{ratingError}</span>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -211,7 +263,7 @@ export function OrderHistoryCard({ order }: OrderHistoryCardProps) {
       {ratingSubmitted && (
         <div className="flex items-start gap-2 rounded-[var(--radius-medium)] border border-success/30 bg-success/10 p-3 type-caption text-success">
           <CheckCircle2 className="w-4 h-4" />
-          <span>Thanks — your rating is saved on this device.</span>
+          <span>Thanks — your rating was sent to the store.</span>
         </div>
       )}
 
