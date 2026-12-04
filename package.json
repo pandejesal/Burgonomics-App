@@ -23,6 +23,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run --exclude \"tests/rules/**\"",
+    "test:budget": "node scripts/check-boot-budget.mjs",
     "test:rules": "node scripts/test-rules.mjs",
     "test:sticky": "playwright test -c tests/playwright/playwright.sticky-scroll.config.ts",
     "test:sticky:types": "tsc -p tests/playwright/tsconfig.browser-tests.json --noEmit",

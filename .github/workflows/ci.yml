@@ -27,6 +27,10 @@ jobs:
       # (vite.config.ts) correctly aborts it. A REAL production build must still
       # fail without live values — that guard is untouched.
       - run: npm run build -- --mode staging
+      # The chunk graph is the same as a production build; env values do not
+      # change chunking. The guard must run on that dist/, with no
+      # continue-on-error: a silently exported route must turn the PR red.
+      - run: node scripts/check-boot-budget.mjs
       - run: npx tsc -p tsconfig.json --noEmit
       - run: npm run lint
       - run: npm test

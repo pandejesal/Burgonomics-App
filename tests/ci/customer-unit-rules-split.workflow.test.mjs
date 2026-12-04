@@ -55,6 +55,7 @@ const EXPECTED_WEB_RUNS = [
   // were added as a gate; they ran in no CI before.
   'node --test "scripts/*.test.cjs" "scripts/*.test.mjs"',
   "npm run build -- --mode staging",
+  "node scripts/check-boot-budget.mjs",
   "npx tsc -p tsconfig.json --noEmit",
   "npm run lint",
   "npm test",
@@ -141,6 +142,39 @@ test("web job keeps build + typecheck + lint and runs the unit script, in order"
       `got:\n  ${webRuns.join("\n  ")}\n` +
       "Routing rule: the unit step must be `npm test` (package script excludes tests/rules/**), " +
       "and no other gate may be added, dropped or reordered.",
+  );
+});
+
+test("web job measures the boot budget on the bundle it just built, with no credentials", () => {
+  const buildStep = webSteps.find((step) => stepRun(step) === "npm run build -- --mode staging");
+  assert.ok(buildStep, "the web bundle must be built before the boot budget is measured");
+  const budgetStep = webSteps[webSteps.indexOf(buildStep) + 1];
+  assert.equal(
+    stepRun(budgetStep),
+    "node scripts/check-boot-budget.mjs",
+    "the guard must run immediately after the build, on the same dist/",
+  );
+  for (const step of [buildStep, budgetStep]) {
+    assert.equal(
+      isUnsafeValue(step["continue-on-error"]),
+      false,
+      "a build or budget failure must fail the PR, not just log a warning",
+    );
+  }
+  assert.doesNotMatch(
+    stepRun(budgetStep),
+    /--budget=/,
+    "CI must use the default budget from the script; overrides are for local verification",
+  );
+  assert.equal(
+    buildStep.env,
+    undefined,
+    "the compile-check build must carry no env block: no keys, not even synthetic ones",
+  );
+  assert.doesNotMatch(
+    JSON.stringify(webSteps),
+    /rzp_live_/,
+    "no live-shaped payment key may be committed to the workflow",
   );
 });
 
