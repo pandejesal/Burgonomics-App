@@ -247,10 +247,13 @@ test("serializeBootBaseline sorts names and round-trips through parseBootBaselin
   ]);
   assert.deepEqual(Object.keys(JSON.parse(text).chunks), ["a-chunk", "z-chunk"]);
   assert.match(JSON.parse(text)._note, /PR justification/);
-  assert.deepEqual([...parseBootBaseline(text).chunks], [
-    ["a-chunk", { gzipBytes: 1, chunkCount: 2 }],
-    ["z-chunk", { gzipBytes: 2, chunkCount: 1 }],
-  ]);
+  assert.deepEqual(
+    [...parseBootBaseline(text).chunks],
+    [
+      ["a-chunk", { gzipBytes: 1, chunkCount: 2 }],
+      ["z-chunk", { gzipBytes: 2, chunkCount: 1 }],
+    ],
+  );
   assert.equal(JSON.parse(text).defaultAllowanceBytes, BOOT_BASELINE_DEFAULT_ALLOWANCE_BYTES);
   assert.equal(JSON.parse(text).growthToleranceBytes, BOOT_BASELINE_GROWTH_TOLERANCE_BYTES);
 });
@@ -566,7 +569,11 @@ test("--write-baseline prints exactly one line when a single chunk grows", () =>
 
     const { lines } = checkFixture(root, ["--write-baseline"]);
     const increaseLines = lines.filter((line) => /^\S+: [\d,]+ -> [\d,]+ \(\+[\d,]+\)$/.test(line));
-    assert.equal(increaseLines.length, 1, `expected one increase line, saw ${increaseLines.length}`);
+    assert.equal(
+      increaseLines.length,
+      1,
+      `expected one increase line, saw ${increaseLines.length}`,
+    );
     assert.match(increaseLines[0], /^vendor: /);
     assert.ok(lines.includes("Baseline increases: 1"));
   } finally {
