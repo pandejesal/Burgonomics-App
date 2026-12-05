@@ -632,8 +632,7 @@ function readPreviousBaselineBytes(baselinePath) {
   if (chunks === null || typeof chunks !== "object" || Array.isArray(chunks)) return new Map();
   const previous = new Map();
   for (const [name, entry] of Object.entries(chunks)) {
-    const gzipBytes =
-      entry !== null && typeof entry === "object" ? entry.gzipBytes : entry;
+    const gzipBytes = entry !== null && typeof entry === "object" ? entry.gzipBytes : entry;
     if (Number.isInteger(gzipBytes) && gzipBytes >= 0) previous.set(name, gzipBytes);
   }
   return previous;
@@ -658,10 +657,14 @@ export function reportBaselineWriteDiff(measurements, previous, log = console.lo
   for (const name of increased) {
     const oldBytes = previous.get(name);
     const newBytes = current.get(name);
-    log(`${name}: ${formatBytes(oldBytes)} -> ${formatBytes(newBytes)} (+${formatBytes(newBytes - oldBytes)})`);
+    log(
+      `${name}: ${formatBytes(oldBytes)} -> ${formatBytes(newBytes)} (+${formatBytes(newBytes - oldBytes)})`,
+    );
   }
   log(`Baseline increases: ${increased.length}`);
-  const disappeared = [...previous.keys()].filter((name) => !current.has(name)).sort(compareChunkNames);
+  const disappeared = [...previous.keys()]
+    .filter((name) => !current.has(name))
+    .sort(compareChunkNames);
   if (disappeared.length > 0) log(`Chunks no longer in the closure: ${disappeared.join(", ")}`);
 }
 
