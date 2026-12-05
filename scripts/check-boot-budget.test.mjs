@@ -1,20 +1,36 @@
 /**
- * Pure unit tests for the boot-budget parser/summarizer. No dist, no build, no
- * network: fixtures are in-memory HTML and chunk maps.
+ * Pure unit tests for the boot-budget parser/summarizer and the per-chunk
+ * baseline. No dist, no build, no network: fixtures are in-memory HTML and
+ * chunk maps, plus a throwaway temp directory for the `--write-baseline` path.
  *
  *   node --test scripts/check-boot-budget.test.mjs
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import {
+  BOOT_BASELINE_DEFAULT_ALLOWANCE_BYTES,
+  BOOT_BASELINE_GROWTH_TOLERANCE_BYTES,
   BOOT_GZIP_BUDGET_BYTES,
   collectBootClosure,
+  effectiveToleranceBytes,
   evaluateBootBudget,
+  evaluateChunkBudgets,
   extractDynamicSpecifiers,
   extractStaticSpecifiers,
+  main,
+  measureChunkClosure,
+  parseBootBaseline,
   parseBootHtml,
   parseBudgetArgs,
+  parseCliArgs,
+  reportBaselineWriteDiff,
+  runCli,
+  serializeBootBaseline,
+  stableChunkName,
   summarizeBootClosure,
 } from "./check-boot-budget.mjs";
 
@@ -127,4 +143,433 @@ test("budget passes at equality and fails below it, including the --budget=0 ove
   assert.equal(lowered.overByBytes, 413_268);
   assert.equal(parseBudgetArgs([]), BOOT_GZIP_BUDGET_BYTES, "CI uses the default budget");
   assert.throws(() => parseBudgetArgs(["--budget=abc"]), /unknown argument/);
+});
+
+/* ------------------------------------------------------------------------- *
+ * Per-chunk ceilings (scripts/boot-budget-baseline.json)
+ * ------------------------------------------------------------------------- */
+
+const baselineFixture = {
+  chunks: {
+    index: { gzipBytes: 120_000, chunkCount: 1 },
+    "big-chunk": { gzipBytes: 100_000, chunkCount: 1 },
+    "exact-chunk": { gzipBytes: 50_000, chunkCount: 1 },
+    "small-chunk": { gzipBytes: 1_000, chunkCount: 1 },
+  },
+  defaultAllowanceBytes: 10_240,
+  growthToleranceBytes: 8_192,
+};
+
+/**
+ * Fixture whose absolute cap is wide enough for the 10% branch to bind on a
+ * large chunk. The committed baseline keeps the tighter 8,192 cap; this exists
+ * only to exercise both sides of `min(growthTolerance, max(1024, 10%))`.
+ */
+const proportionalBaselineFixture = {
+  chunks: {
+    "tiny-chunk": { gzipBytes: 198, chunkCount: 1 },
+    "huge-chunk": { gzipBytes: 194_461, chunkCount: 1 },
+  },
+  defaultAllowanceBytes: 10_240,
+  growthToleranceBytes: 20_000,
+};
+
+/** One measurement row, the shape measureChunkClosure returns. */
+const measure = (name, gzipBytes, chunkCount = 1) => ({
+  name,
+  gzipBytes,
+  chunkCount,
+  chunks: Array.from({ length: chunkCount }, (_, index) => `assets/${name}-HASHHASH${index}.js`),
+});
+
+test("stableChunkName strips the content hash and keeps unhashed names", () => {
+  assert.equal(stableChunkName("assets/vendor-react-CuAnhsFw.js"), "vendor-react");
+  assert.equal(
+    stableChunkName("/assets/orders._orderId.track-rydrYYE5.js"),
+    "orders._orderId.track",
+  );
+  assert.equal(stableChunkName("assets/index.esm-C-M_kzXv.js"), "index.esm");
+  assert.equal(stableChunkName("assets/theme-boot.js"), "theme-boot");
+  assert.equal(stableChunkName("assets/index.js"), "index");
+  assert.throws(() => stableChunkName("assets/.js"), /cannot derive a stable name/);
+});
+
+test("measureChunkClosure sums chunks sharing a stable name and sorts by size", () => {
+  const gzipByChunk = new Map([
+    ["assets/index.esm-aaaaaaaa.js", 100],
+    ["assets/index.esm-bbbbbbbb.js", 50],
+    ["assets/boot-cccccccc.js", 200],
+  ]);
+  const measured = measureChunkClosure([...gzipByChunk.keys()], gzipByChunk);
+  assert.deepEqual(
+    measured.map(({ name, gzipBytes, chunkCount }) => ({ name, gzipBytes, chunkCount })),
+    [
+      { name: "boot", gzipBytes: 200, chunkCount: 1 },
+      { name: "index.esm", gzipBytes: 150, chunkCount: 2 },
+    ],
+    "a hash-only rebuild must not read as a new chunk",
+  );
+  assert.throws(
+    () => measureChunkClosure(["assets/ghost-aaaaaaaa.js"], gzipByChunk),
+    /no gzip size was supplied/,
+  );
+});
+
+test("parseBootBaseline fails closed on malformed values and legacy bare numbers", () => {
+  assert.throws(() => parseBootBaseline("[]"), /must be a JSON object/);
+  assert.throws(() => parseBootBaseline({}), /chunks object/);
+  assert.throws(() => parseBootBaseline({ chunks: { a: 150 } }), /a bare number/);
+  assert.throws(() => parseBootBaseline({ chunks: { a: { gzipBytes: -1 } } }), /gzipBytes/);
+  assert.throws(
+    () => parseBootBaseline({ chunks: { a: { gzipBytes: 1.5, chunkCount: 1 } } }),
+    /gzipBytes/,
+  );
+  assert.throws(
+    () => parseBootBaseline({ chunks: { a: { gzipBytes: 1, chunkCount: 0 } } }),
+    /chunkCount/,
+  );
+  assert.throws(
+    () => parseBootBaseline({ chunks: {}, growthToleranceBytes: -1 }),
+    /growthToleranceBytes/,
+  );
+  const parsed = parseBootBaseline(
+    '{"chunks":{},"defaultAllowanceBytes":0,"growthToleranceBytes":0}',
+  );
+  assert.equal(parsed.chunks.size, 0);
+  assert.equal(parsed.defaultAllowanceBytes, 0);
+  assert.equal(parsed.growthToleranceBytes, 0);
+});
+
+test("serializeBootBaseline sorts names and round-trips through parseBootBaseline", () => {
+  const text = serializeBootBaseline([
+    { name: "z-chunk", gzipBytes: 2, chunkCount: 1 },
+    { name: "a-chunk", gzipBytes: 1, chunkCount: 2 },
+  ]);
+  assert.deepEqual(Object.keys(JSON.parse(text).chunks), ["a-chunk", "z-chunk"]);
+  assert.match(JSON.parse(text)._note, /PR justification/);
+  assert.deepEqual([...parseBootBaseline(text).chunks], [
+    ["a-chunk", { gzipBytes: 1, chunkCount: 2 }],
+    ["z-chunk", { gzipBytes: 2, chunkCount: 1 }],
+  ]);
+  assert.equal(JSON.parse(text).defaultAllowanceBytes, BOOT_BASELINE_DEFAULT_ALLOWANCE_BYTES);
+  assert.equal(JSON.parse(text).growthToleranceBytes, BOOT_BASELINE_GROWTH_TOLERANCE_BYTES);
+});
+
+test("a chunk over its per-chunk tolerance fails even while the total budget passes", () => {
+  const measurements = [measure("index", 120_000), measure("big-chunk", 108_193)];
+  const total = 120_000 + 108_193;
+  assert.equal(
+    evaluateBootBudget(total, BOOT_GZIP_BUDGET_BYTES).pass,
+    true,
+    "the total alone has headroom — that is the gap the baseline closes",
+  );
+  const decision = evaluateChunkBudgets(measurements, parseBootBaseline(baselineFixture));
+  assert.equal(decision.pass, false);
+  const offending = decision.results.find((result) => result.name === "big-chunk");
+  assert.equal(offending.status, "over");
+  assert.equal(offending.limitBytes, 100_000 + 8_192);
+  assert.equal(offending.deltaBytes, 8_193);
+  assert.equal(decision.results.find((result) => result.name === "index").status, "ok");
+});
+
+test("a chunk exactly at its tolerance passes", () => {
+  const decision = evaluateChunkBudgets(
+    [measure("big-chunk", 100_000 + 8_192)],
+    parseBootBaseline(baselineFixture),
+  );
+  assert.equal(decision.pass, true);
+  assert.equal(decision.results[0].status, "grown");
+  assert.equal(decision.results[0].deltaBytes, 8_192);
+  assert.equal(decision.results[0].toleranceBytes, 8_192);
+});
+
+test("group membership change fails even when the summed gzip is identical", () => {
+  const baseline = parseBootBaseline({
+    chunks: { "index.esm": { gzipBytes: 150, chunkCount: 2 } },
+    defaultAllowanceBytes: 10_240,
+    growthToleranceBytes: 8_192,
+  });
+  const decision = evaluateChunkBudgets([measure("index.esm", 150, 1)], baseline);
+  assert.equal(decision.pass, false, "one 150 B member must not satisfy a two-member baseline");
+  assert.equal(decision.results[0].status, "membership-changed");
+  assert.equal(decision.results[0].baselineChunkCount, 2);
+  assert.equal(decision.results[0].chunkCount, 1);
+  assert.equal(
+    evaluateChunkBudgets([measure("index.esm", 150, 2)], baseline).pass,
+    true,
+    "the same two members still pass",
+  );
+});
+
+test("effective tolerance is 10% of baseline, floored at 1 KiB and capped at the constant", () => {
+  assert.equal(effectiveToleranceBytes(198, 8_192), 1_024);
+  assert.equal(effectiveToleranceBytes(1_000, 8_192), 1_024);
+  assert.equal(effectiveToleranceBytes(50_000, 8_192), 5_000);
+  assert.equal(effectiveToleranceBytes(194_461, 8_192), 8_192, "the constant caps a large chunk");
+  assert.equal(effectiveToleranceBytes(194_461, 20_000), 19_447, "10% binds below a wider cap");
+});
+
+test("a small chunk fails at +2,000 B while a large one passes at +19,000 B", () => {
+  const baseline = parseBootBaseline(proportionalBaselineFixture);
+  assert.equal(effectiveToleranceBytes(198, 20_000), 1_024);
+
+  const small = evaluateChunkBudgets([measure("tiny-chunk", 198 + 2_000)], baseline);
+  assert.equal(small.pass, false);
+  assert.equal(small.results[0].status, "over");
+  assert.equal(small.results[0].limitBytes, 198 + 1_024);
+
+  const large = evaluateChunkBudgets([measure("huge-chunk", 194_461 + 19_000)], baseline);
+  assert.equal(large.pass, true, "19,000 B is under 10% of 194,461 B");
+  assert.equal(large.results[0].toleranceBytes, 19_447);
+});
+
+test("the committed cap keeps a large chunk to 8,192 B, so +19,000 still fails", () => {
+  const baseline = parseBootBaseline({
+    chunks: { "huge-chunk": { gzipBytes: 194_461, chunkCount: 1 } },
+    defaultAllowanceBytes: 10_240,
+    growthToleranceBytes: BOOT_BASELINE_GROWTH_TOLERANCE_BYTES,
+  });
+  assert.equal(
+    evaluateChunkBudgets([measure("huge-chunk", 194_461 + 19_000)], baseline).pass,
+    false,
+  );
+});
+
+test("a new chunk within the default allowance passes, one byte over fails as undeclared", () => {
+  const baseline = parseBootBaseline(baselineFixture);
+  const small = evaluateChunkBudgets([measure("brand-new", 10_240)], baseline);
+  assert.equal(small.pass, true);
+  assert.equal(small.results[0].status, "new");
+  assert.equal(small.results[0].baselineBytes, null);
+
+  const large = evaluateChunkBudgets([measure("heavy-widget", 10_241)], baseline);
+  assert.equal(large.pass, false);
+  assert.equal(large.results[0].status, "undeclared");
+  assert.match(large.results[0].name, /heavy-widget/);
+});
+
+test("parseCliArgs only turns on baseline writing when asked explicitly", () => {
+  assert.deepEqual(parseCliArgs([]), { budget: BOOT_GZIP_BUDGET_BYTES, writeBaseline: false });
+  assert.deepEqual(parseCliArgs(["--write-baseline"]), {
+    budget: BOOT_GZIP_BUDGET_BYTES,
+    writeBaseline: true,
+  });
+  assert.deepEqual(parseCliArgs(["--budget=1"]), { budget: 1, writeBaseline: false });
+  assert.throws(() => parseCliArgs(["--write-baselines"]), /unknown argument/);
+});
+
+/** Write a minimal dist/ + scripts/ tree so `main` can run without a real build. */
+function makeFixtureRepo(root) {
+  const files = {
+    "dist/index.html": '<script type="module" src="/assets/entry-AAAA1111.js"></script>\n',
+    "dist/assets/entry-AAAA1111.js": 'import "./vendor-BBBB2222.js";\nexport const entry = 1;\n',
+    "dist/assets/vendor-BBBB2222.js": "export const vendor = 1;\n",
+  };
+  for (const [relative, content] of Object.entries(files)) {
+    const absolute = path.join(root, relative);
+    mkdirSync(path.dirname(absolute), { recursive: true });
+    writeFileSync(absolute, content, "utf8");
+  }
+  mkdirSync(path.join(root, "scripts"), { recursive: true });
+  return root;
+}
+
+test("--write-baseline writes the measured closure, passes, and then gates on it", () => {
+  const root = makeFixtureRepo(mkdtempSync(path.join(tmpdir(), "boot-baseline-")));
+  const previousExitCode = process.exitCode;
+  process.exitCode = undefined;
+  try {
+    const written = [];
+    const result = main(["--write-baseline"], {
+      repoRoot: root,
+      env: {},
+      log: (line) => written.push(line),
+      warn: (line) => written.push(line),
+    });
+    assert.equal(result.pass, true);
+    assert.equal(process.exitCode, undefined, "--write-baseline must not fail");
+    assert.ok(written.some((line) => line.includes("Baseline written")));
+
+    const baselinePath = path.join(root, "scripts", "boot-budget-baseline.json");
+    assert.ok(existsSync(baselinePath), "the baseline file must be created");
+    const baseline = parseBootBaseline(readFileSync(baselinePath, "utf8"));
+    assert.deepEqual([...baseline.chunks.keys()].sort(), ["entry", "vendor"]);
+    for (const entry of baseline.chunks.values()) {
+      assert.ok(Number.isInteger(entry.gzipBytes) && entry.gzipBytes > 0, "a measured gzip size");
+      assert.equal(entry.chunkCount, 1, "each fixture group has one member");
+    }
+    assert.equal(baseline.defaultAllowanceBytes, BOOT_BASELINE_DEFAULT_ALLOWANCE_BYTES);
+    assert.equal(baseline.growthToleranceBytes, BOOT_BASELINE_GROWTH_TOLERANCE_BYTES);
+
+    // Round trip: the file just written accepts the same build and prints the table.
+    const checked = [];
+    const check = main([], {
+      repoRoot: root,
+      env: {},
+      log: (line) => checked.push(line),
+      warn: (line) => checked.push(line),
+    });
+    assert.equal(check.pass, true);
+    assert.equal(process.exitCode, undefined);
+    assert.ok(
+      checked.some((line) =>
+        /^chunk\s+baseline\s+current\s+delta\s+tolerance\s+status$/.test(line),
+      ),
+    );
+    assert.ok(checked.some((line) => line.includes("entry") && line.includes("ok")));
+  } finally {
+    process.exitCode = previousExitCode;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("--write-baseline refuses to run in CI", () => {
+  const root = makeFixtureRepo(mkdtempSync(path.join(tmpdir(), "boot-baseline-ci-")));
+  try {
+    assert.throws(
+      () => main(["--write-baseline"], { repoRoot: root, env: { CI: "true" }, log: () => {} }),
+      /must not run in CI/,
+    );
+    assert.equal(
+      existsSync(path.join(root, "scripts", "boot-budget-baseline.json")),
+      false,
+      "a refused run must not leave a baseline behind",
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the check fails closed when the committed baseline is missing", () => {
+  const root = makeFixtureRepo(mkdtempSync(path.join(tmpdir(), "boot-baseline-missing-")));
+  try {
+    assert.throws(
+      () => main([], { repoRoot: root, env: {}, log: () => {}, warn: () => {} }),
+      /is missing — regenerate it/,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("runCli turns a missing baseline into exit 2 with one ERROR line and no stack", () => {
+  const root = makeFixtureRepo(mkdtempSync(path.join(tmpdir(), "boot-baseline-exit2-")));
+  const previousExitCode = process.exitCode;
+  process.exitCode = undefined;
+  const messages = [];
+  try {
+    const result = runCli([], {
+      repoRoot: root,
+      env: {},
+      log: () => {},
+      warn: (line) => messages.push(line),
+    });
+    assert.equal(result, undefined);
+    assert.equal(process.exitCode, 2, "an unusable baseline is exit 2, not a budget failure");
+    assert.equal(messages.length, 1, "exactly one ERROR line");
+    assert.match(messages[0], /^ERROR: /);
+    assert.match(messages[0], /is missing — regenerate it/);
+    assert.doesNotMatch(messages[0], /\n\s+at /, "no stack trace");
+  } finally {
+    process.exitCode = previousExitCode;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+/**
+ * Append filler so a chunk's gzip grows. Deterministic (fixed alphabet, fixed
+ * repetition), so the measured delta is stable across runs.
+ */
+function growChunk(root, relative, repetitions = 40) {
+  const absolute = path.join(root, relative);
+  const filler = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".repeat(repetitions);
+  writeFileSync(absolute, `${readFileSync(absolute, "utf8")}\n// ${filler}\n`, "utf8");
+}
+
+/** Write a baseline, then run the guard with no flags, capturing its output. */
+function checkFixture(root, argv = []) {
+  const lines = [];
+  const result = main(argv, {
+    repoRoot: root,
+    env: {},
+    log: (line) => lines.push(line),
+    warn: (line) => lines.push(line),
+  });
+  return { result, lines };
+}
+
+test("a lowered per-chunk ceiling fails main and sets exit code 1", () => {
+  const root = makeFixtureRepo(mkdtempSync(path.join(tmpdir(), "boot-wiring-")));
+  const previousExitCode = process.exitCode;
+  process.exitCode = undefined;
+  try {
+    main(["--write-baseline"], { repoRoot: root, env: {}, log: () => {}, warn: () => {} });
+    assert.equal(process.exitCode, undefined, "writing a baseline must not fail");
+
+    // Lower one committed ceiling below the current measured value. With a
+    // zero growth tolerance the ceiling is exact, so current-1 must fail.
+    const baselinePath = path.join(root, "scripts", "boot-budget-baseline.json");
+    const baselineJson = JSON.parse(readFileSync(baselinePath, "utf8"));
+    const currentVendorBytes = baselineJson.chunks.vendor.gzipBytes;
+    assert.ok(currentVendorBytes > 0, "the fixture vendor chunk must have a measured size");
+    baselineJson.growthToleranceBytes = 0;
+    baselineJson.chunks.vendor = { gzipBytes: currentVendorBytes - 1, chunkCount: 1 };
+    writeFileSync(baselinePath, `${JSON.stringify(baselineJson, null, 2)}\n`, "utf8");
+
+    const { result, lines } = checkFixture(root);
+    assert.equal(result.pass, false, "the lowered ceiling must fail the run");
+    assert.equal(process.exitCode, 1, "main must set exit code 1 on a per-chunk failure");
+    assert.ok(lines.some((line) => /vendor.*OVER/.test(line)));
+    assert.ok(lines.some((line) => /Boot chunk vendor is .* over its/.test(line)));
+  } finally {
+    process.exitCode = previousExitCode;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("--write-baseline names every increased chunk as old -> new", () => {
+  const root = makeFixtureRepo(mkdtempSync(path.join(tmpdir(), "boot-diff-")));
+  try {
+    main(["--write-baseline"], { repoRoot: root, env: {}, log: () => {}, warn: () => {} });
+    const baselinePath = path.join(root, "scripts", "boot-budget-baseline.json");
+    const before = parseBootBaseline(readFileSync(baselinePath, "utf8"));
+
+    growChunk(root, "dist/assets/entry-AAAA1111.js");
+    growChunk(root, "dist/assets/vendor-BBBB2222.js");
+
+    const { lines } = checkFixture(root, ["--write-baseline"]);
+    const after = parseBootBaseline(readFileSync(baselinePath, "utf8"));
+
+    for (const name of ["entry", "vendor"]) {
+      const oldBytes = before.chunks.get(name).gzipBytes;
+      const newBytes = after.chunks.get(name).gzipBytes;
+      assert.ok(newBytes > oldBytes, `${name} must have grown for this test to mean anything`);
+      assert.ok(
+        lines.includes(
+          `${name}: ${oldBytes.toLocaleString("en-US")} -> ${newBytes.toLocaleString("en-US")} ` +
+            `(+${(newBytes - oldBytes).toLocaleString("en-US")})`,
+        ),
+        `${name} increase was not printed; saw:\n${lines.join("\n")}`,
+      );
+    }
+    assert.ok(lines.includes("Baseline increases: 2"));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("--write-baseline prints exactly one line when a single chunk grows", () => {
+  const root = makeFixtureRepo(mkdtempSync(path.join(tmpdir(), "boot-diff-one-")));
+  try {
+    main(["--write-baseline"], { repoRoot: root, env: {}, log: () => {}, warn: () => {} });
+    growChunk(root, "dist/assets/vendor-BBBB2222.js");
+
+    const { lines } = checkFixture(root, ["--write-baseline"]);
+    const increaseLines = lines.filter((line) => /^\S+: [\d,]+ -> [\d,]+ \(\+[\d,]+\)$/.test(line));
+    assert.equal(increaseLines.length, 1, `expected one increase line, saw ${increaseLines.length}`);
+    assert.match(increaseLines[0], /^vendor: /);
+    assert.ok(lines.includes("Baseline increases: 1"));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

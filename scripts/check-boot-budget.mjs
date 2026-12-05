@@ -11,17 +11,29 @@
  * exported route component is pulled into a static graph root and shows up
  * here as a larger boot closure.
  *
+ * Two gates run here:
+ *   1. the total pre-paint gzip closure against BOOT_GZIP_BUDGET_BYTES, and
+ *   2. every individual chunk group against its entry in
+ *      scripts/boot-budget-baseline.json (a `{ gzipBytes, chunkCount }` entry)
+ *      plus a proportional growth tolerance, which is what catches a single
+ *      ~15 kB chunk sneaking in under the total's ~10% headroom. A group whose
+ *      chunk count changed fails even when the summed bytes did not.
+ *
+ * Exit codes match the partner guard: 0 within budget, 1 over budget, 2 the
+ * build output or baseline is unusable (missing, malformed, or stale shape).
+ *
  * Usage:
  *   npm run build -- --mode staging   # the CI web job; chunking is mode-independent
  *   node scripts/check-boot-budget.mjs
  *   node scripts/check-boot-budget.mjs --budget=0   # negative/verification override
+ *   node scripts/check-boot-budget.mjs --write-baseline  # regenerate the per-chunk baseline (never CI)
  *
  * The exported functions are pure (filesystem and zlib stay in the CLI layer)
  * so `node --test scripts/check-boot-budget.test.mjs` needs no build output.
  */
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -45,11 +57,96 @@ import { fileURLToPath } from "node:url";
  */
 export const BOOT_GZIP_BUDGET_BYTES = 455_000;
 
+/**
+ * Per-chunk ceilings, measured from the same build as the total above and
+ * stored in scripts/boot-budget-baseline.json. A chunk with no baseline entry
+ * is only allowed under `defaultAllowanceBytes`; a listed chunk may grow by at
+ * most `growthToleranceBytes` before the guard fails.
+ *
+ * These are defaults for a baseline file that omits the keys. The committed
+ * file states both explicitly so the policy is visible in review.
+ */
+export const BOOT_BASELINE_DEFAULT_ALLOWANCE_BYTES = 10_240;
+export const BOOT_BASELINE_GROWTH_TOLERANCE_BYTES = 8_192;
+
+/** Repo-relative path of the committed per-chunk baseline. */
+export const BOOT_BASELINE_RELATIVE_PATH = "scripts/boot-budget-baseline.json";
+
+/**
+ * Why this file exists and what changing it means. JSON has no comments, so
+ * the baseline carries it under `_note`; a reviewer reads it in every diff.
+ */
+export const BOOT_BASELINE_NOTE =
+  "Per-chunk gzip ceilings for the customer web boot closure, measured by " +
+  "scripts/check-boot-budget.mjs. Keys are built chunk filenames with the content hash stripped " +
+  "(vendor-react-CuAnhsFw.js -> vendor-react). Each entry records the summed gzipBytes of every chunk " +
+  "sharing that stable name and chunkCount, the number of chunks that sum covers; a group whose current " +
+  "member count differs from chunkCount fails as membership-changed even when the summed bytes match. " +
+  "A listed group may grow by min(growthToleranceBytes, max(1024, ceil(baseline * 10%))) over its value " +
+  "here even while the total budget has headroom; a group that is not listed may appear only if it is " +
+  "<= defaultAllowanceBytes gzip. Raising a value, adding a chunk, or changing a group's membership " +
+  "needs a PR justification: explain the pre-paint cost in the PR, then regenerate with " +
+  "`node scripts/check-boot-budget.mjs --write-baseline` (never run by CI).";
+
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+/**
+ * Plain, locale-independent string comparator. Baseline ordering must not move
+ * between machines (localeCompare collates differently under some locales), so
+ * every sort of chunk names uses this.
+ * @param {string} a
+ * @param {string} b
+ * @returns {number}
+ */
+export function compareChunkNames(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * Effective per-chunk growth allowance. A flat tolerance is absurd on a 164 B
+ * chunk (8,192 B is ~5000% growth) and too thin on a large one, so the
+ * allowance is proportional — 10% of the baseline — with a 1,024 B floor so
+ * measurement jitter does not fail an unchanged tiny chunk, capped at
+ * growthToleranceBytes so a large chunk cannot wander far.
+ * @param {number} baselineBytes
+ * @param {number} growthToleranceBytes
+ * @returns {number}
+ */
+export function effectiveToleranceBytes(baselineBytes, growthToleranceBytes) {
+  assert.ok(
+    Number.isInteger(baselineBytes) && baselineBytes >= 0,
+    "baseline bytes must be a non-negative integer",
+  );
+  assert.ok(
+    Number.isInteger(growthToleranceBytes) && growthToleranceBytes >= 0,
+    "growth tolerance must be a non-negative integer",
+  );
+  const proportional = Math.max(1_024, Math.ceil(baselineBytes / 10));
+  return Math.min(growthToleranceBytes, proportional);
+}
 
 /** Strip leading slash, query and fragment so HTML hrefs and import specifiers share one key. */
 function normalizeChunkPath(value) {
   return String(value).replace(/\\/g, "/").replace(/^\/+/, "").split(/[?#]/, 1)[0];
+}
+
+/**
+ * Stable identity of a built chunk for the baseline: the filename without its
+ * Vite content hash. `assets/vendor-react-CuAnhsFw.js` -> `vendor-react`;
+ * `assets/theme-boot.js` -> `theme-boot`. Pure and deterministic, so the same
+ * chunk keeps one key across every build.
+ *
+ * A name that already ends in `-` + 8 hash characters is stripped again, which
+ * is intentional: the result stays stable, which is all the baseline needs.
+ * @param {string} chunkPath
+ * @returns {string}
+ */
+export function stableChunkName(chunkPath) {
+  assert.equal(typeof chunkPath, "string", "chunk path must be text");
+  const base = path.posix.basename(normalizeChunkPath(chunkPath)).replace(/\.m?js$/, "");
+  assert.ok(base.length > 0, `cannot derive a stable name from ${chunkPath}`);
+  const withoutHash = base.replace(/-[A-Za-z0-9_-]{8}$/, "");
+  return withoutHash.length > 0 ? withoutHash : base;
 }
 
 /** Read one attribute from an HTML tag, with either quote style. */
@@ -199,15 +296,215 @@ export function evaluateBootBudget(gzipBytes, budgetBytes) {
   };
 }
 
-/** `--budget=<bytes>` is a verification override; CI uses the default. */
-export function parseBudgetArgs(argv, defaultBudget = BOOT_GZIP_BUDGET_BYTES) {
+/**
+ * Group the boot closure by stable name with gzip bytes summed per group.
+ * Vite emits several `index.esm-<hash>.js` files, so summing (rather than
+ * failing on a duplicate key) keeps one baseline entry per stable name and
+ * makes a hash-only rebuild read as "no change".
+ * @param {string[]} chunkPaths dist-relative paths in the boot closure
+ * @param {Map<string, number>} gzipBytesByChunk measured gzip size per chunk
+ * @returns {{ name: string, gzipBytes: number, chunkCount: number, chunks: string[] }[]}
+ *   sorted by gzip bytes descending, then by name
+ */
+export function measureChunkClosure(chunkPaths, gzipBytesByChunk) {
+  const byName = new Map();
+  for (const chunkPath of new Set(chunkPaths)) {
+    const gzipBytes = gzipBytesByChunk.get(chunkPath);
+    assert.ok(
+      Number.isInteger(gzipBytes) && gzipBytes >= 0,
+      `cannot measure boot chunk ${chunkPath}: no gzip size was supplied`,
+    );
+    const name = stableChunkName(chunkPath);
+    const group = byName.get(name);
+    if (group === undefined) {
+      byName.set(name, { name, gzipBytes, chunkCount: 1, chunks: [chunkPath] });
+    } else {
+      byName.set(name, {
+        name,
+        gzipBytes: group.gzipBytes + gzipBytes,
+        chunkCount: group.chunkCount + 1,
+        chunks: [...group.chunks, chunkPath],
+      });
+    }
+  }
+  return [...byName.values()].sort(
+    (a, b) => b.gzipBytes - a.gzipBytes || compareChunkNames(a.name, b.name),
+  );
+}
+
+/**
+ * Parse and validate the committed per-chunk baseline. Fails closed: a
+ * malformed file must abort the guard instead of silently allowing anything.
+ *
+ * Each entry is `{ gzipBytes, chunkCount }`. A bare number is a legacy entry
+ * that cannot describe group membership; it fails closed with a message that
+ * names the regeneration command rather than being guessed at.
+ * @param {string | object} json
+ * @returns {{ chunks: Map<string, { gzipBytes: number, chunkCount: number }>, defaultAllowanceBytes: number, growthToleranceBytes: number }}
+ */
+export function parseBootBaseline(json) {
+  const value = typeof json === "string" ? JSON.parse(json) : json;
+  assert.ok(
+    value !== null && typeof value === "object" && !Array.isArray(value),
+    "boot baseline must be a JSON object",
+  );
+  const defaultAllowanceBytes =
+    value.defaultAllowanceBytes ?? BOOT_BASELINE_DEFAULT_ALLOWANCE_BYTES;
+  const growthToleranceBytes = value.growthToleranceBytes ?? BOOT_BASELINE_GROWTH_TOLERANCE_BYTES;
+  assert.ok(
+    Number.isInteger(defaultAllowanceBytes) && defaultAllowanceBytes >= 0,
+    "boot baseline defaultAllowanceBytes must be a non-negative integer",
+  );
+  assert.ok(
+    Number.isInteger(growthToleranceBytes) && growthToleranceBytes >= 0,
+    "boot baseline growthToleranceBytes must be a non-negative integer",
+  );
+  assert.ok(
+    value.chunks !== null && typeof value.chunks === "object" && !Array.isArray(value.chunks),
+    "boot baseline must have a chunks object",
+  );
+  const chunks = new Map();
+  for (const [name, entry] of Object.entries(value.chunks)) {
+    assert.ok(name.trim().length > 0, "boot baseline chunk names must not be empty");
+    assert.ok(
+      entry !== null && typeof entry === "object" && !Array.isArray(entry),
+      `boot baseline chunk ${name} must be { "gzipBytes": N, "chunkCount": M }; a bare number ` +
+        "cannot express group membership — regenerate with `node scripts/check-boot-budget.mjs --write-baseline`",
+    );
+    const gzipBytes = entry.gzipBytes;
+    const chunkCount = entry.chunkCount;
+    assert.ok(
+      Number.isInteger(gzipBytes) && gzipBytes >= 0,
+      `boot baseline chunk ${name} gzipBytes must be a non-negative integer`,
+    );
+    assert.ok(
+      Number.isInteger(chunkCount) && chunkCount >= 1,
+      `boot baseline chunk ${name} chunkCount must be a positive integer`,
+    );
+    chunks.set(name, { gzipBytes, chunkCount });
+  }
+  return { chunks, defaultAllowanceBytes, growthToleranceBytes };
+}
+
+/**
+ * Serialize a baseline from measurement rows. Names are sorted so a
+ * regenerated file only changes where a value actually changed.
+ * @param {{ name: string, gzipBytes: number, chunkCount: number }[]} measurements
+ * @param {{ defaultAllowanceBytes?: number, growthToleranceBytes?: number, note?: string }} [options]
+ * @returns {string}
+ */
+export function serializeBootBaseline(measurements, options = {}) {
+  const entries = [...measurements]
+    .map(({ name, gzipBytes, chunkCount }) => {
+      assert.equal(typeof name, "string", "baseline chunk name must be text");
+      assert.ok(
+        Number.isInteger(gzipBytes) && gzipBytes >= 0,
+        `baseline gzipBytes for ${name} must be a non-negative integer`,
+      );
+      assert.ok(
+        Number.isInteger(chunkCount) && chunkCount >= 1,
+        `baseline chunkCount for ${name} must be a positive integer`,
+      );
+      return [name, { gzipBytes, chunkCount }];
+    })
+    .sort(([a], [b]) => compareChunkNames(a, b));
+  const payload = {
+    _note: options.note ?? BOOT_BASELINE_NOTE,
+    chunks: Object.fromEntries(entries),
+    defaultAllowanceBytes: options.defaultAllowanceBytes ?? BOOT_BASELINE_DEFAULT_ALLOWANCE_BYTES,
+    growthToleranceBytes: options.growthToleranceBytes ?? BOOT_BASELINE_GROWTH_TOLERANCE_BYTES,
+  };
+  return `${JSON.stringify(payload, null, 2)}\n`;
+}
+
+/**
+ * Apply the per-chunk ceilings. Independent of the total budget: a chunk can
+ * blow its own ceiling while the closure stays under BOOT_GZIP_BUDGET_BYTES,
+ * which is exactly the regression the baseline exists to catch.
+ *
+ * A group's summed gzip is only comparable across builds that have the same
+ * members, so a chunkCount mismatch fails as `membership-changed` before the
+ * size comparison — one 150 B chunk must not pass a 150 B baseline that was
+ * measured from two chunks.
+ * @param {{ name: string, gzipBytes: number, chunkCount: number }[]} measurements
+ * @param {{ chunks: Map<string, { gzipBytes: number, chunkCount: number }>, defaultAllowanceBytes: number, growthToleranceBytes: number }} baseline
+ * @returns {{ pass: boolean, results: object[] }}
+ */
+export function evaluateChunkBudgets(measurements, baseline) {
+  const results = measurements.map((measurement) => {
+    const { name, gzipBytes, chunkCount } = measurement;
+    const baselineEntry = baseline.chunks.get(name);
+    if (baselineEntry === undefined) {
+      const pass = gzipBytes <= baseline.defaultAllowanceBytes;
+      return {
+        ...measurement,
+        baselineBytes: null,
+        baselineChunkCount: null,
+        toleranceBytes: baseline.defaultAllowanceBytes,
+        limitBytes: baseline.defaultAllowanceBytes,
+        deltaBytes: null,
+        pass,
+        status: pass ? "new" : "undeclared",
+      };
+    }
+    const baselineBytes = baselineEntry.gzipBytes;
+    const baselineChunkCount = baselineEntry.chunkCount;
+    const toleranceBytes = effectiveToleranceBytes(baselineBytes, baseline.growthToleranceBytes);
+    const limitBytes = baselineBytes + toleranceBytes;
+    const deltaBytes = gzipBytes - baselineBytes;
+    if (chunkCount !== baselineChunkCount) {
+      return {
+        ...measurement,
+        baselineBytes,
+        baselineChunkCount,
+        toleranceBytes,
+        limitBytes,
+        deltaBytes,
+        pass: false,
+        status: "membership-changed",
+      };
+    }
+    const pass = gzipBytes <= limitBytes;
+    return {
+      ...measurement,
+      baselineBytes,
+      baselineChunkCount,
+      toleranceBytes,
+      limitBytes,
+      deltaBytes,
+      pass,
+      status: pass ? (deltaBytes > 0 ? "grown" : "ok") : "over",
+    };
+  });
+  return { results, pass: results.every((result) => result.pass) };
+}
+
+/**
+ * CLI flags. `--budget=<bytes>` is a verification override; CI uses the
+ * default. `--write-baseline` is a regeneration tool and must be asked for
+ * explicitly — there is no implicit write path.
+ * @param {string[]} argv
+ * @param {number} [defaultBudget]
+ * @returns {{ budget: number, writeBaseline: boolean }}
+ */
+export function parseCliArgs(argv, defaultBudget = BOOT_GZIP_BUDGET_BYTES) {
   let budget = defaultBudget;
+  let writeBaseline = false;
   for (const arg of argv) {
+    if (arg === "--write-baseline") {
+      writeBaseline = true;
+      continue;
+    }
     const match = /^--budget=(\d+)$/.exec(arg);
-    assert.ok(match, `unknown argument ${arg}; expected --budget=<bytes>`);
+    assert.ok(match, `unknown argument ${arg}; expected --budget=<bytes> or --write-baseline`);
     budget = Number(match[1]);
   }
-  return budget;
+  return { budget, writeBaseline };
+}
+
+/** Budget-only view of the CLI flags, kept for callers that ignore the baseline tools. */
+export function parseBudgetArgs(argv, defaultBudget = BOOT_GZIP_BUDGET_BYTES) {
+  return parseCliArgs(argv, defaultBudget).budget;
 }
 
 /** Read every built JS chunk into a dist-relative map. */
@@ -227,9 +524,161 @@ function readBuiltChunks(distDir) {
   return chunks;
 }
 
-export function main(argv = process.argv.slice(2)) {
-  const budget = parseBudgetArgs(argv);
-  const distDir = path.join(REPO_ROOT, "dist");
+const formatBytes = (bytes) => bytes.toLocaleString("en-US");
+
+/** Right-align a cell to `width`, leaving already-formatted numbers intact. */
+const padStart = (text, width) => text.padStart(width, " ");
+const padEnd = (text, width) => text.padEnd(width, " ");
+
+/**
+ * Per-chunk table: stable name, baseline, current, delta, effective tolerance,
+ * status. Printed by the CLI (not returned) so tests can assert on captured
+ * output. `tolerance` is the per-chunk allowance actually applied, so a reader
+ * can see why a small chunk failed at +2 kB.
+ * @param {object[]} results from evaluateChunkBudgets
+ * @param {(line: string) => void} log
+ */
+export function printChunkTable(results, log = console.log) {
+  const rows = results.map((result) => ({
+    name: result.chunkCount > 1 ? `${result.name} ×${result.chunkCount}` : result.name,
+    baseline: result.baselineBytes === null ? "—" : formatBytes(result.baselineBytes),
+    current: formatBytes(result.gzipBytes),
+    delta:
+      result.deltaBytes === null
+        ? "—"
+        : result.deltaBytes > 0
+          ? `+${formatBytes(result.deltaBytes)}`
+          : formatBytes(result.deltaBytes),
+    tolerance: formatBytes(result.toleranceBytes),
+    status: result.pass ? result.status : result.status.toUpperCase(),
+  }));
+  const header = {
+    name: "chunk",
+    baseline: "baseline",
+    current: "current",
+    delta: "delta",
+    tolerance: "tolerance",
+    status: "status",
+  };
+  const width = (key) => Math.max(header[key].length, ...rows.map((row) => row[key].length), 0);
+
+  log(
+    `${padEnd(header.name, width("name"))}  ${padStart(header.baseline, width("baseline"))}  ` +
+      `${padStart(header.current, width("current"))}  ${padStart(header.delta, width("delta"))}  ` +
+      `${padStart(header.tolerance, width("tolerance"))}  ${header.status}`,
+  );
+  log(
+    `${"-".repeat(width("name"))}  ${"-".repeat(width("baseline"))}  ` +
+      `${"-".repeat(width("current"))}  ${"-".repeat(width("delta"))}  ` +
+      `${"-".repeat(width("tolerance"))}  ${"-".repeat(header.status.length)}`,
+  );
+  for (const row of rows)
+    log(
+      `${padEnd(row.name, width("name"))}  ${padStart(row.baseline, width("baseline"))}  ` +
+        `${padStart(row.current, width("current"))}  ${padStart(row.delta, width("delta"))}  ` +
+        `${padStart(row.tolerance, width("tolerance"))}  ${row.status}`,
+    );
+}
+
+/** Explain every per-chunk failure in terms a PR author can act on. */
+function reportChunkFailures(chunkDecision, baseline, stderr) {
+  for (const result of chunkDecision.results.filter((entry) => !entry.pass)) {
+    if (result.status === "membership-changed") {
+      stderr(
+        `Boot chunk group ${result.name} changed membership: the baseline summed ` +
+          `${formatBytes(result.baselineBytes)} B gzip over ${result.baselineChunkCount} chunk(s), ` +
+          `the current build has ${result.chunkCount} chunk(s) summing ${formatBytes(result.gzipBytes)} B. ` +
+          "Equal or lower bytes over a different set of chunks is not the same code path; if the split " +
+          `is intended, justify it and regenerate ${BOOT_BASELINE_RELATIVE_PATH} with ` +
+          "`node scripts/check-boot-budget.mjs --write-baseline`.",
+      );
+    } else if (result.baselineBytes === null) {
+      stderr(
+        `Undeclared boot chunk ${result.name}: ${formatBytes(result.gzipBytes)} B gzip exceeds the ` +
+          `${formatBytes(baseline.defaultAllowanceBytes)} B allowance for a chunk with no baseline entry.`,
+      );
+    } else {
+      stderr(
+        `Boot chunk ${result.name} is ${formatBytes(result.gzipBytes - result.limitBytes)} B over its ` +
+          `${formatBytes(result.limitBytes)} B ceiling (baseline ${formatBytes(result.baselineBytes)} B + ` +
+          `${formatBytes(result.toleranceBytes)} B effective tolerance).`,
+      );
+    }
+  }
+  stderr(
+    "Per-chunk boot budget exceeded. Reducing imports/code-splitting is the fix; a new or grown " +
+      `pre-paint chunk is a documented PR decision (justify it, then edit ${BOOT_BASELINE_RELATIVE_PATH} ` +
+      "with `node scripts/check-boot-budget.mjs --write-baseline`).",
+  );
+}
+
+/**
+ * Previously committed per-chunk bytes for the write-time diff. Accepts the
+ * legacy `{ name: bytes }` shape so the migration to `{ gzipBytes, chunkCount }`
+ * does not hide what the regeneration changed. Unreadable files are ignored
+ * here — the strict parser still gates evaluation later.
+ * @param {string} baselinePath absolute path to the committed baseline
+ * @returns {Map<string, number>}
+ */
+function readPreviousBaselineBytes(baselinePath) {
+  if (!existsSync(baselinePath)) return new Map();
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(baselinePath, "utf8"));
+  } catch {
+    return new Map();
+  }
+  const chunks = parsed?.chunks;
+  if (chunks === null || typeof chunks !== "object" || Array.isArray(chunks)) return new Map();
+  const previous = new Map();
+  for (const [name, entry] of Object.entries(chunks)) {
+    const gzipBytes =
+      entry !== null && typeof entry === "object" ? entry.gzipBytes : entry;
+    if (Number.isInteger(gzipBytes) && gzipBytes >= 0) previous.set(name, gzipBytes);
+  }
+  return previous;
+}
+
+/**
+ * Report what a `--write-baseline` regeneration is raising. A blind rewrite
+ * would let a ceiling bump land with no trace in the transcript, so every
+ * increase is printed as `name: old -> new (+delta)`, with a count and the
+ * names that left the closure. Sorted with a plain comparator so output is
+ * stable across locales.
+ * @param {{ name: string, gzipBytes: number }[]} measurements
+ * @param {Map<string, number>} previous
+ * @param {(line: string) => void} log
+ */
+export function reportBaselineWriteDiff(measurements, previous, log = console.log) {
+  const current = new Map(measurements.map(({ name, gzipBytes }) => [name, gzipBytes]));
+  const increased = measurements
+    .filter(({ name, gzipBytes }) => previous.has(name) && gzipBytes > previous.get(name))
+    .map(({ name }) => name)
+    .sort(compareChunkNames);
+  for (const name of increased) {
+    const oldBytes = previous.get(name);
+    const newBytes = current.get(name);
+    log(`${name}: ${formatBytes(oldBytes)} -> ${formatBytes(newBytes)} (+${formatBytes(newBytes - oldBytes)})`);
+  }
+  log(`Baseline increases: ${increased.length}`);
+  const disappeared = [...previous.keys()].filter((name) => !current.has(name)).sort(compareChunkNames);
+  if (disappeared.length > 0) log(`Chunks no longer in the closure: ${disappeared.join(", ")}`);
+}
+
+/**
+ * @param {string[]} [argv]
+ * @param {{ repoRoot?: string, env?: Record<string, string | undefined>, log?: Function, warn?: Function }} [overrides]
+ *   `repoRoot`/`env` are injected by tests so no dist and no CI environment are needed.
+ */
+export function main(argv = process.argv.slice(2), overrides = {}) {
+  const {
+    repoRoot = REPO_ROOT,
+    env = process.env,
+    log = console.log,
+    warn = console.error,
+  } = overrides;
+  const { budget, writeBaseline } = parseCliArgs(argv);
+  const distDir = path.join(repoRoot, "dist");
   assert.ok(
     readdirSync(distDir, { withFileTypes: true }).some((entry) => entry.name === "index.html"),
     "dist/index.html is missing — run `npm run build` before checking the boot budget",
@@ -241,27 +690,101 @@ export function main(argv = process.argv.slice(2)) {
     [...builtChunks].map(([name, bytes]) => [name, bytes.toString("utf8")]),
   );
   const closure = collectBootClosure(html, sourceByChunk);
-  const summary = summarizeBootClosure(closure, builtChunks);
-  const decision = evaluateBootBudget(summary.gzipBytes, budget);
+  // gzip each boot chunk once; the total and the per-chunk table share the map.
+  const gzipBytesByChunk = new Map(
+    [...new Set(closure)].map((chunk) => {
+      const bytes = builtChunks.get(chunk);
+      assert.ok(bytes !== undefined, `cannot size boot chunk ${chunk}: not in the build output`);
+      return [chunk, gzipSync(bytes, { level: 9 }).length];
+    }),
+  );
+  const summary = summarizeBootClosure(closure, builtChunks, (bytes, chunk) =>
+    gzipBytesByChunk.get(chunk),
+  );
+  const measurements = measureChunkClosure(closure, gzipBytesByChunk);
 
-  console.log(
-    `Boot closure: ${summary.chunkCount} chunks, ${summary.rawBytes.toLocaleString("en-US")} B raw, ${summary.gzipBytes.toLocaleString("en-US")} B gzip`,
+  log(
+    `Boot closure: ${summary.chunkCount} chunks, ${formatBytes(summary.rawBytes)} B raw, ${formatBytes(summary.gzipBytes)} B gzip`,
   );
-  console.log(
-    `Budget: ${budget.toLocaleString("en-US")} B gzip — ${decision.pass ? "PASS" : "FAIL"}` +
+
+  if (writeBaseline) {
+    assert.ok(
+      !env.CI,
+      "--write-baseline must not run in CI; regenerate scripts/boot-budget-baseline.json locally " +
+        "and commit it with the PR that justifies the change",
+    );
+    const baselinePath = path.join(repoRoot, BOOT_BASELINE_RELATIVE_PATH);
+    // Diff against the committed file before overwriting it: a blind rewrite
+    // hides a raised ceiling from the person doing the regeneration.
+    reportBaselineWriteDiff(measurements, readPreviousBaselineBytes(baselinePath), log);
+    writeFileSync(baselinePath, serializeBootBaseline(measurements), "utf8");
+    log(
+      `Baseline written: ${measurements.length} stable names -> ${BOOT_BASELINE_RELATIVE_PATH} ` +
+        `(defaultAllowanceBytes ${formatBytes(BOOT_BASELINE_DEFAULT_ALLOWANCE_BYTES)}, ` +
+        `growthToleranceBytes ${formatBytes(BOOT_BASELINE_GROWTH_TOLERANCE_BYTES)})`,
+    );
+    return { summary, measurements, written: baselinePath, pass: true };
+  }
+
+  const baselinePath = path.join(repoRoot, BOOT_BASELINE_RELATIVE_PATH);
+  assert.ok(
+    existsSync(baselinePath),
+    `${BOOT_BASELINE_RELATIVE_PATH} is missing — regenerate it with ` +
+      "`node scripts/check-boot-budget.mjs --write-baseline`",
+  );
+  const baseline = parseBootBaseline(readFileSync(baselinePath, "utf8"));
+  const decision = evaluateBootBudget(summary.gzipBytes, budget);
+  const chunkDecision = evaluateChunkBudgets(measurements, baseline);
+
+  log(
+    `Budget: ${formatBytes(budget)} B gzip — ${decision.pass ? "PASS" : "FAIL"}` +
       (decision.pass
-        ? ` (${decision.headroomBytes.toLocaleString("en-US")} B headroom)`
-        : ` (over by ${decision.overByBytes.toLocaleString("en-US")} B)`),
+        ? ` (${formatBytes(decision.headroomBytes)} B headroom)`
+        : ` (over by ${formatBytes(decision.overByBytes)} B)`),
   );
+  printChunkTable(chunkDecision.results, log);
+
   if (!decision.pass) {
-    console.error(
+    warn(
       "Boot closure exceeds its gzip budget. Reducing imports/code-splitting is the fix; " +
         "raising the budget is a documented PR decision (edit BOOT_GZIP_BUDGET_BYTES).",
     );
     process.exitCode = 1;
   }
-  return summary;
+  if (!chunkDecision.pass) {
+    reportChunkFailures(chunkDecision, baseline, warn);
+    process.exitCode = 1;
+  }
+  return {
+    summary,
+    measurements,
+    chunkResults: chunkDecision.results,
+    pass: decision.pass && chunkDecision.pass,
+  };
 }
 
 // Running under `node --test` imports this file; do not measure a build there.
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+const invokedDirectly =
+  process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+/**
+ * CLI entrypoint wrapper: turn a thrown assertion (missing dist, unreadable
+ * baseline, malformed JSON) into the partner script's contract — one `ERROR:`
+ * line and exit code 2, no stack trace. The check itself never "passes" on a
+ * broken baseline, and a broken baseline is not an over-budget failure (1), so
+ * CI can tell "the thing is too big" from "the guard could not run".
+ * @param {string[]} [argv]
+ * @param {{ repoRoot?: string, env?: Record<string, string | undefined>, log?: Function, warn?: Function }} [overrides]
+ */
+export function runCli(argv = process.argv.slice(2), overrides = {}) {
+  try {
+    return main(argv, overrides);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    (overrides.warn ?? console.error)(`ERROR: ${message}`);
+    process.exitCode = 2;
+    return undefined;
+  }
+}
+
+if (invokedDirectly) runCli();
