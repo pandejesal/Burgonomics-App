@@ -1,34 +1,118 @@
 {
-  "_note": "Per-chunk gzip ceilings for the customer web boot closure, measured by scripts/check-boot-budget.mjs. Keys are built chunk filenames with the content hash stripped (vendor-react-CuAnhsFw.js -> vendor-react); chunks that share a stable name are summed. A listed chunk may grow by at most growthToleranceBytes over its value here even while the total budget has headroom; a chunk that is not listed may appear only if it is <= defaultAllowanceBytes gzip. Raising a value, or adding a chunk, needs a PR justification: explain the pre-paint cost in the PR, then regenerate with `node scripts/check-boot-budget.mjs --write-baseline` (never run by CI).",
+  "_note": "Per-chunk gzip ceilings for the customer web boot closure, measured by scripts/check-boot-budget.mjs. Keys are built chunk filenames with the content hash stripped (vendor-react-CuAnhsFw.js -> vendor-react). Each entry records the summed gzipBytes of every chunk sharing that stable name and chunkCount, the number of chunks that sum covers; a group whose current member count differs from chunkCount fails as membership-changed even when the summed bytes match. A listed group may grow by min(growthToleranceBytes, max(1024, ceil(baseline * 10%))) over its value here even while the total budget has headroom; a group that is not listed may appear only if it is <= defaultAllowanceBytes gzip. Raising a value, adding a chunk, or changing a group's membership needs a PR justification: explain the pre-paint cost in the PR, then regenerate with `node scripts/check-boot-budget.mjs --write-baseline` (never run by CI).",
   "chunks": {
-    "app": 495,
-    "AppShell": 9582,
-    "authStore": 26077,
-    "boot": 59118,
-    "BrandMascot": 513,
-    "defineProperty": 397,
-    "definitions": 175,
-    "dist": 3463,
-    "env": 1173,
-    "esm": 272,
-    "fileRoute": 1242,
-    "firebase": 28407,
-    "functionsBase": 606,
-    "http": 164,
-    "index": 68455,
-    "index.esm": 179642,
-    "lazyRouteComponent": 427,
-    "logger": 2751,
-    "MenuRepository": 436,
-    "menuService": 4929,
-    "MotionConfigContext": 289,
-    "platform": 3149,
-    "rolldown-runtime": 427,
-    "storeStore": 6679,
-    "triangle-alert": 248,
-    "useNavigate": 221,
-    "useSearch": 171,
-    "utils": 13907
+    "AppShell": {
+      "gzipBytes": 9582,
+      "chunkCount": 1
+    },
+    "BrandMascot": {
+      "gzipBytes": 513,
+      "chunkCount": 1
+    },
+    "MenuRepository": {
+      "gzipBytes": 436,
+      "chunkCount": 1
+    },
+    "MotionConfigContext": {
+      "gzipBytes": 289,
+      "chunkCount": 1
+    },
+    "app": {
+      "gzipBytes": 495,
+      "chunkCount": 1
+    },
+    "authStore": {
+      "gzipBytes": 26077,
+      "chunkCount": 1
+    },
+    "boot": {
+      "gzipBytes": 59118,
+      "chunkCount": 1
+    },
+    "defineProperty": {
+      "gzipBytes": 397,
+      "chunkCount": 1
+    },
+    "definitions": {
+      "gzipBytes": 175,
+      "chunkCount": 1
+    },
+    "dist": {
+      "gzipBytes": 3463,
+      "chunkCount": 1
+    },
+    "env": {
+      "gzipBytes": 1173,
+      "chunkCount": 1
+    },
+    "esm": {
+      "gzipBytes": 272,
+      "chunkCount": 1
+    },
+    "fileRoute": {
+      "gzipBytes": 1242,
+      "chunkCount": 1
+    },
+    "firebase": {
+      "gzipBytes": 28407,
+      "chunkCount": 1
+    },
+    "functionsBase": {
+      "gzipBytes": 606,
+      "chunkCount": 1
+    },
+    "http": {
+      "gzipBytes": 164,
+      "chunkCount": 1
+    },
+    "index": {
+      "gzipBytes": 68455,
+      "chunkCount": 1
+    },
+    "index.esm": {
+      "gzipBytes": 179642,
+      "chunkCount": 3
+    },
+    "lazyRouteComponent": {
+      "gzipBytes": 427,
+      "chunkCount": 1
+    },
+    "logger": {
+      "gzipBytes": 2751,
+      "chunkCount": 1
+    },
+    "menuService": {
+      "gzipBytes": 4929,
+      "chunkCount": 1
+    },
+    "platform": {
+      "gzipBytes": 3149,
+      "chunkCount": 1
+    },
+    "rolldown-runtime": {
+      "gzipBytes": 427,
+      "chunkCount": 1
+    },
+    "storeStore": {
+      "gzipBytes": 6679,
+      "chunkCount": 1
+    },
+    "triangle-alert": {
+      "gzipBytes": 248,
+      "chunkCount": 1
+    },
+    "useNavigate": {
+      "gzipBytes": 221,
+      "chunkCount": 1
+    },
+    "useSearch": {
+      "gzipBytes": 171,
+      "chunkCount": 1
+    },
+    "utils": {
+      "gzipBytes": 13907,
+      "chunkCount": 1
+    }
   },
   "defaultAllowanceBytes": 10240,
   "growthToleranceBytes": 8192
