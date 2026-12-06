@@ -182,8 +182,8 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
     statusCode.includes("BAK")
   ) {
     stage = 2;
-    stageName = "Freshly Grilling in Kitchen";
-    stageDescription = "Chefs are assembling your fresh artisanal smash burgers.";
+    stageName = "Preparing your order";
+    stageDescription = "The kitchen is preparing your burgers.";
   } else if (
     statusCode.includes("DELIVERY") ||
     statusCode.includes("DISPATCH") ||
@@ -208,7 +208,7 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
   ) {
     stage = 4;
     stageName = isTakeaway ? "Collected at Counter" : "Delivered at Doorstep";
-    stageDescription = "Meal successfully handed over. Enjoy your feast!";
+    stageDescription = "Your order was handed over. Thanks for ordering.";
   }
 
   // Rider coordinates — only when the backend actually provides live GPS.

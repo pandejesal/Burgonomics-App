@@ -1,6 +1,6 @@
 import * as React from "react";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
-import { MapPin, Trash2, ArrowRight } from "lucide-react";
+import { MapPin, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/shared/layouts/AppShell";
@@ -285,7 +285,6 @@ function CartPage() {
                 className="inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-6 py-3 type-button text-primary-foreground shadow-sm transition-colors hover:bg-primary-hover active:scale-[0.98]"
               >
                 <span>See the menu</span>
-                <ArrowRight className="h-4 w-4" aria-hidden />
               </Link>
             </div>
           </div>
@@ -450,7 +449,6 @@ function CartPage() {
               className="flex min-h-12 min-w-0 flex-1 basis-[12rem] items-center justify-center gap-2 rounded-lg bg-primary px-4 py-3 type-button text-primary-foreground transition-colors hover:bg-primary-hover active:scale-[0.98] disabled:opacity-50 cursor-pointer aria-disabled:opacity-50"
             >
               <span>{!kitchen.isOpen ? "Kitchen Closed" : "Proceed to Checkout"}</span>
-              <ArrowRight className="h-4 w-4 stroke-[2.5px]" />
             </button>
             {checkoutBlockReason ? (
               <span id="cart-checkout-block-reason" className="sr-only">

@@ -542,7 +542,7 @@ function CheckoutPage() {
         <EmptyState
           icon={<ShoppingBag className="h-8 w-8 text-primary" />}
           title="Your cart is empty"
-          description="Add some delicious 100% Pure Veg burgers before checking out."
+          description="Add items from the menu before checking out."
           actionLabel="Browse menu"
           onAction={() => navigate({ to: "/menu" })}
         />

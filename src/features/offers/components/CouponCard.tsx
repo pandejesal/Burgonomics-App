@@ -122,7 +122,7 @@ export function CouponCard({
           <div className="space-y-2 rounded-xl border border-divider bg-bg-secondary p-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
               <span className="font-semibold text-warning">
-                Add ₹{validation.progressToUnlock.shortfall} more to unlock
+                Add ₹{validation.progressToUnlock.shortfall} more to apply
               </span>
               <span className="tabular-nums text-text-secondary">
                 ₹{validation.progressToUnlock.current} / ₹{validation.progressToUnlock.required}

@@ -1,6 +1,6 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { X, ShieldCheck, ArrowRight, Lock } from "lucide-react";
+import { X, ShieldCheck, Lock } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { useAuthStore } from "@/features/auth/state/authStore";
@@ -197,7 +197,6 @@ export function QuickAuthSheet({ isOpen, onClose, onSuccess }: QuickAuthSheetPro
                   className="flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-primary py-3 type-button text-primary-foreground shadow-md transition-colors hover:bg-primary-hover active:scale-[0.98] disabled:opacity-50"
                 >
                   <span>{busy ? "Sending OTP..." : "Get Verification Code"}</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden />
                 </button>
                 <RecaptchaHost flow="checkout" />
               </form>

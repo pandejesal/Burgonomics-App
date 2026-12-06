@@ -1,7 +1,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { Link } from "@tanstack/react-router";
-import { ShoppingBag, ArrowRight } from "lucide-react";
+import { ShoppingBag } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { cn } from "@/lib/utils";
 import { formatINR } from "@/core/utils/format";
@@ -112,7 +112,6 @@ export function FloatingCartBar({
 
           <span className="inline-flex min-h-[44px] min-w-11 items-center gap-1.5 rounded-full bg-primary-foreground px-3 text-center text-sm font-semibold leading-none text-primary shadow-sm transition-colors">
             <span>View Cart</span>
-            <ArrowRight className="h-4 w-4 shrink-0" aria-hidden />
           </span>
         </Link>
       </motion.aside>

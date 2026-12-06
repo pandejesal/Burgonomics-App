@@ -27,8 +27,7 @@ export const MENU_DESCRIPTIONS: Record<string, string> = {
     "A crispy patty with fresh lettuce, tomato, sliced jalapeños, black olives and smoky chipotle dip in a soft toasted bun.",
   "tandoori paneer burger":
     "Double-layered paneer patties with mozzarella-filled Italian stuffing, fresh veggies and a spicy tandoori flavour.",
-  "cheese burst burger":
-    "Cheese burst patty with onions, tomatoes, lettuce and our signature sauces.",
+  "cheese burst burger": "Cheese burst patty with onions, tomatoes, lettuce and our sauces.",
   "super hero burger": "Aloo Tikki and Cheese Burst patties together in one burger.",
   "great indian burger":
     "Jumbo veggie patty with fresh tomato, onion, lettuce, burger sauce and spicy kadhai gravy.",
@@ -50,7 +49,7 @@ export const MENU_DESCRIPTIONS: Record<string, string> = {
   "classic salted fries": "Crispy golden fries with a sprinkle of salt.",
   "peri peri fries": "Fries tossed in peri peri seasoning for a spicy kick.",
   "peri peri cheese fries": "Fries with peri peri seasoning and a creamy cheese topping.",
-  "dirty fries": "Fries topped with signature sauces and chopped jalapeños.",
+  "dirty fries": "Fries topped with our sauces and chopped jalapeños.",
   "onion rings 5 pcs": "Crispy onion rings in a seasoned batter, fried golden.",
   "mint fries": "Fries tossed in mint seasoning and aromatic herbs.",
   "any classic burger meal": "Any classic burger with crispy fries and a drink.",

@@ -43,9 +43,8 @@ function Page() {
             non-vegetarian ingredients.
           </Text>
           <Text variant="bodyMedium" tone="secondary" className="mt-2">
-            Our menu, offers, and combos are curated by our culinary team and served live from each
-            store. What you see in the app is exactly what's available at your selected store, right
-            now.
+            Our menu, offers and combos come from our kitchen team and reflect what each store is
+            serving right now. What you see in the app is what's available at your selected store.
           </Text>
         </AppCard>
 
@@ -103,7 +102,7 @@ function Page() {
         </AppCard>
 
         <Text variant="caption" tone="secondary" className="text-center">
-          {APP.name} v{APP.version} · Made with ♥ in India
+          {APP.name} v{APP.version} · Made in India
         </Text>
       </div>
     </AppShell>

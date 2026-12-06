@@ -149,7 +149,7 @@ function Body() {
         {items.length === 0 ? (
           <EmptyState
             title={`No favourite ${TABS.find((t) => t.id === tab)?.label.toLowerCase()} yet`}
-            description="Tap the heart on any burger or combo to save it here for instant 1-tap reordering."
+            description="Tap the heart on any burger or combo to save it here."
             actionLabel="Browse menu"
             onAction={() => navigate({ to: "/menu" })}
           />

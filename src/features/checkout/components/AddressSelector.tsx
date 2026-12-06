@@ -1,13 +1,5 @@
 import * as React from "react";
-import {
-  MapPin,
-  CheckCircle2,
-  AlertTriangle,
-  Plus,
-  ArrowRight,
-  Home,
-  Briefcase,
-} from "lucide-react";
+import { MapPin, CheckCircle2, AlertTriangle, Plus, Home, Briefcase } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "@/lib/utils";
 import { HapticService } from "@/core/services/haptics";
@@ -219,7 +211,7 @@ export function AddressSelector({
                   {distanceKm !== null ? (
                     <>
                       <span className="min-w-0 break-words font-medium text-text-secondary">
-                        📍 {distanceKm} km from {activeStore?.name ?? "outlet"}
+                        {distanceKm} km from {activeStore?.name ?? "outlet"}
                       </span>
 
                       {isDeliverable ? (
@@ -273,7 +265,6 @@ export function AddressSelector({
                         className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 font-semibold text-warning underline"
                       >
                         <span>Switch to Takeaway (Self-Pickup)</span>
-                        <ArrowRight className="h-4 w-4 shrink-0" aria-hidden />
                       </button>
                     )}
                   </div>

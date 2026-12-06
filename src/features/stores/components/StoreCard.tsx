@@ -130,7 +130,7 @@ export function StoreCard({
 
   const handleShare = async (e?: React.MouseEvent) => {
     e?.stopPropagation();
-    const shareText = `Burgonomics Kitchen - ${store.name}\n📍 ${store.address}\n📞 Phone: ${store.phone}`;
+    const shareText = `Burgonomics Kitchen - ${store.name}\nAddress: ${store.address}\nPhone: ${store.phone}`;
     if (navigator.share) {
       try {
         await navigator.share({
@@ -381,17 +381,17 @@ export function StoreCard({
           <div className="flex flex-wrap gap-1.5">
             {store.supports.delivery && (
               <AppBadge tone="success" className="px-2 py-0.5 text-xs font-semibold">
-                ✓ Delivery Available
+                Delivery available
               </AppBadge>
             )}
             {store.supports.takeaway && (
               <AppBadge tone="primary" className="px-2 py-0.5 text-xs font-semibold">
-                ✓ Takeaway Available
+                Takeaway available
               </AppBadge>
             )}
             {store.supports.dineIn && (
               <AppBadge tone="neutral" className="px-2 py-0.5 text-xs font-semibold">
-                ✓ Dine-in Available
+                Dine-in available
               </AppBadge>
             )}
           </div>
@@ -401,9 +401,9 @@ export function StoreCard({
             <Text
               variant="caption"
               tone="secondary"
-              className="mb-2 uppercase tracking-wider font-semibold text-[10px]"
+              className="mb-2 tracking-wider font-semibold text-[10px]"
             >
-              Store Actions
+              Store actions
             </Text>
             <div className="grid grid-cols-3 gap-2">
               <button

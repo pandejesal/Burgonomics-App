@@ -103,7 +103,8 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
 
       const state = getTrackingStateFromOrder(order);
       expect(state.currentStage).toBe(2);
-      expect(state.stageName).toBe("Freshly Grilling in Kitchen");
+      expect(state.stageName).toBe("Preparing your order");
+      expect(state.stageDescription).toBe("The kitchen is preparing your burgers.");
       // No hardcoded stage countdown — null without a real estimate.
       expect(state.etaMinutes).toBeNull();
     });
@@ -164,6 +165,7 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
       const state = getTrackingStateFromOrder(order);
       expect(state.currentStage).toBe(4);
       expect(state.isDelivered).toBe(true);
+      expect(state.stageDescription).toBe("Your order was handed over. Thanks for ordering.");
       // A delivered order without an estimate has no ETA to report.
       expect(state.etaMinutes).toBeNull();
     });

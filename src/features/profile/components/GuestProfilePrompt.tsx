@@ -8,7 +8,7 @@ import { APP } from "@/core/constants/app";
 const BENEFITS = [
   { Icon: MapPin, label: "Save your favourite addresses" },
   { Icon: Heart, label: "Bookmark loved products & combos" },
-  { Icon: Gift, label: "Exclusive member offers" },
+  { Icon: Gift, label: "Member offers" },
   { Icon: ShieldCheck, label: "Faster, secure checkout" },
 ];
 

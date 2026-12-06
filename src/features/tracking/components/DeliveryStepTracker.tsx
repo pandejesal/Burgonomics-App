@@ -117,7 +117,7 @@ export function DeliveryStepTracker({ tracking, onAdvanceDevStatus }: DeliverySt
     {
       stage: 4,
       title: isTakeawayOrDineIn ? "Collected" : "Delivered",
-      sub: "Enjoy Feast",
+      sub: "Order complete",
       icon: PartyPopper,
     },
   ];
@@ -144,7 +144,7 @@ export function DeliveryStepTracker({ tracking, onAdvanceDevStatus }: DeliverySt
         {isDelivered ? (
           <div className="shrink-0 rounded-2xl border border-success/30 bg-success/10 px-3.5 py-2 text-right">
             <span className="block type-label-medium text-text-secondary">Order status</span>
-            <span className="text-sm font-semibold tabular-nums text-success">Complete ✓</span>
+            <span className="text-sm font-semibold tabular-nums text-success">Complete</span>
           </div>
         ) : etaMinutes == null ? (
           // No estimate on the order — say so rather than inventing a countdown.
@@ -228,7 +228,7 @@ export function DeliveryStepTracker({ tracking, onAdvanceDevStatus }: DeliverySt
             onClick={onAdvanceDevStatus}
             className="min-h-11 rounded-lg border border-divider bg-surface px-3 py-2 text-sm font-semibold text-text transition-colors hover:bg-bg-secondary cursor-pointer"
           >
-            Advance Stage ➔
+            Advance stage
           </button>
         </div>
       )}

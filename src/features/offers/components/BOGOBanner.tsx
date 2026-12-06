@@ -34,7 +34,7 @@ export function BOGOBanner({ code = "BURGERBOGO", onApplyCode, className }: BOGO
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1 rounded-full border border-white/25 bg-white/10 px-2.5 py-1 text-sm font-semibold text-primary-foreground backdrop-blur-md">
             <Sparkles className="h-3.5 w-3.5" aria-hidden />
-            <span>Signature BOGO</span>
+            <span>1+1 offer</span>
           </span>
 
           <span className="rounded-full bg-accent px-2.5 py-1 text-sm font-semibold text-accent-foreground shadow-sm">

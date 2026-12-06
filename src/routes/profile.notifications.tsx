@@ -131,7 +131,7 @@ function Body() {
         {visible.length === 0 ? (
           <EmptyState
             icon={<BellOff className="h-8 w-8" aria-hidden />}
-            title={items.length === 0 ? "You're all caught up" : "Nothing here"}
+            title="No notifications"
             description={
               items.length === 0
                 ? "Offers, order updates and Burgonomics announcements will appear here."

@@ -32,7 +32,7 @@ export function validateAndCalculateCoupon(
     return {
       isValid: false,
       discountAmount: 0,
-      errorMessage: `Add items worth ₹${shortfall} more to unlock this offer`,
+      errorMessage: `Add items worth ₹${shortfall} more to apply this offer`,
       progressToUnlock: {
         shortfall,
         required: minOrder,

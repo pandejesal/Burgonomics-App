@@ -13,7 +13,6 @@ import {
   MessageSquare,
   Sparkles,
   HelpCircle,
-  ArrowRight,
 } from "lucide-react";
 
 import { AppShell } from "@/shared/layouts/AppShell";
@@ -57,7 +56,7 @@ export const Route = createFileRoute("/order-confirmation/$orderId")({
       { title: "Order Confirmed — Burgonomics (100% Pure Veg)" },
       {
         name: "description",
-        content: "Your delicious 100% Pure Veg burgers are being prepared fresh.",
+        content: "Your 100% Pure Veg order is being prepared.",
       },
     ],
   }),
@@ -393,7 +392,7 @@ function OrderConfirmationPage() {
                 </span>
               </div>
               <span className="rounded-full bg-success/15 px-3 py-1 text-sm font-semibold text-success">
-                Order sent to kitchen ✓
+                Order sent to kitchen
               </span>
             </div>
           )}
@@ -422,7 +421,7 @@ function OrderConfirmationPage() {
               <span className="font-semibold text-text">
                 {order.payment.label} ·{" "}
                 {order.payment.status === "paid"
-                  ? "Paid ✓"
+                  ? "Paid"
                   : order.payment.status === "CASH_PENDING"
                     ? "Cash on Delivery (Pending)"
                     : order.payment.status === "PAY_AT_STORE"
@@ -510,7 +509,6 @@ function OrderConfirmationPage() {
           >
             <RouteIcon className="h-5 w-5 stroke-[2.5px]" aria-hidden />
             <span>Track your order live</span>
-            <ArrowRight className="h-4 w-4" aria-hidden />
           </button>
 
           <div className="grid grid-cols-2 gap-3">

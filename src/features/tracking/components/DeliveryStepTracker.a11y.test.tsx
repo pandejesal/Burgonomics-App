@@ -39,8 +39,8 @@ afterEach(async () => {
 
 const tracking = (over: Partial<PorterTrackingState>): PorterTrackingState => ({
   currentStage: 2,
-  stageName: "Freshly Grilling in Kitchen",
-  stageDescription: "Chefs are assembling your fresh artisanal smash burgers.",
+  stageName: "Preparing your order",
+  stageDescription: "The kitchen is preparing your burgers.",
   etaMinutes: 20,
   storeLocation: null,
   dropLocation: null,
