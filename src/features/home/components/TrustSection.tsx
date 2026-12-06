@@ -6,27 +6,38 @@ interface TrustSectionProps {
   className?: string;
 }
 
-export function TrustSection({ className }: TrustSectionProps) {
-  const guarantees = [
-    {
-      Icon: Leaf,
-      title: "100% Pure Vegetarian",
-      description: "Dedicated pure veg kitchen with zero cross-contamination risk.",
-    },
-    {
-      Icon: Sparkles,
-      title: "Chef-Crafted Patties",
-      description: "Artisanal potato, paneer & crisp vegetable smash patties.",
-    },
-    {
-      Icon: HeartHandshake,
-      title: "Farm-Fresh Daily",
-      description: "Freshly baked brioche buns & farm-sourced gourmet toppings.",
-    },
-  ];
+/**
+ * Home trust strip. Every line here has to be checkable against the menu
+ * itself: no certification wording, no sourcing claim, no absolute
+ * cross-contamination guarantee. `TrustSection.authenticity.test.tsx` locks the
+ * phrasing so the strip cannot drift back into marketing copy.
+ */
+export const TRUST_HEADER = {
+  title: "Burgonomics Pure Veg Promise",
+  subtitle: "100% pure veg",
+} as const;
 
+export const TRUST_CLAIMS = [
+  {
+    Icon: Leaf,
+    title: "100% Pure Vegetarian",
+    description: "A dedicated pure veg kitchen.",
+  },
+  {
+    Icon: Sparkles,
+    title: "Potato, Paneer & Veg Patties",
+    description: "Our patties are potato, paneer or mixed vegetable.",
+  },
+  {
+    Icon: HeartHandshake,
+    title: "Fresh Buns & Toppings",
+    description: "Fresh buns and vegetable toppings.",
+  },
+] as const;
+
+export function TrustSection({ className }: TrustSectionProps) {
   return (
-    <section className={cn("px-4 py-2", className)} aria-label="Quality Guarantees">
+    <section className={cn("px-4 py-2", className)} aria-label="What we serve">
       <div className="relative overflow-hidden rounded-2xl border border-border bg-surface p-4 shadow-low">
         {/* Header with Mascot */}
         <div className="flex items-center justify-between gap-3 mb-3 border-b border-border/60 pb-2.5">
@@ -36,29 +47,25 @@ export function TrustSection({ className }: TrustSectionProps) {
             </span>
             <div>
               <h3 className="font-display text-xs font-bold uppercase tracking-wider text-text-primary">
-                Burgonomics Pure Veg Promise
+                {TRUST_HEADER.title}
               </h3>
-              <p className="text-[10px] text-text-secondary">
-                Certified 100% Pure Veg QSR standard
-              </p>
+              <p className="text-[10px] text-text-secondary">{TRUST_HEADER.subtitle}</p>
             </div>
           </div>
 
-          {/* Burgonomics Mascot badge */}
+          {/* Brand mark on its own — the old badge carried an "approved" claim
+              that nothing backs up. */}
           <div className="flex items-center gap-1.5 rounded-full bg-primary/10 border border-primary/20 px-2.5 py-1">
             <img
               src="/burgonomics-logo.png"
-              alt="Burgonomics Mascot"
+              alt="Burgonomics logo"
               className="h-5 w-5 object-contain"
             />
-            <span className="text-[10px] font-extrabold text-primary uppercase">
-              Mascot Approved
-            </span>
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {guarantees.map(({ Icon, title, description }) => (
+          {TRUST_CLAIMS.map(({ Icon, title, description }) => (
             <div
               key={title}
               className="flex items-start gap-2.5 rounded-xl bg-bg-secondary/60 p-2.5 border border-border/40"

@@ -67,8 +67,7 @@ export const Route = createFileRoute("/menu/")({
       { title: "Menu — Burgonomics (100% Pure Vegetarian)" },
       {
         name: "description",
-        content:
-          "Explore the Burgonomics menu — 100% Pure Vegetarian, served fresh from your selected store.",
+        content: "The full Burgonomics menu — 100% pure vegetarian, from your selected store.",
       },
     ],
   }),

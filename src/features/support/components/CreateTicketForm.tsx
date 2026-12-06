@@ -1,5 +1,15 @@
 import React, { useState } from "react";
-import { Camera, X, Clock } from "lucide-react";
+import {
+  Camera,
+  X,
+  Clock,
+  PackageX,
+  UtensilsCrossed,
+  RefreshCw,
+  CreditCard,
+  MessageCircle,
+  type LucideIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 import type { TicketCategory } from "../hooks/useCustomerTickets";
 import type { Order } from "@/features/orders";
@@ -21,13 +31,13 @@ interface CreateTicketFormProps {
   onCancel?: () => void;
 }
 
-const CATEGORIES: { code: TicketCategory; label: string; icon: string }[] = [
-  { code: "LATE_DELIVERY", label: "Delayed Delivery", icon: "⏱️" },
-  { code: "MISSING_ITEM", label: "Missing Item", icon: "📦" },
-  { code: "FOOD_QUALITY", label: "Cold / Soggy Food", icon: "🍔" },
-  { code: "WRONG_ORDER", label: "Wrong Item Delivered", icon: "🔄" },
-  { code: "PAYMENT_ISSUE", label: "Payment / Charge Issue", icon: "💳" },
-  { code: "OTHER", label: "General Feedback", icon: "💬" },
+const CATEGORIES: { code: TicketCategory; label: string; Icon: LucideIcon }[] = [
+  { code: "LATE_DELIVERY", label: "Delayed Delivery", Icon: Clock },
+  { code: "MISSING_ITEM", label: "Missing Item", Icon: PackageX },
+  { code: "FOOD_QUALITY", label: "Cold / Soggy Food", Icon: UtensilsCrossed },
+  { code: "WRONG_ORDER", label: "Wrong Item Delivered", Icon: RefreshCw },
+  { code: "PAYMENT_ISSUE", label: "Payment / Charge Issue", Icon: CreditCard },
+  { code: "OTHER", label: "General Feedback", Icon: MessageCircle },
 ];
 
 export function CreateTicketForm({
@@ -170,8 +180,8 @@ export function CreateTicketForm({
                   : "border-divider bg-bg-secondary text-text-secondary hover:text-text"
               }`}
             >
-              <div className="mb-1 text-base" aria-hidden>
-                {cat.icon}
+              <div className="mb-1" aria-hidden>
+                <cat.Icon className="h-4 w-4" />
               </div>
               <span className="block text-sm font-semibold leading-tight">{cat.label}</span>
             </button>
@@ -193,7 +203,7 @@ export function CreateTicketForm({
           rows={4}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          placeholder="Please share specific details (e.g. burger was cold upon arrival, or missing Peri Peri dip)…"
+          placeholder="Please share specific details (e.g. burger was cold upon arrival, or missing Peri Peri dip)."
           className="w-full rounded-2xl border border-divider bg-bg-secondary px-4 py-3 text-base leading-relaxed text-text placeholder:text-text-secondary focus:border-primary focus:outline-none"
           required
         />

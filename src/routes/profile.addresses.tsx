@@ -137,7 +137,7 @@ function Body() {
           loadError ? null : (
             <EmptyState
               title="No saved addresses"
-              description="Add your delivery address so your favorite smash burgers are just one tap away."
+              description="Add a delivery address so we know where to send your order."
               actionLabel="Add address"
               onAction={handleAddAddress}
             />

@@ -240,9 +240,9 @@ describe("cart purchase-path accent tokens", () => {
     await mount(<CartPage />);
 
     const cta = Array.from(container.querySelectorAll("a")).find((node) =>
-      node.textContent?.includes("Explore Menu"),
+      node.textContent?.includes("See the menu"),
     );
-    expect(cta, "empty-cart Explore Menu CTA").toBeDefined();
+    expect(cta, "empty-cart See the menu CTA").toBeDefined();
     const tokens = classTokens(cta!);
     expect(tokens).toContain("bg-primary");
     expect(tokens).toContain("text-primary-foreground");
@@ -258,7 +258,7 @@ describe("cart purchase-path accent tokens", () => {
 
     expect(container.querySelector("h2")?.textContent).toBe("Your burger box is empty");
     const exit = container.querySelector<HTMLAnchorElement>('a[href="/menu"]')!;
-    expect(exit.textContent).toContain("Explore Menu");
+    expect(exit.textContent).toContain("See the menu");
     exit.focus();
     expect(document.activeElement).toBe(exit);
     expect(container.querySelector("button[disabled]")).toBeNull();

@@ -276,8 +276,7 @@ function CartPage() {
             <div className="space-y-1">
               <h2 className="text-xl font-semibold text-text">Your burger box is empty</h2>
               <p className="mx-auto max-w-[320px] text-sm text-text-secondary">
-                Explore our 100% Pure Veg menu and add handcrafted smash burgers, loaded sides &
-                shakes.
+                Your cart is empty. Add a burger, a side or a shake.
               </p>
             </div>
             <div className="pt-2">
@@ -285,7 +284,7 @@ function CartPage() {
                 to="/menu"
                 className="inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-6 py-3 type-button text-primary-foreground shadow-sm transition-colors hover:bg-primary-hover active:scale-[0.98]"
               >
-                <span>Explore Menu</span>
+                <span>See the menu</span>
                 <ArrowRight className="h-4 w-4" aria-hidden />
               </Link>
             </div>

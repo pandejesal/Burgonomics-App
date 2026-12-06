@@ -190,7 +190,7 @@ export function StoreCard({
           >
             {/* 36px Circular Store Initial / Icon */}
             <div className="h-9 w-9 shrink-0 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center text-primary font-bold text-sm shadow-xs">
-              {store.name.charAt(0) || "🍔"}
+              {store.name.trim().charAt(0) || "B"}
             </div>
 
             {/* 2-line Content */}
