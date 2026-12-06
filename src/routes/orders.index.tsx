@@ -23,7 +23,7 @@ export const Route = createFileRoute("/orders/")({
   head: () => ({
     meta: [
       { title: "Orders — Burgonomics" },
-      { name: "description", content: "All your past and active orders with 1-tap reorder." },
+      { name: "description", content: "All your past and active orders, ready to reorder." },
     ],
   }),
   component: OrderHistoryPage,
