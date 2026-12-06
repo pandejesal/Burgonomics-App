@@ -19,7 +19,7 @@ const BANNED =
   /elevate|ultimate|irresistible|savor|taste buds|flavor explosion|out-of-this-world|decadent|indulgent|one tap away|handcrafted/i;
 
 /** Emoji / pictograph blocks — emoji as interface copy is out. */
-const EMOJI = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;
+const EMOJI = /\p{Extended_Pictographic}/u;
 
 const MAX_CHARS = 220;
 const MAX_WORDS = 26;
