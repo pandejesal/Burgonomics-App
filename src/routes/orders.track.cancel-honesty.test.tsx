@@ -122,7 +122,6 @@ describe("cancel honesty — grace card refund copy", () => {
         status: { code: "CANCELLED", label: "Cancelled", kind: "cancelled", terminal: true },
       },
     }));
-    vi.spyOn(window, "confirm").mockReturnValue(true);
   });
 
   it("(a) unpaid PLACED order keeps today's copy and offers the cancel button", async () => {
@@ -181,7 +180,16 @@ describe("cancel honesty — grace card refund copy", () => {
       />,
     );
 
-    container.querySelector<HTMLButtonElement>('[data-testid="cancel-order-button"]')!.click();
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="cancel-order-button"]')!.click();
+    });
+    // The button opens the shared confirm dialog — confirm there to reach
+    // the service call.
+    const dialog = document.body.querySelector('[role="dialog"]');
+    const confirm = Array.from(dialog!.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Cancel order",
+    );
+    await act(async () => confirm!.click());
     await act(async () => {});
 
     const alert = container.querySelector('[data-testid="cancel-error"]');

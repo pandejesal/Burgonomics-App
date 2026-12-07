@@ -31,6 +31,7 @@ import {
   useOrdersStore,
   selectOrderById,
   useOrderTracking,
+  CancelOrderDialog,
   type Order,
 } from "@/features/orders";
 import { resolveReceiptMoney } from "@/features/orders/utils/receiptMoney";
@@ -430,9 +431,9 @@ function UnpaidOrderCard({
 }) {
   const navigate = useNavigate();
   const [busy, setBusy] = React.useState(false);
+  const [confirmOpen, setConfirmOpen] = React.useState(false);
 
   const handleCancel = async () => {
-    if (!window.confirm("Cancel this unpaid order?")) return;
     setBusy(true);
     const res = await ordersService.cancelOrder(order.id);
     setBusy(false);
@@ -474,7 +475,7 @@ function UnpaidOrderCard({
           <button
             type="button"
             data-testid="cancel-unpaid-order"
-            onClick={() => void handleCancel()}
+            onClick={() => setConfirmOpen(true)}
             disabled={busy}
             className="flex min-h-11 items-center justify-center rounded-xl border border-divider bg-surface px-3 py-2.5 text-sm font-semibold text-text transition-colors hover:bg-bg-secondary disabled:opacity-50"
           >
@@ -482,6 +483,11 @@ function UnpaidOrderCard({
           </button>
         </div>
       )}
+      <CancelOrderDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        onConfirm={() => void handleCancel()}
+      />
     </div>
   );
 }
@@ -521,6 +527,7 @@ export function CancellationGraceCard({ order, onOrderCancelled }: CancellationG
   // Live countdown: re-render every second while the card is mounted.
   const [, setTick] = React.useState(0);
   const [busy, setBusy] = React.useState(false);
+  const [confirmOpen, setConfirmOpen] = React.useState(false);
   const [cancelError, setCancelError] = React.useState<string | null>(null);
   React.useEffect(() => {
     const timer = setInterval(() => setTick((t) => t + 1), 1000);
@@ -568,20 +575,11 @@ export function CancellationGraceCard({ order, onOrderCancelled }: CancellationG
     `Hello Burgonomics, I need help with order ${orderIdLabel}`,
   )}`;
 
+  // Honest copy (see CANCEL_PAID_ORDER_COPY): the client only flips the
+  // order status — a captured payment is refunded only once the store
+  // confirms, applied outside the app.
   const handleCancel = async () => {
     if (busy) return;
-    // Honest copy: the client only flips the order status (no refund call
-    // exists anywhere client-side), so promising an automatic refund was a
-    // promise with no mechanism — a captured payment is refunded only once
-    // the store confirms, applied outside the app.
-    if (
-      !window.confirm(
-        isPaidOnline
-          ? "Cancel this order? Your payment will be refunded once the store confirms."
-          : "Cancel this order?",
-      )
-    )
-      return;
     setBusy(true);
     setCancelError(null);
     let res: Awaited<ReturnType<typeof ordersService.cancelOrder>>;
@@ -660,12 +658,18 @@ export function CancellationGraceCard({ order, onOrderCancelled }: CancellationG
         <button
           type="button"
           data-testid="cancel-order-button"
-          onClick={() => void handleCancel()}
+          onClick={() => setConfirmOpen(true)}
           disabled={busy}
           className="min-h-11 w-full rounded-xl border border-divider bg-bg-secondary py-2.5 text-sm font-semibold text-text transition-colors hover:bg-surface cursor-pointer disabled:opacity-60"
         >
           {busy ? "Cancelling…" : "Cancel Order"}
         </button>
+        <CancelOrderDialog
+          open={confirmOpen}
+          onOpenChange={setConfirmOpen}
+          onConfirm={() => void handleCancel()}
+          paid={isPaidOnline}
+        />
         {cancelError ? (
           <p data-testid="cancel-error" role="alert" className="text-sm leading-relaxed text-error">
             {cancelError}

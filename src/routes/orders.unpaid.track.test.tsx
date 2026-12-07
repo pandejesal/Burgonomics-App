@@ -285,16 +285,23 @@ describe("CUS-16 — tracking derives status from the real payment state", () =>
 
   it("cancelling the unpaid order uses the existing cancel flow", async () => {
     fixture.order = serverOrder();
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     await mount();
 
     const cancel = container.querySelector<HTMLButtonElement>(
       '[data-testid="cancel-unpaid-order"]',
     );
     expect(cancel).not.toBeNull();
+    // No native confirm: the button opens the shared accessible dialog.
     await act(async () => cancel!.click());
+    const dialog = document.body.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain("Cancel this unpaid order?");
+    const confirm = Array.from(dialog!.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Cancel order",
+    );
+    expect(confirm, "dialog confirm button").toBeTruthy();
+    await act(async () => confirm!.click());
+    await act(async () => {});
 
     expect(fixture.cancelOrder).toHaveBeenCalledWith(fixture.orderId);
-    confirmSpy.mockRestore();
   });
 });

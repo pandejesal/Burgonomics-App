@@ -254,10 +254,12 @@ function StoreSelectionPage() {
       // The coords effect owns the re-rank; no second directory read here.
       if (res.error) {
         // P1-8: dev-only diagnostics — production never exposes raw GPS
-        // errors or the mock Bandra fallback coordinates to customers.
+        // errors to customers. There is no mock/coordinate fallback anywhere
+        // in this flow (`request()` resolves coordinates or nothing), so the
+        // message reports the GPS failure honestly instead of inventing one.
         if (import.meta.env.DEV) {
-          toast("Using simulated location", {
-            description: "GPS failed: " + res.error + ". Fell back to mock Bandra coordinates.",
+          toast("Location warning", {
+            description: "GPS reported an error: " + res.error + ".",
           });
         }
       } else {

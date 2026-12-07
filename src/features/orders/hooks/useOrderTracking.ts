@@ -57,8 +57,14 @@ export function useOrderTracking(
     );
 
     // React to network status changes so the UI can show offline state.
+    // A network blip must never rewrite a terminal state: once the order is
+    // completed/cancelled, going offline keeps that truth with its snapshot.
     const goOffline = () =>
-      setState((prev) => ({ status: "offline", snapshot: prev.snapshot, error: null }));
+      setState((prev) =>
+        prev.status === "completed" || prev.status === "cancelled"
+          ? prev
+          : { status: "offline", snapshot: prev.snapshot, error: null },
+      );
     const goOnline = () => void sub.refresh();
     if (typeof window !== "undefined") {
       window.addEventListener("offline", goOffline);

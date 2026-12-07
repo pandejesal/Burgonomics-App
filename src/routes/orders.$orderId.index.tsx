@@ -16,6 +16,7 @@ import {
   orderRepository,
   useOrdersStore,
   selectOrderById,
+  CancelOrderDialog,
   OrderStatusBadge,
   OrderPriceSummary,
   OrderTimeline,
@@ -139,9 +140,9 @@ function OrderDetailsPage() {
   // CUS-16: cancelling an unpaid order uses the existing repository cancel,
   // then reloads the server's result into this page's state.
   const [cancelling, setCancelling] = React.useState(false);
+  const [confirmCancelOpen, setConfirmCancelOpen] = React.useState(false);
   const handleCancelUnpaid = async () => {
     if (!order) return;
-    if (!window.confirm("Cancel this unpaid order?")) return;
     setCancelling(true);
     const res = await orderRepository.cancelOrder(order.id);
     setCancelling(false);
@@ -295,13 +296,18 @@ function OrderDetailsPage() {
                 <AppButton
                   variant="secondary"
                   disabled={cancelling}
-                  onClick={() => void handleCancelUnpaid()}
+                  onClick={() => setConfirmCancelOpen(true)}
                 >
                   {cancelling ? "Cancelling…" : "Cancel order"}
                 </AppButton>
               </div>
             </section>
           )}
+          <CancelOrderDialog
+            open={confirmCancelOpen}
+            onOpenChange={setConfirmCancelOpen}
+            onConfirm={() => void handleCancelUnpaid()}
+          />
 
           {/* Timeline */}
           {tracking && tracking.steps.length > 0 && (

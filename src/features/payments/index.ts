@@ -6,4 +6,3 @@ export * from "./adapters/razorpayAdapter";
 export { PaymentMethodList } from "./components/PaymentMethodList";
 export { SecurePaymentBadge } from "./components/SecurePaymentBadge";
 export { RazorpayModalHandler } from "../payment/components/RazorpayModalHandler";
-export { useRazorpayPayment } from "../payment/hooks/useRazorpayPayment";

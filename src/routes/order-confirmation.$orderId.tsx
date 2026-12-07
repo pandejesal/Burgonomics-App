@@ -28,6 +28,7 @@ import {
   useOrdersStore,
   selectOrderById,
   orderPaymentState,
+  CancelOrderDialog,
   OrderStatusBadge,
   OrderPriceSummary,
   OrderSuccessCelebration,
@@ -77,12 +78,12 @@ function OrderConfirmationPage() {
   const [whatsappOptIn, setWhatsappOptIn] = React.useState(cachedOrder?.whatsappOptIn === true);
   const [waBusy, setWaBusy] = React.useState(false);
   const [cancellingUnpaid, setCancellingUnpaid] = React.useState(false);
+  const [confirmCancelOpen, setConfirmCancelOpen] = React.useState(false);
   // One-time push opt-in. Decision is persisted device-locally (see
   // features/notifications/pushPrompt.ts); this state only drives the render.
   const [pushDecision, setPushDecision] = React.useState<PushPromptDecision | null>(null);
   const cancelUnpaid = async () => {
     if (!order) return;
-    if (!window.confirm("Cancel this unpaid order?")) return;
     setCancellingUnpaid(true);
     const res = await orderRepository.cancelOrder(order.id);
     setCancellingUnpaid(false);
@@ -235,12 +236,17 @@ function OrderConfirmationPage() {
                 <AppButton
                   variant="secondary"
                   disabled={cancellingUnpaid}
-                  onClick={() => void cancelUnpaid()}
+                  onClick={() => setConfirmCancelOpen(true)}
                 >
                   {cancellingUnpaid ? "Cancelling…" : "Cancel order"}
                 </AppButton>
               </div>
             )}
+            <CancelOrderDialog
+              open={confirmCancelOpen}
+              onOpenChange={setConfirmCancelOpen}
+              onConfirm={() => void cancelUnpaid()}
+            />
             <button
               type="button"
               onClick={() => void navigate({ to: "/orders" })}

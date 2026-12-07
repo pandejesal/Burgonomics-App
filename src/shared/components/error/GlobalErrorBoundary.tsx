@@ -436,23 +436,3 @@ export class GlobalErrorBoundary extends Component<
     return this.props.children;
   }
 }
-
-/**
- * Higher Order Component (HOC) for wrapping any React component with the GlobalErrorBoundary.
- */
-export function withGlobalErrorBoundary<P extends object>(
-  ComponentToWrap: React.ComponentType<P>,
-  boundaryProps?: Omit<GlobalErrorBoundaryProps, "children">,
-) {
-  const WrappedWithBoundary = (props: P) => (
-    <GlobalErrorBoundary {...boundaryProps}>
-      <ComponentToWrap {...props} />
-    </GlobalErrorBoundary>
-  );
-
-  WrappedWithBoundary.displayName = `withGlobalErrorBoundary(${
-    ComponentToWrap.displayName || ComponentToWrap.name || "Component"
-  })`;
-
-  return WrappedWithBoundary;
-}

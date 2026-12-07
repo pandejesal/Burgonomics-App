@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 /**
  * CASH-FLOWS / Android netbanking.
@@ -13,20 +13,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  * The bounded fix is to hide ONLY netbanking on Android native (Razorpay's
  * documented `config.display.hide`), leaving web and iOS untouched, until the
  * bridge exists and has been verified on a device.
+ *
+ * These tests drive the pure `buildCheckoutOptions` builder directly: since
+ * review lane 5 finding 5, `openCheckout` simulates the success callback in
+ * every DEV bundle (Vite drops the branch from release builds), so no modal —
+ * real or simulated — is involved here.
  */
-const captured: Record<string, unknown>[] = [];
-
-function installSdk() {
-  const Ctor = function (this: any, options: Record<string, unknown>) {
-    captured.push(options);
-    this.open = () => undefined;
-    this.on = () => undefined;
-  } as unknown as new (options: Record<string, unknown>) => {
-    open: () => void;
-    on: (event: string, cb: (payload: unknown) => void) => void;
-  };
-  (window as unknown as { Razorpay?: unknown }).Razorpay = Ctor;
-}
+import { buildCheckoutOptions } from "./razorpayAdapter";
 
 function setPlatform(platform: "android" | "ios" | "web") {
   if (platform === "web") {
@@ -39,59 +32,46 @@ function setPlatform(platform: "android" | "ios" | "web") {
   };
 }
 
-async function openCheckout() {
-  const { razorpayAdapter } = await import("@/features/payments/adapters/razorpayAdapter");
-  await razorpayAdapter.initialize({
-    order: {
-      orderId: "order_ABCDEFGHIJKLMN",
-      razorpayOrderId: "order_ABCDEFGHIJKLMN",
-      keyId: "rzp_test_unit",
-      amount: 115,
-      amountPaise: 11500,
-      currency: "INR",
-      receipt: "rcpt_1",
-    },
-  } as never);
-  await razorpayAdapter.openCheckout(
-    { onSuccess: () => undefined, onFailure: () => undefined, onCancel: () => undefined },
-    "netbanking",
-  );
-}
+const testOrder = {
+  orderId: "order_ABCDEFGHIJKLMN",
+  razorpayOrderId: "order_ABCDEFGHIJKLMN",
+  keyId: "rzp_test_unit",
+  amount: 115,
+  amountPaise: 11500,
+  currency: "INR",
+  receipt: "rcpt_1",
+} as never;
 
 describe("Android netbanking is hidden at the gateway", () => {
   afterEach(() => {
-    captured.length = 0;
-    delete (window as unknown as { Razorpay?: unknown }).Razorpay;
     setPlatform("web");
-    vi.unstubAllEnvs();
   });
 
-  it("hides netbanking on Android native only", async () => {
-    // Leave the test-runner simulation so the REAL option builder runs.
-    vi.stubEnv("VITEST", "");
-    vi.stubEnv("NODE_ENV", "development");
+  it("hides netbanking on Android native only", () => {
     setPlatform("android");
-    installSdk();
 
-    await openCheckout();
+    const options = buildCheckoutOptions({ order: testOrder });
 
-    expect(captured).toHaveLength(1);
-    expect(captured[0]).toMatchObject({
+    expect(options).toMatchObject({
       config: { display: { hide: [{ method: "netbanking" }] } },
     });
     // The rest of the gateway contract is untouched.
-    expect(captured[0]).toMatchObject({ amount: 11500, currency: "INR", key: "rzp_test_unit" });
+    expect(options).toMatchObject({ amount: 11500, currency: "INR", key: "rzp_test_unit" });
   });
 
-  it("leaves web checkout's payment methods alone", async () => {
-    vi.stubEnv("VITEST", "");
-    vi.stubEnv("NODE_ENV", "development");
+  it("leaves web checkout's payment methods alone", () => {
     setPlatform("web");
-    installSdk();
 
-    await openCheckout();
+    const options = buildCheckoutOptions({ order: testOrder });
 
-    expect(captured).toHaveLength(1);
-    expect(captured[0]).not.toHaveProperty("config");
+    expect(options).not.toHaveProperty("config");
+  });
+
+  it("leaves iOS checkout's payment methods alone", () => {
+    setPlatform("ios");
+
+    const options = buildCheckoutOptions({ order: testOrder });
+
+    expect(options).not.toHaveProperty("config");
   });
 });

@@ -98,6 +98,9 @@ vi.mock("@/core/config/env", () => ({
   isDev: () => true,
   isStagingBuild: () => false,
   isReleaseBuild: () => false,
+  // Fail-closed API-base gate (HttpClient consults it at construction): this
+  // suite pins a dev build, so the gate stays off here exactly as in prod-dev.
+  apiBaseUrlVerdict: () => ({ level: "ok" }),
 }));
 vi.mock("@/core/services/haptics", () => ({
   HapticService: {

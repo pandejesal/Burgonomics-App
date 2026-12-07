@@ -9,7 +9,7 @@
  * - Map transport failures to typed `BaseAppError` subclasses so UI code
  *   never inspects raw HTTP internals.
  */
-import { appConfig } from "@/core/config";
+import { appConfig, apiBaseUrlVerdict, isReleaseBuild } from "@/core/config";
 import {
   MaintenanceError,
   NetworkError,
@@ -47,6 +47,15 @@ export class HttpClient {
 
   constructor(options: HttpClientOptions = {}) {
     const baseUrl = options.baseUrl ?? appConfig.api.baseUrl;
+    // Fail closed before the first request: a release bundle pointing at a
+    // blank, non-https or `.example` fixture API host must throw here rather
+    // than render empty states. Dev/test builds are unaffected (gate off).
+    const apiVerdict = apiBaseUrlVerdict(baseUrl, {
+      productionGate: appConfig.env === "production" || isReleaseBuild(),
+    });
+    if (apiVerdict.level === "error") {
+      throw new Error(apiVerdict.message);
+    }
     // Cleartext API transport must be a conscious choice, never a typo'd env:
     // allow http only for local dev loopback.
     const isDevLoopback = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//i.test(`${baseUrl}/`);

@@ -6,21 +6,21 @@
  *   - Live mode — when the key is a `rzp_live_*` publishable key, the
  *      Razorpay Checkout script is injected and a real payment modal is
  *      opened.
- *   - Test mode — `rzp_test_*` keys are accepted in a test runner, a dev
- *      server/debug APK, and an explicit `--mode staging` bundle (CUS-08), or
- *      anywhere the bundle is NOT a production build
- *      (`isTestRunnerEnv() || isStagingBuild() || import.meta.env.DEV ||
- *      !isProductionBuild()`). The same SDK + real checkout modal runs against
- *      the Razorpay TEST dashboard, so developers and QA exercise the genuine
- *      flow end-to-end. A plain `vite build` (no `--mode` flag resolves to
- *      MODE "production") and `--mode production` builds reject test keys and
- *      fail closed — a live key is mandatory there.
+ *   - Test mode — `rzp_test_*` keys are accepted outside production builds
+ *      (dev server/debug shell, an explicit `--mode staging` bundle (CUS-08),
+ *      or anywhere `!isProductionBuild()`). The key gate is unchanged; what
+ *      is DEV-only is the *simulated* success callback below. A plain
+ *      `vite build` (no `--mode` flag resolves to MODE "production") and
+ *      `--mode production` builds reject test keys and fail closed —
+ *      a live key is mandatory there.
  *   - Zero-charge orders (`amount === 0`, e.g. fully discounted / reward
- *      credits) complete immediately with a sentinel payment envelope —
- *      no SDK load, no Razorpay call, no money moves.
+ *     credits) never touch the gateway: checkout fails closed and the caller
+ *     confirms them through the server's zero-due cash path instead.
  *
- * Test runners (`VITEST=true` / `NODE_ENV=test`) never open a real modal:
- * `openCheckout` simulates the success callback instead.
+ * Only a DEV bundle (`import.meta.env.DEV`) ever simulates the success
+ * callback instead of opening a real modal — Vite drops that branch from
+ * release bundles at compile time, so a shipped build can never mark an
+ * order paid without money moving.
  *
  * ⚠️  SECURITY
  *   - Never hold or reference the Razorpay SECRET key on the client.
@@ -61,9 +61,6 @@ export interface RazorpayAdapter {
 const SDK_SRC = "https://checkout.razorpay.com/v1/checkout.js";
 /** Internal sentinel the core wrapper passes when no key is configured. */
 const PLACEHOLDER_KEY_ID = "rzp_test_placeholder";
-/** Sentinel envelope for gateway-free ₹0 orders. */
-const ZERO_CHARGE_PAYMENT_ID = "pay_zero_charge";
-const ZERO_CHARGE_SIGNATURE = "zero_charge_sig";
 
 type Ctor = new (options: Record<string, unknown>) => { open: () => void };
 declare global {
@@ -209,6 +206,39 @@ const payablePaiseOf = (order: PaymentOrder): number =>
 /** Fully discounted / reward-credit orders never reach the gateway. */
 const isZeroCharge = (order: PaymentOrder): boolean => payablePaiseOf(order) === 0;
 
+/**
+ * Pure checkout-option builder for the real Razorpay modal. Exported so the
+ * Android-netbanking regression test can drive the genuine option shape
+ * without opening a modal (or stubbing the environment): `openCheckout`
+ * simulates in DEV bundles and the simulation never reaches this builder.
+ */
+export function buildCheckoutOptions(init: RazorpayInitInput): Record<string, unknown> {
+  const options: Record<string, unknown> = {
+    key: init.order.keyId,
+    // Canonical gateway amount is paise (contract §1) — only fall back
+    // to the rupees field (and its rounding) when the server sent none.
+    amount: init.order.amountPaise ?? Math.round(init.order.amount * 100),
+    currency: init.order.currency,
+    name: "Burgonomics",
+    description: "Burgonomics — 100% Pure Veg Burgers",
+    image: "/brand/burgonomics-logo.png",
+    prefill: init.prefill,
+    theme: { color: init.theme?.color ?? "#0E4825" },
+    // OWNER-REPORT 2026-11-20 / payments.md Defect 4: on Android native,
+    // Razorpay's netbanking opens the bank page in a popup / intent
+    // redirect that the Capacitor WebView blocks (there is no Browser
+    // bridge in this shell), so the sheet hangs or closes before the bank.
+    // Hiding ONLY netbanking keeps cards, UPI and wallets working, and is
+    // the documented mitigation until the bridge exists and has been
+    // verified on a device. Web and iOS are untouched.
+    ...(isAndroid() ? { config: { display: { hide: [{ method: "netbanking" }] } } } : {}),
+  };
+  if (/^order_[A-Za-z0-9]{14}$/.test(init.order.orderId)) {
+    options.order_id = init.order.orderId;
+  }
+  return options;
+}
+
 // Preload the SDK as soon as a usable key is present so first-payment latency is low.
 if (typeof window !== "undefined" && appConfig.integrations.razorpayKeyId) {
   const keyId = appConfig.integrations.razorpayKeyId;
@@ -287,11 +317,14 @@ export const razorpayAdapter: RazorpayAdapter = {
       return;
     }
 
-    // 2. Test runners never open a real modal - simulate the success
-    //    callback so the surrounding flow stays end-to-end testable. Never in
-    //    a production bundle, even if a CI misconfiguration sets NODE_ENV=test:
-    //    a simulated success there would mark an order paid with no money.
-    if (isTestRunnerEnv() && !isProductionBuild()) {
+    // 2. DEV bundles never open a real modal — simulate the success
+    //    callback so the surrounding flow stays end-to-end testable (test
+    //    runners execute the dev build). The gate is strictly
+    //    `import.meta.env.DEV`, which Vite replaces at compile time: release
+    //    bundles drop this branch entirely, so a shipped build can never
+    //    mark an order paid without money moving — even if a CI
+    //    misconfiguration sets NODE_ENV=test there.
+    if (import.meta.env?.DEV === true) {
       logger.info("razorpay.test_runner_simulation", { orderId: init.order.orderId });
       handlers.onSuccess({
         orderId: init.order.orderId,
@@ -302,9 +335,10 @@ export const razorpayAdapter: RazorpayAdapter = {
       return;
     }
 
-    // 3. Real browser / device checkout: live keys always, test keys outside
-    //    production (dev server, staging bundle, debug APK) against the
-    //    Razorpay TEST dashboard.
+    // 3. Real browser / device checkout — reachable only in release bundles
+    //    (the DEV simulation above returns first everywhere else): staging
+    //    with test keys against the Razorpay TEST dashboard, production with
+    //    live keys only.
     if (canOpenRealCheckout(init.order.keyId)) {
       const Ctor = await loadSdk();
       if (!Ctor) {
@@ -314,30 +348,12 @@ export const razorpayAdapter: RazorpayAdapter = {
         });
         return;
       }
-      const isRealRzpOrder = /^order_[A-Za-z0-9]{14}$/.test(init.order.orderId);
       // Razorpay dismisses the modal after `payment.failed` too, so onCancel
       // must not fire (and downgrade) a real failure — the caller's failure
       // copy/CTA is the honest surface.
       let failureReported = false;
       const options: Record<string, unknown> = {
-        key: init.order.keyId,
-        // Canonical gateway amount is paise (contract §1) — only fall back
-        // to the rupees field (and its rounding) when the server sent none.
-        amount: init.order.amountPaise ?? Math.round(init.order.amount * 100),
-        currency: init.order.currency,
-        name: "Burgonomics",
-        description: "Burgonomics — 100% Pure Veg Burgers",
-        image: "/brand/burgonomics-logo.png",
-        prefill: init.prefill,
-        theme: { color: init.theme?.color ?? "#0E4825" },
-        // OWNER-REPORT 2026-11-20 / payments.md Defect 4: on Android native,
-        // Razorpay's netbanking opens the bank page in a popup / intent
-        // redirect that the Capacitor WebView blocks (there is no Browser
-        // bridge in this shell), so the sheet hangs or closes before the bank.
-        // Hiding ONLY netbanking keeps cards, UPI and wallets working, and is
-        // the documented mitigation until the bridge exists and has been
-        // verified on a device. Web and iOS are untouched.
-        ...(isAndroid() ? { config: { display: { hide: [{ method: "netbanking" }] } } } : {}),
+        ...buildCheckoutOptions(init),
         modal: {
           ondismiss: () => {
             if (!failureReported) handlers.onCancel();
@@ -370,8 +386,6 @@ export const razorpayAdapter: RazorpayAdapter = {
           });
         },
       };
-      if (isRealRzpOrder) options.order_id = init.order.orderId;
-
       const rzp = new Ctor(options) as {
         open: () => void;
         on?: (event: string, cb: (payload: unknown) => void) => void;

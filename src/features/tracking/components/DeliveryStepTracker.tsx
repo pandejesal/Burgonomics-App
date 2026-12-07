@@ -1,5 +1,6 @@
 import React from "react";
 import { Check, Flame, Bike, PartyPopper, Clock, Utensils, AlertCircle } from "lucide-react";
+import { isDev } from "@/core/config";
 import type { PorterTrackingState } from "../hooks/usePorterLiveTracking";
 
 interface DeliveryStepTrackerProps {
@@ -219,8 +220,10 @@ export function DeliveryStepTracker({ tracking, onAdvanceDevStatus }: DeliverySt
         </div>
       </div>
 
-      {/* Developer Simulation Trigger */}
-      {onAdvanceDevStatus && (
+      {/* Developer simulation trigger — gated INSIDE the component (not just
+          at the call site) so a release bundle can never render it, whatever
+          prop a caller passes. `isDev()` is false for every release build. */}
+      {isDev() && onAdvanceDevStatus && (
         <div className="flex items-center justify-between gap-3 border-t border-divider pt-3 text-sm text-text-secondary">
           <span className="italic">Sandbox Demo: Advance lifecycle</span>
           <button

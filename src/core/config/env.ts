@@ -228,11 +228,79 @@ export const buildMode = (): unknown => BUILD_MODE;
  * callers should short-circuit to offline/empty states instead.
  * (Mirrors the `.example` fixture rule in shared/utils/urlSafety.ts.)
  */
-export const isLiveApiBaseUrl = (): boolean => {
+export const isLiveApiBaseUrl = (): boolean => isLiveApiHost(extractHostname(appConfig.api.baseUrl));
+
+const extractHostname = (value: string): string => {
   try {
-    const host = new URL(appConfig.api.baseUrl).hostname.toLowerCase();
-    return host !== "example.com" && !host.endsWith(".example");
+    return new URL(value.trim()).hostname.toLowerCase();
   } catch {
-    return false;
+    return "";
   }
 };
+
+const isLiveApiHost = (host: string): boolean =>
+  host !== "" && host !== "example.com" && !host.endsWith(".example");
+
+/**
+ * Release-build verdict for one API base URL. Pure (and exported) so the
+ * gate is unit-testable without booting a bundle.
+ *
+ * A production release pointing at a blank URL, a non-https URL or an
+ * `.example` fixture host can only render empty states — it fails closed
+ * here instead. Dev builds, test runners and staging... no: any release
+ * bundle (including `--mode staging`) is gated, because a staging bundle
+ * with no backend URL is broken the same way. Dev/test are unaffected.
+ */
+export function apiBaseUrlVerdict(
+  baseUrl: string,
+  build: { productionGate: boolean },
+): { level: "ok" | "error"; message?: string } {
+  if (!build.productionGate) return { level: "ok" };
+  const value = baseUrl.trim();
+  if (!value) {
+    return {
+      level: "error",
+      message:
+        "[burgonomics] FATAL: Production build has no API base URL configured. " +
+        "Set VITE_API_BASE_URL to the live https backend URL before shipping.",
+    };
+  }
+  let host = "";
+  try {
+    host = new URL(value).hostname.toLowerCase();
+  } catch {
+    return {
+      level: "error",
+      message:
+        `[burgonomics] FATAL: Production API base URL is not a valid absolute URL: ${value}. ` +
+        "Set VITE_API_BASE_URL to the live https backend URL before shipping.",
+    };
+  }
+  if (!isLiveApiHost(host)) {
+    return {
+      level: "error",
+      message:
+        `[burgonomics] FATAL: Production build is using the fixture API host ${value}. ` +
+        "Set VITE_API_BASE_URL to the live https backend URL before shipping.",
+    };
+  }
+  if (!value.startsWith("https://")) {
+    return {
+      level: "error",
+      message:
+        `[burgonomics] FATAL: Production API base URL must use https: ${value}. ` +
+        "Set VITE_API_BASE_URL to the live https backend URL before shipping.",
+    };
+  }
+  return { level: "ok" };
+}
+
+// Fail closed at boot: a release bundle (whatever VITE_APP_ENV says) with a
+// fixture/blank/non-https API base must crash loudly here instead of booting
+// into empty states that look like "no stores / no orders".
+const apiBaseVerdict = apiBaseUrlVerdict(appConfig.api.baseUrl, {
+  productionGate: ENV_NAME === "production" || IS_RELEASE_BUILD,
+});
+if (apiBaseVerdict.level === "error") {
+  throw new Error(apiBaseVerdict.message);
+}

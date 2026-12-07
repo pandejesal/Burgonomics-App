@@ -128,6 +128,7 @@ vi.mock("@/features/orders", async () => {
     OrderPriceSummary: () => null,
     OrderSuccessCelebration: () => null,
     EstimatedDeliveryCountdown: () => null,
+    CancelOrderDialog: () => null,
   };
 });
 

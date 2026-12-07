@@ -1,7 +1,6 @@
 /**
  * Post-gateway payment recovery — the single decision + copy layer shared by
- * `src/routes/payment.tsx`, `src/routes/checkout.tsx` and
- * `src/features/payment/hooks/useRazorpayPayment.ts` (A08 B1/B9, lane C01).
+ * `src/routes/payment.tsx` and `src/routes/checkout.tsx` (A08 B1/B9, lane C01).
  *
  * Money-safety rules encoded here (pure: no stores, no network, no side
  * effects, so every branch is unit-testable):

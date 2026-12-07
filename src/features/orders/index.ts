@@ -18,3 +18,8 @@ export { OrderPriceSummary } from "./components/OrderPriceSummary";
 export { FulfillmentPanel } from "./components/FulfillmentPanel";
 export { OrderSuccessCelebration } from "./components/OrderSuccessCelebration";
 export { EstimatedDeliveryCountdown } from "./components/EstimatedDeliveryCountdown";
+export {
+  CancelOrderDialog,
+  CANCEL_UNPAID_ORDER_COPY,
+  CANCEL_PAID_ORDER_COPY,
+} from "./components/CancelOrderDialog";

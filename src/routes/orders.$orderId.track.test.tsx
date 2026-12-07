@@ -508,18 +508,27 @@ describe("7. 60-Second Cancellation Grace Flow", () => {
   });
 
   it("opens the confirm dialog, cancels via the service, and names the store-confirmed refund on a paid order", async () => {
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     const onOrderCancelled = vi.fn();
     const { container, unmount } = await mount(
       <CancellationGraceCard order={buildOrder()} onOrderCancelled={onOrderCancelled} />,
     );
 
-    container.querySelector<HTMLButtonElement>('[data-testid="cancel-order-button"]')!.click();
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="cancel-order-button"]')!.click();
+    });
+
+    // No native confirm: the dialog names the store-confirmed refund.
+    const dialog = document.body.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain(
+      "Your payment will be refunded once the store confirms",
+    );
+    const confirm = Array.from(dialog!.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Cancel order",
+    );
+    expect(confirm, "dialog confirm button").toBeTruthy();
+    await act(async () => confirm!.click());
     await act(async () => {});
 
-    expect(confirmSpy).toHaveBeenCalledWith(
-      "Cancel this order? Your payment will be refunded once the store confirms.",
-    );
     expect(ordersService.cancelOrder).toHaveBeenCalledWith("ord_grace_1");
     // REFUND TRUTH: the client never initiates a refund (cancelOrder writes
     // only the CANCELLED status), and the server queues a PENDING refund that
@@ -539,7 +548,6 @@ describe("7. 60-Second Cancellation Grace Flow", () => {
   });
 
   it("keeps naming the store-confirmed refund when the order itself records a refunded payment", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     // The route reads the refund marker from the CANCELLED doc the SERVICE
     // returns — server-written truth, not the locally mounted prop.
     vi.mocked(ordersService.cancelOrder).mockImplementation(async (id: string) => ({
@@ -558,7 +566,14 @@ describe("7. 60-Second Cancellation Grace Flow", () => {
       />,
     );
 
-    container.querySelector<HTMLButtonElement>('[data-testid="cancel-order-button"]')!.click();
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="cancel-order-button"]')!.click();
+    });
+    const dialog = document.body.querySelector('[role="dialog"]');
+    const confirm = Array.from(dialog!.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Cancel order",
+    );
+    await act(async () => confirm!.click());
     await act(async () => {});
 
     expect(toast.success).toHaveBeenCalledWith(
@@ -568,10 +583,18 @@ describe("7. 60-Second Cancellation Grace Flow", () => {
   });
 
   it("does not cancel when the customer dismisses the confirmation", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(false);
     const { container, unmount } = await mount(<CancellationGraceCard order={buildOrder()} />);
 
-    container.querySelector<HTMLButtonElement>('[data-testid="cancel-order-button"]')!.click();
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="cancel-order-button"]')!.click();
+    });
+    // Dismissing the dialog (Keep order) never reaches the service.
+    const dialog = document.body.querySelector('[role="dialog"]');
+    expect(dialog, "confirm dialog opens").not.toBeNull();
+    const keep = Array.from(dialog!.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Keep order",
+    );
+    await act(async () => keep!.click());
     await act(async () => {});
 
     expect(ordersService.cancelOrder).not.toHaveBeenCalled();
