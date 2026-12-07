@@ -84,9 +84,25 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
 
       const state = getTrackingStateFromOrder(order);
       expect(state.currentStage).toBe(1);
-      expect(state.stageName).toBe("Order Placed & Confirmed");
+      expect(state.stageName).toBe("Order placed — awaiting kitchen confirmation");
+      expect(state.stageDescription).not.toContain("acknowledge");
+      expect(state.awaitingCourier).toBe(false);
       // ETA comes from order.estimatedAt only — this order has none.
       expect(state.etaMinutes).toBeNull();
+    });
+
+    it("does not claim kitchen acknowledgement for a paid PLACED order", () => {
+      const order = {
+        id: "ord_100",
+        status: { code: "PLACED", label: "Placed", kind: "upcoming", terminal: false },
+        fulfillment: "delivery",
+        payment: { status: "paid" },
+      } as unknown as Order;
+
+      const state = getTrackingStateFromOrder(order);
+      expect(state.currentStage).toBe(1);
+      expect(state.stageName).toBe("Order placed — awaiting kitchen confirmation");
+      expect(state.stageDescription).not.toContain("acknowledge");
     });
 
     it("maps KITCHEN_PREPARING status code to Stage 2 with Grilling status", () => {
@@ -136,6 +152,71 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
       expect(state.riderVehicleNumber).toBe("GJ-01-AB-1234");
     });
 
+    it("maps READY_FOR_PICKUP without a courier to packed but not dispatched", () => {
+      const order = {
+        id: "ord_105",
+        status: {
+          code: "READY_FOR_PICKUP",
+          label: "Ready for pickup",
+          kind: "in_progress",
+          terminal: false,
+        },
+        fulfillment: "delivery",
+      } as unknown as Order;
+
+      const state = getTrackingStateFromOrder(order);
+      expect(state.currentStage).toBe(3);
+      expect(state.stageName).toBe("Packed & awaiting courier");
+      expect(state.stageDescription).toBe("Ready at outlet; courier not dispatched.");
+      expect(state.awaitingCourier).toBe(true);
+      expect(state.stageName).not.toContain("Out for Delivery");
+    });
+
+    it("keeps an assigned rider at the ready stage until dispatch, not out for delivery", () => {
+      const order = {
+        id: "ord_106",
+        status: {
+          code: "READY_FOR_PICKUP",
+          label: "Ready for pickup",
+          kind: "in_progress",
+          terminal: false,
+        },
+        fulfillment: "delivery",
+        delivery: { riderName: "Vikram Rathore" },
+      } as unknown as Order;
+
+      const state = getTrackingStateFromOrder(order);
+      expect(state.awaitingCourier).toBe(true);
+      expect(state.stageName).toBe("Packed & awaiting courier");
+      expect(state.stageDescription).not.toContain("en-route");
+    });
+
+    it("reserves out-for-delivery copy for dispatch statuses", () => {
+      const order = {
+        id: "ord_107",
+        status: {
+          code: "OUT_FOR_DELIVERY",
+          label: "Out for Delivery",
+          kind: "in_progress",
+          terminal: false,
+        },
+        fulfillment: "delivery",
+      } as unknown as Order;
+
+      const dispatched = getTrackingStateFromOrder(order);
+      expect(dispatched.currentStage).toBe(3);
+      expect(dispatched.awaitingCourier).toBe(false);
+      expect(dispatched.stageName).toBe("Out for Delivery");
+
+      const inTransit = getTrackingStateFromOrder({
+        ...order,
+        status: { ...order.status, code: "IN_TRANSIT" },
+      } as unknown as Order);
+      expect(inTransit.currentStage).toBe(3);
+      expect(inTransit.awaitingCourier).toBe(false);
+      expect(inTransit.stageName).toBe("Out for Delivery");
+    });
+
     it("names the courier the order actually carries", () => {
       const order = {
         id: "ord_103b",
@@ -182,7 +263,8 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
       const state = getTrackingStateFromOrder(order);
       expect(state.isTakeawayOrDineIn).toBe(true);
       expect(state.currentStage).toBe(3);
-      expect(state.stageName).toBe("Packed & Ready for Counter Pickup");
+      expect(state.stageName).toBe("Packed & ready for counter pickup");
+      expect(state.awaitingCourier).toBe(false);
     });
   });
 
@@ -266,15 +348,40 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
       const html = renderToStaticMarkup(<LiveOrderMap tracking={state} />);
       // Real route still renders — honestly labeled.
       expect(html).not.toBe("");
-      expect(html).toContain("Route overview");
+      expect(html).toContain("Straight-line overview — not the courier route");
+      expect(html).not.toContain("Route overview");
       expect(html).not.toContain("Live Porter Courier GPS");
       expect(html).not.toContain("rider-pin");
       expect(html).not.toContain("Porter En-Route");
       expect(html).not.toContain("Porter Live Radar");
       // Directions link: kitchen branch pickup is the ORIGIN, the customer's
-      // delivery address is the DESTINATION (mirrors the drawn polyline).
+      // delivery address is the DESTINATION (the drawn line is straight only).
       expect(html).toContain("origin=23.0131,72.5085");
       expect(html).toContain("destination=23.0338,72.5262");
+    });
+
+    it("labels a READY-for-pickup order as packed and awaiting a courier", () => {
+      const order = {
+        id: "ord_405",
+        status: {
+          code: "READY_FOR_PICKUP",
+          label: "Ready for pickup",
+          kind: "in_progress",
+          terminal: false,
+        },
+        fulfillment: "delivery",
+        store: { id: "s1", name: "Burgonomics CG Road", lat: 23.0131, lng: 72.5085 },
+        address: { label: "Home", line1: "5 River Side", lat: 23.0338, lng: 72.5262 },
+      } as unknown as Order;
+
+      const html = renderToStaticMarkup(
+        <LiveOrderMap tracking={getTrackingStateFromOrder(order)} />,
+      );
+      // Static markup escapes the ampersand, so check both the wire form and
+      // the decoded copy the customer actually reads.
+      expect(html).toContain("Packed &amp; awaiting courier");
+      expect(html.replace(/&amp;/g, "&")).toContain("Packed & awaiting courier");
+      expect(html).not.toContain("Out for delivery — courier details appear after dispatch");
     });
 
     it("routes from the kitchen branch to the customer address", () => {

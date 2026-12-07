@@ -68,6 +68,14 @@ describe("MT-04: Menu Image Badging & Visual Differentiation Suite", () => {
     inStock: true,
   };
 
+  it("renders no veg mark when the catalog does not know the diet status", () => {
+    const html = renderToStaticMarkup(
+      <MenuProductCard product={{ ...plainProduct, veg: undefined }} />,
+    );
+    expect(html).not.toContain('aria-label="Vegetarian"');
+    expect(html).not.toContain('aria-label="Non-vegetarian"');
+  });
+
   describe("1. Distinctive Overlay Badge — Big Bang Series", () => {
     it("returns 'Big Bang Series' with tone 'orange' for Big Bang products", () => {
       expect(

@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 import { useEffect, useRef, useState, useMemo } from "react";
-import { Search as SearchIcon, X, Clock, Tag, Flame, Sparkles, ShieldCheck } from "lucide-react";
+import { Search as SearchIcon, X, Clock, Tag, Flame, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/shared/layouts/AppShell";
@@ -32,13 +32,19 @@ interface SearchParamsSchema {
 // revealed explicitly with the existing "Load more" pattern.
 const SEARCH_PAGE_SIZE = 30;
 
-const DIET_FILTER_TAGS = [
-  { id: "all", label: "All Items" },
-  { id: "jain", label: "Jain Friendly", icon: ShieldCheck },
+// Only filters backed by a real product field are offered. The old
+// "Jain Friendly" / "High Protein" / "Spicy" chips guessed from names and
+// descriptions and implied dietary guarantees the catalog never carried.
+const FILTER_TAGS = [
+  { id: "all", label: "All Items", icon: undefined },
   { id: "bestseller", label: "Chef Special", icon: Sparkles },
-  { id: "spicy", label: "Spicy", icon: Flame },
-  { id: "protein", label: "High Protein", icon: Tag },
-];
+] as const;
+
+type FilterId = (typeof FILTER_TAGS)[number]["id"];
+
+function isFilterId(value: string | undefined): value is FilterId {
+  return value !== undefined && FILTER_TAGS.some((tag) => tag.id === value);
+}
 
 // Explicit plural labels for the kind tabs — naive `+ "s"` pluralization
 // produced "Categorys". Keep in sync with the kind union below.
@@ -93,8 +99,11 @@ function SearchPage() {
   const removeRecent = useSearchStore((s) => s.removeRecent);
   const clearRecent = useSearchStore((s) => s.clearRecent);
 
-  // Active diet filter
-  const [activeFilter, setActiveFilter] = useState<string>(searchParams.filter || "all");
+  // Active filter — unknown/deep-linked ids fall back to "all" so a removed
+  // name-guess filter can never silently show every item as a "match".
+  const [activeFilter, setActiveFilter] = useState<FilterId>(
+    isFilterId(searchParams.filter) ? searchParams.filter : "all",
+  );
   const [customizingProduct, setCustomizingProduct] = useState<Product | null>(null);
   const [visiblePage, setVisiblePage] = useState({ key: "", count: SEARCH_PAGE_SIZE });
 
@@ -126,7 +135,7 @@ function SearchPage() {
       setKind(searchParams.kind);
       changed = true;
     }
-    if (searchParams.filter && searchParams.filter !== activeFilter) {
+    if (isFilterId(searchParams.filter) && searchParams.filter !== activeFilter) {
       setActiveFilter(searchParams.filter);
     }
     if (changed) void submit(store?.id);
@@ -176,7 +185,7 @@ function SearchPage() {
     });
   };
 
-  const handleFilterSelect = (filterId: string) => {
+  const handleFilterSelect = (filterId: FilterId) => {
     void HapticService.selection();
     setActiveFilter(filterId);
     void navigate({
@@ -189,40 +198,17 @@ function SearchPage() {
     });
   };
 
-  // Filter results client-side for diet tags
+  // Only metadata-backed filters remain: "Chef Special" reads the product's
+  // own badges. Name/description keyword guesses were removed, not renamed —
+  // they could never guarantee a dietary property.
   const filteredResults = useMemo(() => {
     if (activeFilter === "all") return results;
-    return results.filter((item) => {
-      if (activeFilter === "jain") {
-        return (
-          item.name.toLowerCase().includes("jain") ||
-          item.description?.toLowerCase().includes("jain")
-        );
-      }
-      if (activeFilter === "bestseller") {
-        return item.badges?.some(
-          (b) =>
-            b.label.toLowerCase().includes("special") ||
-            b.label.toLowerCase().includes("bestseller"),
-        );
-      }
-      if (activeFilter === "spicy") {
-        return (
-          item.name.toLowerCase().includes("spicy") ||
-          item.name.toLowerCase().includes("peri") ||
-          item.description?.toLowerCase().includes("spicy") ||
-          item.description?.toLowerCase().includes("chilli")
-        );
-      }
-      if (activeFilter === "protein") {
-        return (
-          item.name.toLowerCase().includes("paneer") ||
-          item.name.toLowerCase().includes("protein") ||
-          item.description?.toLowerCase().includes("protein")
-        );
-      }
-      return true;
-    });
+    return results.filter((item) =>
+      item.badges?.some(
+        (b) =>
+          b.label.toLowerCase().includes("special") || b.label.toLowerCase().includes("bestseller"),
+      ),
+    );
   }, [results, activeFilter]);
 
   // A new query, kind, diet filter or result set is a new page sequence: derive
@@ -247,7 +233,7 @@ function SearchPage() {
       name: p.name,
       imageUrl: p.imageUrl,
       fallbackImageUrl: p.fallbackImageUrl,
-      veg: p.veg ?? true,
+      veg: p.veg,
       unitPrice: p.price,
       quantity: 1,
     });
@@ -341,9 +327,9 @@ function SearchPage() {
             </div>
           </div>
 
-          {/* Diet & Specialty Badges Horizontal Scroll */}
+          {/* Metadata-backed filter chips */}
           <div className="mt-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
-            {DIET_FILTER_TAGS.map((tag) => {
+            {FILTER_TAGS.map((tag) => {
               const active = activeFilter === tag.id;
               const Icon = tag.icon;
               return (
@@ -503,7 +489,7 @@ function SearchPage() {
                 </Text>
                 {activeFilter !== "all" && (
                   <span className="rounded-full bg-primary/10 px-3 py-1 text-sm font-semibold text-primary-text">
-                    Filtered by: {DIET_FILTER_TAGS.find((d) => d.id === activeFilter)?.label}
+                    Filtered by: {FILTER_TAGS.find((d) => d.id === activeFilter)?.label}
                   </span>
                 )}
               </div>
@@ -528,8 +514,8 @@ function SearchPage() {
 
           {status === "ready" && results.length > 0 && filteredResults.length === 0 && (
             <EmptyState
-              title="No matching items for this diet filter"
-              description="Try selecting 'All Items' or a different diet filter tag."
+              title="No matching items for this filter"
+              description="Try selecting 'All Items' or a different filter tag."
               actionLabel="Clear Filter"
               onAction={() => handleFilterSelect("all")}
             />

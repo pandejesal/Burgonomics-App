@@ -455,7 +455,7 @@ export const MenuProductCard = React.memo(function MenuProductCard({
             {image}
             <div className="flex min-w-0 flex-1 flex-col gap-1 p-2">
               <div className="flex min-w-0 items-start gap-1.5">
-                <VegIndicator veg={veg ?? true} />
+                <VegIndicator veg={veg} />
                 {/* Compact grid: a two-line visual summary at 14px. The full
                     name stays in the DOM, in the title attribute and in the
                     stretched link's accessible name. */}
@@ -519,7 +519,7 @@ export const MenuProductCard = React.memo(function MenuProductCard({
           <div className="flex min-w-0 flex-1 flex-col gap-1 justify-between">
             <div>
               <div className="flex items-center gap-2 min-w-0">
-                <VegIndicator veg={veg ?? true} />
+                <VegIndicator veg={veg} />
                 <Text
                   as="h3"
                   variant="titleMedium"

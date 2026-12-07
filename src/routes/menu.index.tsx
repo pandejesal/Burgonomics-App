@@ -489,7 +489,7 @@ function MenuPage() {
         name: product.name,
         imageUrl: product.imageUrl,
         fallbackImageUrl: product.fallbackImageUrl,
-        veg: product.veg ?? true,
+        veg: product.veg,
         unitPrice: product.price,
         quantity: 1,
       });

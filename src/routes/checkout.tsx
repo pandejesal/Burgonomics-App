@@ -1570,16 +1570,12 @@ function CheckoutPage() {
         {/* Kitchen closed: browsing stays open, ordering is gated below. */}
         <KitchenClosedBanner />
 
-        {/* Price Lock Banner */}
+        {/* Price Recheck Banner */}
         {remainingLockSeconds !== null && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-large)] border border-warning/30 bg-warning/10 px-4 py-3 text-warning-text">
             <div className="flex min-w-0 flex-1 items-start gap-2 type-caption">
               <Timer className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-              <span>
-                {remainingLockSeconds === 0
-                  ? "Price lock expired — rechecked at checkout"
-                  : "Checkout price locked"}
-              </span>
+              <span>Prices rechecked — we'll confirm any change before you pay</span>
             </div>
             <span className="type-price shrink-0 text-sm">
               {formatCountdown(remainingLockSeconds)}
@@ -1809,7 +1805,7 @@ function CheckoutPage() {
                   <p className="type-body font-semibold text-text-primary">Standard Delivery</p>
                   <p className="type-caption text-text-secondary">
                     {activeStore?.etaMinutes != null
-                      ? `Delivered hot in ~${activeStore.etaMinutes} mins • No scheduling needed`
+                      ? `Delivery ETA ~${activeStore.etaMinutes} mins • No scheduling needed`
                       : "Delivered hot • No scheduling needed"}
                   </p>
                 </div>

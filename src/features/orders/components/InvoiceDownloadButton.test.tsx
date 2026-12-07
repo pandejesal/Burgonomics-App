@@ -78,4 +78,28 @@ describe("InvoiceDownloadButton — seller identity comes from APP", () => {
     });
     container.remove();
   });
+
+  it("escapes a hostile short code in the HTML title", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const hostileCode = "</title><script>alert('x')</script>";
+    const order = { ...buildOrder(), shortCode: hostileCode } as unknown as Order;
+
+    await act(async () => {
+      root.render(<InvoiceDownloadButton order={order} />);
+    });
+    await act(async () => {
+      container.querySelector("button")!.click();
+    });
+
+    expect(written).toContain("&lt;/title&gt;&lt;script&gt;");
+    expect(written).not.toContain("<script>alert");
+    expect(written).not.toContain(hostileCode);
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
 });

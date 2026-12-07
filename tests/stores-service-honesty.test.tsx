@@ -53,9 +53,16 @@ describe("mapStoreDoc honesty (P1-3)", () => {
     expect(store!.area).toBe("Navrangpura");
   });
 
-  it("reads minPrepMinutes as a real fallback source for etaMinutes", () => {
+  it("keeps minPrepMinutes as prep time, never as a delivery ETA", () => {
     const store = mapStoreDoc({ ...base, minPrepMinutes: 20 }, "s6");
-    expect(store!.etaMinutes).toBe(20);
+    expect(store!.prepEtaMinutes).toBe(20);
+    expect(store!.etaMinutes).toBeNull();
+  });
+
+  it("keeps a real delivery ETA distinct from prep time", () => {
+    const store = mapStoreDoc({ ...base, etaMinutes: 35, minPrepMinutes: 20 }, "s7");
+    expect(store!.etaMinutes).toBe(35);
+    expect(store!.prepEtaMinutes).toBe(20);
   });
 });
 

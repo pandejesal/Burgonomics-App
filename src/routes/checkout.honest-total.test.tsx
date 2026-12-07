@@ -67,3 +67,18 @@ describe("checkout total honesty", () => {
     expect(bar).not.toMatch(/>\s*To Pay\s*</);
   });
 });
+
+describe("checkout price recheck copy", () => {
+  function priceBanner(): string {
+    const start = SRC.indexOf("{/* Price Recheck Banner */}");
+    const end = SRC.indexOf("{validationError && (", start);
+    if (start < 0 || end < 0) throw new Error("price banner region not found");
+    return SRC.slice(start, end);
+  }
+
+  it("never promises a locked price while the total can still be repriced", () => {
+    const banner = priceBanner();
+    expect(banner).toContain("Prices rechecked — we'll confirm any change before you pay");
+    expect(banner).not.toMatch(/price lock(ed)?/i);
+  });
+});

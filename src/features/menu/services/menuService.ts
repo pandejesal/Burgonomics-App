@@ -171,12 +171,24 @@ export function mapProductDoc(data: any, docId: string): Product | null {
   const price = toProductPrice(data?.price);
   if (productName === null || price === null) return null;
 
+  // Only known tokens map to a diet claim. "jain", "egg", "vegan" and any
+  // unknown value stay undefined — cards render no mark rather than guessing
+  // non-veg from a marker we do not understand.
+  const explicitVeg =
+    typeof data.isVeg === "boolean"
+      ? data.isVeg
+      : typeof data.veg === "boolean"
+        ? data.veg
+        : undefined;
+  const dietaryTag = typeof data.dietaryTag === "string" ? data.dietaryTag.toLowerCase() : "";
   const veg =
-    data.isVeg !== undefined
-      ? Boolean(data.isVeg)
-      : data.veg !== undefined
-        ? Boolean(data.veg)
-        : data.dietaryTag === "veg" || data.item_attributeid === "1";
+    explicitVeg !== undefined
+      ? explicitVeg
+      : dietaryTag === "veg" || data.item_attributeid === "1"
+        ? true
+        : dietaryTag === "nonveg" || dietaryTag === "non-veg" || data.item_attributeid === "0"
+          ? false
+          : undefined;
 
   const customizations = mapToCustomizationGroups(data.customizations || []);
 

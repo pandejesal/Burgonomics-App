@@ -51,6 +51,7 @@ const tracking = (over: Partial<PorterTrackingState>): PorterTrackingState => ({
   isCancelled: false,
   isReconnecting: false,
   paymentState: "paid",
+  awaitingCourier: false,
   ...over,
 });
 
@@ -87,6 +88,26 @@ describe("DeliveryStepTracker stage announcements (a11y)", () => {
     expect(liveRegions()[0].textContent).toBe(
       "Out for Delivery. Your courier is on the way with your feast.",
     );
+  });
+
+  it("shows packed-and-awaiting copy instead of out-for-delivery at the ready stage", async () => {
+    await mount(
+      <DeliveryStepTracker
+        tracking={tracking({
+          currentStage: 3,
+          stageName: "Packed & awaiting courier",
+          stageDescription: "Ready at outlet; courier not dispatched.",
+          awaitingCourier: true,
+        })}
+      />,
+    );
+
+    const text = host!.textContent ?? "";
+    expect(text).toContain("Packed & awaiting courier");
+    expect(text).toContain("Ready at outlet; courier not dispatched.");
+    expect(text).toContain("Awaiting courier");
+    expect(text).not.toContain("Out for delivery");
+    expect(text).not.toContain("On the Way");
   });
 
   it("marks only the active step with aria-current", async () => {

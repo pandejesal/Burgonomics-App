@@ -73,7 +73,9 @@ export function FulfillmentSheet({
           <div className="flex flex-wrap items-center gap-2">
             <AppBadge tone="neutral">
               <Clock className="mr-1 inline h-3 w-3" aria-hidden />
-              {s?.etaMinutes ?? "—"} min ETA
+              {s?.etaMinutes != null
+                ? `Delivery ETA ${s.etaMinutes} min`
+                : "Delivery ETA unavailable"}
             </AppBadge>
             {typeof s?.deliveryFee === "number" && (
               // R8: the courier fare is quoted per order at checkout; showing

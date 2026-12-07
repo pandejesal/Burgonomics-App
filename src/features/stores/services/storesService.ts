@@ -90,7 +90,10 @@ export function mapStoreDoc(
       takeaway: data.supports?.takeaway === true,
       dineIn: data.supports?.dineIn === true,
     },
-    etaMinutes: data.etaMinutes || data.minPrepMinutes || null,
+    // Prep time is not a delivery estimate: keep the two numbers distinct so
+    // no UI can sell `minPrepMinutes` as "delivery in N minutes".
+    etaMinutes: toFiniteNumber(data.etaMinutes),
+    prepEtaMinutes: toFiniteNumber(data.minPrepMinutes),
     pickupEtaMinutes: data.pickupEtaMinutes || null,
     deliveryFee: data.pricing?.deliveryFeeFlat ?? data.deliveryFee,
     petpoojaRestId: data.petpoojaRestId || null,

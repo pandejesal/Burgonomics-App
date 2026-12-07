@@ -129,6 +129,7 @@ export function LiveOrderMap({
     isTakeawayOrDineIn,
     trackingUrl,
     isReconnecting,
+    awaitingCourier,
   } = tracking;
 
   const [isClient, setIsClient] = useState(false);
@@ -172,8 +173,8 @@ export function LiveOrderMap({
   }, [isTakeawayOrDineIn, storeLatLng, dropLatLng]);
 
   // Directions URL: ORIGIN = the kitchen branch pickup coordinates,
-  // DESTINATION = the customer's delivery address — the same direction the
-  // store → drop polyline above is drawn, so the link and the map agree.
+  // DESTINATION = the customer's delivery address. The dashed line on the map
+  // is only a straight-line distance; this link is the real driving route.
   // Takeaway / dine-in have no separate drop point (origin === destination
   // would be a degenerate route), so no origin is sent and Google Maps
   // starts from the device location with the outlet as the destination.
@@ -213,7 +214,7 @@ export function LiveOrderMap({
               ? `${tracking.partnerName} live tracking`
               : isTakeawayOrDineIn
                 ? "Outlet Directions Map"
-                : "Route overview"}
+                : "Straight-line overview — not the courier route"}
           </span>
         </div>
 
@@ -270,7 +271,9 @@ export function LiveOrderMap({
         {/* Courier unconfirmed badge */}
         {courierUnconfirmed && (
           <div className="pointer-events-none absolute bottom-3 left-1/2 z-[1000] -translate-x-1/2 whitespace-nowrap rounded-full border border-divider bg-surface/90 px-3.5 py-1.5 text-xs font-medium text-text-secondary shadow-md backdrop-blur-md">
-            Out for delivery — courier details appear after dispatch
+            {awaitingCourier === true
+              ? "Packed & awaiting courier"
+              : "Out for delivery — courier details appear after dispatch"}
           </div>
         )}
       </div>

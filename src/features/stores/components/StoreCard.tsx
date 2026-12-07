@@ -62,7 +62,9 @@ export function StoreCard({
       : store.isOpen === false
         ? "Closed"
         : "Hours unavailable"
-  }. ${store.etaMinutes != null ? `Delivery in ${store.etaMinutes} minutes. ` : ""}${formatDistance(store.distanceKm)} away.`;
+  }. ${store.prepEtaMinutes != null ? `Prep time about ${store.prepEtaMinutes} minutes. ` : ""}${
+    store.etaMinutes != null ? `Delivery ETA ${store.etaMinutes} minutes. ` : ""
+  }${formatDistance(store.distanceKm)} away.`;
 
   // Determine if store should be disabled for delivery or far away takeaway/dinein
   const isDeliveryDisabled = outOfArea && fulfillment === "delivery";
@@ -224,7 +226,7 @@ export function StoreCard({
                 )}
               </div>
 
-              {/* Line 2: Badges · Distance · Delivery in N min */}
+              {/* Line 2: Badges · Distance · prep time / real delivery ETA */}
               <div className="mt-0.5 flex items-center gap-1.5 min-w-0 text-text-secondary text-xs truncate">
                 <AppBadge
                   tone={store.isOpen === true ? "success" : "neutral"}
@@ -259,9 +261,14 @@ export function StoreCard({
                     </span>
                   </>
                 )}
+                {store.prepEtaMinutes != null && (
+                  <span className="hidden whitespace-nowrap text-text-secondary min-[400px]:inline">
+                    · Prep {store.prepEtaMinutes} min
+                  </span>
+                )}
                 {store.supports.delivery && store.etaMinutes != null && (
                   <span className="hidden whitespace-nowrap text-text-secondary min-[400px]:inline">
-                    · Delivery in {store.etaMinutes} min
+                    · Delivery ETA {store.etaMinutes} min
                   </span>
                 )}
               </div>
@@ -365,7 +372,14 @@ export function StoreCard({
                 <span>Delivery Details</span>
               </div>
               <p className="mt-1 text-sm font-semibold text-text-primary">
-                {store.etaMinutes != null ? `~${store.etaMinutes} mins` : "ETA unavailable"}
+                {store.etaMinutes != null
+                  ? `~${store.etaMinutes} mins`
+                  : "Delivery ETA unavailable"}
+              </p>
+              <p className="mt-0.5 text-xs text-text-secondary">
+                {store.prepEtaMinutes != null
+                  ? `Prep time ~${store.prepEtaMinutes} min`
+                  : "Prep time unavailable"}
               </p>
               <p className="mt-0.5 text-xs text-text-secondary">
                 {store.deliveryRadiusKm != null

@@ -39,7 +39,7 @@ vi.mock("@tanstack/react-router", () => ({
     ...opts,
     options: opts,
     _$path: path,
-    useSearch: () => ({ filter: "jain" }),
+    useSearch: () => ({ filter: "bestseller" }),
   }),
   useNavigate: () => fixture.navigate,
   Link: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
@@ -120,14 +120,23 @@ async function mount() {
   await act(async () => root.render(<SearchPage />));
 }
 
-describe("search empty diet-filter copy", () => {
-  it("names the active diet filter honestly and clears it for real results", async () => {
+describe("search metadata-backed filter copy", () => {
+  it("offers only filters backed by real product fields", async () => {
     await mount();
 
-    expect(container.textContent).toContain("No matching items for this diet filter");
-    expect(container.textContent).toContain(
-      "Try selecting 'All Items' or a different diet filter tag.",
-    );
+    const text = container.textContent ?? "";
+    expect(text).toContain("All Items");
+    expect(text).toContain("Chef Special");
+    expect(text).not.toContain("Jain Friendly");
+    expect(text).not.toContain("High Protein");
+    expect(text).not.toContain("Spicy");
+  });
+
+  it("names the active filter honestly and clears it for real results", async () => {
+    await mount();
+
+    expect(container.textContent).toContain("No matching items for this filter");
+    expect(container.textContent).toContain("Try selecting 'All Items' or a different filter tag.");
     expect(container.textContent).not.toContain("Classic Burger");
 
     const clearFilter = Array.from(container.querySelectorAll("button")).find((button) =>
@@ -146,7 +155,7 @@ describe("search empty diet-filter copy", () => {
     const navigateArg = fixture.navigate.mock.calls.at(-1)?.[0] as {
       search: (prev: Record<string, unknown>) => Record<string, unknown>;
     };
-    expect(navigateArg.search({ filter: "jain" })).toEqual(
+    expect(navigateArg.search({ filter: "bestseller" })).toEqual(
       expect.objectContaining({ filter: undefined }),
     );
   });

@@ -31,6 +31,11 @@ export interface PorterTrackingState {
   isReconnecting: boolean;
   /** Server-derived payment state; unpaid/confirming stages are honest. */
   paymentState: CustomerPaymentState;
+  /**
+   * True when a delivery order is READY_FOR_PICKUP but no courier has
+   * collected it. UI must not turn this into an "out for delivery" claim.
+   */
+  awaitingCourier: boolean;
 }
 
 /**
@@ -107,8 +112,11 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
   const dropLocation = addressLocation ?? (isTakeaway ? storeLocation : null);
 
   let stage: 1 | 2 | 3 | 4 = 1;
-  let stageName = "Order Placed & Confirmed";
-  let stageDescription = "Kitchen has acknowledged your meal and is queueing ingredients.";
+  let stageName = "Order placed — awaiting kitchen confirmation";
+  let stageDescription = "We have your order. The kitchen has not confirmed it yet.";
+  // READY is a kitchen milestone, not a dispatch event: keep it distinct from
+  // a courier actually being on the way.
+  let awaitingCourier = false;
 
   if (statusKind === "cancelled" || statusCode.includes("CANCEL")) {
     return {
@@ -117,6 +125,7 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
       stageDescription: serverRefunded
         ? "This order was cancelled. Your refund has been initiated."
         : "This order was cancelled.",
+      awaitingCourier: false,
       // A cancelled order has nothing left to estimate.
       etaMinutes: null,
       storeLocation,
@@ -133,12 +142,13 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
 
   if (statusKind === "failed" || statusCode.includes("FAIL")) {
     // A FAILED order is terminal and non-progressing — it previously fell
-    // through to the stage-1 "Order Placed & Confirmed / queueing ingredients"
+    // through to the stage-1 "Order placed — awaiting kitchen confirmation"
     // state with a bouncing active step, promising preparation that ended.
     return {
       currentStage: 1,
       stageName: "Order Failed",
       stageDescription: "This order could not be completed. Contact support if you need help.",
+      awaitingCourier: false,
       etaMinutes: null,
       storeLocation,
       dropLocation,
@@ -163,6 +173,7 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
         paymentState === "unpaid"
           ? "Your payment didn't complete, so the kitchen has not received this order. Complete payment or cancel it below."
           : "We're confirming your payment with the bank. This usually takes a few seconds — please don't pay again.",
+      awaitingCourier: false,
       etaMinutes: null,
       storeLocation,
       dropLocation,
@@ -185,10 +196,11 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
     stageName = "Preparing your order";
     stageDescription = "The kitchen is preparing your burgers.";
   } else if (
+    statusCode.includes("OUT_FOR_DELIVERY") ||
+    statusCode.includes("IN_TRANSIT") ||
     statusCode.includes("DELIVERY") ||
     statusCode.includes("DISPATCH") ||
-    statusCode.includes("TRANSIT") ||
-    statusCode.includes("READY")
+    statusCode.includes("TRANSIT")
   ) {
     stage = 3;
     stageName = isTakeaway
@@ -201,6 +213,18 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
         ? `Your food is packed warm. Show order reference #${orderReference} at the counter.`
         : "Your food is packed warm. Show this screen's order reference at the counter."
       : `${partnerName} is en-route with your insulated food pack.`;
+  } else if (statusCode.includes("READY") || statusCode.includes("AWAITING")) {
+    // READY_FOR_PICKUP means the kitchen finished — it does NOT mean a
+    // courier is carrying the order. Stage 3 is shared with dispatch, so
+    // carry an explicit flag for the UI instead of inferring it from copy.
+    stage = 3;
+    awaitingCourier = !isTakeaway;
+    stageName = isTakeaway ? "Packed & ready for counter pickup" : "Packed & awaiting courier";
+    stageDescription = isTakeaway
+      ? orderReference
+        ? `Your food is packed warm. Show order reference #${orderReference} at the counter.`
+        : "Your food is packed warm. Show this screen's order reference at the counter."
+      : "Ready at outlet; courier not dispatched.";
   } else if (
     statusCode.includes("DELIVER") ||
     statusCode.includes("COMPLETE") ||
@@ -253,6 +277,7 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
     isCancelled: false,
     isReconnecting: false,
     paymentState,
+    awaitingCourier,
   };
 }
 

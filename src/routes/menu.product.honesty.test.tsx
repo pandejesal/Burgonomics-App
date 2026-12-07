@@ -13,7 +13,7 @@ import { createRoot } from "react-dom/client";
  */
 const fixture = vi.hoisted(() => ({
   product: null as unknown as Record<string, unknown>,
-  seoMeta: [] as Array<{ name?: string; content?: string }>,
+  seoMeta: [] as Array<{ title?: string; name?: string; content?: string }>,
 }));
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -140,5 +140,17 @@ describe("product page copy honesty", () => {
     const description = fixture.seoMeta.find((m) => m.name === "description")?.content ?? "";
     expect(description.toLowerCase()).not.toContain("burger");
     expect(description.toLowerCase()).not.toContain("smash");
+  });
+
+  it("keeps the page title neutral for a non-veg product", async () => {
+    fixture.product = buildProduct({ veg: false });
+    const { container, unmount } = await mount();
+
+    expect(container.textContent).toContain("NON-VEG");
+    const title = fixture.seoMeta.find((m) => m.title !== undefined)?.title ?? "";
+    expect(title).toBe("Product Details - Burgonomics");
+    expect(title).not.toContain("Pure Vegetarian");
+
+    await unmount();
   });
 });

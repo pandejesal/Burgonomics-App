@@ -119,7 +119,7 @@ export function InvoiceDownloadButton({
       <!DOCTYPE html>
       <html>
       <head>
-        <title>Order Receipt - #${shortOrder}</title>
+        <title>Order Receipt - #${esc(shortOrder)}</title>
         <style>
           body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #111; padding: 24px; max-width: 600px; margin: 0 auto; line-height: 1.4; }
           .header { border-bottom: 2px solid #0E4825; padding-bottom: 12px; margin-bottom: 16px; }

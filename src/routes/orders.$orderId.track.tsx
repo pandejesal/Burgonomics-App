@@ -155,7 +155,7 @@ function TrackOrderPage() {
   const handleDevAdvanceStatus = () => {
     void HapticService.impact("medium");
     const statusSequence = [
-      { code: "ORDER_PLACED", label: "Order Placed & Confirmed" },
+      { code: "ORDER_PLACED", label: "Order placed — awaiting kitchen confirmation" },
       { code: "KITCHEN_PREPARING", label: "Grilling in Kitchen" },
       { code: "OUT_FOR_DELIVERY", label: "Out for Delivery" },
       { code: "DELIVERED", label: "Delivered & Enjoyed" },

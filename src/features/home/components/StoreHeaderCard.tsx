@@ -75,7 +75,7 @@ export function StoreHeaderCard({ store, fulfillment, className }: Props) {
                       ? `Ready in ${store.pickupEtaMinutes} min`
                       : "Pickup time unavailable"
                     : store.etaMinutes != null
-                      ? `${store.etaMinutes} min delivery`
+                      ? `Delivery ETA ${store.etaMinutes} min`
                       : "Delivery time unavailable"
                   : parseStoredHours(store.hours)
                     ? `Opens at ${formatStoredHour(store.hours!.open)}`

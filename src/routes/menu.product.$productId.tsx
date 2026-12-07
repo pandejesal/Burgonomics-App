@@ -28,7 +28,7 @@ import { NutritionAllergenPanel } from "@/features/menu/components/NutritionAlle
 export const Route = createFileRoute("/menu/product/$productId")({
   head: () => ({
     meta: [
-      { title: "Product Details — Burgonomics (100% Pure Vegetarian)" },
+      { title: "Product Details - Burgonomics" },
       {
         name: "description",
         content: "View product details, prices and customization options at Burgonomics.",
@@ -259,7 +259,7 @@ function ProductPage() {
       name: p.name,
       unitPrice,
       quantity: qty,
-      veg: p.veg ?? true,
+      veg: p.veg,
       imageUrl: p.imageUrl ?? (p.imageUrls && p.imageUrls[0]),
       fallbackImageUrl: p.fallbackImageUrl,
       modifiers: modifiersList.length ? modifiersList : undefined,

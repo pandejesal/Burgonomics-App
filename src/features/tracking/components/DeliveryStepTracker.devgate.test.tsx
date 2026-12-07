@@ -50,6 +50,7 @@ const tracking = (over: Partial<PorterTrackingState> = {}): PorterTrackingState 
   isCancelled: false,
   isReconnecting: false,
   paymentState: "paid",
+  awaitingCourier: false,
   ...over,
 });
 

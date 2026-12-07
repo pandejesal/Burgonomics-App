@@ -39,6 +39,7 @@ export function DeliveryStepTracker({ tracking, onAdvanceDevStatus }: DeliverySt
     riderPhone,
     riderVehicleNumber,
     paymentState,
+    awaitingCourier,
   } = tracking;
 
   // CUS-16 follow-up: an online order exists before Razorpay opens, so an
@@ -53,7 +54,7 @@ export function DeliveryStepTracker({ tracking, onAdvanceDevStatus }: DeliverySt
     ? paymentState === "confirming"
       ? "Confirming"
       : "Pending"
-    : "Confirmed";
+    : "Awaiting kitchen";
   // 0 means "no stage is current": the progress fill stays empty and every
   // step renders as future until the server records the payment.
   const displayStage = paymentUnresolved ? 0 : currentStage;
@@ -62,9 +63,14 @@ export function DeliveryStepTracker({ tracking, onAdvanceDevStatus }: DeliverySt
   // hook below speaks exactly what the screen shows.)
   const hasCourierDetails = Boolean(riderName || riderPhone || riderVehicleNumber);
   const courierUnconfirmed = currentStage === 3 && !isTakeawayOrDineIn && !hasCourierDetails;
-  const earlyDescription = courierUnconfirmed
-    ? "Out for delivery — courier details appear after dispatch"
-    : stageDescription;
+  // The status itself says "ready for pickup", not "out for delivery" — this
+  // stays true even if the order already carries an assigned rider's details.
+  const readyAwaitingCourier = awaitingCourier === true;
+  const earlyDescription = readyAwaitingCourier
+    ? "Ready at outlet; courier not dispatched."
+    : courierUnconfirmed
+      ? "Out for delivery — courier details appear after dispatch"
+      : stageDescription;
   const stageAnnouncement = useStageAnnouncement(
     stageName,
     isCancelled ? stageDescription : earlyDescription,
@@ -107,12 +113,14 @@ export function DeliveryStepTracker({ tracking, onAdvanceDevStatus }: DeliverySt
     },
     {
       stage: 3,
-      title: isTakeawayOrDineIn ? "Ready" : "On the Way",
+      title: isTakeawayOrDineIn || readyAwaitingCourier ? "Ready" : "On the Way",
       sub: isTakeawayOrDineIn
         ? "At Counter"
-        : courierUnconfirmed
-          ? "Out for delivery"
-          : "With Courier",
+        : readyAwaitingCourier
+          ? "Awaiting courier"
+          : courierUnconfirmed
+            ? "Out for delivery"
+            : "With Courier",
       icon: isTakeawayOrDineIn ? Utensils : Bike,
     },
     {

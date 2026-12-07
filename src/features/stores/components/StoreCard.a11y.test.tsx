@@ -91,6 +91,37 @@ describe("A11Y-L2 — store card icon buttons have accessible names", () => {
     }
   });
 
+  it("labels prep time as prep, never as a delivery promise", async () => {
+    const store = {
+      ...makeStore("Prep Only", "store_prep"),
+      etaMinutes: null,
+      prepEtaMinutes: 20,
+    };
+    await act(async () =>
+      root.render(<StoreCard store={store} fulfillment="delivery" onSelect={() => {}} />),
+    );
+
+    const text = container.textContent ?? "";
+    expect(text).not.toContain("Delivery in");
+    expect(text).toContain("Prep 20 min");
+    const accessibleLabel =
+      container.querySelector('[aria-label^="Prep Only"]')?.getAttribute("aria-label") ?? "";
+    expect(accessibleLabel).toContain("Prep time about 20 minutes");
+    expect(accessibleLabel).not.toContain("Delivery in");
+    expect(accessibleLabel).not.toContain("Delivery ETA");
+  });
+
+  it("only states a delivery ETA when the store carries a real one", async () => {
+    const store = { ...makeStore("Real ETA", "store_eta"), etaMinutes: 35, prepEtaMinutes: 20 };
+    await act(async () =>
+      root.render(<StoreCard store={store} fulfillment="delivery" onSelect={() => {}} />),
+    );
+
+    const text = container.textContent ?? "";
+    expect(text).toContain("Delivery ETA 35 min");
+    expect(text).not.toContain("Delivery in");
+  });
+
   it("states an unlinked outlet's online-ordering status without hiding it", async () => {
     const linked = makeStore("Linked Kitchen", "store_linked");
     const unlinked = { ...makeStore("Unlinked Kitchen", "store_unlinked"), partnerBranchId: null };

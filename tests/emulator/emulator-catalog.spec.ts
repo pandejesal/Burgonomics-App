@@ -140,7 +140,7 @@ test("cold launch: guest / lands on /stores with exactly the two seeded stores",
   expect(labels[1].startsWith(beta.name)).toBe(true);
   // The aria-label carries the real doc facts: name, open state, ETA, distance.
   expect(labels[0]).toContain("Open now");
-  expect(labels[0]).toContain("Delivery in 20 minutes");
+  expect(labels[0]).toContain("Delivery ETA 20 minutes");
 
   await captureBadge(page, "00-emulator-label");
   await capture(page, "01-stores-cold-375x812");

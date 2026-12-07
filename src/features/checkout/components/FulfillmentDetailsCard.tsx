@@ -162,8 +162,8 @@ export function FulfillmentDetailsCard({
           <div className="flex items-start gap-2 rounded-[var(--radius-medium)] bg-success/10 p-3 type-caption text-success">
             <Clock className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden />
             <span className="min-w-0 break-words">
-              {(store?.pickupEtaMinutes ?? store?.etaMinutes) != null
-                ? `Ready for self-pickup in ~${store?.pickupEtaMinutes ?? store?.etaMinutes} mins after ordering`
+              {(store?.pickupEtaMinutes ?? store?.prepEtaMinutes) != null
+                ? `Ready for self-pickup in ~${store?.pickupEtaMinutes ?? store?.prepEtaMinutes} mins after ordering`
                 : "Ready for self-pickup after ordering"}
             </span>
           </div>

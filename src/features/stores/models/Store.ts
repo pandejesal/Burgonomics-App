@@ -72,11 +72,13 @@ export interface Store {
   isRecentlyOpened: boolean;
   supports: StoreSupport;
   /**
-   * Estimated delivery time in minutes, straight from the store doc
-   * (`etaMinutes` / `minPrepMinutes`). `null` when absent — never a
-   * fabricated number; readers must omit the claim instead.
+   * Real delivery ETA in minutes, only from the store doc's `etaMinutes`.
+   * `null` when absent — kitchen prep time is NOT a delivery estimate, so
+   * readers must never present prep as a promise about arrival.
    */
   etaMinutes: number | null;
+  /** Kitchen prep time in minutes (`minPrepMinutes`). Shown as prep, never as a delivery ETA. */
+  prepEtaMinutes?: number | null;
   /** Estimated preparation / pickup time in minutes (for takeaway & dine-in). `null` when the doc omits it. */
   pickupEtaMinutes?: number | null;
   /**

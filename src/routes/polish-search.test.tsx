@@ -1,6 +1,6 @@
 /**
  * Polish regression: the search field must pin below the 56px top bar (and its
- * focus scroll margin must keep it visible), while the active diet chip uses
+ * focus scroll margin must keep it visible), while the active metadata chip uses
  * the semantic accent pair instead of raw #FF6600.
  *
  * Synthetic fixtures only; no live data or network calls.
@@ -32,10 +32,10 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: Record<string, unknown>) => ({
     options,
-    useSearch: () => ({ filter: "spicy" }),
+    useSearch: () => ({ filter: "bestseller" }),
   }),
   useNavigate: () => fixture.navigate,
-  useSearch: () => ({ filter: "spicy" }),
+  useSearch: () => ({ filter: "bestseller" }),
   Link: ({
     to,
     className,
@@ -152,14 +152,14 @@ describe("search sticky header and accent tokens", () => {
     );
   });
 
-  it("renders the active diet chip and text links with semantic accent tokens", async () => {
+  it("renders the active metadata-backed chip and text links with semantic accent tokens", async () => {
     await mount();
 
-    const spicy = Array.from(container.querySelectorAll("button")).find(
-      (node) => node.textContent?.trim() === "Spicy",
+    const special = Array.from(container.querySelectorAll("button")).find(
+      (node) => node.textContent?.trim() === "Chef Special",
     );
-    expect(spicy, "active Spicy chip").toBeDefined();
-    expect(classTokens(spicy!)).toEqual(
+    expect(special, "active Chef Special chip").toBeDefined();
+    expect(classTokens(special!)).toEqual(
       expect.arrayContaining(["bg-primary", "text-primary-foreground", "border-primary"]),
     );
 
@@ -181,7 +181,7 @@ describe("search sticky header and accent tokens", () => {
     expect(container.innerHTML).not.toContain("#e05a00");
   });
 
-  it("clears the diet filter through All Items in the horizontal filter strip", async () => {
+  it("clears the active filter through All Items in the horizontal filter strip", async () => {
     await mount();
 
     const anyDietChip = Array.from(container.querySelectorAll("button")).find(
@@ -194,7 +194,7 @@ describe("search sticky header and accent tokens", () => {
       expect.objectContaining({ to: "/search", replace: true }),
     );
     const navigation = fixture.navigate.mock.calls.at(-1)![0];
-    expect(navigation.search({ filter: "spicy" }).filter).toBeUndefined();
+    expect(navigation.search({ filter: "bestseller" }).filter).toBeUndefined();
 
     const scrollContainer = anyDietChip!.closest(".overflow-x-auto");
     expect(scrollContainer, "diet chips horizontal scroll container").not.toBeNull();

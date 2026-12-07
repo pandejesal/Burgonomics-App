@@ -1601,7 +1601,7 @@ function PaymentPage() {
   const eta =
     billingFulfillment === "delivery"
       ? billingStore?.etaMinutes
-      : (billingStore?.pickupEtaMinutes ?? billingStore?.etaMinutes);
+      : (billingStore?.pickupEtaMinutes ?? billingStore?.prepEtaMinutes);
   const grandTotal = acceptedServerTotal ?? totals?.grandTotal ?? 0;
   // Owner decision 2026-11-25 (#1): no tip anywhere — "To Pay" is the server's
   // (or the order document's) total, exactly.
