@@ -42,9 +42,7 @@ function buttonsInDialog(): HTMLButtonElement[] {
 describe("CancelOrderDialog", () => {
   it("renders an accessible dialog with the shared unpaid copy", async () => {
     const onOpenChange = vi.fn();
-    await mount(
-      <CancelOrderDialog open onOpenChange={onOpenChange} onConfirm={vi.fn()} />,
-    );
+    await mount(<CancelOrderDialog open onOpenChange={onOpenChange} onConfirm={vi.fn()} />);
 
     const el = dialog();
     expect(el, "role=dialog renders").not.toBeNull();
@@ -118,9 +116,7 @@ describe("CancelOrderDialog", () => {
   });
 
   it("renders nothing when closed", async () => {
-    await mount(
-      <CancelOrderDialog open={false} onOpenChange={vi.fn()} onConfirm={vi.fn()} />,
-    );
+    await mount(<CancelOrderDialog open={false} onOpenChange={vi.fn()} onConfirm={vi.fn()} />);
     expect(dialog()).toBeNull();
   });
 });

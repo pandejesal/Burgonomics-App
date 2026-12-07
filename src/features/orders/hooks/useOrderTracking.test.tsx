@@ -35,7 +35,12 @@ import type { OrderTrackingSnapshot } from "@/features/orders/models";
 function activeSnapshot(): OrderTrackingSnapshot {
   return {
     orderId: "ord_track_1",
-    status: { code: "OUT_FOR_DELIVERY", label: "Out for Delivery", kind: "in_progress", terminal: false },
+    status: {
+      code: "OUT_FOR_DELIVERY",
+      label: "Out for Delivery",
+      kind: "in_progress",
+      terminal: false,
+    },
     steps: [],
     refreshedAt: new Date().toISOString(),
   } as unknown as OrderTrackingSnapshot;

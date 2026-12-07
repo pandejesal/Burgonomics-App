@@ -16,8 +16,7 @@ export const CANCEL_UNPAID_ORDER_COPY = {
 
 export const CANCEL_PAID_ORDER_COPY = {
   title: "Cancel this order?",
-  description:
-    "Your payment will be refunded once the store confirms the cancellation.",
+  description: "Your payment will be refunded once the store confirms the cancellation.",
   confirmLabel: "Cancel order",
   cancelLabel: "Keep order",
 } as const;

@@ -519,9 +519,7 @@ describe("7. 60-Second Cancellation Grace Flow", () => {
 
     // No native confirm: the dialog names the store-confirmed refund.
     const dialog = document.body.querySelector('[role="dialog"]');
-    expect(dialog?.textContent).toContain(
-      "Your payment will be refunded once the store confirms",
-    );
+    expect(dialog?.textContent).toContain("Your payment will be refunded once the store confirms");
     const confirm = Array.from(dialog!.querySelectorAll("button")).find(
       (button) => button.textContent?.trim() === "Cancel order",
     );

@@ -59,9 +59,9 @@ describe("apiBaseUrlVerdict", () => {
   });
 
   it("accepts a live https backend in a production build", () => {
-    expect(
-      apiBaseUrlVerdict("https://api.burgonomics.com/v1", { productionGate: true }),
-    ).toEqual({ level: "ok" });
+    expect(apiBaseUrlVerdict("https://api.burgonomics.com/v1", { productionGate: true })).toEqual({
+      level: "ok",
+    });
   });
 
   it("isLiveApiBaseUrl reflects the configured base (no hidden override)", () => {

@@ -60,9 +60,7 @@ const advanceButton = () =>
 
 describe("DeliveryStepTracker sandbox trigger DEV gate", () => {
   it("renders the sandbox trigger in a dev build when the handler is passed", async () => {
-    await mount(
-      <DeliveryStepTracker tracking={tracking()} onAdvanceDevStatus={() => {}} />,
-    );
+    await mount(<DeliveryStepTracker tracking={tracking()} onAdvanceDevStatus={() => {}} />);
     expect(advanceButton()).not.toBeNull();
   });
 
@@ -73,9 +71,7 @@ describe("DeliveryStepTracker sandbox trigger DEV gate", () => {
 
   it("renders no trigger in a release build even when the handler is passed", async () => {
     isDevMock.mockReturnValue(false);
-    await mount(
-      <DeliveryStepTracker tracking={tracking()} onAdvanceDevStatus={() => {}} />,
-    );
+    await mount(<DeliveryStepTracker tracking={tracking()} onAdvanceDevStatus={() => {}} />);
     expect(advanceButton()).toBeNull();
   });
 });

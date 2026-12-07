@@ -228,7 +228,8 @@ export const buildMode = (): unknown => BUILD_MODE;
  * callers should short-circuit to offline/empty states instead.
  * (Mirrors the `.example` fixture rule in shared/utils/urlSafety.ts.)
  */
-export const isLiveApiBaseUrl = (): boolean => isLiveApiHost(extractHostname(appConfig.api.baseUrl));
+export const isLiveApiBaseUrl = (): boolean =>
+  isLiveApiHost(extractHostname(appConfig.api.baseUrl));
 
 const extractHostname = (value: string): string => {
   try {
@@ -265,7 +266,7 @@ export function apiBaseUrlVerdict(
         "Set VITE_API_BASE_URL to the live https backend URL before shipping.",
     };
   }
-  let host = "";
+  let host: string;
   try {
     host = new URL(value).hostname.toLowerCase();
   } catch {
