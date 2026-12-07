@@ -225,6 +225,27 @@ describe("branch gate, customer ledger and ticket history privileges", () => {
         updateDoc(doc(staffDb(), "branches", "gate_open"), { name: "Renamed Outlet" }),
       );
     });
+
+    // Review-5 finding 6: SEC-11 secret identifiers may not be re-planted on
+    // the operator-readable branch document. The denylist is top-level and now
+    // binds BOTH client arms; the server writes these through branch_secrets.
+    it("DENIES SEC-11 secret keys on branch updates from both brand and branch clients", async () => {
+      const secrets = [
+        { razorpayAccountId: "acct_live_x" },
+        { petpooja: { apiKey: "secret" } },
+        { petpoojaStoreId: "store_secret" },
+        { restIDs: ["restid_1"] },
+      ];
+      for (const secret of secrets) {
+        await assertFails(updateDoc(doc(brandDb(), "branches", "gate_open"), secret));
+        await assertFails(updateDoc(doc(staffDb(), "branches", "gate_open"), secret));
+      }
+      // Commercial terms stay brand-writable: the denylist is scoped to the
+      // secrets, not to every field the brand console edits.
+      await assertSucceeds(
+        updateDoc(doc(brandDb(), "branches", "gate_open"), { monthlyFee: 999 }),
+      );
+    });
   });
 
   describe("customers: brand writes are masked against the server-owned ledger", () => {

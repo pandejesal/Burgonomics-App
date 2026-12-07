@@ -396,16 +396,39 @@ describe("Firestore Security Rules — CRM Hierarchy & RBAC", () => {
   // 4. Upcoming Branches & Brand Owner Privileges (2 cases)
   // =========================================================================
 
-  it("15. [BRAND-CREATE-UPCOMING] Brand Owner CAN create upcoming branches (Q10)", async () => {
+  // Review-5 finding 5: a branch is BORN in a launch lifecycle; the customer
+  // gate may only be opened by POST /stores/setOperatingStatus (Admin SDK).
+  it("15. [BRANCH-CREATE-GATE] Brand Owner cannot birth an already-active branch; launch states still allowed", async () => {
     const brandDb = testEnv.authenticatedContext("brand_owner_1").firestore();
-    await assertSucceeds(
-      setDoc(doc(brandDb, "branches", "branch_upcoming_03"), {
-        name: "Burgonomics South Bopal",
-        city: "Ahmedabad",
-        status: "upcoming",
-        expectedOpenDate: "2026-11-01",
-      }),
-    );
+    for (const [id, planted] of [
+      ["branch_gate_active", { active: true }],
+      ["branch_gate_status", { status: "active" }],
+      ["branch_gate_both", { active: true, status: "active" }],
+      ["branch_upcoming_03", { status: "upcoming", expectedOpenDate: "2026-11-01" }],
+    ] as const) {
+      await assertFails(
+        setDoc(doc(brandDb, "branches", id), {
+          name: "Burgonomics South Bopal",
+          city: "Ahmedabad",
+          ...planted,
+        }),
+      );
+    }
+    for (const [id, lifecycle] of [
+      ["branch_launch_plain", {}],
+      ["branch_launch_false", { active: false }],
+      ["branch_launch_soon", { status: "coming_soon" }],
+      ["branch_launch_paused", { status: "paused" }],
+      ["branch_launch_false_soon", { active: false, status: "coming_soon" }],
+    ] as const) {
+      await assertSucceeds(
+        setDoc(doc(brandDb, "branches", id), {
+          name: "Burgonomics South Bopal",
+          city: "Ahmedabad",
+          ...lifecycle,
+        }),
+      );
+    }
   });
 
   it("16. [BRANCH-CREATE-UPCOMING-DENY] Branch Owner CANNOT create upcoming branches (Q10)", async () => {
@@ -849,19 +872,38 @@ describe("Firestore Security Rules — CRM Hierarchy & RBAC", () => {
     );
   });
 
-  it("48. [TICKETS-CREATE-CLEAN-ALLOW] Authenticated user can create a clean ticket (status 'open')", async () => {
+  // Review-5 finding 3: ticket creation is SERVER-ONLY on both collections.
+  // POST /tickets/create and its Admin SDK write are the sole birth lane; the
+  // disabled-rules context below stands in for that server write and proves
+  // reads of the resulting ticket still work for staff.
+  it("48. [TICKETS-CREATE-CLIENT-DENY] Authenticated user cannot create a clean ticket directly", async () => {
     const branch1Db = testEnv.authenticatedContext("branch_owner_1").firestore();
-    await assertSucceeds(
-      setDoc(doc(branch1Db, "support_tickets", "tkt_new_01"), {
+    for (const collectionName of ["support_tickets", "tickets"]) {
+      await assertFails(
+        setDoc(doc(branch1Db, collectionName, "tkt_new_01"), {
+          ticketNumber: "TICK-NEW-01",
+          customerId: "branch_owner_1",
+          branchId: "branch_01",
+          status: "open",
+          subject: "Printer jam",
+        }),
+      );
+    }
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "support_tickets", "tkt_new_01"), {
         ticketNumber: "TICK-NEW-01",
         customerId: "branch_owner_1",
         branchId: "branch_01",
         status: "open",
         subject: "Printer jam",
-      }),
-    );
+      });
+    });
+    await assertSucceeds(getDoc(doc(branch1Db, "support_tickets", "tkt_new_01")));
   });
 
+  // Review-5 finding 3: with `allow create: if false` even a payload without
+  // these server-stamped fields is refused, so the older escalation probes
+  // below remain denied for the same reason.
   it("49. [TICKETS-CREATE-PRIORITY-DENY] Client create cannot self-set priority or assignedTo (server-stamped via POST /tickets/create)", async () => {
     const branch1Db = testEnv.authenticatedContext("branch_owner_1").firestore();
     await assertFails(
@@ -950,6 +992,38 @@ describe("Firestore Security Rules — CRM Hierarchy & RBAC", () => {
         status: { code: "DELIVERED", label: "Delivered", kind: "completed", terminal: true },
       }),
     );
+  });
+
+  // Review-5 finding 2: the admins/{uid} role registry is server-only. Brand
+  // clients used to bypass setUserCustomClaims (role validation, audit row,
+  // claims mirror, token revocation); role changes now travel through
+  // POST /auth/assignRole et al. with the Admin SDK. Self/brand reads survive.
+  it("56. [ADMIN-REGISTRY-CLIENT-WRITE-DENY] Brand/client admin registry writes are refused, reads preserved", async () => {
+    const brandDb = testEnv.authenticatedContext("brand_owner_1").firestore();
+    const branchDb = testEnv.authenticatedContext("branch_owner_1").firestore();
+    await assertFails(
+      setDoc(doc(brandDb, "admins", "planted_staff"), { role: "brand_owner" }),
+    );
+    await assertFails(
+      updateDoc(doc(brandDb, "admins", "branch_owner_1"), { role: "brand_owner" }),
+    );
+    await assertFails(deleteDoc(doc(brandDb, "admins", "branch_owner_1")));
+    await assertFails(
+      setDoc(doc(branchDb, "admins", "planted_self"), { role: "branch_owner" }),
+    );
+    await assertFails(
+      updateDoc(doc(branchDb, "admins", "branch_owner_1"), { role: "support" }),
+    );
+    await assertFails(deleteDoc(doc(branchDb, "admins", "branch_owner_1")));
+    await assertSucceeds(getDoc(doc(branchDb, "admins", "branch_owner_1")));
+    await assertSucceeds(getDoc(doc(brandDb, "admins", "branch_owner_1")));
+    // Server lane (rules-disabled context) still owns the registry.
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "admins", "server_seeded_staff"), {
+        role: "support",
+      });
+    });
+    await assertSucceeds(getDoc(doc(brandDb, "admins", "server_seeded_staff")));
   });
 
   // =========================================================================
