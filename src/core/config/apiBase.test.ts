@@ -1,11 +1,13 @@
 /**
- * Release-build API base guard (review lane 5, finding 1).
+ * Release-build API base guard (review lane 5, finding 1; round 2: staging
+ * warn-only).
  *
- * A production release pointing at a blank, non-https or `.example` fixture
- * API host can only render empty states — it fails closed at boot instead.
- * The verdict is pure so every build mode is exercisable without booting a
- * bundle; the wiring assertions below pin the boot throw (env.ts) and the
- * before-first-request throw (HttpClient) so neither can silently regress.
+ * Production releases pointing at a blank, non-https or `.example` fixture
+ * API host fail closed at boot. Explicit `--mode staging` builds only warn
+ * so a staging dist can boot degraded. The verdict is pure so every build
+ * mode is exercisable without booting a bundle; the wiring assertions pin
+ * the boot throw/warn (env.ts) and the before-first-request throw/warn
+ * (HttpClient) so neither can silently regress.
  */
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
@@ -64,6 +66,49 @@ describe("apiBaseUrlVerdict", () => {
     });
   });
 
+  it("staging `.example` base warns (no throw) with a staging message", () => {
+    const verdict = apiBaseUrlVerdict("https://api.staging.burgonomics.example", {
+      staging: true,
+      productionGate: true,
+    });
+    expect(verdict.level).toBe("warn");
+    expect(verdict.message).toMatch(/\[burgonomics\] Staging build has no live API base/);
+    expect(() => {
+      if (verdict.level === "error") throw new Error(verdict.message);
+    }).not.toThrow();
+  });
+
+  it("staging blank / non-https / invalid bases warn, never error", () => {
+    for (const baseUrl of ["   ", "http://api.burgonomics.com", "not a url"]) {
+      const verdict = apiBaseUrlVerdict(baseUrl, { staging: true, productionGate: true });
+      expect(verdict.level, baseUrl).toBe("warn");
+      expect(verdict.message, baseUrl).toMatch(
+        /\[burgonomics\] Staging build has no live API base/,
+      );
+    }
+  });
+
+  it("staging accepts a real https backend", () => {
+    expect(
+      apiBaseUrlVerdict("https://api.burgonomics.com/v1", {
+        staging: true,
+        productionGate: true,
+      }),
+    ).toEqual({ level: "ok" });
+  });
+
+  it("production `.example` base errors (fail closed)", () => {
+    const verdict = apiBaseUrlVerdict("https://api.burgonomics.example", {
+      staging: false,
+      productionGate: true,
+    });
+    expect(verdict.level).toBe("error");
+    expect(verdict.message).toMatch(/FATAL/);
+    expect(() => {
+      if (verdict.level === "error") throw new Error(verdict.message);
+    }).toThrow();
+  });
+
   it("isLiveApiBaseUrl reflects the configured base (no hidden override)", () => {
     // Whatever the test bundle configures (setup pins localhost), the live
     // check must agree with the fixture rule — never a hardcoded answer.
@@ -80,9 +125,16 @@ describe("api base fail-closed wiring", () => {
     expect(src).toContain("throw new Error(apiBaseVerdict.message)");
   });
 
+  it("env.ts warns (no throw) for a staging verdict", () => {
+    const src = readFileSync(resolve(here, "env.ts"), "utf8");
+    expect(src).toContain("staging: IS_STAGING_BUILD");
+    expect(src).toContain("console.warn(apiBaseVerdict.message)");
+  });
+
   it("HttpClient refuses a bad base before the first request", () => {
     const src = readFileSync(resolve(here, "../network/httpClient.ts"), "utf8");
     expect(src).toContain("apiBaseUrlVerdict(baseUrl");
     expect(src).toContain("throw new Error(apiVerdict.message)");
+    expect(src).toContain("console.warn(apiVerdict.message)");
   });
 });

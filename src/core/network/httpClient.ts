@@ -9,7 +9,7 @@
  * - Map transport failures to typed `BaseAppError` subclasses so UI code
  *   never inspects raw HTTP internals.
  */
-import { appConfig, apiBaseUrlVerdict, isReleaseBuild } from "@/core/config";
+import { appConfig, apiBaseUrlVerdict, isReleaseBuild, isStagingBuild } from "@/core/config";
 import {
   MaintenanceError,
   NetworkError,
@@ -47,14 +47,18 @@ export class HttpClient {
 
   constructor(options: HttpClientOptions = {}) {
     const baseUrl = options.baseUrl ?? appConfig.api.baseUrl;
-    // Fail closed before the first request: a release bundle pointing at a
+    // Fail closed before the first request: a production bundle pointing at a
     // blank, non-https or `.example` fixture API host must throw here rather
-    // than render empty states. Dev/test builds are unaffected (gate off).
+    // than render empty states. Explicit `--mode staging` builds only warn so
+    // a staging dist can boot degraded. Dev/test builds are unaffected.
     const apiVerdict = apiBaseUrlVerdict(baseUrl, {
+      staging: isStagingBuild(),
       productionGate: appConfig.env === "production" || isReleaseBuild(),
     });
     if (apiVerdict.level === "error") {
       throw new Error(apiVerdict.message);
+    } else if (apiVerdict.level === "warn") {
+      console.warn(apiVerdict.message);
     }
     // Cleartext API transport must be a conscious choice, never a typo'd env:
     // allow http only for local dev loopback.

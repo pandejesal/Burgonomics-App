@@ -242,20 +242,47 @@ const extractHostname = (value: string): string => {
 const isLiveApiHost = (host: string): boolean =>
   host !== "" && host !== "example.com" && !host.endsWith(".example");
 
+/** Short cause when a base URL is not a live https backend; null when live. */
+const liveBaseProblem = (baseUrl: string): string | null => {
+  const value = baseUrl.trim();
+  if (!value) return "blank URL";
+  let host: string;
+  try {
+    host = new URL(value).hostname.toLowerCase();
+  } catch {
+    return `invalid URL ${value}`;
+  }
+  if (!isLiveApiHost(host)) return `fixture host ${value}`;
+  if (!value.startsWith("https://")) return `non-https URL ${value}`;
+  return null;
+};
+
 /**
  * Release-build verdict for one API base URL. Pure (and exported) so the
  * gate is unit-testable without booting a bundle.
  *
- * A production release pointing at a blank URL, a non-https URL or an
- * `.example` fixture host can only render empty states — it fails closed
- * here instead. Dev builds, test runners and staging... no: any release
- * bundle (including `--mode staging`) is gated, because a staging bundle
- * with no backend URL is broken the same way. Dev/test are unaffected.
+ * - Explicit `--mode staging` build: a blank/non-https/`.example` base only
+ *   warns (`[burgonomics] Staging build has no live API base...`) so a staging
+ *   dist or Playwright-served build can still boot into offline/empty states.
+ * - Production gate (`ENV_NAME === "production"` or any non-staging release
+ *   bundle): blank, non-https or `.example` fixture host fails closed here.
+ * - Dev/test builds are unaffected (gate off).
  */
 export function apiBaseUrlVerdict(
   baseUrl: string,
-  build: { productionGate: boolean },
-): { level: "ok" | "error"; message?: string } {
+  build: { productionGate: boolean; staging?: boolean },
+): { level: "ok" | "warn" | "error"; message?: string } {
+  if (build.staging) {
+    const staged = liveBaseProblem(baseUrl);
+    if (!staged) return { level: "ok" };
+    return {
+      level: "warn",
+      message:
+        `[burgonomics] Staging build has no live API base configured (${staged}). ` +
+        "Set VITE_API_BASE_URL to the staging https backend URL; " +
+        "the app runs degraded (offline/empty states) until then.",
+    };
+  }
   if (!build.productionGate) return { level: "ok" };
   const value = baseUrl.trim();
   if (!value) {
@@ -296,12 +323,17 @@ export function apiBaseUrlVerdict(
   return { level: "ok" };
 }
 
-// Fail closed at boot: a release bundle (whatever VITE_APP_ENV says) with a
-// fixture/blank/non-https API base must crash loudly here instead of booting
-// into empty states that look like "no stores / no orders".
+// Fail closed at boot for production: a release bundle (whatever
+// VITE_APP_ENV says) with a fixture/blank/non-https API base must crash
+// loudly here instead of booting into empty states that look like "no stores
+// / no orders". Explicit `--mode staging` builds only warn so a staging dist
+// or Playwright-served build can still boot into offline/empty states.
 const apiBaseVerdict = apiBaseUrlVerdict(appConfig.api.baseUrl, {
+  staging: IS_STAGING_BUILD,
   productionGate: ENV_NAME === "production" || IS_RELEASE_BUILD,
 });
 if (apiBaseVerdict.level === "error") {
   throw new Error(apiBaseVerdict.message);
+} else if (apiBaseVerdict.level === "warn") {
+  console.warn(apiBaseVerdict.message);
 }
