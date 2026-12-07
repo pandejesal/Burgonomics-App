@@ -1001,19 +1001,11 @@ describe("Firestore Security Rules — CRM Hierarchy & RBAC", () => {
   it("56. [ADMIN-REGISTRY-CLIENT-WRITE-DENY] Brand/client admin registry writes are refused, reads preserved", async () => {
     const brandDb = testEnv.authenticatedContext("brand_owner_1").firestore();
     const branchDb = testEnv.authenticatedContext("branch_owner_1").firestore();
-    await assertFails(
-      setDoc(doc(brandDb, "admins", "planted_staff"), { role: "brand_owner" }),
-    );
-    await assertFails(
-      updateDoc(doc(brandDb, "admins", "branch_owner_1"), { role: "brand_owner" }),
-    );
+    await assertFails(setDoc(doc(brandDb, "admins", "planted_staff"), { role: "brand_owner" }));
+    await assertFails(updateDoc(doc(brandDb, "admins", "branch_owner_1"), { role: "brand_owner" }));
     await assertFails(deleteDoc(doc(brandDb, "admins", "branch_owner_1")));
-    await assertFails(
-      setDoc(doc(branchDb, "admins", "planted_self"), { role: "branch_owner" }),
-    );
-    await assertFails(
-      updateDoc(doc(branchDb, "admins", "branch_owner_1"), { role: "support" }),
-    );
+    await assertFails(setDoc(doc(branchDb, "admins", "planted_self"), { role: "branch_owner" }));
+    await assertFails(updateDoc(doc(branchDb, "admins", "branch_owner_1"), { role: "support" }));
     await assertFails(deleteDoc(doc(branchDb, "admins", "branch_owner_1")));
     await assertSucceeds(getDoc(doc(branchDb, "admins", "branch_owner_1")));
     await assertSucceeds(getDoc(doc(brandDb, "admins", "branch_owner_1")));

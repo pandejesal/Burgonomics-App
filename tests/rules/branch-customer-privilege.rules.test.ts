@@ -242,9 +242,7 @@ describe("branch gate, customer ledger and ticket history privileges", () => {
       }
       // Commercial terms stay brand-writable: the denylist is scoped to the
       // secrets, not to every field the brand console edits.
-      await assertSucceeds(
-        updateDoc(doc(brandDb(), "branches", "gate_open"), { monthlyFee: 999 }),
-      );
+      await assertSucceeds(updateDoc(doc(brandDb(), "branches", "gate_open"), { monthlyFee: 999 }));
     });
   });
 
