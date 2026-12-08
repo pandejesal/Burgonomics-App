@@ -210,13 +210,18 @@ function TrackOrderPage() {
    * order (CASH_PENDING / PAY_AT_STORE / method "cod") and an online order still
    * inside the "confirming" window therefore read "Amount Due" / "Order Total"
    * in neutral ink — the same words the downloadable receipt already prints, so
-   * screen and receipt cannot diverge.
+   * screen and receipt cannot diverge. A counter-UPI walk-in is paid at the
+   * till: its server stamp earns the same success ink and the "Paid at counter
+   * (UPI)" label, never a cash-collection or online-capture claim.
    */
   const receiptMoney = resolveReceiptMoney(order);
   const receiptTotal = {
     label: receiptMoney.totalLabel,
     amount: receiptMoney.total,
-    paid: receiptMoney.source === "capture" || receiptMoney.source === "cash_collected",
+    paid:
+      receiptMoney.source === "capture" ||
+      receiptMoney.source === "cash_collected" ||
+      receiptMoney.source === "counter_upi",
   };
 
   return (

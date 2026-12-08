@@ -131,6 +131,10 @@ const captureStamp = (paise: number) => ({
 const cashStamp = (paise: number) => ({
   receiptEvidence: { kind: "cash", paise, stampedAtMs: Date.now(), by: "server" },
 });
+const counterUpiStamp = (paise: number) => ({
+  receiptEvidence: { kind: "counter_upi", paise, stampedAtMs: Date.now(), by: "server" },
+  counterUpiCollectedPaise: paise,
+});
 
 async function mount() {
   const container = document.createElement("div");
@@ -218,6 +222,40 @@ describe("track receipt bottom row claims payment only with server proof", () =>
     const row = totalRow(container);
     expect(row.label).toMatch(/collected/i);
     expect(row.amount?.className).toContain("text-success");
+    await unmount();
+  });
+
+  it("says Paid at counter (UPI) for a walk-in, never cash or online payment", async () => {
+    fixture.paymentState = "paid";
+    fixture.order = buildOrder({
+      fulfillment: "takeaway",
+      payment: { method: "upi", label: "Paid at counter", status: "completed" },
+      ...counterUpiStamp(19900),
+    });
+    const { container, unmount } = await mount();
+    const row = totalRow(container);
+    expect(row.label).toMatch(/paid at counter \(UPI\)/i);
+    expect(row.label).not.toMatch(/collected|paid online|amount due/i);
+    expect(row.amount?.className).toContain("text-success");
+    expect(row.amount?.textContent).toContain("199");
+    await unmount();
+  });
+
+  it("corroborates a zero-total counter-UPI walk-in without claiming cash or online", async () => {
+    fixture.paymentState = "paid";
+    fixture.order = buildOrder({
+      fulfillment: "takeaway",
+      items: [],
+      totals: { subtotal: 0, taxes: 0, grandTotal: 0 },
+      payment: { method: "upi", status: "completed" },
+      ...counterUpiStamp(0),
+    });
+    const { container, unmount } = await mount();
+    const row = totalRow(container);
+    expect(row.label).toMatch(/paid at counter \(UPI\)/i);
+    expect(row.label).not.toMatch(/collected|amount due/i);
+    expect(row.amount?.className).toContain("text-success");
+    expect(row.amount?.textContent).toContain("0.00");
     await unmount();
   });
 

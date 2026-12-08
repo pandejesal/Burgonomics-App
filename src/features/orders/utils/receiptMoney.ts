@@ -3,9 +3,11 @@
  * when the SERVER'S own receipt-evidence stamp backs it.
  *
  * `receiptEvidence = {kind, paise, stampedAtMs, by:"server"}` is written by the
- * capture / cash-collection paths in the same transaction as the money field.
- * A legacy order without that stamp renders a neutral "Order Total": it never
- * says Paid or Collected, whatever its display totals or paid flag say.
+ * capture, cash-collection and counter-UPI paths in the same transaction as the
+ * money field. A legacy order without that stamp renders a neutral "Order
+ * Total": it never says Paid or Collected, whatever its display totals or paid
+ * flag say. Counter-UPI is paid at the till at order entry — never a gateway
+ * capture and never a cash hand-over — and a zero-total sale can be paid there.
  *
  * The server REPRICES at intent time (stamps `pricing`, never overwrites
  * `totals`) and the gateway charges `capturedAmountPaise` with NO tip, so a
@@ -16,7 +18,7 @@ import { includedGst } from "@/shared/pricing/pricingEngine";
 import type { Order } from "../models";
 
 export type ReceiptMoneySource =
-  "capture" | "cash_collected" | "cash_due" | "cancelled" | "unverified" | "legacy";
+  "capture" | "cash_collected" | "counter_upi" | "cash_due" | "cancelled" | "unverified" | "legacy";
 
 export interface ReceiptRow {
   label: string;
@@ -43,7 +45,7 @@ export interface ReceiptMoney {
 }
 
 interface ServerEvidence {
-  kind: "capture" | "cash";
+  kind: "capture" | "cash" | "counter_upi";
   paise: number;
   stampedAtMs: number;
   by: "server";
@@ -64,8 +66,10 @@ function serverEvidence(order: Order): ServerEvidence | null {
   const e = (order as unknown as Record<string, any>)?.receiptEvidence;
   if (!e || typeof e !== "object" || Array.isArray(e)) return null;
   if (e.by !== "server") return null;
-  if (e.kind !== "capture" && e.kind !== "cash") return null;
-  if (typeof e.paise !== "number" || !Number.isInteger(e.paise) || e.paise <= 0) return null;
+  if (e.kind !== "capture" && e.kind !== "cash" && e.kind !== "counter_upi") return null;
+  // A zero-total walk-in can legitimately be paid at the counter; a zero-value
+  // gateway capture or cash hand-over still proves nothing.
+  if (integerPaise(e.paise, e.kind === "counter_upi") === null) return null;
   if (typeof e.stampedAtMs !== "number" || !Number.isFinite(e.stampedAtMs) || e.stampedAtMs <= 0)
     return null;
   return e as ServerEvidence;
@@ -206,6 +210,10 @@ export function resolveReceiptMoney(order: Order): ReceiptMoney {
     false,
   );
   const collected = integerPaise(raw?.cashCollectedPaise ?? payment.cashCollectedPaise, false);
+  const counterUpiCollected = integerPaise(
+    raw?.counterUpiCollectedPaise ?? payment.counterUpiCollectedPaise,
+    true,
+  );
   const due = integerPaise(raw?.cashDuePaise ?? payment.cashDuePaise, true);
 
   if (isCancelled(order) && collected === null) {
@@ -227,9 +235,18 @@ export function resolveReceiptMoney(order: Order): ReceiptMoney {
     evidence?.kind === "cash" && collected !== null && evidence.paise === collected
       ? evidence.paise
       : null;
+  // Counter UPI is collected at the till, not by the gateway or the cash
+  // hand-over: its own server-written amount must match the stamp, including
+  // the legitimate zero-total sale.
+  const provenCounterUpi =
+    evidence?.kind === "counter_upi" &&
+    counterUpiCollected !== null &&
+    evidence.paise === counterUpiCollected
+      ? evidence.paise
+      : null;
 
-  if (provenCapture !== null || provenCollection !== null) {
-    const verified = provenCapture ?? provenCollection!;
+  if (provenCapture !== null || provenCollection !== null || provenCounterUpi !== null) {
+    const verified = provenCapture ?? provenCollection ?? provenCounterUpi!;
     const total = round2(verified / 100);
     const breakdown = serverBreakdown(order);
     let rows: ReceiptRow[] = [];
@@ -247,8 +264,18 @@ export function resolveReceiptMoney(order: Order): ReceiptMoney {
     }
 
     return {
-      source: provenCollection !== null ? "cash_collected" : "capture",
-      totalLabel: provenCollection !== null ? "Amount Collected" : "Total Amount Paid",
+      source:
+        provenCounterUpi !== null
+          ? "counter_upi"
+          : provenCollection !== null
+            ? "cash_collected"
+            : "capture",
+      totalLabel:
+        provenCounterUpi !== null
+          ? "Paid at counter (UPI)"
+          : provenCollection !== null
+            ? "Amount Collected"
+            : "Total Amount Paid",
       total,
       rows,
       itemPrices,
