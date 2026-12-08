@@ -6,7 +6,7 @@ import {
   assertFails,
   assertSucceeds,
 } from "@firebase/rules-unit-testing";
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection } from "firebase/firestore";
+import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection } from "firebase/firestore";
 
 const PROJECT_ID = "burgonomics-test-rules";
 
@@ -151,6 +151,18 @@ describe("Firestore Security Rules — CRM Hierarchy & RBAC", () => {
         gstRate: 0.05,
         packingCharge: 20,
       });
+
+      // SEC (anonymous public-reads audit): the legacy Petpooja mirrors are no
+      // longer world-readable. Seed one doc per collection so the read-authority
+      // pins below test a real document, not an empty collection (an empty
+      // query would pass vacuously).
+      for (const [collectionName, docId] of [
+        ["petpooja_categories", "cat_rules_01"],
+        ["petpooja_products", "prod_rules_01"],
+        ["petpooja_offers", "offer_rules_01"],
+      ] as const) {
+        await setDoc(doc(db, collectionName, docId), { name: "Rules fixture" });
+      }
 
       // 1:1 chat thread with stamped participants (writers must set these —
       // message reads are participant-gated, not admin-wide)
@@ -1390,5 +1402,40 @@ describe("Firestore Security Rules — CRM Hierarchy & RBAC", () => {
       }),
       "DEC-01: protected order fields are server-only for developer too",
     );
+  });
+
+  // SEC (anonymous public-reads audit): `app_settings` and the legacy Petpooja
+  // mirrors used to be world-readable. Pin both halves of the hardened rules:
+  // anonymous reads are denied, while registry-backed staff reads survive on
+  // the explicitly allowlisted paths. Verifiers must use staff/Admin SDK.
+  it("57. [APPSETTINGS-READ-AUTHORITY] anonymous and unknown-id reads are denied; staff can read allowlisted settings", async () => {
+    const anonDb = testEnv.unauthenticatedContext().firestore();
+    await assertFails(getDoc(doc(anonDb, "app_settings", "pricing")));
+    await assertFails(getDocs(collection(anonDb, "app_settings")));
+
+    const custDb = testEnv.authenticatedContext("cust_100").firestore();
+    await assertFails(getDoc(doc(custDb, "app_settings", "pricing")));
+
+    const brandDb = testEnv.authenticatedContext("brand_owner_1").firestore();
+    await assertSucceeds(getDoc(doc(brandDb, "app_settings", "pricing")));
+    // The docId allowlist is part of the rule: a future settings doc must not
+    // silently inherit staff readability.
+    await assertFails(getDoc(doc(brandDb, "app_settings", "unlisted_settings")));
+  });
+
+  it("58. [PETPOOJA-MIRROR-READ-AUTHORITY] anonymous reads of legacy catalog mirrors are denied; staff reads still work", async () => {
+    const anonDb = testEnv.unauthenticatedContext().firestore();
+    const brandDb = testEnv.authenticatedContext("brand_owner_1").firestore();
+    const mirrors = [
+      ["petpooja_categories", "cat_rules_01"],
+      ["petpooja_products", "prod_rules_01"],
+      ["petpooja_offers", "offer_rules_01"],
+    ] as const;
+
+    for (const [collectionName, docId] of mirrors) {
+      await assertFails(getDoc(doc(anonDb, collectionName, docId)), `${collectionName} anon read`);
+      await assertFails(getDocs(collection(anonDb, collectionName)), `${collectionName} anon list`);
+      await assertSucceeds(getDoc(doc(brandDb, collectionName, docId)));
+    }
   });
 });

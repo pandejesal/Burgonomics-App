@@ -1,10 +1,43 @@
-import { db } from "../src/core/config/firebase";
-import { collection, getDocs } from "firebase/firestore";
+import { readFileSync } from "node:fs";
+import { cert, getApps, initializeApp, type ServiceAccount } from "firebase-admin/app";
+import { getFirestore } from "firebase-admin/firestore";
+
+// SEC (anonymous public-reads audit): firestore.rules now allows reads of the
+// legacy `petpooja_*` mirrors to isStaff() only, and writes are server-only.
+// This is a back-office verifier, not a customer client, so it authenticates as
+// a service account: the Admin SDK bypasses client rules exactly like the
+// catalog writer does. Do NOT add a public rules exception to make this tool
+// work — staff credentials (or the Admin SDK) are the intended reader lane.
+const serviceAccountPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+if (!serviceAccountPath) {
+  throw new Error(
+    "GOOGLE_APPLICATION_CREDENTIALS must point to a service account key: " +
+      "petpooja catalog reads are staff-only under firestore.rules.",
+  );
+}
+
+let serviceAccount: ServiceAccount;
+try {
+  serviceAccount = JSON.parse(readFileSync(serviceAccountPath, "utf8")) as ServiceAccount;
+} catch (err) {
+  throw new Error(
+    `Could not read the service account key at ${serviceAccountPath}: ${String(err)}`,
+    { cause: err },
+  );
+}
+
+const app =
+  getApps()[0] ??
+  initializeApp({
+    credential: cert(serviceAccount),
+    projectId: process.env.FIREBASE_PROJECT_ID || "burgonomics-7faa8",
+  });
+const db = getFirestore(app);
 
 async function main() {
   console.log("Fetching collections from live Firestore...");
-  const catSnap = await getDocs(collection(db, "petpooja_categories"));
-  const prodSnap = await getDocs(collection(db, "petpooja_products"));
+  const catSnap = await db.collection("petpooja_categories").get();
+  const prodSnap = await db.collection("petpooja_products").get();
 
   console.log(`\n=== LIVE CATALOG VERIFICATION (burgonomics-7faa8) ===`);
   console.log(`Categories count: ${catSnap.size}`);
