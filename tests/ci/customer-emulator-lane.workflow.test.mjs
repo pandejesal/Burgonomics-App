@@ -130,7 +130,8 @@ test("all third-party actions use verified commit SHAs, never moving tags", () =
 test("toolchain: Node 22, JDK21 temurin, exact pinned firebase-tools/@playwright/test", () => {
   assert.match(CODE, /node-version: "22"/);
   assert.match(CODE, /distribution: temurin\n          java-version: "21"/);
-  assert.match(CODE, /firebase-tools@15\.35\.0/);
+  // 15.34.2 is the cross-repo CLI pin (root + partner + customer lanes).
+  assert.match(CODE, /firebase-tools@15\.34\.2/);
   assert.match(CODE, /@playwright\/test@1\.63\.0/);
   assert.doesNotMatch(CODE, /--legacy-peer-deps/);
   assert.doesNotMatch(CODE, /firebase-tools@\^[0-9]+/, "pin must be exact, not a caret range");
@@ -140,6 +141,7 @@ test("toolchain: Node 22, JDK21 temurin, exact pinned firebase-tools/@playwright
   // No stale pin may survive in the header, the install line, the node -e
   // assertion or the success log.
   assert.doesNotMatch(CODE, /15\.32\.1/, "no 15.32.1 reference may remain");
+  assert.doesNotMatch(CODE, /15\.35\.0/, "the old CLI pin must not survive anywhere in the lane");
 });
 
 test("both install paths in the lane disable package lifecycle scripts", () => {

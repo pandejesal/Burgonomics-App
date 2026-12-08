@@ -1,0 +1,113 @@
+/**
+ * Static contract guard for every `.github/workflows/*.yml` action reference.
+ *
+ * Run (discovered by the CI glob `node --test "scripts/*.test.mjs"`):
+ *   node --test scripts/validate-workflow-action-pins.test.mjs
+ *
+ * Two rules, deliberately separate:
+ *   1. Cross-repo rule: EVERY `uses:` in EVERY workflow is a full 40-hex commit
+ *      SHA followed by a `# vN` comment, and no mutable `@vN` tag remains.
+ *      This is a format rule, not a "one SHA per action" rule: the iOS lanes
+ *      intentionally pin older action majors (v7/v8) than the Android/CI lanes.
+ *   2. Verified-pin rule: the two workflows migrated in this change
+ *      (android-build.yml, ci.yml) must use exactly the SHAs verified against
+ *      the live tags, with their matching version comments.
+ */
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import assert from "node:assert/strict";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const WORKFLOW_DIR = path.join(ROOT, ".github", "workflows");
+
+const REQUIRED_WORKFLOWS = [
+  "android-build.yml",
+  "ci.yml",
+  "customer-emulator-lane.yml",
+  "ios-build.yml",
+  "ios-distribution.yml",
+  "ios-unsigned-ipa.yml",
+];
+
+/** gh-verified SHAs and the major each tag resolves to. */
+const VERIFIED_PINS = Object.freeze({
+  "actions/checkout": ["11d5960a326750d5838078e36cf38b85af677262", "v4"],
+  "actions/setup-node": ["49933ea5288caeca8642d1e84afbd3f7d6820020", "v4"],
+  "actions/setup-java": ["cf277c60eb25467037889841efdb72551f06f6c3", "v4"],
+  "actions/upload-artifact": ["ea165f8d65b6e75b540449e92b4886f43607fa02", "v4"],
+  "actions/download-artifact": ["d3f86a106a0bac45b974a628896c90dbdf5c8093", "v4"],
+  "gitleaks/gitleaks-action": ["dcedce43c6f43de0b836d1fe38946645c9c638dc", "v2"],
+  "gradle/actions/setup-gradle": ["6cfc8b8e8bb586cc164bef1c478c1eea3a4d6a19", "v3"],
+});
+
+const VERIFIED_PIN_WORKFLOWS = new Set(["android-build.yml", "ci.yml"]);
+const SHA_REF = /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+@[0-9a-f]{40}$/;
+const VERSION_COMMENT = /^v\d+$/;
+const MUTABLE_TAG_REF = /@v\d+(?:\.\d+)*$/;
+
+function workflowFiles() {
+  return readdirSync(WORKFLOW_DIR)
+    .filter((name) => name.endsWith(".yml"))
+    .sort();
+}
+
+/** Returns { lineNumber, action, ref, comment } for every uses: line. */
+function usesReferences(source) {
+  const references = [];
+  source.split(/\r?\n/).forEach((line, index) => {
+    if (line.trimStart().startsWith("#")) return;
+    const body = line.match(/^\s*(?:-\s*)?uses:\s*(.+?)\s*$/);
+    if (!body) return;
+    const parts = body[1].split(/\s+#\s*/);
+    const ref = parts[0].trim();
+    const at = ref.lastIndexOf("@");
+    references.push({
+      lineNumber: index + 1,
+      action: at > 0 ? ref.slice(0, at) : ref,
+      ref,
+      comment: parts.length > 1 ? parts.slice(1).join(" # ").trim() : null,
+    });
+  });
+  return references;
+}
+
+test("all six workflows are present and the scan is non-vacuous", () => {
+  const files = workflowFiles();
+  for (const name of REQUIRED_WORKFLOWS) {
+    assert.ok(files.includes(name), `workflow ${name} is missing from the pin scan`);
+  }
+  const total = files.reduce(
+    (count, name) =>
+      count + usesReferences(readFileSync(path.join(WORKFLOW_DIR, name), "utf8")).length,
+    0,
+  );
+  assert.ok(total >= 30, `only ${total} uses: lines found — the pin scan is vacuous`);
+});
+
+test("every uses: is a 40-hex SHA with a # vN comment; no mutable @vN tag", () => {
+  for (const name of workflowFiles()) {
+    const source = readFileSync(path.join(WORKFLOW_DIR, name), "utf8");
+    assert.doesNotMatch(source, /uses:\s*\S+@v\d+/g, `${name} still uses a mutable action tag`);
+    for (const { lineNumber, action, ref, comment } of usesReferences(source)) {
+      const where = `${name}:${lineNumber} (${action})`;
+      assert.doesNotMatch(ref, MUTABLE_TAG_REF, `${where} uses a mutable tag: ${ref}`);
+      assert.match(ref, SHA_REF, `${where} must pin a 40-hex commit SHA, got: ${ref}`);
+      assert.match(comment ?? "", VERSION_COMMENT, `${where} must end with a "# vN" comment`);
+    }
+  }
+});
+
+test("android-build.yml and ci.yml use exactly the gh-verified pins", () => {
+  for (const name of VERIFIED_PIN_WORKFLOWS) {
+    const source = readFileSync(path.join(WORKFLOW_DIR, name), "utf8");
+    for (const { lineNumber, action, ref, comment } of usesReferences(source)) {
+      const verified = VERIFIED_PINS[action];
+      assert.ok(verified, `${name}:${lineNumber} uses an unverified action: ${action}`);
+      const [sha, version] = verified;
+      assert.equal(ref, `${action}@${sha}`, `${name}:${lineNumber} ${action} pin mismatch`);
+      assert.equal(comment, version, `${name}:${lineNumber} ${action} version comment mismatch`);
+    }
+  }
+});

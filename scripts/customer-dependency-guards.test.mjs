@@ -312,16 +312,22 @@ test("ESLint major is preserved, not downgraded", () => {
   assert.equal(parseVersion(declaredRange(devDeps, "eslint")).major, 10);
 });
 
-test("firebase-tools root and the CI ephemeral pin agree on one exact version", () => {
-  // One CLI version must be authoritative. A root/pin mismatch means the lane
-  // tests a different CLI than the app's lock resolves.
+test("firebase-tools CI pin is the cross-repo 15.34.2; root stays major 15", () => {
+  // The lane's ephemeral CLI pin is a cross-repo contract (root + partner +
+  // customer): 15.34.2 in all three. The root devDependency range and its lock
+  // are deliberately NOT changed by that contract, so only the major is shared.
+  const CROSS_REPO_CLI_PIN = "15.34.2";
   const rootRange = declaredRange(devDeps, "firebase-tools");
   assert.ok(rootRange, "firebase-tools must stay a devDependency");
-  const rootMajor = parseVersion(rootRange).major;
-  assert.equal(rootMajor, 15, `firebase-tools root left the approved major: ${rootRange}`);
+  assert.equal(
+    parseVersion(rootRange).major,
+    15,
+    `firebase-tools root left the approved major: ${rootRange}`,
+  );
 
   const cli = packages["node_modules/firebase-tools"];
   assert.ok(cli, "firebase-tools must be installed");
+  assert.equal(parseVersion(cli.version).major, 15, "lock must stay on the approved major");
 
   const workflow = readFileSync(
     path.join(root, ".github/workflows/customer-emulator-lane.yml"),
@@ -332,8 +338,8 @@ test("firebase-tools root and the CI ephemeral pin agree on one exact version", 
 
   assert.equal(
     pin[1],
-    cli.version,
-    `CI pins firebase-tools ${pin[1]} but the lock resolves ${cli.version}; they must match`,
+    CROSS_REPO_CLI_PIN,
+    `CI must pin the cross-repo firebase-tools ${CROSS_REPO_CLI_PIN}, got ${pin[1]}`,
   );
 
   const occurrences = [...workflow.matchAll(/firebase-tools@(\d+\.\d+\.\d+)/g)].map((m) => m[1]);
@@ -347,10 +353,11 @@ test("firebase-tools root and the CI ephemeral pin agree on one exact version", 
   for (const version of [...occurrences, ...pinAssertions]) {
     assert.equal(
       version,
-      cli.version,
-      `lane references firebase-tools ${version} while the lock resolves ${cli.version}`,
+      CROSS_REPO_CLI_PIN,
+      `lane references firebase-tools ${version}, not the cross-repo pin ${CROSS_REPO_CLI_PIN}`,
     );
   }
+  assert.doesNotMatch(workflow, /15\.35\.0/, "the old CLI pin must not survive in the lane");
 });
 
 test("the lane's ephemeral workspace install disables lifecycle scripts", () => {

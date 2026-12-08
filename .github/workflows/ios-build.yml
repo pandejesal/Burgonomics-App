@@ -64,7 +64,7 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
@@ -78,7 +78,7 @@ jobs:
           MIN_IOS_SDK_MAJOR: "26"
 
       - name: Setup Node.js (v22.23.4)
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: '22.23.4'
           cache: "npm"
@@ -168,7 +168,7 @@ jobs:
           fi
 
       - name: Upload Build Log on Failure
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: failure()
         with:
           name: xcodebuild-log
@@ -176,7 +176,7 @@ jobs:
           retention-days: 7
 
       - name: Upload iOS Simulator App
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: success()
         with:
           name: Burgonomics-iOS-Simulator-App
@@ -198,7 +198,7 @@ jobs:
       CI_SIMULATOR_ONLY: 'true'
     steps:
       - name: Download simulator app
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: Burgonomics-iOS-Simulator-App
           path: sim-app
@@ -250,7 +250,7 @@ jobs:
 
       - name: Upload launch evidence
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ios-sim-smoke
           path: smoke
