@@ -511,7 +511,9 @@ describe("F3 a chat message cannot forge its sender identity", () => {
         collection(staffDb(), "chats", "chat_pair_01", "messages"),
         legit({
           senderId: STAFF_UID,
-          senderName: "Staff",
+          // No stored profile name for this fixture: chatSenderNameIsOwn
+          // admits only the exact role fallback for branch_staff.
+          senderName: "Staff Member",
           senderRole: "branch_staff",
           readBy: [STAFF_UID],
         }),
@@ -547,7 +549,9 @@ describe("F3 a chat message cannot forge its sender identity", () => {
         collection(brandDb(), "chats", "chat_pair_01", "messages"),
         legit({
           senderId: BRAND_UID,
-          senderName: "Brand",
+          // No stored profile name for this fixture: chatSenderNameIsOwn
+          // admits only the exact role fallback for brand_owner.
+          senderName: "Administrator",
           senderRole: "brand_owner",
           readBy: [BRAND_UID],
         }),

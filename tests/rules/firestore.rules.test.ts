@@ -461,7 +461,9 @@ describe("Firestore Security Rules — CRM Hierarchy & RBAC", () => {
       setDoc(doc(branch1Db, "chats", pairId, "messages", "msg_001"), {
         chatId: pairId,
         senderId: "branch_owner_1",
-        senderName: "Branch Owner",
+        // chatSenderNameIsOwn pins a claimed name to the caller's stored
+        // admins/{uid} name ("Navrangpura Operator" for this fixture).
+        senderName: "Navrangpura Operator",
         senderRole: "branch_owner",
         text: "Stock delivered for today",
         imageUrl: null,
