@@ -3,7 +3,10 @@ import { Skeleton } from "@/shared/components/feedback/Skeleton";
 
 export function HomeSkeleton() {
   return (
-    <div className="space-y-6 pb-6" aria-busy="true" aria-label="Loading home">
+    <div className="space-y-6 pb-6" aria-busy="true">
+      <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        Loading home
+      </p>
       {/* Store header */}
       <div className="px-4 pt-3">
         <Skeleton className="h-20 w-full rounded-[var(--radius-large)]" />
