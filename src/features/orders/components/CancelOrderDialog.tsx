@@ -1,5 +1,6 @@
 import * as React from "react";
 import { ConfirmDialog } from "@/shared/components/common/ConfirmDialog";
+import { COUNTER_UPI_RETURN_PENDING_COPY } from "@/features/orders/utils/refundCopy";
 
 /**
  * Single copy source for every customer-facing order-cancel confirmation.
@@ -21,12 +22,22 @@ export const CANCEL_PAID_ORDER_COPY = {
   cancelLabel: "Keep order",
 } as const;
 
+/** Counter UPI is returned at the counter — there is no gateway refund. */
+export const CANCEL_COUNTER_UPI_ORDER_COPY = {
+  title: "Cancel this order?",
+  description: COUNTER_UPI_RETURN_PENDING_COPY,
+  confirmLabel: "Cancel order",
+  cancelLabel: "Keep order",
+} as const;
+
 interface CancelOrderDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onConfirm: () => void;
   /** Paid-online orders promise a store-confirmed refund; unpaid orders do not. */
   paid?: boolean;
+  /** Server-stamped counter-UPI payment: the store returns it at the counter. */
+  counterUpi?: boolean;
 }
 
 /**
@@ -34,8 +45,18 @@ interface CancelOrderDialogProps {
  * (Radix dialog: role=dialog with labelled title/description, focus trap,
  * Escape cancels). Destructive: the confirm action is styled as danger.
  */
-export function CancelOrderDialog({ open, onOpenChange, onConfirm, paid }: CancelOrderDialogProps) {
-  const copy = paid === true ? CANCEL_PAID_ORDER_COPY : CANCEL_UNPAID_ORDER_COPY;
+export function CancelOrderDialog({
+  open,
+  onOpenChange,
+  onConfirm,
+  paid,
+  counterUpi,
+}: CancelOrderDialogProps) {
+  const copy = counterUpi
+    ? CANCEL_COUNTER_UPI_ORDER_COPY
+    : paid === true
+      ? CANCEL_PAID_ORDER_COPY
+      : CANCEL_UNPAID_ORDER_COPY;
   return (
     <ConfirmDialog
       open={open}

@@ -37,6 +37,11 @@ import {
 import { resolveReceiptMoney } from "@/features/orders/utils/receiptMoney";
 import { orderPaymentState } from "@/features/orders/utils/paymentState";
 import {
+  COUNTER_UPI_CANCEL_PENDING_COPY,
+  COUNTER_UPI_RETURN_PENDING_COPY,
+  isPaidCounterUpiOrder,
+} from "@/features/orders/utils/refundCopy";
+import {
   DeliveryStepTracker,
   LiveOrderMap,
   RiderContactCard,
@@ -554,6 +559,10 @@ export function CancellationGraceCard({ order, onOrderCancelled }: CancellationG
   // must never read "free of charge" without naming the store confirmation.
   // Unpaid / cash orders keep today's copy — no money is at stake.
   const isPaidOnline = orderPaymentState(order) === "paid";
+  // Counter UPI is paid at the till (no gateway): it needs the "returned at the
+  // counter" copy instead of an in-app/gateway refund promise. Unpaid and cash
+  // orders keep their existing wording.
+  const counterUpiPaid = isPaidCounterUpiOrder(order);
   const inGrace = CANCELLABLE_STATUS_CODES.has(statusCode) && remainingSec > 0;
   const showCallStore = !inGrace && CALL_STORE_STATUS_CODES.has(statusCode);
 
@@ -607,9 +616,11 @@ export function CancellationGraceCard({ order, onOrderCancelled }: CancellationG
       useOrdersStore.getState().upsert(res.data);
       onOrderCancelled?.(res.data);
       toast.success(
-        isPaidOnline
-          ? "Order cancelled. Any payment will be refunded once the store confirms."
-          : "Order cancelled.",
+        counterUpiPaid
+          ? COUNTER_UPI_CANCEL_PENDING_COPY
+          : isPaidOnline
+            ? "Order cancelled. Any payment will be refunded once the store confirms."
+            : "Order cancelled.",
       );
     } else {
       // `res.success && res.data` leaves ApiSuccess<null> in the else branch,
@@ -638,9 +649,11 @@ export function CancellationGraceCard({ order, onOrderCancelled }: CancellationG
               Cancellation Grace Period: {remainingSec}s remaining
             </h3>
             <p className="text-sm leading-relaxed text-text-secondary">
-              {isPaidOnline
-                ? "You can still cancel. Any payment will be refunded once the store confirms."
-                : "Cancel free of charge before the kitchen starts grilling."}
+              {counterUpiPaid
+                ? `You can still cancel. ${COUNTER_UPI_RETURN_PENDING_COPY}`
+                : isPaidOnline
+                  ? "You can still cancel. Any payment will be refunded once the store confirms."
+                  : "Cancel free of charge before the kitchen starts grilling."}
             </p>
           </div>
         </div>
@@ -673,7 +686,8 @@ export function CancellationGraceCard({ order, onOrderCancelled }: CancellationG
           open={confirmOpen}
           onOpenChange={setConfirmOpen}
           onConfirm={() => void handleCancel()}
-          paid={isPaidOnline}
+          paid={isPaidOnline || counterUpiPaid}
+          counterUpi={counterUpiPaid}
         />
         {cancelError ? (
           <p data-testid="cancel-error" role="alert" className="text-sm leading-relaxed text-error">

@@ -2,6 +2,11 @@ import { useState, useEffect, useMemo } from "react";
 import type { Order } from "@/features/orders";
 import { DEFAULT_COURIER_NAME, courierDisplayName } from "@/features/orders/utils/courierName";
 import { orderPaymentState, type CustomerPaymentState } from "@/features/orders/utils/paymentState";
+import {
+  COUNTER_UPI_CANCEL_PENDING_COPY,
+  COUNTER_UPI_RETURN_COMPLETED_COPY,
+  counterUpiReturnState,
+} from "@/features/orders/utils/refundCopy";
 import { useStoreSelection } from "@/features/stores/state/storeStore";
 
 export interface GeoCoordinates {
@@ -100,6 +105,9 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
   // Refund claims are only made when the SERVER wrote a refunded payment
   // marker — the client initiates no refund anywhere.
   const serverRefunded = order?.payment?.status === "refunded";
+  // Counter UPI was paid at the till: its cancellation is a store-return, not
+  // a gateway refund. The server's review/completion stamp picks the wording.
+  const counterUpiReturn = counterUpiReturnState(order);
   // An online order created before Razorpay opened is NOT confirmed until the
   // server records the payment. Never advance a kitchen stage on status alone.
   const paymentState = orderPaymentState(order);
@@ -122,9 +130,14 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
     return {
       currentStage: 1,
       stageName: "Order Cancelled",
-      stageDescription: serverRefunded
-        ? "This order was cancelled. Your refund has been initiated."
-        : "This order was cancelled.",
+      stageDescription:
+        counterUpiReturn === "returned"
+          ? COUNTER_UPI_RETURN_COMPLETED_COPY
+          : counterUpiReturn === "pending"
+            ? COUNTER_UPI_CANCEL_PENDING_COPY
+            : serverRefunded
+              ? "This order was cancelled. Your refund has been initiated."
+              : "This order was cancelled.",
       awaitingCourier: false,
       // A cancelled order has nothing left to estimate.
       etaMinutes: null,

@@ -72,6 +72,10 @@ vi.mock("@/features/orders/services/ordersService", () => ({
 
 import { CancellationGraceCard } from "./orders.$orderId.track";
 import { ordersService } from "@/features/orders/services/ordersService";
+import {
+  COUNTER_UPI_CANCEL_PENDING_COPY,
+  COUNTER_UPI_RETURN_PENDING_COPY,
+} from "@/features/orders/utils/refundCopy";
 import { toast } from "sonner";
 import type { Order } from "../features/orders";
 
@@ -91,6 +95,22 @@ function buildOrder(overrides: Record<string, unknown> = {}) {
 
 const unpaidPayment = { method: "online", label: "Pay Online", status: "failed" };
 const paidPayment = { method: "online", label: "Paid Online", status: "paid" };
+/** Server-written till payment: no gateway channel, a human refund review row. */
+const counterUpiPayment = {
+  method: "upi",
+  label: "Paid at counter",
+  status: "completed",
+  refundStatus: "PENDING_APPROVAL",
+};
+const counterUpiStamp = {
+  receiptEvidence: {
+    kind: "counter_upi",
+    paise: 19900,
+    stampedAtMs: 1763800000000,
+    by: "server",
+  },
+  counterUpiCollectedPaise: 19900,
+};
 
 async function mount(element: React.ReactElement) {
   const container = document.createElement("div");
@@ -201,6 +221,66 @@ describe("cancel honesty — grace card refund copy", () => {
     )!;
     expect(button.disabled).toBe(false);
     expect(button.textContent).toContain("Cancel Order");
+    await unmount();
+  });
+
+  it("(d) counter UPI names the store return, never a gateway refund", async () => {
+    const order = buildOrder({ payment: counterUpiPayment, ...counterUpiStamp });
+    vi.mocked(ordersService.cancelOrder).mockResolvedValue({
+      success: true,
+      data: {
+        ...order,
+        status: { code: "CANCELLED", label: "Cancelled", kind: "cancelled", terminal: true },
+      },
+    });
+    const { container, unmount } = await mount(<CancellationGraceCard order={order} />);
+
+    expect(container.textContent).toContain(COUNTER_UPI_RETURN_PENDING_COPY);
+    expect(container.textContent).not.toMatch(/free of charge/i);
+    expect(container.querySelector('[data-testid="cancel-order-button"]')).toBeTruthy();
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="cancel-order-button"]')!.click();
+    });
+    const dialog = document.body.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain(COUNTER_UPI_RETURN_PENDING_COPY);
+    const confirm = Array.from(dialog!.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Cancel order",
+    );
+    await act(async () => confirm!.click());
+    await act(async () => {});
+
+    expect(toast.success).toHaveBeenCalledWith(COUNTER_UPI_CANCEL_PENDING_COPY);
+    expect(container.textContent).not.toMatch(
+      /refunded once the store confirms|original method|bank|card|upi app|₹/i,
+    );
+    await unmount();
+  });
+
+  it("(e) a paid online order without receipt evidence keeps the exact existing copy", async () => {
+    const { container, unmount } = await mount(
+      <CancellationGraceCard order={buildOrder({ payment: paidPayment })} />,
+    );
+
+    expect(container.textContent).toContain(
+      "You can still cancel. Any payment will be refunded once the store confirms.",
+    );
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="cancel-order-button"]')!.click();
+    });
+    const dialog = document.body.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain(
+      "Your payment will be refunded once the store confirms the cancellation.",
+    );
+    const confirm = Array.from(dialog!.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Cancel order",
+    );
+    await act(async () => confirm!.click());
+    await act(async () => {});
+
+    expect(toast.success).toHaveBeenCalledWith(
+      "Order cancelled. Any payment will be refunded once the store confirms.",
+    );
     await unmount();
   });
 });

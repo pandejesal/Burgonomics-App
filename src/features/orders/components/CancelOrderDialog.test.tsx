@@ -13,9 +13,11 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 import {
   CancelOrderDialog,
+  CANCEL_COUNTER_UPI_ORDER_COPY,
   CANCEL_PAID_ORDER_COPY,
   CANCEL_UNPAID_ORDER_COPY,
 } from "./CancelOrderDialog";
+import { COUNTER_UPI_RETURN_PENDING_COPY } from "@/features/orders/utils/refundCopy";
 
 let host: HTMLDivElement;
 let root: Root;
@@ -68,7 +70,18 @@ describe("CancelOrderDialog", () => {
     expect(dialog()?.textContent).toContain(
       "Your payment will be refunded once the store confirms",
     );
+    expect(dialog()?.textContent).toContain(CANCEL_PAID_ORDER_COPY.description);
     expect(dialog()?.textContent).not.toMatch(/free of charge/i);
+  });
+
+  it("uses the counter-return copy for a counter-UPI tender", async () => {
+    await mount(
+      <CancelOrderDialog open onOpenChange={vi.fn()} onConfirm={vi.fn()} paid counterUpi />,
+    );
+
+    expect(dialog()?.textContent).toContain(CANCEL_COUNTER_UPI_ORDER_COPY.description);
+    expect(dialog()?.textContent).toContain(COUNTER_UPI_RETURN_PENDING_COPY);
+    expect(dialog()?.textContent).not.toMatch(/refund|bank|card|upi app|₹/i);
   });
 
   it("confirm runs the action exactly once", async () => {

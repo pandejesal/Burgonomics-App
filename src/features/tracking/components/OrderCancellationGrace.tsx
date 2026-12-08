@@ -4,6 +4,11 @@ import { Timer, XCircle, Phone, MessageCircle } from "lucide-react";
 
 import type { Order } from "@/features/orders/models";
 import { orderPaymentState } from "@/features/orders/utils/paymentState";
+import {
+  COUNTER_UPI_CANCEL_PENDING_COPY,
+  COUNTER_UPI_RETURN_PENDING_COPY,
+  isPaidCounterUpiOrder,
+} from "@/features/orders/utils/refundCopy";
 import { ordersService } from "@/features/orders/services/ordersService";
 import { useStorePhone } from "@/features/orders/hooks/useStorePhone";
 import { isSafeTelNumber } from "@/shared/utils/urlSafety";
@@ -75,6 +80,10 @@ export function OrderCancellationGrace({ order, onCancelled }: OrderCancellation
   // queues a PENDING refund that staff must approve, so a paid order must
   // never claim an automatic refund. Unpaid / cash orders keep today's copy.
   const isPaidOnline = orderPaymentState(order) === "paid";
+  // A counter-UPI walk-in is paid at the till with no gateway capture. The
+  // store returns that money at the counter; never promise a refund to the
+  // original method or call this a free cancellation.
+  const counterUpiPaid = isPaidCounterUpiOrder(order);
 
   const handleCancel = useCallback(async () => {
     if (isCancelling) return;
@@ -86,9 +95,11 @@ export function OrderCancellationGrace({ order, onCancelled }: OrderCancellation
         return;
       }
       toast.success(
-        isPaidOnline
-          ? "Order cancelled. Any payment will be refunded once the store confirms."
-          : "Order cancelled. Any payment is being refunded to the original method.",
+        counterUpiPaid
+          ? COUNTER_UPI_CANCEL_PENDING_COPY
+          : isPaidOnline
+            ? "Order cancelled. Any payment will be refunded once the store confirms."
+            : "Order cancelled. Any payment is being refunded to the original method.",
       );
       onCancelled?.();
     } catch {
@@ -96,7 +107,7 @@ export function OrderCancellationGrace({ order, onCancelled }: OrderCancellation
     } finally {
       setIsCancelling(false);
     }
-  }, [isCancelling, isPaidOnline, order.id, onCancelled]);
+  }, [isCancelling, isPaidOnline, counterUpiPaid, order.id, onCancelled]);
 
   // 3. Window closed (or kitchen already accepted) → help / support CTAs.
   const showSupport = !showCountdown && (remaining === 0 || supportStatus || !cancellableStatus);
@@ -125,7 +136,9 @@ export function OrderCancellationGrace({ order, onCancelled }: OrderCancellation
     return (
       <div className="space-y-4 rounded-3xl border border-divider bg-surface p-5 text-text shadow-md">
         <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-          Free cancellation is open. Cancel order.
+          {counterUpiPaid
+            ? "Cancellation is available. Cancel order."
+            : "Free cancellation is open. Cancel order."}
         </p>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
@@ -134,13 +147,17 @@ export function OrderCancellationGrace({ order, onCancelled }: OrderCancellation
             </div>
             <div className="min-w-0">
               <span className="block text-sm font-semibold text-text">
-                {isPaidOnline ? "Cancellation available for " : "Free cancellation for "}
+                {isPaidOnline || counterUpiPaid
+                  ? "Cancellation available for "
+                  : "Free cancellation for "}
                 <span className="tabular-nums">0:{String(remaining).padStart(2, "0")}</span> more
               </span>
               <span className="block text-sm leading-relaxed text-text-secondary">
-                {isPaidOnline
-                  ? "Cancel now — any payment will be refunded once the store confirms."
-                  : "Cancel now — any payment is refunded to the original method."}
+                {counterUpiPaid
+                  ? `Cancel now — ${COUNTER_UPI_RETURN_PENDING_COPY}`
+                  : isPaidOnline
+                    ? "Cancel now — any payment will be refunded once the store confirms."
+                    : "Cancel now — any payment is refunded to the original method."}
               </span>
             </div>
           </div>

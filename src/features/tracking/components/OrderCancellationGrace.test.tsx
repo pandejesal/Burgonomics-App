@@ -6,9 +6,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { byId } = vi.hoisted(() => ({ byId: vi.fn() }));
 vi.mock("@/features/stores/services/storesService", () => ({ storesService: { byId } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/features/orders/services/ordersService", () => ({
+  ordersService: { cancelOrder: vi.fn() },
+}));
 
 const { OrderCancellationGrace } =
   await import("@/features/tracking/components/OrderCancellationGrace");
+import { ordersService } from "@/features/orders/services/ordersService";
+import {
+  COUNTER_UPI_CANCEL_PENDING_COPY,
+  COUNTER_UPI_RETURN_PENDING_COPY,
+} from "@/features/orders/utils/refundCopy";
+import { toast } from "sonner";
 import type { Order } from "@/features/orders/models";
 
 /**
@@ -119,6 +129,48 @@ describe("OrderCancellationGrace — unverifiable placement time", () => {
 
     expect(host.textContent).not.toContain("Free cancellation");
     expect(host.textContent).toContain("The free-cancellation window has closed");
+    await unmount();
+  });
+});
+
+describe("OrderCancellationGrace — counter-UPI cancellation copy", () => {
+  beforeEach(() => {
+    vi.mocked(ordersService.cancelOrder).mockReset();
+    vi.mocked(toast.success).mockReset();
+    vi.mocked(ordersService.cancelOrder).mockResolvedValue({ success: true, data: order() });
+  });
+
+  it("never calls a till payment free or promises a gateway refund", async () => {
+    const counterUpi = order({
+      placedAt: new Date(Date.now() - 10_000).toISOString(),
+      payment: {
+        method: "upi",
+        label: "Paid at counter",
+        status: "completed",
+        refundStatus: "PENDING_APPROVAL",
+      },
+      receiptEvidence: {
+        kind: "counter_upi",
+        paise: 26100,
+        stampedAtMs: 1763800000000,
+        by: "server",
+      },
+      counterUpiCollectedPaise: 26100,
+    });
+    const { host, unmount } = await mount(<OrderCancellationGrace order={counterUpi} />);
+
+    expect(host.textContent).toContain(COUNTER_UPI_RETURN_PENDING_COPY);
+    expect(host.textContent).toContain("Cancellation is available. Cancel order.");
+    expect(host.textContent).not.toMatch(
+      /free cancellation|free of charge|refund to the original method|₹/i,
+    );
+
+    const cancel = [...host.querySelectorAll("button")].find((button) =>
+      (button.textContent ?? "").includes("Cancel Order"),
+    );
+    await act(async () => cancel!.click());
+    await act(async () => {});
+    expect(toast.success).toHaveBeenCalledWith(COUNTER_UPI_CANCEL_PENDING_COPY);
     await unmount();
   });
 });
