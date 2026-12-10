@@ -309,8 +309,13 @@ function TrackOrderPage() {
 
           {/* 3. Rider Contact Card & Support Escalation CTAs. Hidden once the
               order is over: offering a rider card and "assigning courier" for a
-              cancelled order implied a delivery still in progress. */}
-          {isLiveForMap && (
+              cancelled order implied a delivery still in progress. Also hidden
+              until payment lands: an unpaid order has no courier, and the card
+              still said "Assigned rider — Assigning Courier..." beside the
+              "kitchen has not received this order" notice. */}
+          {isLiveForMap &&
+            trackingState.paymentState !== "unpaid" &&
+            trackingState.paymentState !== "confirming" && (
             <RiderContactCard
               tracking={trackingState}
               storePhone={storePhone}
