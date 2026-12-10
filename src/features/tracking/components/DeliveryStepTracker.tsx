@@ -136,9 +136,7 @@ export function DeliveryStepTracker({ tracking, onAdvanceDevStatus }: DeliverySt
       {/* Tracker Status Banner & ETA */}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <span className="mb-1 block type-label-medium text-primary-text">
-            Order progress
-          </span>
+          <span className="mb-1 block type-label-medium text-primary-text">Order progress</span>
           <h2 className="type-headline-medium flex flex-wrap items-center gap-2 text-text">
             <span>{stageName}</span>
           </h2>
