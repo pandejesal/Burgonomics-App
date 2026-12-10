@@ -1,5 +1,5 @@
 import * as React from "react";
-import { formatStoredHour } from "@/core/constants/operatingHours";
+import { formatStoredHour, resolveOutletOpenState } from "@/core/constants/operatingHours";
 import {
   MapPin,
   Clock,
@@ -91,17 +91,38 @@ export function StoreCard({
         : null;
   const onlineUnavailable = acceptsOnline === false;
 
-  const closingSoon = store.isOpen && store.hours != null && closesSoon(store.hours.close);
+  // The badge must agree with the gate that checkout actually applies. The
+  // store doc's `isOpen` is only the staff switch; it stays `true` after
+  // closing time, so the card used to promise "Open" at 00:20 while
+  // checkout-config refused the order. The customer-app resolver is the one
+  // place that folds staff close + store hours + admin mirror hours together.
+  const openState = React.useMemo(
+    () =>
+      resolveOutletOpenState({
+        store: {
+          hours: store.hours,
+          isOpen: store.isOpen,
+          storeStatusOverride: store.storeStatusOverride,
+        },
+        adminStore: store.adminStoreHours ? { hours: store.adminStoreHours } : undefined,
+      }),
+    [store.hours, store.isOpen, store.storeStatusOverride, store.adminStoreHours],
+  );
+  const hoursUnknown = openState.hoursUnconfigured || openState.hoursInvalid;
 
-  const label = `${store.name}${store.area ? `, ${store.area}` : ""}. ${
-    store.isOpen === true
+  const closingSoon = openState.isOpen && store.hours != null && closesSoon(store.hours.close);
+
+  const openLabel = hoursUnknown
+    ? "Hours unavailable"
+    : openState.isOpen
       ? store.hours
         ? `Open now, closes at ${formatStoredHour(store.hours.close)}`
         : "Open now"
-      : store.isOpen === false
-        ? "Closed"
-        : "Hours unavailable"
-  }. ${onlineUnavailable ? "Online ordering unavailable. " : ""}${store.prepEtaMinutes != null ? `Prep time about ${store.prepEtaMinutes} minutes. ` : ""}${
+      : "Closed";
+
+  const label = `${store.name}${store.area ? `, ${store.area}` : ""}. ${openLabel}. ${
+    onlineUnavailable ? "Online ordering unavailable. " : ""
+  }${store.prepEtaMinutes != null ? `Prep time about ${store.prepEtaMinutes} minutes. ` : ""}${
     store.etaMinutes != null ? `Delivery ETA ${store.etaMinutes} minutes. ` : ""
   }${formatDistance(store.distanceKm)} away.`;
 
@@ -266,18 +287,18 @@ export function StoreCard({
               </div>
 
               {/* Line 2: Badges · Distance · prep time / real delivery ETA */}
-              <div className="mt-0.5 flex items-center gap-1.5 min-w-0 text-text-secondary text-xs truncate">
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0 text-text-secondary text-xs">
                 <AppBadge
-                  tone={store.isOpen === true ? "success" : "neutral"}
+                  tone={hoursUnknown ? "neutral" : openState.isOpen ? "success" : "neutral"}
                   className="text-[10px] px-1.5 py-0 shrink-0 font-semibold"
                 >
-                  {store.isOpen === true
-                    ? closingSoon
-                      ? "Closes Soon"
-                      : "Open"
-                    : store.isOpen === false
-                      ? "Closed"
-                      : "Hours unavailable"}
+                  {hoursUnknown
+                    ? "Hours unavailable"
+                    : openState.isOpen
+                      ? closingSoon
+                        ? "Closes Soon"
+                        : "Open"
+                      : "Closed"}
                 </AppBadge>
                 {onlineUnavailable && (
                   <AppBadge
