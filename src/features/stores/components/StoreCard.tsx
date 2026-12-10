@@ -1,5 +1,6 @@
 import * as React from "react";
-import { formatStoredHour, resolveOutletOpenState } from "@/core/constants/operatingHours";
+import { formatStoredHour } from "@/core/constants/operatingHours";
+import { resolveStoreOpenState } from "@/features/stores/utils/openState";
 import {
   MapPin,
   Clock,
@@ -91,23 +92,7 @@ export function StoreCard({
         : null;
   const onlineUnavailable = acceptsOnline === false;
 
-  // The badge must agree with the gate that checkout actually applies. The
-  // store doc's `isOpen` is only the staff switch; it stays `true` after
-  // closing time, so the card used to promise "Open" at 00:20 while
-  // checkout-config refused the order. The customer-app resolver is the one
-  // place that folds staff close + store hours + admin mirror hours together.
-  const openState = React.useMemo(
-    () =>
-      resolveOutletOpenState({
-        store: {
-          hours: store.hours,
-          isOpen: store.isOpen,
-          storeStatusOverride: store.storeStatusOverride,
-        },
-        adminStore: store.adminStoreHours ? { hours: store.adminStoreHours } : undefined,
-      }),
-    [store.hours, store.isOpen, store.storeStatusOverride, store.adminStoreHours],
-  );
+  const openState = React.useMemo(() => resolveStoreOpenState(store), [store]);
   const hoursUnknown = openState.hoursUnconfigured || openState.hoursInvalid;
 
   const closingSoon = openState.isOpen && store.hours != null && closesSoon(store.hours.close);
