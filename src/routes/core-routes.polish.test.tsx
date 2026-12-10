@@ -259,7 +259,8 @@ describe("order refresh recovery", () => {
     expect(container.textContent).not.toContain("RAW PRIVATE DIAGNOSTIC");
     expect(log).toHaveBeenCalledWith("[orders] refresh failed:", failure.error);
     await click("Try Again");
-    expect(container.textContent).toContain("No Orders Found");
+    // Bucket-aware empty copy, not a generic "No Orders Found".
+    expect(container.textContent).toContain("No active orders");
     expect(container.textContent).not.toContain("Failed to load orders");
   });
 });
