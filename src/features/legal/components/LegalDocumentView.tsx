@@ -57,14 +57,13 @@ export function LegalDocumentView({ document, backTo = "/profile" }: Props) {
             className="rounded-2xl border border-warning/40 bg-warning/10 p-4"
           >
             <Text variant="bodySmall" className="font-semibold">
-              This page is not publishable yet
+              Some details are being updated
             </Text>
             <Text variant="bodySmall" tone="secondary" className="mt-1 leading-relaxed">
               {missing.length === 1
-                ? "One statutory fact is still missing and is marked below."
-                : `${missing.length} statutory facts are still missing and are marked below.`}{" "}
-              The values are listed for the owner in LEGAL-FACTS-NEEDED.md, and the release
-              checklist is blocked until they are supplied.
+                ? "One statutory detail on this page is still being confirmed and is marked below."
+                : `${missing.length} statutory details on this page are still being confirmed and are marked below.`}{" "}
+              Everything else on this page is current.
             </Text>
           </div>
         )}

@@ -1,6 +1,5 @@
 import { Link } from "@tanstack/react-router";
 import { Gift, MapPin, Heart, ShieldCheck, Sparkles } from "lucide-react";
-import { AppButton } from "@/shared/components/common/AppButton";
 import { AppCard } from "@/shared/components/common/AppCard";
 import { Text } from "@/shared/components/common/Text";
 import { APP } from "@/core/constants/app";
@@ -52,10 +51,12 @@ export function GuestProfilePrompt() {
       </AppCard>
 
       <div className="space-y-4">
-        <Link to="/auth/login" search={{ redirect: "/profile" }} className="block">
-          <AppButton fullWidth size="lg" className="h-14 text-base">
-            Continue with mobile number
-          </AppButton>
+        <Link
+          to="/auth/login"
+          search={{ redirect: "/profile" }}
+          className="flex min-h-14 w-full items-center justify-center rounded-full bg-primary px-5 text-base font-semibold text-primary-foreground shadow-md transition-colors hover:bg-primary-hover active:scale-[0.98]"
+        >
+          Continue with mobile number
         </Link>
         <Text variant="caption" tone="secondary" className="block text-center leading-relaxed">
           By continuing, you agree to our{" "}

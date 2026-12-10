@@ -66,9 +66,10 @@ export const LOCAL_FAQS: FaqItem[] = [
     // Source: orders.$orderId.track.tsx — live map + status steps, with an
     // honest "showing the last known status" state when updates pause.
     answer:
-      "Open the order from Orders and tap to track it. You will see the live delivery status and map as it " +
-      "updates. If live updates are interrupted, the screen says it is showing the last known status rather " +
-      "than pretending it is current.",
+      "Open the order from Orders and tap to track it. You will see the order status as it updates; " +
+      "for delivery orders, the courier's live location appears once a courier is assigned. If live " +
+      "updates are interrupted, the screen says it is showing the last known status rather than " +
+      "pretending it is current.",
   },
   {
     id: "faq-cancel",
@@ -89,8 +90,10 @@ export const LOCAL_FAQS: FaqItem[] = [
     // Source: terms.tsx §3 — states 5-7 business days via Razorpay. Restated
     // exactly; nothing more specific is promised.
     answer:
-      "If an order fails to deliver or arrives damaged or incorrect, a full or partial refund is processed to " +
-      "your original payment method within 5–7 business days through Razorpay, as set out in our Terms.",
+      "If an order fails to deliver or arrives damaged or incorrect, a full or partial refund is released " +
+      "after the store reviews the request and is returned to your original payment method through " +
+      "Razorpay. Once released it usually reaches your account within 5–7 business days, depending on " +
+      "your bank, as set out in our Terms.",
   },
   {
     id: "faq-payment-methods",
@@ -138,6 +141,6 @@ export const LOCAL_FAQS: FaqItem[] = [
     question: "Is everything vegetarian?",
     // Source: terms.tsx §2b and APP.vegPromise.
     answer:
-      "Yes. All items are strictly vegetarian, prepared in FSSAI-licensed kitchens with no cross-contamination.",
+      "Yes — items are labelled veg or non-veg on the menu card, and food is prepared in our vegetarian kitchens.",
   },
 ];

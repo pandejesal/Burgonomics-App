@@ -25,6 +25,19 @@ interface OrderHistoryCardProps {
 
 const RATING_TAGS = ["Hot & Fresh", "Crispy Buns", "Fast Delivery", "Great Packaging"];
 
+const FULFILLMENT_LABELS: Record<string, string> = {
+  delivery: "Delivery",
+  takeaway: "Takeaway",
+  dinein: "Dine-in",
+};
+
+const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  online: "Pay Online",
+  razorpay: "Pay Online",
+  cash: "Cash",
+  cod: "Cash",
+};
+
 export function OrderHistoryCard({ order }: OrderHistoryCardProps) {
   const navigate = useNavigate();
   const {
@@ -167,10 +180,17 @@ export function OrderHistoryCard({ order }: OrderHistoryCardProps) {
 
         <div className="shrink-0 text-right">
           <span className="type-price whitespace-nowrap text-base text-text-primary">
-            {formatINR(order.totals?.grandTotal || 0)}
+            {typeof order.totals?.grandTotal === "number"
+              ? formatINR(order.totals.grandTotal)
+              : "Total unavailable"}
           </span>
           <span className="block type-caption text-text-secondary">
-            {order.fulfillment} • {order.payment?.method || "Payment method unavailable"}
+            {[
+              FULFILLMENT_LABELS[order.fulfillment],
+              PAYMENT_METHOD_LABELS[order.payment?.method ?? ""] ?? "Payment method unavailable",
+            ]
+              .filter(Boolean)
+              .join(" • ")}
           </span>
         </div>
       </div>

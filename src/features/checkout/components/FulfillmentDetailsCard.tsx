@@ -135,10 +135,10 @@ export function FulfillmentDetailsCard({
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0 flex-1 space-y-1">
               <p className="type-body font-semibold text-text-primary break-words">
-                {store?.name ?? "Burgonomics Outlet"}
+                {store?.name ?? "Burgonomics store"}
               </p>
               <p className="type-caption text-text-secondary break-words">
-                {store?.address ?? "Outlet address unavailable"}
+                {store?.address ?? "Store address unavailable"}
               </p>
               {store?.phone && isSafeTelNumber(store.phone) && (
                 <a
@@ -155,15 +155,15 @@ export function FulfillmentDetailsCard({
               to="/stores"
               className="-mr-2 inline-flex min-h-[44px] items-center px-2 type-caption font-semibold text-primary-text hover:underline shrink-0"
             >
-              Change Outlet
+              Change store
             </Link>
           </div>
 
           <div className="flex items-start gap-2 rounded-[var(--radius-medium)] bg-success/10 p-3 type-caption text-success">
             <Clock className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden />
             <span className="min-w-0 break-words">
-              {(store?.pickupEtaMinutes ?? store?.prepEtaMinutes) != null
-                ? `Ready for self-pickup in ~${store?.pickupEtaMinutes ?? store?.prepEtaMinutes} mins after ordering`
+              {store?.pickupEtaMinutes != null
+                ? `Ready for self-pickup in ~${store.pickupEtaMinutes} mins after ordering`
                 : "Ready for self-pickup after ordering"}
             </span>
           </div>
@@ -173,10 +173,10 @@ export function FulfillmentDetailsCard({
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0 flex-1 space-y-1">
               <p className="type-body font-semibold text-text-primary break-words">
-                {store?.name ?? "Burgonomics Outlet"}
+                {store?.name ?? "Burgonomics store"}
               </p>
               <p className="type-caption text-text-secondary break-words">
-                {store?.address ?? "Outlet address unavailable"}
+                {store?.address ?? "Store address unavailable"}
               </p>
             </div>
 
@@ -184,7 +184,7 @@ export function FulfillmentDetailsCard({
               to="/stores"
               className="-mr-2 inline-flex min-h-[44px] items-center px-2 type-caption font-semibold text-primary-text hover:underline shrink-0"
             >
-              Change Outlet
+              Change store
             </Link>
           </div>
 

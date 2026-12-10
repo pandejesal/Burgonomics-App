@@ -387,7 +387,7 @@ export const TERMS_OF_USE: LegalDocument = {
             },
             {
               label: "Food promise",
-              value: "100% vegetarian items, prepared in FSSAI-licensed kitchens.",
+              value: "Vegetarian items, prepared in our kitchens.",
             },
           ],
         },

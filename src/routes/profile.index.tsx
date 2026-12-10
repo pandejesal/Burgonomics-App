@@ -74,8 +74,21 @@ function Page() {
   // empty state below instead of inventing data.
   const activeProfile = profile;
 
-  // Guest — pre-hydration we still render the guest view (safe default).
-  if (!hydrated || !isAuth || !activeProfile) {
+  // Auth bootstrap is async. Treat "idle" as loading, not as guest, so a
+  // signed-in customer never sees the sign-in prompt flash on Profile.
+  const authStatus = useAuthStore((s) => s.status);
+  if (!hydrated || authStatus === "idle") {
+    return (
+      <AppShell title="Profile" showTabs showTopBar>
+        <p role="status" className="px-4 py-10 text-center text-sm text-text-secondary">
+          Loading your profile…
+        </p>
+      </AppShell>
+    );
+  }
+
+  // Guest — only after bootstrap says there is no session.
+  if (!isAuth || !activeProfile) {
     return (
       <AppShell title="Profile" showTabs showTopBar>
         <GuestProfilePrompt />

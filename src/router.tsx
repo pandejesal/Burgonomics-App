@@ -22,16 +22,12 @@ export const getRouter = () => {
     scrollRestoration: true,
     defaultPreloadStaleTime: 0,
     notFoundMode: "root",
-    defaultErrorComponent: ({ error }: ErrorComponentProps) => {
+    defaultErrorComponent: () => {
       return (
         <AppShell title="Error" showTabs={true}>
           <FailureState
             title="Oops, something went wrong"
-            message={
-              error instanceof Error
-                ? error.message
-                : "An unexpected error occurred while loading this page."
-            }
+            message="An unexpected error occurred while loading this page. Please try again."
             onRetry={() => window.location.reload()}
           />
         </AppShell>

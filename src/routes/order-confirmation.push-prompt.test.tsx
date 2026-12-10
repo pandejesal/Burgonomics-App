@@ -226,7 +226,7 @@ describe("order-confirmation push opt-in", () => {
     // A6-c11 item 6: a THROWN request is not a refusal, so nothing is recorded
     // and the card stays available for a later, working attempt. The receipt
     // below is untouched either way.
-    expect(container.textContent).toContain("Track your order live");
+    expect(container.textContent).toContain("Track your order");
     expect(container.textContent).toContain("Get live order updates");
     expect(localStorage.getItem(PUSH_PROMPT_DECISION_KEY)).toBeNull();
   });

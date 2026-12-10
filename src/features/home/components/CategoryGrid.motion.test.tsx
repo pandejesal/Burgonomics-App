@@ -117,7 +117,9 @@ describe("Home shortcut image flips", () => {
     expect(frame("Burgers").dataset.flipped).toBe("false");
     act(() => vi.advanceTimersByTime(1));
     expect(frame("Burgers").dataset.flipped).toBe("true");
-    expect(button("Burgers").querySelector("h4")!.closest(".home-shortcut-photo")).toBeNull();
+    expect(
+      button("Burgers").querySelector("span.type-subheading")!.closest(".home-shortcut-photo"),
+    ).toBeNull();
     await act(async () => button("Burgers").click());
     expect(effects.navigate).toHaveBeenCalledWith({
       to: "/menu",

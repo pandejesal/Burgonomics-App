@@ -88,7 +88,7 @@ export function TopBar({ title, backTo, onBack, rightSlot, className }: TopBarPr
       </h1>
 
       {rightSlot ? (
-        <div className="flex h-11 w-11 shrink-0 items-center justify-end">{rightSlot}</div>
+        <div className="flex min-h-11 min-w-11 shrink-0 items-center justify-end">{rightSlot}</div>
       ) : (
         <div className="h-11 w-11 shrink-0" />
       )}

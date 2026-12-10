@@ -83,7 +83,7 @@ export function ConsentBanner({ placement = "overlay" }: ConsentBannerProps) {
             </Text>
             <button
               onClick={handleDismiss}
-              className="text-text-secondary hover:text-text-primary p-1"
+              className="-m-2 grid h-11 w-11 shrink-0 place-items-center text-text-secondary hover:text-text-primary"
               aria-label="Dismiss privacy banner"
             >
               <X className="h-4 w-4" />

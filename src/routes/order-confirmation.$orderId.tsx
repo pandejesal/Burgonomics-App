@@ -491,7 +491,7 @@ function OrderConfirmationPage() {
             onClick={() => {
               void toggleWhatsappOptIn();
             }}
-            className={`flex h-7 w-12 shrink-0 items-center rounded-full p-1 transition-colors cursor-pointer disabled:opacity-60 ${
+            className={`relative flex h-7 w-12 shrink-0 items-center rounded-full p-1 transition-colors cursor-pointer after:absolute after:-inset-x-1 after:-inset-y-2 after:content-[''] disabled:opacity-60 ${
               whatsappOptIn ? "bg-primary" : "bg-divider"
             }`}
           >
@@ -514,7 +514,7 @@ function OrderConfirmationPage() {
             className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-primary px-6 py-4 text-base font-semibold text-primary-foreground shadow-lg transition-colors hover:bg-primary-hover active:scale-[0.98] cursor-pointer"
           >
             <RouteIcon className="h-5 w-5 stroke-[2.5px]" aria-hidden />
-            <span>Track your order live</span>
+            <span>Track your order</span>
           </button>
 
           <div className="grid grid-cols-2 gap-3">

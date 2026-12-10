@@ -70,11 +70,9 @@ afterEach(async () => {
 describe("Home's available photographed menu shortcuts", () => {
   it("renders the available photographed labels, not empty primary cards or unverified counts", async () => {
     await mount();
-    expect(Array.from(host!.querySelectorAll("h4"), (heading) => heading.textContent)).toEqual([
-      "Burgers",
-      "Sides",
-      "Shakes & Drinks",
-    ]);
+    expect(
+      Array.from(host!.querySelectorAll("span.type-subheading"), (label) => label.textContent),
+    ).toEqual(["Burgers", "Sides", "Shakes & Drinks"]);
     expect(host!.querySelectorAll("button")).toHaveLength(3);
     expect(host!.textContent).not.toMatch(/Combos|Pizza|UFO Burgers|Cold Coffee|17 items/);
     for (const button of host!.querySelectorAll("button")) {

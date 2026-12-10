@@ -318,7 +318,7 @@ function SearchPage() {
           {/* Category Kind Tabs */}
           <div className="mt-2.5 flex items-center gap-2">
             <div
-              role="tablist"
+              role="group"
               aria-label="Filter search by kind"
               className="ml-auto flex gap-1 overflow-x-auto no-scrollbar"
             >
@@ -328,8 +328,7 @@ function SearchPage() {
                   <button
                     key={k}
                     type="button"
-                    role="tab"
-                    aria-selected={active}
+                    aria-pressed={active}
                     onClick={() => {
                       setKind(k);
                       void navigate({

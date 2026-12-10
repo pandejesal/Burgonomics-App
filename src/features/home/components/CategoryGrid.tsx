@@ -192,14 +192,14 @@ export function CategoryGrid({ categories, className }: Props) {
                   shortcut.imageUrl && "bg-gradient-to-t from-black/80 via-black/50 to-transparent",
                 )}
               >
-                <h4
+                <span
                   className={cn(
                     "type-subheading break-words text-base leading-snug",
                     shortcut.imageUrl ? "text-white" : "text-text-primary",
                   )}
                 >
                   {shortcut.label}
-                </h4>
+                </span>
               </div>
             </button>
           );

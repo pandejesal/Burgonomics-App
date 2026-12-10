@@ -404,7 +404,7 @@ describe("banner gesture contracts — native touch/pen and mouse-only dragging"
       el.dispatchEvent(new Event("scroll"));
     });
     expect(
-      host!.querySelector('button[aria-label="Go to banner 2"]')?.getAttribute("aria-selected"),
+      host!.querySelector('button[aria-label="Go to banner 2"]')?.getAttribute("aria-pressed"),
     ).toBe("true");
     expect(scrollWrites).toEqual([]);
     expect(scrollTo).not.toHaveBeenCalled();

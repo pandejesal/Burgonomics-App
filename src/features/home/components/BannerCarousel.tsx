@@ -362,16 +362,15 @@ export function BannerCarousel({ banners, className }: Props) {
         // invisibly, so the gap to the Menu row stays tight without shrinking
         // the hit area or overlapping the slide's CTA.
         <div
-          role="tablist"
+          role="group"
           aria-label="Select banner"
           className="flex h-7 items-center justify-center gap-1"
         >
           {banners.map((b, idx) => (
             <button
               key={b.id}
-              role="tab"
               type="button"
-              aria-selected={idx === active}
+              aria-pressed={idx === active}
               aria-label={`Go to banner ${idx + 1}`}
               onClick={() => goTo(idx)}
               className="grid h-11 w-11 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"

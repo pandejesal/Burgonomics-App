@@ -103,7 +103,7 @@ function Body() {
     >
       <div className="mx-auto max-w-[520px] space-y-3 px-4 py-4">
         <div
-          role="tablist"
+          role="group"
           aria-label="Notification categories"
           className="flex gap-2 overflow-x-auto"
         >
@@ -112,11 +112,11 @@ function Body() {
             return (
               <button
                 key={t.id}
-                role="tab"
-                aria-selected={active}
+                type="button"
+                aria-pressed={active}
                 onClick={() => setFilter(t.id)}
                 className={cn(
-                  "whitespace-nowrap rounded-full px-3 py-1.5 type-label-large transition-colors",
+                  "min-h-11 whitespace-nowrap rounded-full px-3 py-1.5 type-label-large transition-colors",
                   active
                     ? "bg-primary text-primary-foreground"
                     : "border border-divider bg-surface text-text-secondary hover:text-primary",

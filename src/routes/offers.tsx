@@ -295,7 +295,7 @@ function OffersPage() {
         {/* Sticky type filter chips */}
         <div className="sticky top-[var(--top-chrome-height,calc(3.5rem+env(safe-area-inset-top,0px)))] z-20 -mx-4 border-b border-divider bg-surface/95 px-4 py-2 backdrop-blur-md">
           <div
-            role="tablist"
+            role="group"
             aria-label="Filter offers by type"
             className="flex gap-2 overflow-x-auto no-scrollbar"
           >
@@ -305,11 +305,10 @@ function OffersPage() {
                 <button
                   key={f.key}
                   type="button"
-                  role="tab"
-                  aria-selected={active}
+                  aria-pressed={active}
                   onClick={() => setActiveFilter(f.key)}
                   className={cn(
-                    "whitespace-nowrap rounded-full px-3.5 py-1.5 type-caption font-semibold transition-all select-none active:scale-[0.96]",
+                    "min-h-11 whitespace-nowrap rounded-full px-3.5 py-1.5 type-caption font-semibold transition-all select-none active:scale-[0.96]",
                     active
                       ? "bg-primary text-primary-foreground shadow-sm"
                       : "border border-divider bg-surface text-text-secondary hover:text-primary",

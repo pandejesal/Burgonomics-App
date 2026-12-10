@@ -239,7 +239,7 @@ export function StoreCard({
               {/* Line 1: Store Name */}
               <div className="flex items-center gap-1.5 min-w-0">
                 <Text
-                  as="h3"
+                  as="span"
                   variant="titleMedium"
                   className={cn(
                     // Outlet names are how a customer tells two nearby branches

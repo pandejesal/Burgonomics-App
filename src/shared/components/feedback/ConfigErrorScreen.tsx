@@ -7,7 +7,12 @@
  * Dependency-free presentational output only.
  */
 export function ConfigErrorScreen({ error }: { error: unknown }) {
-  const message = error instanceof Error ? error.message : String(error);
+  // Raw boot errors can name project ids and key shapes. Developers get the
+  // message; a shipped build gets a support code.
+  const detail =
+    import.meta.env.DEV && error instanceof Error
+      ? error.message
+      : "Error code: CONFIG — quote this code when contacting support.";
   return (
     <div
       role="alert"
@@ -46,7 +51,7 @@ export function ConfigErrorScreen({ error }: { error: unknown }) {
               marginTop: "8px",
             }}
           >
-            {message}
+            {detail}
           </pre>
         </details>
       </div>

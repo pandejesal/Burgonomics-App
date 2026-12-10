@@ -259,7 +259,16 @@ function CartPage() {
         <FailureState
           title="We couldn't load your cart"
           message={error}
-          onRetry={() => void recompute()}
+          onRetry={() => {
+            // Clearing only the totals left `status:"error"` pinned, so the
+            // failure screen survived a successful retry. Clear the cart error
+            // state itself, then reprice.
+            useCartStore.setState({
+              error: null,
+              status: lines.length > 0 ? "ready" : "empty",
+            });
+            void recompute();
+          }}
         />
       </AppShell>
     );

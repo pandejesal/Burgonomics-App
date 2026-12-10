@@ -113,14 +113,6 @@ export class GlobalErrorBoundary extends React.Component<Props, State> {
               </Text>
             </div>
 
-            {this.state.error?.message && (
-              <div className="w-full rounded-[var(--radius-medium)] border border-divider bg-surface p-3 text-left">
-                <Text variant="caption" tone="secondary" className="font-mono break-all">
-                  {this.state.error.message}
-                </Text>
-              </div>
-            )}
-
             <div className="flex w-full flex-col gap-3 pt-2">
               <AppButton
                 variant="primary"

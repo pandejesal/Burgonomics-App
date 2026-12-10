@@ -137,7 +137,7 @@ export function DeliveryStepTracker({ tracking, onAdvanceDevStatus }: DeliverySt
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <span className="mb-1 block type-label-medium text-primary-text">
-            Live order progress
+            Order progress
           </span>
           <h2 className="type-headline-medium flex flex-wrap items-center gap-2 text-text">
             <span>{stageName}</span>
@@ -177,11 +177,17 @@ export function DeliveryStepTracker({ tracking, onAdvanceDevStatus }: DeliverySt
         {/* Background connector bar */}
         <div className="absolute left-6 right-6 top-[26px] -z-0 h-1 rounded-full bg-divider" />
 
-        {/* Active progress fill — empty while no stage is current (unpaid). */}
+        {/* Active progress fill — empty while no stage is current (unpaid).
+            The track is inset 24px each side, so its width is (100% - 48px);
+            the fill is that fraction, not a percentage multiplied by a length
+            (which is invalid CSS and painted nothing). */}
         <div
           className="absolute left-6 top-[26px] -z-0 h-1 rounded-full bg-primary transition-all duration-500"
           style={{
-            width: `calc(${(Math.max(0, displayStage - 1) / 3) * 100}% * (100% - 48px) / 100)`,
+            width: `calc(${((Math.max(0, displayStage - 1) / 3) * 100).toFixed(2)}% - ${(
+              (Math.max(0, displayStage - 1) / 3) *
+              48
+            ).toFixed(2)}px)`,
           }}
         />
 

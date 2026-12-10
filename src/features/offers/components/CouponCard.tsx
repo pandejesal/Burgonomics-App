@@ -38,10 +38,19 @@ export function CouponCard({
     e.stopPropagation();
     if (!offer.code) return;
     void HapticService.impact("light");
-    navigator.clipboard.writeText(offer.code);
-    setCopied(true);
-    toast.success(`Coupon code ${offer.code} copied!`);
-    setTimeout(() => setCopied(false), 2000);
+    const code = offer.code;
+    const markCopied = () => {
+      setCopied(true);
+      toast.success(`Coupon code ${code} copied!`);
+      setTimeout(() => setCopied(false), 2000);
+    };
+    if (!navigator.clipboard?.writeText) {
+      toast.error(`Copy didn't work — the code is ${code}`);
+      return;
+    }
+    void navigator.clipboard.writeText(code).then(markCopied, () => {
+      toast.error(`Copy didn't work — the code is ${code}`);
+    });
   };
 
   const handleApplyClick = (e: React.MouseEvent) => {

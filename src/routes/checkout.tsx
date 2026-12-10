@@ -405,18 +405,27 @@ function CheckoutPage() {
     useCheckoutStore.getState().bindNotesScope(uid, storeId);
   }, [uid, storeId]);
 
-  // 10-Minute Price Lock Countdown Timer (honest: no lock => no banner)
+  // 10-Minute Price Lock Countdown Timer (honest: no lock => no banner).
+  // When it reaches zero the banner is cleared, not left at 00:00 claiming a
+  // lock that no longer exists.
   React.useEffect(() => {
     if (!priceLockExpiresAt) {
       setRemainingLockSeconds(null);
       return;
     }
-    const updateCountdown = () => {
+    const tick = () => {
       const remaining = Math.max(0, Math.floor((priceLockExpiresAt - Date.now()) / 1000));
+      if (remaining <= 0) {
+        setRemainingLockSeconds(null);
+        return false;
+      }
       setRemainingLockSeconds(remaining);
+      return true;
     };
-    updateCountdown();
-    const interval = setInterval(updateCountdown, 1000);
+    if (!tick()) return;
+    const interval = setInterval(() => {
+      if (!tick()) clearInterval(interval);
+    }, 1000);
     return () => clearInterval(interval);
   }, [priceLockExpiresAt]);
 
@@ -1806,7 +1815,7 @@ function CheckoutPage() {
                   <p className="type-caption text-text-secondary">
                     {activeStore?.etaMinutes != null
                       ? `Delivery ETA ~${activeStore.etaMinutes} mins • No scheduling needed`
-                      : "Delivered hot • No scheduling needed"}
+                      : "Delivery time is confirmed at checkout • No scheduling needed"}
                   </p>
                 </div>
                 <span className="shrink-0 rounded-full bg-primary/10 px-2.5 py-1 type-caption font-semibold text-primary-text">
