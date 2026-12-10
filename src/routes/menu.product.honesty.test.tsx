@@ -115,7 +115,9 @@ describe("product page copy honesty", () => {
     const { container, unmount } = await mount();
 
     expect(container.textContent).toContain("Classic Salted Fries");
-    expect(container.textContent).toContain("Description coming soon");
+    // No description means no description line at all — not a "coming soon"
+    // placeholder that reads as unfinished copy on every product page.
+    expect(container.textContent).not.toContain("Description coming soon");
     expect(container.textContent).not.toContain("smash patty");
     expect(container.textContent).not.toContain("crisp greens");
     expect(container.textContent).not.toContain("gourmet house sauce");

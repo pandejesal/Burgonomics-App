@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 describe("the in-app legal page renders the shared document", () => {
-  it("renders the privacy policy with a marked gap and a publishability banner", async () => {
+  it("renders the privacy policy without a marked gap or a publishability banner", async () => {
     const { host, root } = await mount(
       <LegalDocumentView document={LEGAL_DOCUMENTS_BY_SLUG.privacy} />,
     );
@@ -46,10 +46,12 @@ describe("the in-app legal page renders the shared document", () => {
     const text = host.textContent ?? "";
     expect(text).toContain("Privacy Policy");
     expect(text).toContain("Data fiduciary and consent");
-    // The gaps are visible, not silently dropped.
-    expect(text).toContain("[TO BE SUPPLIED: Grievance Officer — full name]");
-    expect(text).toContain("[TO BE SUPPLIED: Grievance Officer — phone number]");
-    expect(host.querySelector('[data-testid="legal-placeholder-banner"]')).not.toBeNull();
+    // Owner decision 2026-12-10: no separate Grievance Officer; the monitored
+    // mailbox is the statutory contact, so nothing on this page is marked.
+    expect(text).toContain("privacy@burgonomics.com");
+    expect(text).not.toContain("[TO BE SUPPLIED:");
+    expect(text).not.toContain("Grievance Officer");
+    expect(host.querySelector('[data-testid="legal-placeholder-banner"]')).toBeNull();
     // The old defect: a job title standing in for a named person.
     expect(text).not.toContain("Manager — Legal");
 
@@ -74,15 +76,18 @@ describe("the in-app legal page renders the shared document", () => {
     await act(async () => root.unmount());
   });
 
-  it("renders the grievance page with the officer fields marked", async () => {
+  it("renders the grievance page with the mailbox as the contact and nothing marked", async () => {
     const { host, root } = await mount(
       <LegalDocumentView document={LEGAL_DOCUMENTS_BY_SLUG.grievance} />,
     );
 
     const text = host.textContent ?? "";
     expect(text).toContain("Grievance Redressal");
-    expect(text).toContain("[TO BE SUPPLIED: Grievance Officer — full name]");
+    expect(text).toContain("privacy@burgonomics.com");
     expect(text).toContain("Within 15 days");
+    expect(text).not.toContain("[TO BE SUPPLIED:");
+    expect(text).not.toContain("Grievance Officer");
+    expect(host.querySelector('[data-testid="legal-placeholder-banner"]')).toBeNull();
     expect(text).not.toContain("1072X");
     expect(text).not.toContain("24X");
 
