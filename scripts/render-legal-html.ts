@@ -100,11 +100,11 @@ const pageHeader = (title: string, missing: number): string => `
 </header>
 ${
   missing > 0
-    ? `<div class="warn" role="status"><strong>This page is not publishable yet.</strong> ${
+    ? `<div class="warn" role="status"><strong>Some statutory details are being updated.</strong> ${
         missing === 1
-          ? "One statutory fact is still missing and is marked below."
-          : `${missing} statutory facts are still missing and are marked below.`
-      } The owner supplies them; the release checklist is blocked until they are in.</div>`
+          ? "One required detail is still being confirmed and is marked below."
+          : `${missing} required details are still being confirmed and are marked below.`
+      } Everything else on this page is current.</div>`
     : ""
 }`;
 

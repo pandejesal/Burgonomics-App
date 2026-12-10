@@ -224,10 +224,12 @@ describe("4. the public HTML is generated and matches the app", () => {
   });
 
   it("warns a reviewer only on the page that still has a missing fact", () => {
-    expect(privacyHtml).not.toContain("not publishable yet");
-    expect(grievanceHtml).not.toContain("not publishable yet");
-    expect(read("../public/legal/terms/index.html")).toContain("not publishable yet");
-    expect(refundHtml).not.toContain("not publishable yet");
+    expect(privacyHtml).not.toContain("Some statutory details are being updated");
+    expect(grievanceHtml).not.toContain("Some statutory details are being updated");
+    expect(read("../public/legal/terms/index.html")).toContain(
+      "Some statutory details are being updated",
+    );
+    expect(refundHtml).not.toContain("Some statutory details are being updated");
   });
 
   it("never names the previous entities or a studio", () => {
