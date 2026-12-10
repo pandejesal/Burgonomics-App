@@ -120,6 +120,10 @@ function StoreSelectionPage() {
   const cartStoreId = useCartStore((s) => s.storeId);
 
   const [sortBy, setSortBy] = useState<"distance" | "alphabetical">("alphabetical");
+  // Honest fallback when the browser blocks location: let the customer browse
+  // the full outlet directory instead of hitting a dead end. Delivery times
+  // and nearby sorting still require a real location.
+  const [browseAll, setBrowseAll] = useState(false);
 
   // Position precedence:
   // (a) selected delivery address with a finite lat/lng
@@ -371,7 +375,7 @@ function StoreSelectionPage() {
   // Never a false "no stores": idle, the first GPS prompt and an in-flight read
   // are all loading states.
   const initialLoading = !error && (directoryPending || (!hasLocation && resolvingLocation));
-  const locationRequired = !hasLocation && !resolvingLocation && !error;
+  const locationRequired = !hasLocation && !resolvingLocation && !error && !browseAll;
 
   /**
    * ONE visibility policy for every list on this screen (all stores, nearby,
@@ -380,8 +384,11 @@ function StoreSelectionPage() {
    * whole directory or a distant outlet into the UI.
    */
   const visibleAll = useMemo(
-    () => selectVisibleStores(stores, userCoords, fulfillment),
-    [stores, userCoords, fulfillment],
+    () =>
+      browseAll && !userCoords
+        ? stores
+        : selectVisibleStores(stores, userCoords, fulfillment),
+    [stores, userCoords, fulfillment, browseAll],
   );
   const visibleRecents = useMemo(
     () => selectVisibleStores(recentStores, userCoords, fulfillment),
@@ -561,6 +568,17 @@ function StoreSelectionPage() {
                 >
                   Use my location
                 </AppButton>
+                <AppButton
+                  variant="outlined"
+                  size="sm"
+                  onClick={() => {
+                    setBrowseAll(true);
+                    void loadStores();
+                  }}
+                  className="bg-surface text-xs font-semibold shrink-0 whitespace-nowrap"
+                >
+                  Browse all outlets
+                </AppButton>
                 {savedAddresses.length > 0 && (
                   <AppButton
                     variant="outlined"
@@ -584,6 +602,14 @@ function StoreSelectionPage() {
                   Showing stores near you.
                 </Text>
               </div>
+            </div>
+          )}
+
+          {browseAll && !hasLocation && !initialLoading && (
+            <div className="rounded-xl border border-divider bg-bg-secondary p-3">
+              <Text variant="caption" tone="secondary">
+                Showing all outlets. Turn on location for delivery estimates and nearby sorting.
+              </Text>
             </div>
           )}
 
