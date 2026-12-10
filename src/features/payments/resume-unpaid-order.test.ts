@@ -13,6 +13,9 @@ const fixture = vi.hoisted(() => ({
   createOrder: vi.fn(),
   setInternalOrderId: vi.fn(),
   checkoutFees: { status: "idle" } as Record<string, unknown>,
+  // Each outlet resolves its own configured branch. store_a's config agrees
+  // with the branch written on the order; "demo" is the configured default.
+  resolveBranchId: vi.fn(async (storeId: string) => (storeId === "store_a" ? "branch_A" : "demo")),
 }));
 
 vi.mock("@/features/cart/repositories/CartRepository", () => ({
@@ -68,7 +71,7 @@ vi.mock("@/features/stores/state/storeStore", () => ({
 vi.mock("@/features/stores/services/outletConfigService", () => ({
   STORE_NOT_LINKED_CODE: "STORE_NOT_LINKED",
   outletConfigService: {
-    resolveBranchId: vi.fn(async () => "demo"),
+    resolveBranchId: fixture.resolveBranchId,
     getCheckoutConfig: vi.fn(async () => ({
       success: true,
       data: { branchId: "demo", acceptsOnline: true },
@@ -132,6 +135,54 @@ vi.mock("@/features/payments/state/paymentStore", () => ({
 }));
 
 import { PaymentRepository } from "@/features/payments/repositories/PaymentRepository";
+
+/** An unpaid order document priced for `storeId` with a server-written branch. */
+function makeResumeOrder(storeId: string, branchId: string) {
+  return {
+    id: `ord_${storeId}`,
+    shortCode: "BG-A",
+    status: { code: "PLACED", label: "Order placed", kind: "upcoming", terminal: false },
+    fulfillment: "takeaway",
+    branchId,
+    store: {
+      id: storeId,
+      name: "Store A",
+      address: "1 A Road",
+      area: "A",
+      city: "Surat",
+      phone: "",
+      lat: 21.1,
+      lng: 72.7,
+    },
+    items: [
+      {
+        lineId: "l1",
+        productId: "prod_demo_30653",
+        storeId,
+        name: "Matar Mushroom Rice Bowl",
+        unitPrice: 10,
+        quantity: 1,
+        modifiers: [],
+        availability: "available",
+      },
+    ],
+    totals: {
+      subtotal: 10,
+      itemDiscount: 0,
+      promoDiscount: 0,
+      taxes: 0.48,
+      cgst: 0.24,
+      sgst: 0.24,
+      gstRate: 0.05,
+      deliveryFee: 0,
+      packingFee: 0,
+      grandTotal: 10,
+      currency: "INR",
+    },
+    payment: { method: "online", label: "Pay Online", status: "pending" },
+    placedAt: new Date().toISOString(),
+  };
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -204,50 +255,7 @@ describe("resuming an unpaid order", () => {
     // mismatched pair (demo + branch_A): the resume path drives storeId
     // from the order, so the pair stays consistent (store_a + branch_A).
     const repository = new PaymentRepository({ createOrder: fixture.createOrder } as never);
-    const resumeOrder = {
-      id: "ord_store_a",
-      shortCode: "BG-A",
-      status: { code: "PLACED", label: "Order placed", kind: "upcoming", terminal: false },
-      fulfillment: "takeaway",
-      branchId: "branch_A",
-      store: {
-        id: "store_a",
-        name: "Store A",
-        address: "1 A Road",
-        area: "A",
-        city: "Surat",
-        phone: "",
-        lat: 21.1,
-        lng: 72.7,
-      },
-      items: [
-        {
-          lineId: "l1",
-          productId: "prod_demo_30653",
-          storeId: "store_a",
-          name: "Matar Mushroom Rice Bowl",
-          unitPrice: 10,
-          quantity: 1,
-          modifiers: [],
-          availability: "available",
-        },
-      ],
-      totals: {
-        subtotal: 10,
-        itemDiscount: 0,
-        promoDiscount: 0,
-        taxes: 0.48,
-        cgst: 0.24,
-        sgst: 0.24,
-        gstRate: 0.05,
-        deliveryFee: 0,
-        packingFee: 0,
-        grandTotal: 10,
-        currency: "INR",
-      },
-      payment: { method: "online", label: "Pay Online", status: "pending" },
-      placedAt: new Date().toISOString(),
-    };
+    const resumeOrder = makeResumeOrder("store_a", "branch_A");
 
     const res = await repository.createPaymentOrder({
       resumeOrderId: "ord_store_a",
@@ -258,6 +266,39 @@ describe("resuming an unpaid order", () => {
     const sent = fixture.createOrder.mock.calls[0][0] as Record<string, unknown>;
     expect(sent).not.toMatchObject({ storeId: "demo", branchId: "branch_A" });
     expect(sent).toMatchObject({ storeId: "store_a", branchId: "branch_A" });
+    // The order's branch is NOT reused across stores: the fallback resolves
+    // the branch for the order's store from checkout-config instead.
+    expect(fixture.resolveBranchId).toHaveBeenCalledWith("store_a");
+  });
+
+  it("reuses the order's branch when the resume store is the checkout store", async () => {
+    // Checkout selection and the abandoned order both name "demo". The order's
+    // server-written branch differs from checkout-config's "demo" answer, so
+    // seeing it on the gateway proves the same-store guard still reuses it.
+    fixture.createOnlineDraft.mockResolvedValue({
+      success: true,
+      data: { id: "ord_same_store" },
+    });
+    const repository = new PaymentRepository({ createOrder: fixture.createOrder } as never);
+
+    const res = await repository.createPaymentOrder({
+      resumeOrder: makeResumeOrder("demo", "branch_from_order") as never,
+    });
+
+    expect(res.success).toBe(true);
+    expect(fixture.resolveBranchId).not.toHaveBeenCalled();
+    // No resumeOrderId, so a fresh draft is bound. Draft and gateway must carry
+    // the identical store/branch context for the same outlet.
+    expect(fixture.createOnlineDraft).toHaveBeenCalledTimes(1);
+    const draft = fixture.createOnlineDraft.mock.calls[0][0] as Record<string, unknown>;
+    const sent = fixture.createOrder.mock.calls[0][0] as Record<string, unknown>;
+    expect(draft).toMatchObject({ branchId: "branch_from_order" });
+    expect(sent).toMatchObject({
+      storeId: "demo",
+      branchId: "branch_from_order",
+      orderId: "ord_same_store",
+    });
+    expect(sent.branchId).toBe(draft.branchId);
   });
 
   it("binds draft and gateway to the ready quote's branchless context, not a late-resolved branch", async () => {

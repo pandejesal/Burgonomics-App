@@ -240,12 +240,16 @@ export class PaymentRepository {
       : await cartRepository.calculateTotals();
     if (!totalsRes.success) return totalsRes;
 
+    // The checkout store is captured BEFORE `sel` is narrowed to the resumed
+    // order's store. Only a branch from that same outlet may be reused below.
+    const checkoutSelection = useStoreSelection.getState();
+    const checkoutStoreId = checkoutSelection.activeStore?.id ?? null;
     const sel = resume
       ? {
           activeStore: resume.store,
           fulfillment: resume.fulfillment,
         }
-      : useStoreSelection.getState();
+      : checkoutSelection;
     if (!sel.activeStore || !sel.fulfillment) {
       return fail("MISSING_CONTEXT", "Store and fulfillment method are required.");
     }
@@ -458,15 +462,16 @@ export class PaymentRepository {
     // draft is created, so the draft and the gateway order can never carry
     // different branches:
     //  1. a resumed attempt uses the ORDER's server-written branchId — but
-    //     ONLY when the resume store is the checkout store. Pairing store B
-    //     with store A's branch would price/route against the wrong outlet;
+    //     ONLY when the ORDER's store is the CHECKOUT store captured above,
+    //     before `sel` was narrowed to the order. Pairing store B with store
+    //     A's branch would price/route against the wrong outlet;
     //  2. otherwise the branch recorded on the ready fee quote this attempt
     //     is priced from (a branchless quote stays branchless);
-    //  3. otherwise checkout-config for the checkout store.
+    //  3. otherwise checkout-config for the store this attempt is priced for
+    //     (`sel.activeStore` — the order's store on a resume).
     // When none states one (endpoint briefly down, outlet unlinked), omit it
     // and let the server resolve the branch from storeId — never invent one.
-    const resumeBranchId =
-      resume && resume.store.id === sel.activeStore.id ? resume.branchId : null;
+    const resumeBranchId = resume && resume.store.id === checkoutStoreId ? resume.branchId : null;
     const quotedBranchId = branchIdForQuotedFees(checkout.checkoutFees, sel.activeStore.id);
     const branchId =
       resumeBranchId ??
