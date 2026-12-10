@@ -328,11 +328,23 @@ function OrderHistoryPage() {
                 <ShoppingBag className="h-8 w-8" aria-hidden />
               </div>
               <div className="space-y-1">
-                <h3 className="type-title-large text-text">No Orders Found</h3>
+                <h3 className="type-title-large text-text">
+                  {search.trim()
+                    ? "No orders match your search"
+                    : bucket === "cancelled"
+                      ? "No cancelled orders"
+                      : bucket === "ongoing"
+                        ? "No active orders"
+                        : "No past orders yet"}
+                </h3>
                 <p className="text-sm leading-relaxed text-text-secondary">
-                  {bucket === "ongoing"
-                    ? "You don't have any active orders cooking right now."
-                    : "You haven't placed any past orders matching this filter."}
+                  {search.trim()
+                    ? `Nothing matches "${search}". Try a different order number or dish.`
+                    : bucket === "cancelled"
+                      ? "Orders you cancel will appear here."
+                      : bucket === "ongoing"
+                        ? "You don't have any active orders cooking right now."
+                        : "Your completed orders will appear here."}
                 </p>
               </div>
 
@@ -340,7 +352,7 @@ function OrderHistoryPage() {
                 to="/menu"
                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-md transition-colors hover:bg-primary-hover active:scale-95"
               >
-                <span>Order your first burger</span>
+                <span>Browse the menu</span>
                 <ArrowRight className="h-4 w-4" aria-hidden />
               </Link>
             </div>

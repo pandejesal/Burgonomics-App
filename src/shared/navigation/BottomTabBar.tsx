@@ -74,7 +74,11 @@ export function BottomTabBar() {
                     void HapticService.selection();
                   }}
                   aria-current={active ? "page" : undefined}
-                  aria-label={label}
+                  aria-label={
+                    to === "/cart" && showBadge
+                      ? `${label}, ${cartCount} item${cartCount === 1 ? "" : "s"} in cart`
+                      : label
+                  }
                   className={cn(
                     "group relative flex min-h-14 w-full flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1.5",
                     "transition-colors duration-200 ease-out",
@@ -96,7 +100,7 @@ export function BottomTabBar() {
                     {showBadge && (
                       <span
                         key={cartCount}
-                        aria-label={`${cartCount} items in cart`}
+                        aria-hidden
                         className={cn(
                           "absolute -right-3 -top-2 grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1 text-xs font-semibold leading-none text-accent-foreground shadow-sm",
                           "animate-[tabBadgePop_0.25s_ease-out]",
