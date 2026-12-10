@@ -39,8 +39,7 @@ function Page() {
           <Text variant="titleMedium">Our story</Text>
           <Text variant="bodyMedium" tone="secondary" className="mt-2">
             Burgonomics is a 100% Pure Vegetarian kitchen. Every item on our menu — across every
-            store — is prepared in a strictly vegetarian kitchen, with no cross-contact with
-            non-vegetarian ingredients.
+            store — is prepared in a dedicated pure veg kitchen.
           </Text>
           <Text variant="bodyMedium" tone="secondary" className="mt-2">
             Our menu, offers and combos come from our kitchen team and reflect what each store is
@@ -55,7 +54,7 @@ function Page() {
               {APP.legalEntity} (trading as {APP.tradeName})
             </Text>
             <Text variant="bodyMedium" tone="secondary">
-              FSSAI-licensed &amp; regularly audited kitchens
+              FSSAI-licensed kitchens
             </Text>
             <Text variant="bodyMedium" tone="secondary">
               Support: {APP.supportEmail}

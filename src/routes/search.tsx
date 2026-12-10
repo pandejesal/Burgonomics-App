@@ -15,6 +15,7 @@ import { ProductCustomizerModal } from "@/features/menu/components/ProductCustom
 import { useStoreSelection } from "@/features/stores/state/storeStore";
 import { useSearchStore, type SearchKind } from "@/features/menu/state/searchStore";
 import { cartRepository, FloatingCartBar } from "@/features/cart";
+import { menuRepository } from "@/features/menu/repositories/MenuRepository";
 import { useHydrated } from "@/shared/hooks/useHydrated";
 import type { Product } from "@/features/menu/models";
 import { HapticService } from "@/core/services/haptics";
@@ -105,6 +106,7 @@ function SearchPage() {
     isFilterId(searchParams.filter) ? searchParams.filter : "all",
   );
   const [customizingProduct, setCustomizingProduct] = useState<Product | null>(null);
+  const [openingId, setOpeningId] = useState<string | null>(null);
   const [visiblePage, setVisiblePage] = useState({ key: "", count: SEARCH_PAGE_SIZE });
 
   useEffect(() => {
@@ -222,11 +224,37 @@ function SearchPage() {
   const visibleResults = filteredResults.slice(0, visibleCount);
 
   const handleAdd = async (p: Product) => {
-    if (p.customizable) {
-      setCustomizingProduct(p);
+    if (!store) {
+      toast.error("Choose a store first", {
+        description: "Pick an outlet so we can price and prepare your order.",
+      });
       return;
     }
-    if (!store) return;
+    if (p.customizable) {
+      // Search results are list projections: they carry `customizable` but not
+      // the customization groups. Opening the sheet with those would let a
+      // required size/modifier be skipped, so fetch the real details first —
+      // the same rule the menu already follows.
+      if (openingId) return;
+      setOpeningId(p.id);
+      try {
+        const result = await menuRepository.getProduct(p.id, store.id);
+        if (!result.success) {
+          toast.error("Couldn't open this item", { description: toUserMessage(result) });
+          return;
+        }
+        if (!result.data) {
+          toast.error("This item isn't available at this store anymore.");
+          return;
+        }
+        setCustomizingProduct(result.data);
+      } catch {
+        toast.error("Couldn't open this item. Please try again.");
+      } finally {
+        setOpeningId(null);
+      }
+      return;
+    }
     const res = await cartRepository.addItem({
       storeId: store.id,
       productId: p.id,
@@ -458,13 +486,22 @@ function SearchPage() {
             </>
           )}
 
-          {status === "loading" && <MenuSkeleton rows={4} />}
+          {hydrated && !store && (
+            <EmptyState
+              title="Choose an outlet first"
+              description="Search works across the menu of the outlet you order from. Pick one to see live prices and availability."
+              actionLabel="Browse outlets"
+              onAction={() => void navigate({ to: "/stores" })}
+            />
+          )}
 
-          {status === "error" && (
+          {store && status === "loading" && <MenuSkeleton rows={4} />}
+
+          {store && status === "error" && (
             <FailureState title="Search failed" message={error} onRetry={() => handleSubmit()} />
           )}
 
-          {status === "empty" && (
+          {store && status === "empty" && (
             <EmptyState
               title="No results found"
               description={`We couldn't find anything matching "${query}". Try searching for burger, fries, or shake.`}
@@ -481,7 +518,7 @@ function SearchPage() {
             />
           )}
 
-          {status === "ready" && filteredResults.length > 0 && (
+          {store && status === "ready" && filteredResults.length > 0 && (
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-3">
                 <Text variant="bodyMedium" tone="secondary" className="font-medium text-sm">

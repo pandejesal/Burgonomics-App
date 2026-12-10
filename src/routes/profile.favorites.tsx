@@ -81,6 +81,14 @@ function Body() {
     const imageUrl = product.imageUrl ?? fav.imageUrl;
     const fallbackImageUrl = product.fallbackImageUrl ?? fav.fallbackImageUrl;
 
+    // A customizable favourite must go through the product page: quick-adding
+    // it here would skip required size/modifier choices and charge the base
+    // price for an incomplete item.
+    if (product.customizable) {
+      void navigate({ to: "/menu/product/$productId", params: { productId: fav.refId } });
+      return;
+    }
+
     const res = await cartRepository.addItem({
       storeId: store.id,
       productId: fav.refId,

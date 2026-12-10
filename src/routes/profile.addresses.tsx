@@ -5,6 +5,7 @@ import { ProtectedRoute } from "@/features/auth/components/ProtectedRoute";
 import { AppShell } from "@/shared/layouts/AppShell";
 import { AppButton } from "@/shared/components/common/AppButton";
 import { EmptyState } from "@/shared/components/feedback/EmptyState";
+import { FailureState } from "@/shared/components/feedback/FailureState";
 import { ConfirmDialog } from "@/shared/components/common/ConfirmDialog";
 import { AddressCard } from "@/features/addresses/components/AddressCard";
 import { AddressFormModal } from "@/features/profile/components/AddressFormModal";
@@ -74,6 +75,32 @@ function Body() {
     };
   }, []);
 
+  /**
+   * A failed first read used to leave the screen with an alert and no body:
+   * no retry, no way to add an address. The retry repeats the same seed without
+   * the mount-only `active` guard. Adding an address is still offered beneath
+   * the failure, because a read failure must not block a write.
+   */
+  const retryLoad = React.useCallback(() => {
+    setSeeding(true);
+    setLoadError(null);
+    const seed = addressRepository.hydrate?.();
+    if (!seed) {
+      setSeeding(false);
+      return;
+    }
+    void seed.then(
+      (res) => {
+        setSeeding(false);
+        if (!res.success) setLoadError(res.error.message);
+      },
+      () => {
+        setSeeding(false);
+        setLoadError("We couldn't load your saved addresses. Please try again.");
+      },
+    );
+  }, []);
+
   const handleDelete = async () => {
     if (!pendingDelete) return;
     setActionError(null);
@@ -134,7 +161,24 @@ function Body() {
             Loading your saved addresses…
           </p>
         ) : addresses.length === 0 ? (
-          loadError ? null : (
+          loadError ? (
+            <div>
+              <FailureState
+                title="Couldn't load your addresses"
+                message={loadError}
+                onRetry={retryLoad}
+              />
+              <div className="text-center">
+                <button
+                  type="button"
+                  onClick={handleAddAddress}
+                  className="inline-flex min-h-11 cursor-pointer items-center px-3 type-label-large font-semibold text-primary-text hover:underline"
+                >
+                  Add an address instead
+                </button>
+              </div>
+            </div>
+          ) : (
             <EmptyState
               title="No saved addresses"
               description="Add a delivery address so we know where to send your order."

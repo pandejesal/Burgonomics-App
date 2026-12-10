@@ -145,6 +145,14 @@ function OffersPage() {
   const error = useOffersStore((s) => s.error);
   const load = useOffersStore((s) => s.load);
 
+  // The signature 1+1 banner is an offer like any other: it may only appear
+  // when the repository is actually serving that coupon. Rendering it
+  // unconditionally promised a free burger the cart might refuse.
+  const bogoOffer = React.useMemo(
+    () => offers.find((offer) => (offer.code ?? "").toUpperCase() === "BURGERBOGO"),
+    [offers],
+  );
+
   const promo = useCartStore((s) => s.promo);
   const hasItems = useCartStore(selectHasItems);
 
@@ -340,8 +348,10 @@ function OffersPage() {
           </section>
         )}
 
-        {/* Signature BOGO Promotion Banner */}
-        <BOGOBanner onApplyCode={(code) => void submitCoupon(code)} />
+        {/* Signature BOGO Promotion Banner — only while the coupon is live */}
+        {bogoOffer && (
+          <BOGOBanner code={bogoOffer.code} onApplyCode={(code) => void submitCoupon(code)} />
+        )}
 
         {/* Coupon entry */}
         <section aria-labelledby="coupon-heading" className="space-y-2">

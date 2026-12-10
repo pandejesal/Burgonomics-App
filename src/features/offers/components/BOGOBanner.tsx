@@ -16,10 +16,20 @@ export function BOGOBanner({ code = "BURGERBOGO", onApplyCode, className }: BOGO
   const handleCopy = (e: React.MouseEvent) => {
     e.stopPropagation();
     void HapticService.impact("light");
-    navigator.clipboard.writeText(code);
-    setCopied(true);
-    toast.success(`Coupon code ${code} copied!`);
-    setTimeout(() => setCopied(false), 2000);
+    const markCopied = () => {
+      setCopied(true);
+      toast.success(`Coupon code ${code} copied!`);
+      setTimeout(() => setCopied(false), 2000);
+    };
+    // Clipboard can be unavailable (insecure context, denied permission). Only
+    // claim success once the write actually resolves.
+    if (!navigator.clipboard?.writeText) {
+      toast.error(`Copy didn't work — the code is ${code}`);
+      return;
+    }
+    void navigator.clipboard.writeText(code).then(markCopied, () => {
+      toast.error(`Copy didn't work — the code is ${code}`);
+    });
   };
 
   return (

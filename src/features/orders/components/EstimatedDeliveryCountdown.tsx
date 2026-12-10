@@ -77,10 +77,18 @@ export function EstimatedDeliveryCountdown({
           </div>
           <div className="min-w-0">
             <h3 className="type-title-large text-text">
-              {isDelivery ? "Estimated Delivery" : "Estimated Pickup"}
+              {isDelivery
+                ? "Estimated Delivery"
+                : fulfillment === "dinein"
+                  ? "Estimated Serving Time"
+                  : "Estimated Pickup"}
             </h3>
             <p className="text-sm leading-relaxed text-text-secondary">
-              {isDelivery ? "Arriving at your doorstep" : "Counter collection in store"}
+              {isDelivery
+                ? "Arriving at your doorstep"
+                : fulfillment === "dinein"
+                  ? "Being served at your table"
+                  : "Counter collection in store"}
             </p>
           </div>
         </div>

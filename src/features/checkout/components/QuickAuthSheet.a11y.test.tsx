@@ -132,7 +132,7 @@ it("opens as a labelled modal that takes focus inside itself and locks scroll", 
   expect(dialog.getAttribute("aria-modal")).toBe("true");
   const labelledBy = dialog.getAttribute("aria-labelledby");
   expect(labelledBy).toBeTruthy();
-  expect(document.getElementById(labelledBy!)?.textContent).toContain("1-Tap Instant Login");
+  expect(document.getElementById(labelledBy!)?.textContent).toContain("Quick sign-in");
   // The phone field, not <body> or the page behind the sheet.
   expect(document.activeElement).toBe(document.getElementById("checkout-phone"));
   expect(dialog.contains(document.activeElement)).toBe(true);

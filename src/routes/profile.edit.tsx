@@ -36,7 +36,7 @@ function Body() {
       ? {
           id: authUser.id,
           phone: authUser.phone,
-          fullName: authUser.name || "Burger Lover",
+          fullName: authUser.name || "",
           // email / membershipTier / createdAt omitted on purpose: the edit
           // form must never prefill values the backend never stored.
         }

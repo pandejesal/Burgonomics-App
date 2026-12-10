@@ -24,6 +24,7 @@ export function QuickAuthSheet({ isOpen, onClose, onSuccess }: QuickAuthSheetPro
   const [otp, setOtp] = React.useState("");
   const [step, setStep] = React.useState<"phone" | "otp">("phone");
   const [busy, setBusy] = React.useState(false);
+  const [resendIn, setResendIn] = React.useState(0);
 
   const requestOtp = useAuthStore((s) => s.requestOtp);
   const verifyOtp = useAuthStore((s) => s.verifyOtp);
@@ -48,8 +49,17 @@ export function QuickAuthSheet({ isOpen, onClose, onSuccess }: QuickAuthSheetPro
       setStep("phone");
       setOtp("");
       setBusy(false);
+      setResendIn(0);
     }
   }, [isOpen]);
+
+  // Resend is a real countdown, not a disabled-after-one-tap dead end: a code
+  // that never arrives is the most common OTP failure at the till.
+  React.useEffect(() => {
+    if (resendIn <= 0) return undefined;
+    const timer = window.setTimeout(() => setResendIn((value) => value - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendIn]);
 
   // Returning from the OTP step ("Change Number") unmounts the focused button,
   // which would drop focus on <body> while the dialog is still open.
@@ -57,8 +67,8 @@ export function QuickAuthSheet({ isOpen, onClose, onSuccess }: QuickAuthSheetPro
     if (isOpen && step === "phone") phoneInputRef.current?.focus({ preventScroll: true });
   }, [isOpen, step]);
 
-  const handleSendOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSendOtp = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     // Canonical validators (same as the login screen): rejects overlong
     // input and non-[6-9]-series numbers instead of silently re-targeting
     // with slice(-10) — which burned real SMS on invalid numbers.
@@ -71,14 +81,15 @@ export function QuickAuthSheet({ isOpen, onClose, onSuccess }: QuickAuthSheetPro
     setBusy(true);
     void HapticService.impact("medium");
 
-    // The sheet owns its own reCAPTCHA host, so the service must use that one
-    // instead of looking for the login screen's legacy container.
-    const res = await requestOtp(`+91${sanitizePhone(phone)}`, "whatsapp", undefined, "checkout");
+    // Firebase sends the code by SMS. The service echoes the channel back, so
+    // asking for WhatsApp here only relabelled an SMS — say SMS and mean it.
+    const res = await requestOtp(`+91${sanitizePhone(phone)}`, "sms", undefined, "checkout");
     setBusy(false);
 
     if (res.ok) {
       setStep("otp");
-      toast.success("OTP sent to your number!");
+      setResendIn(30);
+      toast.success("Verification code sent by SMS");
     } else {
       // P1-13: the store hands back the raw Firebase message — never toast it.
       console.error("[auth] checkout OTP request failed");
@@ -146,10 +157,10 @@ export function QuickAuthSheet({ isOpen, onClose, onSuccess }: QuickAuthSheetPro
                 </div>
                 <div className="min-w-0">
                   <h3 id={TITLE_ID} className="type-title-large text-text-primary">
-                    1-Tap Instant Login
+                    Quick sign-in
                   </h3>
                   <p id={DESCRIPTION_ID} className="type-caption text-text-secondary">
-                    Sign in to continue
+                    We&apos;ll text you a 6-digit code
                   </p>
                 </div>
               </div>
@@ -240,6 +251,17 @@ export function QuickAuthSheet({ isOpen, onClose, onSuccess }: QuickAuthSheetPro
                   <ShieldCheck className="h-4 w-4" aria-hidden />
                   <span>{busy ? "Verifying..." : "Verify & Place Order"}</span>
                 </button>
+
+                <div className="text-center">
+                  <button
+                    type="button"
+                    disabled={busy || resendIn > 0}
+                    onClick={() => void handleSendOtp()}
+                    className="inline-flex min-h-11 cursor-pointer items-center px-3 type-caption font-semibold text-primary-text hover:underline disabled:cursor-default disabled:text-text-secondary disabled:no-underline"
+                  >
+                    {resendIn > 0 ? `Resend code in ${resendIn}s` : "Resend code"}
+                  </button>
+                </div>
               </form>
             )}
           </motion.div>
