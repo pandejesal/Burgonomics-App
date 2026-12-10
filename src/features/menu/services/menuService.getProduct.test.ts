@@ -294,7 +294,12 @@ describe("real-time menu snapshots", () => {
 
     const callback = vi.fn();
     const unsubscribe = menuService.subscribeStoreProducts("store_9", callback);
-    await tick();
+    // Scope now resolves through the menu-scope endpoint first (with the
+    // transitional store-doc fallback), so the stream attaches asynchronously
+    // rather than on the next microtask tick.
+    await vi.waitFor(() => expect(firestore.onSnapshot).toHaveBeenCalledTimes(1), {
+      timeout: 5000,
+    });
 
     expect(firestore.onSnapshot).toHaveBeenCalledTimes(1);
     const queryArg = firestore.onSnapshot.mock.calls[0][0] as {

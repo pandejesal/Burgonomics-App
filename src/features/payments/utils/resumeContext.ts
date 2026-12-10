@@ -16,8 +16,14 @@ import { isCheckoutFeesUsable } from "@/features/checkout/state/checkoutFeesType
 import type { Fulfillment } from "@/features/stores/models/Store";
 
 export interface ResumePaymentContext {
-  /** Outlet snapshot from the order document (display + storeId/branchId). */
+  /** Outlet snapshot from the order document (display + storeId). */
   store: Store;
+  /**
+   * Server-written branch link from the order document itself (top-level
+   * `branchId`), or `null` when the document carries none. Never taken from
+   * a store snapshot or invented client-side.
+   */
+  branchId: string | null;
   fulfillment: Fulfillment;
   cart: { lines: CartLine[]; promo: Order["promo"] };
   totals: CartTotals;
@@ -77,8 +83,9 @@ export function storeFromOrderSnapshot(
     etaMinutes: typeof snapshot.etaMinutes === "number" ? snapshot.etaMinutes : null,
     pickupEtaMinutes:
       typeof snapshot.pickupEtaMinutes === "number" ? snapshot.pickupEtaMinutes : null,
-    petpoojaRestId: snapshot.petpoojaRestId ?? null,
-    partnerBranchId: snapshot.partnerBranchId ?? null,
+    // Online-acceptance is a live server fact (checkout-config), not something
+    // an order snapshot can prove now.
+    acceptsOnline: null,
   };
 }
 
@@ -153,6 +160,10 @@ export function resumeContextFromOrder(order: Order | null): ResumePaymentContex
   if (!storeSnapshot || typeof storeSnapshot.id !== "string" || !storeSnapshot.id) return null;
   return {
     store: storeFromOrderSnapshot(storeSnapshot, fulfillment),
+    branchId:
+      typeof order.branchId === "string" && order.branchId.trim().length > 0
+        ? order.branchId.trim()
+        : null,
     fulfillment,
     cart: {
       lines: Array.isArray(order.items) ? order.items : [],

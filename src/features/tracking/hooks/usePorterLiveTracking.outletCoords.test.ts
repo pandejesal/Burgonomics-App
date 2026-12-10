@@ -17,7 +17,6 @@ describe("Outlet coordinate fallback in getTrackingStateFromOrder", () => {
     name: "Burgonomics CG Road",
     lat: 23.0131,
     lng: 72.5085,
-    partnerBranchId: "branch_9",
   };
 
   beforeEach(() => {
@@ -53,7 +52,7 @@ describe("Outlet coordinate fallback in getTrackingStateFromOrder", () => {
     });
   });
 
-  it("resolves the outlet from the top-level branchId via partnerBranchId", () => {
+  it("does not invent coordinates from a bare branchId (no client branch mapping)", () => {
     const order = {
       id: "o2",
       status: { code: "OUT_FOR_DELIVERY" },
@@ -62,10 +61,9 @@ describe("Outlet coordinate fallback in getTrackingStateFromOrder", () => {
       store: { name: "Burgonomics CG Road" },
     } as unknown as Order;
 
-    expect(getTrackingStateFromOrder(order).storeLocation).toEqual({
-      lat: 23.0131,
-      lng: 72.5085,
-    });
+    // The client no longer carries a branch→outlet mapping, so a branchId
+    // alone cannot be resolved to coordinates without inventing one.
+    expect(getTrackingStateFromOrder(order).storeLocation).toBeNull();
   });
 
   it("resolves the outlet from a top-level storeId", () => {

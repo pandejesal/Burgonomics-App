@@ -51,6 +51,18 @@ export interface CheckoutFeesReady {
    * `enabled: true` (2026-11-30 fail-closed decision).
    */
   cashOnDelivery?: CashOnDeliveryQuote;
+  /**
+   * The exact store this ready quote was priced for. Recorded at quote time
+   * so order creation can bind itself to THIS quote's context instead of
+   * resolving a branch independently (see `branchIdForQuotedFees`).
+   */
+  storeId?: string | null;
+  /**
+   * The exact branch this ready quote was priced with: a branch id, or `null`
+   * when the quote was issued branchless (the server resolved it by storeId).
+   * Absent on quotes minted before this binding existed — those are unbound.
+   */
+  branchId?: string | null;
 }
 
 export interface CheckoutFeesUnserviceable {
@@ -136,6 +148,30 @@ export function isCheckoutFeesUsable(state: CheckoutFeesState, now: number = Dat
     );
   }
   return true;
+}
+
+/**
+ * The branch a READY quote was priced with, for binding order creation to
+ * that exact quote (chosen over blocking place-order until checkout-config
+ * settles): the fee quote is issued as soon as any context is known, and the
+ * order must then carry the QUOTE's branch — never a branch resolved
+ * independently a moment later, which could differ from the priced context.
+ *
+ * Returns:
+ * - the quoted `branchId` (possibly `null` = priced branchless) when a ready
+ *   quote recorded this exact `storeId` — the caller must use it as-is and
+ *   must NOT resolve a different branch;
+ * - `undefined` when there is no bound ready quote (idle/loading/error, a
+ *   quote for another store, or a pre-binding quote) — only then may the
+ *   caller resolve the branch from checkout-config itself.
+ */
+export function branchIdForQuotedFees(
+  state: CheckoutFeesState,
+  storeId: string,
+): string | null | undefined {
+  if (state.status !== "ready") return undefined;
+  if (!state.storeId || state.storeId !== storeId) return undefined;
+  return state.branchId ?? null;
 }
 
 /** The hook re-quotes proactively this many ms after expiry. */

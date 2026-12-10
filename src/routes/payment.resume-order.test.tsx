@@ -239,6 +239,25 @@ vi.mock("@/features/payments/services/paymentsService", () => ({
   },
 }));
 
+// The branch link is server-owned now: a resume uses the order's own
+// server-written branchId, and any fresh resolution answers from
+// checkout-config. Fake that boundary so no real HTTP is awaited here.
+vi.mock("@/features/stores/services/outletConfigService", () => ({
+  STORE_NOT_LINKED_CODE: "STORE_NOT_LINKED",
+  outletConfigService: {
+    resolveBranchId: vi.fn(async () => "demo"),
+    getCheckoutConfig: vi.fn(async () => ({
+      success: true,
+      data: { branchId: "demo", acceptsOnline: true },
+    })),
+    getMenuScope: vi.fn(async () => ({
+      success: false,
+      error: { code: "STORE_NOT_LINKED", message: "not linked", retryable: false },
+    })),
+    clearCache: vi.fn(),
+  },
+}));
+
 // The Razorpay SDK surface. `openCheckout` records the handlers and does NOT
 // auto-succeed, so each test drives the outcome it is about.
 vi.mock("@/features/payments/adapters/razorpayAdapter", () => ({
@@ -263,6 +282,9 @@ function unpaidOrder(overrides: Partial<Record<string, unknown>> = {}): Order {
     shortCode: "BG-UI9KL",
     status: { code: "PLACED", label: "Order placed", kind: "upcoming", terminal: false },
     fulfillment: "takeaway",
+    // The server-written branch link on the ORDER document (top-level) — the
+    // store snapshot no longer carries outlet link ids.
+    branchId: "demo",
     store: {
       id: "demo",
       name: "Burgonomics DEMO",
@@ -272,7 +294,6 @@ function unpaidOrder(overrides: Partial<Record<string, unknown>> = {}): Order {
       phone: "",
       lat: 23.0225,
       lng: 72.5714,
-      partnerBranchId: "demo",
     },
     items: [
       {

@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect } from "react";
 import { toast } from "sonner";
 import { toUserMessage } from "@/core/errors/userMessages";
 import { supportService } from "@/features/support/services/supportService";
+import { outletConfigService } from "@/features/stores/services/outletConfigService";
 import { useAuthStore } from "@/features/auth/state/authStore";
 
 export type TicketCategory =
@@ -282,14 +283,19 @@ export function useCustomerTickets() {
         const sessionUser = useAuthStore.getState().user;
         const { useStoreSelection } = await import("@/features/stores/state/storeStore");
         const activeStore = useStoreSelection.getState().activeStore;
+        // Branch link from checkout-config (server-owned), never from the
+        // store document. A caller-supplied branchId (e.g. from the order
+        // being discussed) wins; a briefly-unavailable endpoint degrades to
+        // "" exactly as an unlinked outlet did before.
+        const resolvedBranchId =
+          params.branchId ??
+          (await outletConfigService.resolveBranchId(activeStore?.id ?? null)) ??
+          "";
         const res = await supportService.submitTicketToLiveBackend({
           customerName: sessionUser?.name || sessionUser?.phone || "Customer",
           customerPhone: sessionUser?.phone,
           orderId: params.orderId,
-          branchId:
-            params.branchId ||
-            (activeStore as { partnerBranchId?: string } | null)?.partnerBranchId ||
-            "",
+          branchId: resolvedBranchId,
           category: serverCategory,
           priority:
             params.category === "PAYMENT_ISSUE" || params.category === "WRONG_ORDER"
@@ -322,7 +328,7 @@ export function useCustomerTickets() {
               ? "urgent"
               : "normal",
           escalationLevel: 1,
-          branchId: params.branchId,
+          branchId: resolvedBranchId || undefined,
           createdAt:
             typeof server.createdAt === "number"
               ? new Date(server.createdAt).toISOString()

@@ -43,6 +43,8 @@ import { usePaymentStore, loadPaymentReconciliation } from "@/features/payments/
 import { toStoreSnapshot, type Order } from "@/features/orders/models";
 import { resumeContextFromOrder } from "@/features/payments/utils/resumeContext";
 import { checkMinimumOrder, minOrderShortfallMessage } from "@/shared/pricing/pricingEngine";
+import { outletConfigService } from "@/features/stores/services/outletConfigService";
+import { branchIdForQuotedFees } from "@/features/checkout/state/checkoutFeesTypes";
 
 export class PaymentRepository {
   readonly name = "PaymentRepository";
@@ -452,6 +454,27 @@ export class PaymentRepository {
     // draft. No caller can open the gateway without that binding. The id lives
     // in the payment store so retries reuse the SAME draft.
     //
+    // The branch link is server-owned and is resolved ONCE here, before the
+    // draft is created, so the draft and the gateway order can never carry
+    // different branches:
+    //  1. a resumed attempt uses the ORDER's server-written branchId — but
+    //     ONLY when the resume store is the checkout store. Pairing store B
+    //     with store A's branch would price/route against the wrong outlet;
+    //  2. otherwise the branch recorded on the ready fee quote this attempt
+    //     is priced from (a branchless quote stays branchless);
+    //  3. otherwise checkout-config for the checkout store.
+    // When none states one (endpoint briefly down, outlet unlinked), omit it
+    // and let the server resolve the branch from storeId — never invent one.
+    const resumeBranchId =
+      resume && resume.store.id === sel.activeStore.id ? resume.branchId : null;
+    const quotedBranchId = branchIdForQuotedFees(checkout.checkoutFees, sel.activeStore.id);
+    const branchId =
+      resumeBranchId ??
+      (quotedBranchId !== undefined
+        ? quotedBranchId
+        : await outletConfigService.resolveBranchId(sel.activeStore.id)) ??
+      undefined;
+
     // CUS-09: when this checkout's draft/gateway pair already exists, reuse it.
     let internalOrderId: string;
     const resumeOrderId = opts?.resumeOrderId?.trim() || null;
@@ -468,6 +491,8 @@ export class PaymentRepository {
         // never adopted — that doc still describes the old mode/address.
         orderId: adoptableInternalId ?? undefined,
         deliveryQuoteId,
+        // The same bound branch the gateway order below will carry.
+        branchId: branchId ?? null,
       });
       if (!pending.success) return pending;
       internalOrderId = pending.data.id;
@@ -493,7 +518,7 @@ export class PaymentRepository {
       // PAYMENTS_CONTRACT_SPEC §1/§3: the internal order id above, so the
       // server can refuse to charge for an already-paid or foreign order.
       orderId: internalOrderId,
-      branchId: sel.activeStore.partnerBranchId ?? undefined,
+      branchId,
       items: cart.lines.map((l) => ({
         id: l.productId,
         productId: l.productId,

@@ -26,12 +26,22 @@ import {
   deliveryQuoteView,
   type DeliveryQuoteView,
 } from "@/features/checkout/utils/deliveryQuoteView";
+import {
+  outletConfigService,
+  type CheckoutConfig,
+} from "@/features/stores/services/outletConfigService";
 
 export interface UseCheckoutFeesResult {
   state: CheckoutFeesState;
   view: DeliveryQuoteView;
   /** Forces a fresh quote (retry button, 409 recovery). Resolves with the state. */
   refresh: () => Promise<CheckoutFeesState>;
+  /**
+   * The outlet's server-owned checkout facts (branch link, fee/pricing inputs,
+   * online-acceptance) from checkout-config, or `null` until the server
+   * states them. Additive: existing consumers read only `state`/`view`.
+   */
+  checkoutConfig: CheckoutConfig | null;
 }
 
 /**
@@ -73,7 +83,40 @@ export function useCheckoutFees(override?: CheckoutFeesContextOverride): UseChec
 
   const orderType = asPricingFulfillment(override ? override.fulfillment : fulfillment);
   const storeId = override ? override.storeId : (activeStore?.id ?? null);
-  const branchId = override ? override.branchId : (activeStore?.partnerBranchId ?? null);
+
+  // The branch link is a server fact now (checkout-config), never a store-doc
+  // field. A resume override already carries the order's server-written
+  // branchId; the live-cart path resolves it from the outlet's config. Until
+  // (or unless) the config answers, branchId stays null and the quote still
+  // goes to the server by storeId alone — an unavailable endpoint degrades to
+  // the storeId quote instead of blocking checkout — and a later config
+  // answer changes the context key, so the fee quote re-runs with the branch.
+  // Binding rule (chosen over blocking place-order): every ready quote
+  // records the exact store/branch it was priced with, and order/draft/
+  // gateway creation must reuse THAT branch (see `branchIdForQuotedFees`) —
+  // a branchless quote can only produce a branchless order, never a mixed
+  // pair from a branch resolved independently afterwards.
+  const [checkoutConfig, setCheckoutConfig] = React.useState<CheckoutConfig | null>(null);
+  const [checkoutConfigStoreId, setCheckoutConfigStoreId] = React.useState<string | null>(null);
+  const needsCheckoutConfig = !override && hydrated && isAuthenticated && !!storeId;
+  React.useEffect(() => {
+    if (!needsCheckoutConfig || !storeId) return;
+    let cancelled = false;
+    void outletConfigService.getCheckoutConfig(storeId).then((res) => {
+      if (cancelled || !res.success) return;
+      setCheckoutConfig(res.data);
+      setCheckoutConfigStoreId(storeId);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsCheckoutConfig, storeId]);
+
+  const branchId = override
+    ? override.branchId
+    : checkoutConfigStoreId === storeId
+      ? (checkoutConfig?.branchId ?? null)
+      : null;
   const dropLat = override ? override.dropLat : (address?.lat ?? null);
   const dropLng = override ? override.dropLng : (address?.lng ?? null);
 
@@ -121,5 +164,10 @@ export function useCheckoutFees(override?: CheckoutFeesContextOverride): UseChec
     hasAddress: dropLat !== null && dropLng !== null,
   });
 
-  return { state, view, refresh };
+  return {
+    state,
+    view,
+    refresh,
+    checkoutConfig: override || checkoutConfigStoreId !== storeId ? null : checkoutConfig,
+  };
 }

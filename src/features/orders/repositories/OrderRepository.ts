@@ -73,6 +73,8 @@ import type {
   OrderTrackingSnapshot,
 } from "@/features/orders/models";
 import { checkMinimumOrder, minOrderShortfallMessage } from "@/shared/pricing/pricingEngine";
+import { outletConfigService } from "@/features/stores/services/outletConfigService";
+import { branchIdForQuotedFees } from "@/features/checkout/state/checkoutFeesTypes";
 
 /**
  * Server contract (cashOrderService TERMINAL_REFUSALS): these codes are
@@ -216,7 +218,10 @@ export class OrderRepository {
     if (!sel.activeStore || !sel.fulfillment || cart.lines.length === 0) return null;
     return basketHashOf({
       storeId: sel.activeStore.id,
-      ...(sel.activeStore.partnerBranchId ? { branchId: sel.activeStore.partnerBranchId } : {}),
+      // No branchId in the basket identity: the branch is a server-derived
+      // function of storeId (checkout-config), so storeId already identifies
+      // it. Including an optionally-fetched link would let the hash flip
+      // mid-session when the endpoint answers late.
       orderType: sel.fulfillment,
       items: cart.lines.map((line) => ({
         productId: line.productId,
@@ -371,10 +376,20 @@ export class OrderRepository {
         ? (checkout.checkoutFees.deliveryQuoteId ?? undefined)
         : undefined;
     const orderId = opts.orderId ?? `ord_${Date.now()}_${generateSecureId(6)}`;
+    // Branch binding (chosen design): a ready fee quote records the exact
+    // branch it was priced with, and the order carries THAT branch — never
+    // one resolved independently afterwards. Only with no bound quote do we
+    // resolve from checkout-config (omitted when it states none, so the
+    // server resolves it from storeId).
+    const quotedCashBranchId = branchIdForQuotedFees(checkout.checkoutFees, sel.activeStore.id);
+    const cashBranchId =
+      quotedCashBranchId !== undefined
+        ? quotedCashBranchId
+        : await outletConfigService.resolveBranchId(sel.activeStore.id);
     const request: CashOrderRequest = {
       orderId,
       storeId: sel.activeStore.id,
-      ...(sel.activeStore.partnerBranchId ? { branchId: sel.activeStore.partnerBranchId } : {}),
+      ...(cashBranchId ? { branchId: cashBranchId } : {}),
       orderType: sel.fulfillment,
       items: cart.lines.map((line) => ({
         productId: line.productId,
@@ -635,7 +650,18 @@ export class OrderRepository {
 
   /** Create the payable order draft on the server; never write Firestore here. */
   async createOnlineDraft(
-    opts: { orderId?: string; deliveryQuoteId?: string } = {},
+    opts: {
+      orderId?: string;
+      deliveryQuoteId?: string;
+      /**
+       * The branch the caller has already bound this attempt to (the ready
+       * quote's branch, resolved ONCE by PaymentRepository). `null` means
+       * "bound branchless — omit it, do not resolve a different one".
+       * `undefined` (omitted) lets this method bind from the ready quote,
+       * falling back to checkout-config resolution.
+       */
+      branchId?: string | null;
+    } = {},
   ): Promise<ApiResult<OnlineDraftReceipt>> {
     const uid = currentScopedUid();
     if (!uid) return fail("UNAUTHENTICATED", "Sign in to place an online order.");
@@ -675,11 +701,22 @@ export class OrderRepository {
       (checkout.checkoutFees.status === "ready"
         ? checkout.checkoutFees.deliveryQuoteId
         : undefined);
+    // Branch binding: an explicit caller branch (already bound by the
+    // payment repository) wins; otherwise the ready quote's branch; only
+    // with no bound quote do we resolve from checkout-config. A branchless
+    // bound quote stays branchless — the server resolves it from storeId.
+    const quotedOnlineBranchId = branchIdForQuotedFees(checkout.checkoutFees, sel.activeStore.id);
+    const onlineBranchId =
+      opts.branchId !== undefined
+        ? opts.branchId
+        : quotedOnlineBranchId !== undefined
+          ? quotedOnlineBranchId
+          : await outletConfigService.resolveBranchId(sel.activeStore.id);
     const request: OnlineDraftRequest = {
       orderId: opts.orderId ?? `ord_${Date.now()}_${generateSecureId(6)}`,
       attemptId,
       storeId: sel.activeStore.id,
-      ...(sel.activeStore.partnerBranchId ? { branchId: sel.activeStore.partnerBranchId } : {}),
+      ...(onlineBranchId ? { branchId: onlineBranchId } : {}),
       orderType: sel.fulfillment,
       items: cart.lines.map((line) => ({
         productId: line.productId,

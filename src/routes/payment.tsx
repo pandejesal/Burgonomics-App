@@ -253,7 +253,7 @@ function PaymentPage() {
     if (!resume) return undefined;
     return {
       storeId: resume.store.id,
-      branchId: resume.store.partnerBranchId ?? null,
+      branchId: resume.branchId,
       fulfillment: resume.fulfillment,
       dropLat: typeof resume.address?.lat === "number" ? resume.address.lat : null,
       dropLng: typeof resume.address?.lng === "number" ? resume.address.lng : null,

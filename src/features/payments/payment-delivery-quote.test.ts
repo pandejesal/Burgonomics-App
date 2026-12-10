@@ -183,6 +183,9 @@ describe("R8 payment create is bound to the live delivery quote", () => {
     expect(mocks.createOnlineDraft).toHaveBeenLastCalledWith({
       orderId: undefined,
       deliveryQuoteId: "q_new",
+      // The attempt's branch is bound once in PaymentRepository and passed
+      // to the draft so draft and gateway can never carry different branches.
+      branchId: null,
     });
     expect(mocks.createOrder).toHaveBeenCalledTimes(2);
     expect(mocks.createOrder.mock.calls[1][0].deliveryQuoteId).toBe("q_new");

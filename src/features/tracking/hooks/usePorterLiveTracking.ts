@@ -71,15 +71,16 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
   // the route renders "Live location unavailable" instead of a fake map.
   let storeLocation = toCoords(order?.store?.lat, order?.store?.lng);
   // Outlet identified but not coordinate-snapshotted at placement: resolve it
-  // from the already-loaded outlet registry. Real registry entries only — an
-  // unknown id still yields null (no invented pin).
+  // from the already-loaded outlet registry by the PUBLIC store id only
+  // (`store.id`, then the order's top-level `storeId`). A bare branch link
+  // cannot be matched against the registry any more — the client does not
+  // carry that mapping and must never invent it — so it yields null here.
+  // Real registry entries only — an unknown id still yields null (no pin).
   if (!storeLocation) {
-    const storeId = order?.store?.id || (order as any)?.branchId || (order as any)?.storeId;
-    if (storeId) {
+    const outletRef = order?.store?.id || (order as unknown as { storeId?: unknown })?.storeId;
+    if (typeof outletRef === "string" && outletRef) {
       try {
-        const matched = useStoreSelection
-          .getState()
-          .stores.find((s) => s.id === storeId || s.partnerBranchId === storeId);
+        const matched = useStoreSelection.getState().stores.find((s) => s.id === outletRef);
         if (matched && Number.isFinite(matched.lat) && Number.isFinite(matched.lng)) {
           storeLocation = { lat: matched.lat, lng: matched.lng };
         }

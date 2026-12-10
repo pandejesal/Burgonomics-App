@@ -40,7 +40,7 @@ const makeStore = (name: string, id: string): Store => ({
   etaMinutes: 25,
   deliveryFee: 0,
   distanceKm: 1.2,
-  partnerBranchId: "branch_1",
+  acceptsOnline: true,
 });
 
 let container: HTMLDivElement;
@@ -122,9 +122,9 @@ describe("A11Y-L2 — store card icon buttons have accessible names", () => {
     expect(text).not.toContain("Delivery in");
   });
 
-  it("states an unlinked outlet's online-ordering status without hiding it", async () => {
+  it("states an outlet that does not accept online orders without hiding it", async () => {
     const linked = makeStore("Linked Kitchen", "store_linked");
-    const unlinked = { ...makeStore("Unlinked Kitchen", "store_unlinked"), partnerBranchId: null };
+    const unlinked = { ...makeStore("Unlinked Kitchen", "store_unlinked"), acceptsOnline: false };
     await act(async () =>
       root.render(
         <>

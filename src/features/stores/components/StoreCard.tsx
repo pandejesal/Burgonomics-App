@@ -30,6 +30,10 @@ import { getPermanentMapUrl, openDirections } from "@/features/stores/utils/navi
 import { useStoreSelection, resolveDeliveryCoords } from "@/features/stores/state/storeStore";
 import { toast } from "sonner";
 import { HapticService } from "@/core/services/haptics";
+import {
+  outletConfigService,
+  STORE_NOT_LINKED_CODE,
+} from "@/features/stores/services/outletConfigService";
 
 interface StoreCardProps {
   store: Store;
@@ -52,6 +56,41 @@ export function StoreCard({
 }: StoreCardProps) {
   const [showDetail, setShowDetail] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
+
+  // Online-acceptance is a live server fact (checkout-config), never inferred
+  // from an outlet id. An explicit `store.acceptsOnline` (e.g. a test fixture
+  // or a row already enriched by a caller) wins; otherwise this card resolves
+  // it from the endpoint (cached per store for the session). A STORE_NOT_LINKED
+  // answer means the outlet is not taking online orders; a transient failure
+  // (503/network) leaves the state UNKNOWN — no unavailable badge is guessed.
+  const [fetchedAcceptsOnline, setFetchedAcceptsOnline] = React.useState<{
+    storeId: string;
+    value: boolean | null;
+  } | null>(null);
+  const storeAcceptsOnlineProp = store.acceptsOnline;
+  React.useEffect(() => {
+    if (typeof storeAcceptsOnlineProp === "boolean") return;
+    let cancelled = false;
+    void outletConfigService.getCheckoutConfig(store.id).then((res) => {
+      if (cancelled) return;
+      if (res.success) {
+        setFetchedAcceptsOnline({ storeId: store.id, value: res.data.acceptsOnline });
+      } else if (res.error.code === STORE_NOT_LINKED_CODE) {
+        setFetchedAcceptsOnline({ storeId: store.id, value: false });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [store.id, storeAcceptsOnlineProp]);
+  const acceptsOnline =
+    typeof storeAcceptsOnlineProp === "boolean"
+      ? storeAcceptsOnlineProp
+      : fetchedAcceptsOnline?.storeId === store.id
+        ? fetchedAcceptsOnline.value
+        : null;
+  const onlineUnavailable = acceptsOnline === false;
+
   const closingSoon = store.isOpen && store.hours != null && closesSoon(store.hours.close);
 
   const label = `${store.name}${store.area ? `, ${store.area}` : ""}. ${
@@ -62,7 +101,7 @@ export function StoreCard({
       : store.isOpen === false
         ? "Closed"
         : "Hours unavailable"
-  }. ${store.prepEtaMinutes != null ? `Prep time about ${store.prepEtaMinutes} minutes. ` : ""}${
+  }. ${onlineUnavailable ? "Online ordering unavailable. " : ""}${store.prepEtaMinutes != null ? `Prep time about ${store.prepEtaMinutes} minutes. ` : ""}${
     store.etaMinutes != null ? `Delivery ETA ${store.etaMinutes} minutes. ` : ""
   }${formatDistance(store.distanceKm)} away.`;
 
@@ -240,7 +279,7 @@ export function StoreCard({
                       ? "Closed"
                       : "Hours unavailable"}
                 </AppBadge>
-                {store.partnerBranchId == null && (
+                {onlineUnavailable && (
                   <AppBadge
                     tone="neutral"
                     className="text-[10px] px-1.5 py-0 shrink-0 font-semibold"
@@ -321,13 +360,13 @@ export function StoreCard({
         description={store.area}
       >
         <div className="space-y-4 pt-1 pb-4">
-          {store.partnerBranchId == null && (
+          {onlineUnavailable && (
             <div
               role="note"
               className="rounded-[var(--radius-medium)] border border-warning/40 bg-warning/10 p-3 text-xs font-medium text-text-primary"
             >
-              This outlet isn't taking online orders yet. You can still browse the menu, but
-              checkout will be unavailable until ops links it to a partner branch.
+              This outlet isn't taking online orders right now. You can still browse the menu, but
+              checkout will be unavailable until it starts accepting online orders again.
             </div>
           )}
           {/* Address info */}

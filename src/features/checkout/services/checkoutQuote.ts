@@ -65,6 +65,10 @@ export async function quoteCheckoutFees(
         provider: res.data.provider,
         expiresAt: res.data.expiresAt,
         cashOnDelivery: res.data.cashOnDelivery,
+        // Bind the ready quote to the exact context it was priced with, so
+        // order creation reuses this branch instead of resolving another.
+        storeId: ctx.storeId,
+        branchId: ctx.branchId,
       }
     : {
         status: "unserviceable",

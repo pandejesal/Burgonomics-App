@@ -1,4 +1,4 @@
-import { fail, ok, type ApiResult } from "@/core/network/http";
+import { fail, ok, type ApiFailure, type ApiResult } from "@/core/network/http";
 import { db } from "@/core/config/firebase";
 import {
   collection,
@@ -21,15 +21,19 @@ import type {
   SearchSuggestion,
 } from "@/features/menu/models";
 import { resolveItemImage } from "./menuImageMap";
+import {
+  outletConfigService,
+  STORE_NOT_LINKED_CODE,
+} from "@/features/stores/services/outletConfigService";
 
 export type MenuCategory = MenuCategoryModel & { itemCount: number };
 export type MenuItem = Product;
 
 /**
  * Canonical menu source: the `products` collection (written by server
- * Petpooja sync). Partner filters by `branchId`, Delivery by `restId`
- * (stores/{id}.petpoojaRestId, equal to the branch restId once outlets are
- * linked — Runbook §5). `petpoojaItemId` is the join key for 86-ing.
+ * Petpooja sync). Partner filters by `branchId`, Delivery scopes by the
+ * outlet's POS id, resolved through `GET /stores/:storeId/menu-scope`
+ * (see `outletConfigService`). `petpoojaItemId` is the join key for 86-ing.
  * Legacy `petpooja_products` / `petpooja_categories` collections are
  * deprecated and intentionally not read here.
  */
@@ -272,49 +276,107 @@ function toProductDetails(data: any, docId: string): ProductDetails | null {
   };
 }
 
-/** Delivery store id → Petpooja restID (equal once outlets are linked). */
+/**
+ * Transitional fallback, used ONLY while the endpoint is unavailable or has
+ * not answered yet: the POS id still present on some storefront documents.
+ * This is the one remaining read of that document field — it is deleted with
+ * the field itself, and the grep contract test pins it to this file. The
+ * endpoint is always tried first; a positively-linked outlet never reaches
+ * this reader.
+ */
+async function readLegacyStoreRestId(storeId: string): Promise<string | null> {
+  try {
+    const snap = await getDoc(doc(db, "stores", storeId));
+    const exists = typeof snap.exists === "function" ? snap.exists() : true;
+    if (!exists) return null;
+    const raw = (snap.data() as Record<string, unknown> | undefined)?.petpoojaRestId;
+    return typeof raw === "string" && raw.trim().length > 0 ? raw.trim() : null;
+  } catch (e) {
+    console.warn("menuService legacy store restId fallback failed:", e);
+    return null;
+  }
+}
+
+/** Delivery store id → POS restID, resolved through menu-scope first. */
 const restIdCache = new Map<string, string | undefined>();
 async function resolveRestId(storeId: string | undefined): Promise<string | undefined> {
   if (!storeId) return undefined;
   if (restIdCache.has(storeId)) return restIdCache.get(storeId);
-  try {
-    const snap = await getDoc(doc(db, "stores", storeId));
-    const restId = (snap.data() as any)?.petpoojaRestId;
-    const resolved = typeof restId === "string" && restId.length > 0 ? restId : storeId;
+  const scope = await outletConfigService.getMenuScope(storeId);
+  if (scope.success) {
     // Outlet links change in the console, not mid-session — cache hard.
-    restIdCache.set(storeId, resolved);
-    return resolved;
-  } catch {
-    // store lookup failure — fall through to raw store id (uncached: retry next call)
+    restIdCache.set(storeId, scope.data.restId);
+    return scope.data.restId;
   }
+  const legacy = await readLegacyStoreRestId(storeId);
+  if (legacy) {
+    // Returned UNCACHED: the endpoint is the source of truth, so the next
+    // call must retry it first — a session-pinned legacy value could keep
+    // serving (and pricing) a stale outlet after the endpoint links/changes.
+    return legacy;
+  }
+  // No positive resolution (endpoint down, outlet unlinked): fall through to
+  // the raw store id UNCACHED, so the next call retries both sources instead
+  // of pinning a guess for the session.
   return storeId;
 }
 
 /**
- * Verified delivery-store → Petpooja restID mapping, used wherever a *wrong*
+ * Verified delivery-store → POS restID mapping, used wherever a *wrong*
  * answer would be worse than no answer (single-product reads for the cart).
  *
- * Unlike `resolveRestId` this never falls back to the raw store id: an unlinked
- * store, a missing store doc or a failed read all return `null`, and callers
- * fail closed instead of reading another outlet's inventory.
+ * Unlike `resolveRestId` this never falls back to the raw store id: an
+ * unlinked store, a missing store doc or a failed resolution all return an
+ * honest `MENU_SCOPE_UNRESOLVED` failure, and callers fail closed instead of
+ * reading another outlet's inventory. A `503`/transport failure says so with
+ * retry copy; a `404 STORE_NOT_LINKED` says the menu isn't linked yet.
  */
+type VerifiedMenuScope = { restId: string } | { restId: null; failure: ApiFailure };
+
 const verifiedRestIdCache = new Map<string, string>();
-async function resolveVerifiedRestId(storeId: string | undefined): Promise<string | null> {
-  if (!storeId) return null;
-  const cached = verifiedRestIdCache.get(storeId);
-  if (cached) return cached;
-  try {
-    const snap = await getDoc(doc(db, "stores", storeId));
-    const raw = snap.exists() ? (snap.data() as any)?.petpoojaRestId : undefined;
-    if (typeof raw === "string" && raw.trim().length > 0) {
-      const restId = raw.trim();
-      verifiedRestIdCache.set(storeId, restId);
-      return restId;
-    }
-  } catch (e) {
-    console.warn("menuService.resolveVerifiedRestId failed:", e);
+async function resolveVerifiedMenuScope(storeId: string | undefined): Promise<VerifiedMenuScope> {
+  if (!storeId) {
+    return {
+      restId: null,
+      failure: fail("MENU_SCOPE_UNRESOLVED", "No menu is linked to this store yet."),
+    };
   }
-  return null;
+  const cached = verifiedRestIdCache.get(storeId);
+  if (cached) return { restId: cached };
+
+  const scope = await outletConfigService.getMenuScope(storeId);
+  if (scope.success) {
+    verifiedRestIdCache.set(storeId, scope.data.restId);
+    return { restId: scope.data.restId };
+  }
+
+  const legacy = await readLegacyStoreRestId(storeId);
+  if (legacy) {
+    // Returned UNCACHED (see resolveRestId): never pin the transitional
+    // document fallback as a session success — the endpoint is retried
+    // first on the very next call.
+    return { restId: legacy };
+  }
+  if (scope.error.code === STORE_NOT_LINKED_CODE) {
+    return {
+      restId: null,
+      failure: fail(
+        "MENU_SCOPE_UNRESOLVED",
+        "This store's menu isn't linked yet. Please try again later if you think this is a mistake.",
+        true,
+        scope.error.details,
+      ),
+    };
+  }
+  return {
+    restId: null,
+    failure: fail(
+      "MENU_SCOPE_UNRESOLVED",
+      "Couldn't confirm this store's menu right now. Please try again.",
+      true,
+      scope.error.details,
+    ),
+  };
 }
 
 async function fetchStoreProducts(restId: string | undefined): Promise<Product[]> {
@@ -411,13 +473,16 @@ async function loadProductScoped(
   id: string,
   storeId: string,
 ): Promise<ApiResult<ProductDetails | null>> {
-  const restId = await resolveVerifiedRestId(storeId);
-  if (!restId) {
+  const scope = await resolveVerifiedMenuScope(storeId);
+  if (scope.restId === null) {
     return fail(
       "PRODUCT_SCOPE_UNRESOLVED",
-      "This store's menu isn't linked yet, so item details can't be verified.",
+      scope.failure.error.message,
+      scope.failure.error.retryable,
+      scope.failure.error.details,
     );
   }
+  const restId = scope.restId;
 
   const direct = await getDoc(doc(db, "products", id));
   if (direct.exists()) {
@@ -452,11 +517,11 @@ export const menuService = {
     storeId: string,
   ): Promise<ApiResult<{ products: Product[]; categories: MenuCategory[] }>> {
     try {
-      const restId = await resolveVerifiedRestId(storeId);
-      if (!restId) {
-        return fail("MENU_SCOPE_UNRESOLVED", "This store's menu isn't linked yet.");
+      const scope = await resolveVerifiedMenuScope(storeId);
+      if (scope.restId === null) {
+        return scope.failure;
       }
-      const products = await fetchStoreProductsCached(restId);
+      const products = await fetchStoreProductsCached(scope.restId);
       return ok({ products, categories: deriveCategories(products) });
     } catch {
       return fail("MENU_FETCH_FAILED", "Could not load this store's menu.");

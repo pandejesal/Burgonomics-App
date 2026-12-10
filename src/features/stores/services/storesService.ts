@@ -96,8 +96,10 @@ export function mapStoreDoc(
     prepEtaMinutes: toFiniteNumber(data.minPrepMinutes),
     pickupEtaMinutes: data.pickupEtaMinutes || null,
     deliveryFee: data.pricing?.deliveryFeeFlat ?? data.deliveryFee,
-    petpoojaRestId: data.petpoojaRestId || null,
-    partnerBranchId: data.partnerBranchId || null,
+    // Online-acceptance and the branch/POS links are server-owned now
+    // (checkout-config / menu-scope) — the storefront doc no longer states
+    // them, and this mapping must never resurrect them from the doc.
+    acceptsOnline: null,
     // null when the doc has no radius — geofence/PAY logic falls back to
     // DEFAULT_DELIVERY_RADIUS_KM at read time; UI must not show it as fact.
     deliveryRadiusKm: toFiniteNumber(data.deliveryRadiusKm),

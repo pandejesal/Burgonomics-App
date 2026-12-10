@@ -86,9 +86,6 @@ export interface OrderStoreSnapshot {
   name: string;
   address: string;
   addressLine1?: string;
-  petpoojaRestId?: string;
-  /** Linked Partner branch id (if the outlet was linked by ops). */
-  partnerBranchId?: string | null;
   area: string;
   city: string;
   phone: string;
@@ -130,6 +127,12 @@ export interface Order {
   fulfillment: Fulfillment;
 
   store: OrderStoreSnapshot;
+  /**
+   * Server-written partner branch link for this order (top-level on the order
+   * document). The client never invents it: it is only ever read back from a
+   * document the server created, e.g. to resume payment for that exact order.
+   */
+  branchId?: string | null;
   address?: OrderAddressSnapshot;
   /** Delivery address mirror (with coords) for downstream partner/dispatch readers. */
   deliveryAddress?: OrderAddressSnapshot;
@@ -329,6 +332,5 @@ export function toStoreSnapshot(store: Store): OrderStoreSnapshot {
     phone: store.phone,
     lat: store.lat,
     lng: store.lng,
-    partnerBranchId: store.partnerBranchId ?? null,
   };
 }

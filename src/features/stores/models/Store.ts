@@ -88,15 +88,14 @@ export interface Store {
   deliveryFee?: number;
   /** Distance from the user in km. Populated by repository when coords are provided. */
   distanceKm?: number;
-  /** Petpooja Restaurant ID, nullable for now. */
-  petpoojaRestId?: string | null;
   /**
-   * Linked Partner `branches/*` doc id, set by ops when the outlet is
-   * matched on both sides (Firestore `stores/{id}.partnerBranchId`).
-   * Written onto order docs as top-level `branchId` so Partner scoping and
-   * server KOT restID resolution work. Null until linked.
+   * Whether the outlet currently accepts online orders, from
+   * `GET /stores/:storeId/checkout-config`. `null`/absent means "not stated"
+   * (endpoint unavailable or not yet fetched) — readers must never infer it
+   * from any outlet id. Only an explicit `false` may be shown to the customer
+   * as "online ordering unavailable".
    */
-  partnerBranchId?: string | null;
+  acceptsOnline?: boolean | null;
   /**
    * Delivery radius in km, only when the store doc actually provides it.
    * `null`/absent means "unknown" — runtime logic may fall back to

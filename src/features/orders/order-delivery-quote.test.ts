@@ -10,6 +10,23 @@ vi.mock("@/features/payments/services/cashOrderService", () => ({
 vi.mock("@/features/payments/services/onlineDraftService", () => ({
   createOnlineDraftOnServer: h.onlineCreate,
 }));
+// Checkout-config would answer a DIFFERENT branch than the quote's — the
+// bound-quote tests below prove order creation never substitutes it.
+vi.mock("@/features/stores/services/outletConfigService", () => ({
+  STORE_NOT_LINKED_CODE: "STORE_NOT_LINKED",
+  outletConfigService: {
+    resolveBranchId: vi.fn(async () => "branch_cfg"),
+    getCheckoutConfig: vi.fn(async () => ({
+      success: true,
+      data: { branchId: "branch_cfg", acceptsOnline: true },
+    })),
+    getMenuScope: vi.fn(async () => ({
+      success: false,
+      error: { code: "STORE_NOT_LINKED", message: "not linked", retryable: false },
+    })),
+    clearCache: vi.fn(),
+  },
+}));
 vi.mock("@/features/orders/services/ordersService", () => ({
   ordersService: {
     getOrder: async (id: string) => ({
@@ -55,7 +72,6 @@ const STORE = {
   lat: 23.0225,
   lng: 72.5714,
   isOpen: true,
-  partnerBranchId: "br_1",
   pricing: { minOrderAmount: 0 },
 } as unknown as Store;
 const READY_QUOTE: CheckoutFeesState = {
@@ -66,6 +82,10 @@ const READY_QUOTE: CheckoutFeesState = {
   deliveryQuoteId: "q_cash_1",
   provider: "borzo",
   expiresAt: Date.now() + 60_000,
+  // Priced branchless (config had not answered when the quote was issued):
+  // order creation must stay branchless, not substitute branch_cfg.
+  storeId: "demo",
+  branchId: null,
 };
 const status = { code: "PLACED", label: "Order placed", kind: "upcoming", terminal: false };
 
@@ -175,5 +195,33 @@ describe("R8 — delivery quote on server order-create payloads", () => {
     await orderRepository.clearPendingOnlineOrder();
     expect(h.cashCreate.mock.calls[0][0]).not.toHaveProperty("deliveryQuoteId");
     expect(h.cashCreate.mock.calls[0][0]).not.toHaveProperty("addressId");
+  });
+
+  it("a branchless ready quote binds the online draft: no late-resolved branch is substituted", async () => {
+    // Config is delayed in the real flow: the quote was priced branchless,
+    // and only afterwards would checkout-config answer branch_cfg. Placing
+    // the order now must carry exactly the quote's branch (none).
+    const result = await orderRepository.createOnlineDraft();
+
+    expect(result.success).toBe(true);
+    expect(h.onlineCreate.mock.calls[0][0]).not.toHaveProperty("branchId");
+  });
+
+  it("a branchless ready quote binds the cash order the same way", async () => {
+    const result = await orderRepository.createCashOrder();
+
+    expect(result.success).toBe(true);
+    expect(h.cashCreate.mock.calls[0][0]).not.toHaveProperty("branchId");
+  });
+
+  it("a ready quote's branch wins over an independently resolved config branch", async () => {
+    useCheckoutStore.setState({
+      checkoutFees: { ...READY_QUOTE, branchId: "branch_q" },
+    });
+
+    const result = await orderRepository.createOnlineDraft();
+
+    expect(result.success).toBe(true);
+    expect(h.onlineCreate.mock.calls[0][0]).toMatchObject({ branchId: "branch_q" });
   });
 });
