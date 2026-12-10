@@ -9,7 +9,6 @@ import {
   PLACEHOLDER_TOKEN,
   legalPublicPath,
   legalRoutePath,
-  placeholderMark,
 } from "../src/features/legal/content/legalContent";
 import { renderedText, renderLegalDocument } from "../src/features/legal/renderLegal";
 import { renderLegalFactsMarkdown } from "../src/features/legal/factsMarkdown";
@@ -91,14 +90,16 @@ describe("2. placeholders are declared, used, and visibly marked", () => {
     }
   });
 
-  it("the privacy and grievance pages require the officer's NAME and PHONE", () => {
-    // The original defect: a job title rendered as the officer. A named person
-    // and a dial-able number are the DPDP/IT-Rules minimum.
+  it("the privacy and grievance pages carry the mailbox, not an officer placeholder", () => {
+    // Owner decision 2026-12-10: no separate named Grievance Officer. The
+    // monitored mailbox is the statutory contact, so neither page may print a
+    // marked gap or resurrect the old "Manager — Legal" job-title stand-in.
     const privacy = renderedText(rendered[0]);
     const grievance = renderedText(rendered[3]);
     for (const text of [privacy, grievance]) {
-      expect(text).toContain(placeholderMark(PLACEHOLDER_LABELS["grievance-officer-name"]));
-      expect(text).toContain(placeholderMark(PLACEHOLDER_LABELS["grievance-officer-phone"]));
+      expect(text).toContain("privacy@burgonomics.com");
+      expect(text).not.toContain("[TO BE SUPPLIED:");
+      expect(text).not.toContain("Grievance Officer");
       expect(text).not.toContain("Manager — Legal");
       expect(text).not.toContain("Manager - Legal");
     }
@@ -206,9 +207,13 @@ describe("4. the public HTML is generated and matches the app", () => {
   });
 
   it("carries the same missing-fact marks the app renders", () => {
-    expect(privacyHtml).toContain("[TO BE SUPPLIED:");
-    expect(privacyHtml).toContain("Grievance Officer");
+    // Privacy and grievance are clean; the only marked fact left is the
+    // per-outlet FSSAI licence on the terms page.
+    expect(privacyHtml).not.toContain("[TO BE SUPPLIED:");
+    expect(privacyHtml).not.toContain("Grievance Officer");
+    expect(grievanceHtml).not.toContain("[TO BE SUPPLIED:");
     expect(grievanceHtml).toContain("Within 15 days");
+    expect(read("../public/legal/terms/index.html")).toContain("[TO BE SUPPLIED:");
     expect(refundHtml).toContain("before a rider has been assigned");
   });
 
@@ -218,8 +223,10 @@ describe("4. the public HTML is generated and matches the app", () => {
     expect(privacyHtml).not.toContain("TO BE SUPPLIED: CIN");
   });
 
-  it("warns a reviewer that the page is not publishable while a fact is missing", () => {
-    expect(privacyHtml).toContain("not publishable yet");
+  it("warns a reviewer only on the page that still has a missing fact", () => {
+    expect(privacyHtml).not.toContain("not publishable yet");
+    expect(grievanceHtml).not.toContain("not publishable yet");
+    expect(read("../public/legal/terms/index.html")).toContain("not publishable yet");
     expect(refundHtml).not.toContain("not publishable yet");
   });
 

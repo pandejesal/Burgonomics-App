@@ -12,7 +12,7 @@ listing can point at a real URL.
 Two things must be true before those pages go to a store:
 
 1. **No page may still show a `[TO BE SUPPLIED: …]` mark.** Those marks are facts only the owner
-   can supply, listed below as **M1-M3**. While any mark is on a page,
+   can supply, listed below as **M1-M1**. While any mark is on a page,
    the page itself says so in a banner and **the release checklist blocks**.
 2. **Every fact printed but never verified must be confirmed** — listed below as
    **C1-C1**. Those print as ordinary values, so a wrong one is
@@ -23,7 +23,7 @@ Both lists are generated from
 (`LEGAL_PLACEHOLDERS` and `LEGAL_FACTS_TO_CONFIRM`), the same module that renders the pages, so
 the copy a customer reads and the list the owner works from cannot drift apart.
 
-**Status today: 3 facts missing, 1 facts unverified.**
+**Status today: 1 facts missing, 1 facts unverified.**
 This is not a prediction: the pages currently render those marks, and `tests/legal-pages.test.ts`
 pins that they do.
 
@@ -39,24 +39,6 @@ pins that they do.
 - **Why it is needed:** Indian food law requires the licence of the kitchen that prepares the food to be displayed. There is one number per outlet, and the app already promises a per-store number on the menu and at checkout.
 - **Where it lands in code:** src/core/constants/app.ts — fssaiLicense holds the masked 1072XXXXXXXXXX value, which the current terms page suppresses
 - **Done when:** Every live outlet's real 14-digit FSSAI licence number is recorded (per outlet), printed on that outlet's menu/checkout legal surface, and the masked constant is gone.
-
-### M2. Grievance Officer — full name
-
-- **Marked on:** `/legal/privacy`, `/legal/grievance`
-- **Token id:** `grievance-officer-name`
-- **Who supplies it:** Owner
-- **Why it is needed:** DPDP Act 2023 and IT Rules 2021 require a named individual, not a job title, to own a complaint.
-- **Where it lands in code:** src/core/constants/app.ts - no officer name constant exists yet
-- **Done when:** A named individual is appointed in writing and their full name renders on the grievance page instead of a mark.
-
-### M3. Grievance Officer — phone number
-
-- **Marked on:** `/legal/privacy`, `/legal/grievance`
-- **Token id:** `grievance-officer-phone`
-- **Who supplies it:** Owner
-- **Why it is needed:** The grievance route needs a phone contact beside the mailbox, so a complaint cannot be blocked by a dead inbox.
-- **Where it lands in code:** src/core/constants/app.ts - no officer phone constant exists yet
-- **Done when:** A monitored phone number that reaches the named officer renders on the grievance page, and a test call from outside the organisation connects.
 
 ---
 
@@ -79,10 +61,11 @@ pins that they do.
   already exists; keep it in step.
 - Do **not** submit either app to Google Play or the App Store while Part 1 is non-empty. A legal
   page carrying a visible placeholder is a rejection risk and, worse, an unenforceable disclosure.
-- Do **not** treat Part 1 as engineering's job. The FSSAI licences, the
-  Grievance Officer's name and phone, and the mailbox confirmations all need
-  the owner. The CIN question is resolved: the GST REG-06 names a partnership
-  firm, so no CIN applies.
+- Do **not** treat Part 1 as engineering's job. The FSSAI licences and the
+  mailbox confirmations need the owner. The CIN question is resolved: the GST
+  REG-06 names a partnership firm, so no CIN applies. A named Grievance Officer
+  is not required (owner decision 2026-12-10): complaints route through the
+  monitored grievance mailbox printed on the page.
 
 ## How to verify the pages are clean
 
