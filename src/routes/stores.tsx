@@ -385,9 +385,7 @@ function StoreSelectionPage() {
    */
   const visibleAll = useMemo(
     () =>
-      browseAll && !userCoords
-        ? stores
-        : selectVisibleStores(stores, userCoords, fulfillment),
+      browseAll && !userCoords ? stores : selectVisibleStores(stores, userCoords, fulfillment),
     [stores, userCoords, fulfillment, browseAll],
   );
   const visibleRecents = useMemo(
