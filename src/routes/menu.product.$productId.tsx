@@ -288,7 +288,7 @@ function ProductPage() {
             <div
               role="group"
               aria-label={`Quantity for ${p.name}`}
-              className="flex h-11 shrink-0 items-center rounded-xl bg-bg-secondary border border-divider p-1"
+              className="flex shrink-0 items-center rounded-xl bg-bg-secondary border border-divider"
             >
               <button
                 type="button"

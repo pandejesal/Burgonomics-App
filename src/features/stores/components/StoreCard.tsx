@@ -342,7 +342,7 @@ export function StoreCard({
               aria-label={`Select ${store.name}`}
               aria-disabled={isDeliveryDisabled}
               className={cn(
-                "flex h-8 w-8 items-center justify-center text-text-secondary/50 cursor-pointer",
+                "relative flex h-8 w-8 items-center justify-center text-text-secondary/50 cursor-pointer after:absolute after:-inset-1.5 after:content-['']",
                 isDeliveryDisabled && "cursor-not-allowed opacity-40",
               )}
             >

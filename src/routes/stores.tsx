@@ -498,7 +498,7 @@ function StoreSelectionPage() {
                   type="button"
                   onClick={() => setQuery("")}
                   aria-label="Clear search"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 grid h-8 w-8 place-items-center rounded-full text-text-secondary hover:bg-bg-secondary"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 grid h-11 w-11 place-items-center rounded-full text-text-secondary hover:bg-bg-secondary"
                 >
                   <X className="h-4 w-4" aria-hidden />
                 </button>
@@ -618,7 +618,7 @@ function StoreSelectionPage() {
                   key={term}
                   type="button"
                   onClick={() => setQuery(term)}
-                  className="inline-flex items-center gap-1 rounded-full border border-divider bg-surface px-3 py-1 type-caption text-text-secondary hover:border-primary/40"
+                  className="inline-flex min-h-11 items-center gap-1 rounded-full border border-divider bg-surface px-3 py-1 type-caption text-text-secondary hover:border-primary/40"
                 >
                   <SearchIcon className="h-3 w-3" aria-hidden />
                   {term}
@@ -759,7 +759,7 @@ function StoreSelectionPage() {
                       toast.success("Sorted alphabetically");
                     }}
                     className={cn(
-                      "px-2.5 py-1 text-[11px] font-semibold rounded-md transition-all cursor-pointer",
+                      "min-h-11 px-2.5 py-1 text-[11px] font-semibold rounded-md transition-all cursor-pointer",
                       effectiveSortBy === "alphabetical"
                         ? "bg-surface text-text shadow-sm border border-divider/10"
                         : "text-text-secondary hover:text-text",
@@ -773,7 +773,7 @@ function StoreSelectionPage() {
                     aria-checked={effectiveSortBy === "distance"}
                     onClick={() => void handleSortByDistance()}
                     className={cn(
-                      "flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md transition-all cursor-pointer",
+                      "flex min-h-11 items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md transition-all cursor-pointer",
                       effectiveSortBy === "distance"
                         ? "bg-surface text-text shadow-sm border border-divider/10"
                         : "text-text-secondary hover:text-text",

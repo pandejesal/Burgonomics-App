@@ -466,7 +466,7 @@ function SearchPage() {
                           type="button"
                           aria-label={`Remove ${q}`}
                           onClick={() => removeRecent(q)}
-                          className="grid h-8 w-8 place-items-center rounded-full text-text-secondary transition-transform hover:bg-bg-secondary active:scale-90 cursor-pointer"
+                          className="grid h-11 w-11 place-items-center rounded-full text-text-secondary transition-transform hover:bg-bg-secondary active:scale-90 cursor-pointer"
                         >
                           <X className="h-3.5 w-3.5" aria-hidden />
                         </button>
