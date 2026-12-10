@@ -403,9 +403,9 @@ function ProductPage() {
           <div className="flex items-start justify-between gap-3">
             <div>
               <h1 className="text-2xl font-black text-text leading-tight">{p.name}</h1>
-              <p className="mt-1 text-xs text-text-secondary leading-relaxed">
-                {p.description || "Description coming soon"}
-              </p>
+              {p.description ? (
+                <p className="mt-1 text-xs text-text-secondary leading-relaxed">{p.description}</p>
+              ) : null}
             </div>
             <div className="shrink-0 text-right">
               <span className="font-mono text-xl font-black text-[#0E4825] dark:text-[#4ADE80]">

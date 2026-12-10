@@ -79,24 +79,6 @@ export const LEGAL_PLACEHOLDERS: LegalPlaceholder[] = [
     doneWhen:
       "Every live outlet's real 14-digit FSSAI licence number is recorded (per outlet), printed on that outlet's menu/checkout legal surface, and the masked constant is gone.",
   },
-  {
-    id: "grievance-officer-name",
-    label: "Grievance Officer — full name",
-    owner: "Owner",
-    why: "DPDP Act 2023 and IT Rules 2021 require a named individual, not a job title, to own a complaint.",
-    codeLocation: "src/core/constants/app.ts - no officer name constant exists yet",
-    doneWhen:
-      "A named individual is appointed in writing and their full name renders on the grievance page instead of a mark.",
-  },
-  {
-    id: "grievance-officer-phone",
-    label: "Grievance Officer — phone number",
-    owner: "Owner",
-    why: "The grievance route needs a phone contact beside the mailbox, so a complaint cannot be blocked by a dead inbox.",
-    codeLocation: "src/core/constants/app.ts - no officer phone constant exists yet",
-    doneWhen:
-      "A monitored phone number that reaches the named officer renders on the grievance page, and a test call from outside the organisation connects.",
-  },
 ];
 
 export interface LegalConfirmation {
@@ -312,15 +294,10 @@ export const PRIVACY_POLICY: LegalDocument = {
         {
           kind: "facts",
           rows: [
-            { label: "Grievance Officer", value: "[[PLACEHOLDER:grievance-officer-name]]" },
-            {
-              label: "Grievance Officer phone",
-              value: "[[PLACEHOLDER:grievance-officer-phone]]",
-            },
             { label: "Grievance email", value: APP.grievanceEmail },
             { label: "Address", value: APP.registeredAddress },
             { label: "Nodal contact (law-enforcement coordination)", value: APP.nodalEmail },
-            { label: "Data Protection Officer", value: "Same contact as the Grievance Officer" },
+            { label: "Data Protection Officer", value: APP.grievanceEmail },
             {
               label: "Service level",
               value:
@@ -528,24 +505,22 @@ export const GRIEVANCE_POLICY: LegalDocument = {
   slug: "grievance",
   title: "Grievance Redressal",
   summary:
-    "How to complain about an order, a payment or your personal data, who owns the complaint, and the timelines that apply under the IT Rules 2021 and the DPDP Act 2023.",
+    "How to complain about an order, a payment or your personal data, where the complaint goes, and the timelines that apply under the IT Rules 2021 and the DPDP Act 2023.",
   sections: [
     {
       id: "officer",
-      heading: "Grievance Officer",
+      heading: "Grievance contact",
       blocks: [
         {
           kind: "paragraph",
-          text: "Every complaint about the Burgonomics app is owned by one named person, not a mailbox. The details below are the statutory contact for the IT Rules 2021 and the DPDP Act 2023.",
+          text: "Every complaint about the Burgonomics app goes to one monitored mailbox that is worked daily, and the same mailbox is the statutory contact for the IT Rules 2021 and the DPDP Act 2023.",
         },
         {
           kind: "facts",
           rows: [
-            { label: "Grievance Officer", value: "[[PLACEHOLDER:grievance-officer-name]]" },
-            { label: "Phone", value: "[[PLACEHOLDER:grievance-officer-phone]]" },
             { label: "Email", value: APP.grievanceEmail },
             { label: "Address", value: APP.registeredAddress },
-            { label: "Data Protection Officer", value: "Same contact as the Grievance Officer" },
+            { label: "Data Protection Officer", value: APP.grievanceEmail },
             { label: "Nodal contact (law-enforcement coordination)", value: APP.nodalEmail },
           ],
         },
@@ -560,8 +535,8 @@ export const GRIEVANCE_POLICY: LegalDocument = {
           items: [
             "Fastest for an order problem: the order screen's Report Issue button or Help & Support, which links the complaint to that order and its payment.",
             "For a payment or refund: keep the order number and the payment reference on the receipt, and say which method you paid with.",
-            "For personal data — access, correction, nomination or erasure: write to the Grievance Officer, or use Profile → Settings → Delete Account for full erasure.",
-            "You may also write to the Grievance Officer by post at the address above.",
+            "For personal data — access, correction, nomination or erasure: email the grievance mailbox, or use Profile → Settings → Delete Account for full erasure.",
+            "You may also write by post to the address above.",
           ],
         },
       ],
@@ -578,7 +553,7 @@ export const GRIEVANCE_POLICY: LegalDocument = {
             {
               label: "If unresolved",
               value:
-                "You may escalate in writing to the Nodal Contact Person above; the complaint and its history move with it.",
+                "You may escalate in writing to the Nodal contact above; the complaint and its history move with it.",
             },
             {
               label: "Data erasure",
@@ -595,7 +570,7 @@ export const GRIEVANCE_POLICY: LegalDocument = {
       blocks: [
         {
           kind: "paragraph",
-          text: "Late, missing or wrong orders; food quality; payment and refund failures; app access problems; and any question about how your personal data is handled. A complaint about a specific outlet is still owned here — the officer routes it to the outlet and keeps the timeline.",
+          text: "Late, missing or wrong orders; food quality; payment and refund failures; app access problems; and any question about how your personal data is handled. A complaint about a specific outlet is still handled here — the grievance desk routes it to the outlet and keeps the timeline.",
         },
       ],
     },

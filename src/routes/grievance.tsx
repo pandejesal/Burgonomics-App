@@ -9,7 +9,7 @@ export const Route = createFileRoute("/grievance")({
       {
         name: "description",
         content:
-          "How to raise an order, payment or data complaint with the Burgonomics Grievance Officer, and the timelines that apply.",
+          "How to raise an order, payment or data complaint with Burgonomics, and the timelines that apply.",
       },
     ],
   }),

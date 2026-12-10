@@ -106,10 +106,11 @@ ${confirm}
   already exists; keep it in step.
 - Do **not** submit either app to Google Play or the App Store while Part 1 is non-empty. A legal
   page carrying a visible placeholder is a rejection risk and, worse, an unenforceable disclosure.
-- Do **not** treat Part 1 as engineering's job. The FSSAI licences, the
-  Grievance Officer's name and phone, and the mailbox confirmations all need
-  the owner. The CIN question is resolved: the GST REG-06 names a partnership
-  firm, so no CIN applies.
+- Do **not** treat Part 1 as engineering's job. The FSSAI licences and the
+  mailbox confirmations need the owner. The CIN question is resolved: the GST
+  REG-06 names a partnership firm, so no CIN applies. A named Grievance Officer
+  is not required (owner decision 2026-12-10): complaints route through the
+  monitored grievance mailbox printed on the page.
 
 ## How to verify the pages are clean
 
