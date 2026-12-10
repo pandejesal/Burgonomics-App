@@ -18,6 +18,22 @@ import type { ApiResult } from "@/core/network/http";
 import { fail, ok } from "@/core/network/http";
 import { logger } from "@/core/logging/logger";
 import type { CartTotals } from "@/features/cart/models";
+
+/**
+ * Cryptographically random id for a replay-safety key. `Math.random()` is
+ * predictable and must never mint an idempotency key; if no secure source
+ * exists, fail loudly rather than issue a guessable one.
+ */
+function randomId(): string {
+  const webCrypto = globalThis.crypto;
+  if (typeof webCrypto?.randomUUID === "function") return webCrypto.randomUUID();
+  if (typeof webCrypto?.getRandomValues === "function") {
+    const bytes = new Uint8Array(16);
+    webCrypto.getRandomValues(bytes);
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+  throw new Error("Secure randomness is unavailable — refusing to mint a payment idempotency key.");
+}
 import { paymentsService } from "@/features/payments/services/paymentsService";
 import type {
   PaymentOrder,
@@ -85,7 +101,8 @@ export class PaymentRepository {
   private idempotencyKeyFor(fingerprint: string): string {
     if (this.lastFingerprint !== fingerprint) {
       this.lastFingerprint = fingerprint;
-      this.lastIdempotencyKey = `chk_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 8)}`;
+      // Replay-safety key, so it must not come from a predictable PRNG.
+      this.lastIdempotencyKey = `chk_${randomId()}`;
     }
     return this.lastIdempotencyKey as string;
   }
