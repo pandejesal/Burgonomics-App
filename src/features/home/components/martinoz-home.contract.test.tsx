@@ -242,7 +242,7 @@ describe("Home follows the observed Martinoz structure", () => {
       expect(tile.classList.contains("grid-cols-1")).toBe(true);
       expect(tile.classList.contains("aspect-square")).toBe(false);
       expect(tile.className).toContain("min-h-11");
-      const heading = tile.querySelector("h4")!;
+      const heading = tile.querySelector("span.type-subheading")!;
       // Label sits in its own layer, never inside the flipping photo subtree,
       // and lives in normal flow (no absolute clipping at 200% text).
       expect(heading.closest(".home-shortcut-photo")).toBeNull();

@@ -60,7 +60,7 @@ const SURFACES: readonly Surface[] = [
     present: [
       'content: "Your 100% Pure Veg order is being prepared.",',
       "Order sent to kitchen",
-      "<span>Track your order live</span>",
+      "<span>Track your order</span>",
       '? "Paid"',
     ],
     absent: [

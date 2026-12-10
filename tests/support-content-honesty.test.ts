@@ -110,10 +110,11 @@ describe("FAQ answers are grounded in the app's own statements", () => {
     expect(a).toContain("5 MB");
   });
 
-  it("the veg answer matches the terms' pure-veg disclosure", () => {
-    expect(termsSrc).toContain("FSSAI-licensed");
+  it("the veg answer matches the terms' vegetarian disclosure", () => {
+    expect(termsSrc).toContain("Vegetarian items");
     const a = byId("faq-veg").answer;
     expect(a).toMatch(/vegetarian/i);
+    expect(a).toMatch(/labelled veg or non-veg/i);
     expect(APP.vegPromise).toBe("100% Pure Veg");
   });
 });
