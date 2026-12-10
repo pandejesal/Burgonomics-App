@@ -316,12 +316,12 @@ function TrackOrderPage() {
           {isLiveForMap &&
             trackingState.paymentState !== "unpaid" &&
             trackingState.paymentState !== "confirming" && (
-            <RiderContactCard
-              tracking={trackingState}
-              storePhone={storePhone}
-              onOpenSupport={() => void navigate({ to: "/support" })}
-            />
-          )}
+              <RiderContactCard
+                tracking={trackingState}
+                storePhone={storePhone}
+                onOpenSupport={() => void navigate({ to: "/support" })}
+              />
+            )}
 
           {/* 3b. Payment truth outranks the staged kitchen timeline (CUS-16).
               An unpaid online order never reaches the kitchen, so the grace
