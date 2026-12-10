@@ -907,3 +907,10 @@
 @utility bg-orange-gradient {
   background: var(--gradient-orange);
 }
+
+/* Firebase injects the invisible reCAPTCHA badge into the auth form anchor.
+   Keep it out of the form flow so it cannot cover the phone field or the CTA. */
+.grecaptcha-badge {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}

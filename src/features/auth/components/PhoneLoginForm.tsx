@@ -47,10 +47,17 @@ export function PhoneLoginForm({
       className="mx-auto flex min-h-[100dvh] w-full max-w-[28rem] md:max-w-[28rem] max-md:max-w-full flex-col justify-between px-6 pb-8 pt-12"
     >
       <div className="flex flex-col gap-8">
-        {/* Brand Icon & Welcome Title */}
+        {/* Brand mascot & Welcome Title */}
         <div className="flex flex-col items-center gap-3">
-          <div className="grid h-16 w-16 place-items-center rounded-2xl bg-primary text-primary-foreground shadow-medium">
-            <span className="type-headline-large font-bold">B</span>
+          <div className="grid h-24 w-24 place-items-center rounded-3xl bg-surface shadow-medium">
+            <img
+              src="/burgonomics-logo.png"
+              alt="Burgonomics mascot"
+              width={96}
+              height={96}
+              className="h-20 w-20 object-contain"
+              draggable={false}
+            />
           </div>
           <Text variant="headlineLarge" as="h1" className="text-center font-bold text-text-primary">
             Welcome to {APP.name}
