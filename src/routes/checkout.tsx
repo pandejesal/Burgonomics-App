@@ -56,6 +56,10 @@ import {
   calculateHaversineKm,
 } from "@/features/checkout";
 import { cashOnDeliveryAvailability } from "@/features/checkout/state/checkoutFeesTypes";
+import {
+  GETTING_DELIVERY_PRICE,
+  GETTING_ORDER_PRICE,
+} from "@/features/checkout/utils/deliveryQuoteView";
 import { retirePriceChangedCashAttemptAtomic } from "@/features/payments/services/pendingCashOrder";
 import {
   type CompletionScope,
@@ -370,6 +374,18 @@ function CheckoutPage() {
   // it. Tapping PAY offline used to fire Razorpay into a generic failure.
   const isOnline = useAppConfig((s) => s.isOnline);
   const [validationError, setValidationError] = React.useState<string | null>(null);
+  // A quote that was still loading when the customer pressed PAY (or finished
+  // OTP sign-in) used to paint its "Getting delivery price" pending copy into
+  // the red validation banner and leave it there after the quote arrived, so a
+  // payable screen still looked broken. The pending copy is not an error: drop
+  // it as soon as the server has quoted this order, while keeping real
+  // validation failures (address, geofence, kitchen) intact.
+  React.useEffect(() => {
+    if (!quoteView.payEnabled) return;
+    setValidationError((previous) =>
+      previous === GETTING_DELIVERY_PRICE || previous === GETTING_ORDER_PRICE ? null : previous,
+    );
+  }, [quoteView.payEnabled]);
   // D-01: the store is not linked to a partner branch, so the server will
   // always refuse to create a gateway order. Keep PAY disabled instead of
   // inviting a retry that cannot succeed.
@@ -842,10 +858,18 @@ function CheckoutPage() {
       hasAddress: Number.isFinite(selectedAddress?.lat) && Number.isFinite(selectedAddress?.lng),
     });
     if (!quoteNow.payEnabled) {
-      const message = quoteNow.message ?? "Getting delivery price";
+      // Idle/loading is the expected pre-quote state, not a failure. Ask for a
+      // fresh quote and tell the customer plainly; painting the pending copy
+      // into the red error banner made a healthy checkout look broken.
+      if (quoteNow.status === "idle" || quoteNow.status === "loading") {
+        void refreshQuote();
+        toast.info("We're still getting the delivery price. Tap Pay again in a moment.");
+        return;
+      }
+      const message = quoteNow.message ?? "We couldn't get a delivery price. Please try again.";
       setValidationError(message);
       toast.error(message);
-      if (quoteNow.canRetry || quoteNow.status === "idle" || quoteNow.status === "loading") {
+      if (quoteNow.canRetry) {
         void refreshQuote();
       }
       return;
