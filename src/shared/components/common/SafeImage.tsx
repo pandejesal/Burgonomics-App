@@ -15,24 +15,21 @@ export function SafeImage({ src, fallbackSrc, alt = "", ...props }: SafeImagePro
   // Always prefer a real menu photo — local /images/menu paths are guaranteed to exist, so treat them as primary.
   const primarySrc = src || fallbackSrc || DEFAULT_PLACEHOLDER;
   const [imgSrc, setImgSrc] = React.useState(primarySrc);
-  const [hasError, setHasError] = React.useState(false);
 
   React.useEffect(() => {
     setImgSrc(src || fallbackSrc || DEFAULT_PLACEHOLDER);
-    setHasError(false);
   }, [src, fallbackSrc]);
 
   const handleError = () => {
-    if (!hasError) {
-      setHasError(true);
-      if (fallbackSrc && fallbackSrc !== imgSrc) {
-        setImgSrc(fallbackSrc);
-      } else if (src && imgSrc !== src) {
-        setImgSrc(src);
-      } else {
-        setImgSrc(DEFAULT_PLACEHOLDER);
-      }
+    // Two-step chain: primary -> explicit fallback -> bundled placeholder.
+    // The old `!hasError` guard stopped after the first failure, so a failing
+    // fallback left a broken-image glyph instead of the placeholder.
+    if (imgSrc === DEFAULT_PLACEHOLDER) return;
+    if (fallbackSrc && imgSrc !== fallbackSrc) {
+      setImgSrc(fallbackSrc);
+      return;
     }
+    setImgSrc(DEFAULT_PLACEHOLDER);
   };
 
   return (
