@@ -209,14 +209,15 @@ describe("4. the public HTML is generated and matches the app", () => {
     }
   });
 
-  it("carries the same missing-fact marks the app renders", () => {
-    // Privacy and grievance are clean; the only marked fact left is the
-    // per-outlet FSSAI licence on the terms page.
+  it("prints no unresolved statutory placeholder on any served page", () => {
+    // FSSAI is tracked by the release gate and omitted from the page until the
+    // real per-outlet number exists — a customer never sees "[TO BE SUPPLIED]".
     expect(privacyHtml).not.toContain("[TO BE SUPPLIED:");
     expect(privacyHtml).not.toContain("Grievance Officer");
     expect(grievanceHtml).not.toContain("[TO BE SUPPLIED:");
     expect(grievanceHtml).toContain("Within 15 days");
-    expect(read("../public/legal/terms/index.html")).toContain("[TO BE SUPPLIED:");
+    expect(read("../public/legal/terms/index.html")).not.toContain("[TO BE SUPPLIED:");
+    expect(read("../public/legal/terms/index.html")).not.toContain("FSSAI licence");
     expect(refundHtml).toContain("before a rider has been assigned");
   });
 
@@ -226,10 +227,10 @@ describe("4. the public HTML is generated and matches the app", () => {
     expect(privacyHtml).not.toContain("TO BE SUPPLIED: CIN");
   });
 
-  it("warns a reviewer only on the page that still has a missing fact", () => {
+  it("shows no reviewer warning when no page carries a placeholder", () => {
     expect(privacyHtml).not.toContain("Some statutory details are being updated");
     expect(grievanceHtml).not.toContain("Some statutory details are being updated");
-    expect(read("../public/legal/terms/index.html")).toContain(
+    expect(read("../public/legal/terms/index.html")).not.toContain(
       "Some statutory details are being updated",
     );
     expect(refundHtml).not.toContain("Some statutory details are being updated");

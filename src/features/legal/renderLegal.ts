@@ -68,10 +68,14 @@ function renderBlock(block: LegalBlock, labels: Record<string, string>): Rendere
     case "facts":
       return {
         kind: "facts",
-        rows: block.rows.map((row) => ({
-          label: row.label,
-          value: resolvePlaceholders(row.value, labels),
-        })),
+        rows: block.rows
+          .map((row) => ({
+            label: row.label,
+            value: resolvePlaceholders(row.value, labels),
+          }))
+          // An unset fact is omitted, never rendered as a blank row or a
+          // customer-visible placeholder.
+          .filter((row) => row.value.trim().length > 0),
       };
   }
 }
