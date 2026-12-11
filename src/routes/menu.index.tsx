@@ -483,6 +483,12 @@ function MenuPage() {
         return;
       }
       if (!store) return;
+      // The card disables an 86ed item, but a live snapshot can flip it between
+      // render and tap. Re-check at the add boundary.
+      if (product.inStock === false) {
+        toast.error(`${product.name} is out of stock right now.`);
+        return;
+      }
       const res = await cartRepository.addItem({
         storeId: store.id,
         productId: product.id,

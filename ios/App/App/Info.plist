@@ -97,6 +97,7 @@
 		<string>www.google.com</string>
 		<string>www.gstatic.com</string>
 		<string>burgonomics-7faa8.firebaseapp.com</string>
+		<string>burgonomics-prod.firebaseapp.com</string>
 	</array>
 </dict>
 </plist>

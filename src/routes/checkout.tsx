@@ -529,7 +529,10 @@ function CheckoutPage() {
   const rawGrandTotal = totals?.grandTotal ?? 0;
   // Owner decision 2026-11-25 (#1): the delivery tip is HIDDEN at launch, so
   // "To Pay" is the server's own total and carries no tip.
-  const finalPayable = Math.max(0, rawGrandTotal);
+  // Once the customer accepts a reprice, the accepted server total is the
+  // amount both the CTA and the gateway charge. The old code only used it in
+  // the sticky bar, so the button and bill kept the superseded figure.
+  const finalPayable = Math.max(0, acceptedServerTotal ?? rawGrandTotal);
   // No amount may be presented, and no payment may start, until the bill is
   // computed from VERIFIED line prices and the computation itself succeeded.
   const billBlocked = totals === null || totalsFailed || repriceFailed || !pricesVerified;
@@ -1172,6 +1175,11 @@ function CheckoutPage() {
           // money the server already has, or cannot ever succeed.
           retryable: !isNonRetryableOrderFailure(orderRes.error.code),
         });
+        if (orderRes.error.code === "PAYMENT_RECONCILIATION_PENDING") {
+          // "Do not pay again" must also DISABLE Pay. The old code only showed
+          // the toast, so the button stayed armed on the same screen.
+          usePaymentStore.getState().setReconciliation(true, message);
+        }
         setValidationError(message);
         if (orderRes.error.code === STORE_NOT_LINKED) setOrderingUnavailable(true);
         toast.error("Couldn't initiate online payment", { description: message });

@@ -366,6 +366,7 @@ beforeEach(() => {
   fixture.fulfillment = "delivery";
   usePaymentStore.getState().reset();
   sessionStorage.clear();
+  localStorage.clear();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);

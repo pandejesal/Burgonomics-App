@@ -3,6 +3,7 @@ import { useStoreSelection } from "../state/storeStore";
 import { useLocationPermission } from "./useLocationPermission";
 import { haversineKm } from "../utils/distance";
 import { isStoreInDeliveryArea } from "../utils/serviceArea";
+import { resolveStoreOpenState } from "../utils/openState";
 import type { Store } from "../models/Store";
 import { useCartStore, selectHasItems } from "@/features/cart";
 import { useAddressStore, selectSelectedAddress } from "@/features/addresses/state/addressStore";
@@ -128,21 +129,21 @@ export function useNearestStore() {
           );
         }
 
-        // P1-3: hours is null when the store doc carries no schedule — never
-        // invent one. Fall back to the doc's own `isOpen` field instead, which
-        // is `undefined` when the doc never said — unknown must not be spoken
-        // of as open OR as closed.
-        const { isOpen, statusText } = store.hours
-          ? isStoreOpenAtTime(store.hours)
-          : {
-              isOpen: store.isOpen,
-              statusText:
-                store.isOpen === true
-                  ? "Open Now"
-                  : store.isOpen === false
-                    ? "Closed"
-                    : "Hours unavailable",
-            };
+        // Same resolver as the store card and checkout: staff close + store
+        // hours + admin-mirror hours, interpreted in IST. The old helper used
+        // the device clock and ignored a staff close.
+        const openState = resolveStoreOpenState(store);
+        const hoursUnknown = openState.hoursUnconfigured || openState.hoursInvalid;
+        const isOpen = hoursUnknown ? undefined : openState.isOpen;
+        const statusText = hoursUnknown
+          ? "Hours unavailable"
+          : openState.isOpen
+            ? openState.minutesUntilClose > 0 && openState.minutesUntilClose <= 45
+              ? `Closes in ${openState.minutesUntilClose} mins`
+              : "Open Now"
+            : openState.openLabel
+              ? `Closed • Opens at ${openState.openLabel}`
+              : "Closed";
 
         return {
           store: {

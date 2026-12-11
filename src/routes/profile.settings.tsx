@@ -36,10 +36,12 @@ function Body() {
   const notificationPrefs = useNotificationPrefsStore();
   const [confirmDelete, setConfirmDelete] = React.useState(false);
   const [actionError, setActionError] = React.useState<string | null>(null);
+  const [reauthNeeded, setReauthNeeded] = React.useState(false);
   const [themeError, setThemeError] = React.useState<string | null>(null);
 
   const requestDelete = async () => {
     setActionError(null);
+    setReauthNeeded(false);
     const res = await profileRepository.requestAccountDeletion();
     if (res.success) {
       toast.success("Account deleted. Order history anonymized, all personal data removed.");
@@ -47,11 +49,22 @@ function Body() {
         const { useAuthStore } = await import("@/features/auth/state/authStore");
         await useAuthStore.getState().logout({ purgeLocalCaches: true });
       }, 1000);
+    } else if (res.error.code === "REAUTH_REQUIRED") {
+      // The server requires auth_time inside 5 minutes; a token refresh does
+      // not move it. Signing out and back in is the re-authentication.
+      setActionError("For your security, sign in again before deleting your account.");
+      setReauthNeeded(true);
     } else {
       // Raw exception goes to the console only — never to the customer.
       console.error("Account deletion request failed:", res.error.message);
       setActionError("Couldn't delete your account. Please try again.");
     }
+  };
+
+  const reauthenticateForDeletion = async () => {
+    const { useAuthStore } = await import("@/features/auth/state/authStore");
+    await useAuthStore.getState().logout({ purgeLocalCaches: true });
+    window.location.assign("/auth/login");
   };
 
   const changeTheme = (theme: ThemePreference) => {
@@ -201,6 +214,15 @@ function Body() {
             >
               {actionError}
             </p>
+          )}
+          {reauthNeeded && (
+            <button
+              type="button"
+              onClick={() => void reauthenticateForDeletion()}
+              className="min-h-[44px] rounded-[var(--radius-medium)] bg-error px-4 py-2 type-button-sm text-white transition-colors hover:opacity-90"
+            >
+              Sign out and sign in again
+            </button>
           )}
         </section>
 

@@ -113,8 +113,11 @@ describe("2. placeholders are declared, used, and visibly marked", () => {
     }
   });
 
-  it("names the remaining fact the owner must confirm even though a value prints", () => {
-    expect(LEGAL_FACTS_TO_CONFIRM.map((fact) => fact.id)).toEqual(["grievance-mailbox"]);
+  it("names the remaining facts the owner must confirm even though a value prints", () => {
+    expect(LEGAL_FACTS_TO_CONFIRM.map((fact) => fact.id)).toEqual([
+      "grievance-mailbox",
+      "fssai-per-outlet",
+    ]);
   });
 });
 

@@ -291,6 +291,14 @@ export function useCustomerTickets() {
           params.branchId ??
           (await outletConfigService.resolveBranchId(activeStore?.id ?? null)) ??
           "";
+        if (!resolvedBranchId) {
+          // The server's createTicketSchema requires branchId (min 1). Sending
+          // "" produced an opaque 400; say what the customer must do instead.
+          toast.error(
+            "Choose a store before raising a ticket so we can route it to the right team.",
+          );
+          return { success: false };
+        }
         const res = await supportService.submitTicketToLiveBackend({
           customerName: sessionUser?.name || sessionUser?.phone || "Customer",
           customerPhone: sessionUser?.phone,

@@ -224,15 +224,21 @@ export function StoreCard({
                 explainTooFar();
                 return;
               }
+              // The card already says "Online ordering unavailable"; selecting
+              // it still built a cart that checkout could never accept.
+              if (onlineUnavailable) {
+                toast.error(`${store.name} isn't taking online orders right now.`);
+                return;
+              }
               void HapticService.impact("light");
               onSelect?.(store);
             }}
             aria-label={label}
             aria-pressed={selected || undefined}
-            aria-disabled={isSelectionDisabled}
+            aria-disabled={isSelectionDisabled || onlineUnavailable}
             className={cn(
               "flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer focus:outline-none select-none active:opacity-80",
-              isSelectionDisabled && "cursor-not-allowed opacity-60",
+              (isSelectionDisabled || onlineUnavailable) && "cursor-not-allowed opacity-60",
             )}
           >
             {/* 36px Circular Store Initial / Icon */}

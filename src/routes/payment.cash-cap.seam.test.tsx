@@ -559,6 +559,7 @@ beforeEach(() => {
   fixture.boundAboveCapLoop = false;
   usePaymentStore.getState().reset();
   sessionStorage.clear();
+  localStorage.clear();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -1160,7 +1161,7 @@ describe("payment route — online completion ownership", () => {
     expect(usePaymentStore.getState().status).not.toBe("success");
   };
   const reconKeys = () =>
-    Object.keys(sessionStorage).filter((key) => key.includes("burgonomics:payment_reconciliation"));
+    Object.keys(localStorage).filter((key) => key.includes("burgonomics:payment_reconciliation"));
   const terminalReceipt = (orderId: string, paymentId: string) => {
     expect(bodyText()).toContain(orderId);
     expect(bodyText()).toContain(paymentId);

@@ -97,6 +97,9 @@ export interface PaymentReconciliationRecord {
 }
 
 function reconKey(uid: string): string {
+  // localStorage, not sessionStorage: an ambiguous payment must still block a
+  // second charge after a new tab or an app restart, when the cart (also
+  // localStorage) survives. The old per-tab guard died exactly then.
   return `burgonomics:payment_reconciliation:${uid}`;
 }
 
@@ -104,9 +107,9 @@ export function persistPaymentReconciliation(
   uid: string | null | undefined,
   record: Omit<PaymentReconciliationRecord, "createdAt">,
 ): void {
-  if (!uid || typeof sessionStorage === "undefined") return;
+  if (!uid || typeof localStorage === "undefined") return;
   try {
-    sessionStorage.setItem(reconKey(uid), JSON.stringify({ ...record, createdAt: Date.now() }));
+    localStorage.setItem(reconKey(uid), JSON.stringify({ ...record, createdAt: Date.now() }));
   } catch {
     // storage unavailable; in-memory store still guards this tab
   }
@@ -115,9 +118,9 @@ export function persistPaymentReconciliation(
 export function loadPaymentReconciliation(
   uid: string | null | undefined,
 ): PaymentReconciliationRecord | null {
-  if (!uid || typeof sessionStorage === "undefined") return null;
+  if (!uid || typeof localStorage === "undefined") return null;
   try {
-    const raw = sessionStorage.getItem(reconKey(uid));
+    const raw = localStorage.getItem(reconKey(uid));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as PaymentReconciliationRecord;
     if (!parsed || typeof parsed.reason !== "string") return null;
@@ -128,9 +131,9 @@ export function loadPaymentReconciliation(
 }
 
 export function clearPaymentReconciliation(uid: string | null | undefined): void {
-  if (!uid || typeof sessionStorage === "undefined") return;
+  if (!uid || typeof localStorage === "undefined") return;
   try {
-    sessionStorage.removeItem(reconKey(uid));
+    localStorage.removeItem(reconKey(uid));
   } catch {
     // ignore
   }

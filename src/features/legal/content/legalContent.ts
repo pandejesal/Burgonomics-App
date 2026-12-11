@@ -67,19 +67,13 @@ export interface LegalPlaceholder {
  * Facts the app needs and does not have. Keep this list and the tokens inside
  * the documents in step — a test fails on an unknown token, and on a listed
  * fact that no document uses.
+ *
+ * The FSSAI licence is deliberately NOT a page token: a customer-facing Terms
+ * page must not print "[TO BE SUPPLIED]". It is tracked in
+ * LEGAL_FACTS_TO_CONFIRM (and the release checklist) until the real per-outlet
+ * number is supplied.
  */
-export const LEGAL_PLACEHOLDERS: LegalPlaceholder[] = [
-  {
-    id: "fssai-per-outlet",
-    label: "FSSAI licence number for each outlet",
-    owner: "Owner / Burgonomics team",
-    why: "Indian food law requires the licence of the kitchen that prepares the food to be displayed. There is one number per outlet, and the app already promises a per-store number on the menu and at checkout.",
-    codeLocation:
-      "src/core/constants/app.ts — fssaiLicense holds the masked 1072XXXXXXXXXX value, which the current terms page suppresses",
-    doneWhen:
-      "Every live outlet's real 14-digit FSSAI licence number is recorded (per outlet), printed on that outlet's menu/checkout legal surface, and the masked constant is gone.",
-  },
-];
+export const LEGAL_PLACEHOLDERS: LegalPlaceholder[] = [];
 
 export interface LegalConfirmation {
   id: string;
@@ -108,6 +102,17 @@ export const LEGAL_FACTS_TO_CONFIRM: LegalConfirmation[] = [
     codeLocation: "src/core/constants/app.ts - grievanceEmail, nodalEmail",
     doneWhen:
       "A test email sent from outside the organisation to both addresses is received and answered, and the fact is recorded with its date.",
+  },
+  {
+    id: "fssai-per-outlet",
+    label: "FSSAI licence number for each outlet",
+    currentValue: "Not configured (the masked constant is not printed)",
+    owner: "Owner / Burgonomics team",
+    why: "Indian food law requires the licence of the kitchen that prepares the food to be displayed. There is one number per outlet. A customer-facing Terms page must not print a placeholder, so the row is omitted until this is supplied; the release gate still blocks on it.",
+    codeLocation:
+      "src/core/constants/app.ts — fssaiLicense currently holds the masked 1072XXXXXXXXXX value",
+    doneWhen:
+      "Every live outlet's real 14-digit FSSAI licence number is recorded (per outlet), printed on that outlet's menu/checkout legal surface, and the masked constant is gone.",
   },
 ];
 
@@ -149,9 +154,12 @@ export const LEGAL_IDENTITY = {
     ? placeholderMark("GSTIN — confirm against the registration certificate")
     : APP.gstin,
   cin: isUnsetRegistrationValue(APP.cin) ? "[[PLACEHOLDER:cin]]" : APP.cin,
-  fssai: isUnsetRegistrationValue(APP.fssaiLicense)
-    ? "[[PLACEHOLDER:fssai-per-outlet]]"
-    : APP.fssaiLicense,
+  /**
+   * Never print a masked/placeholder FSSAI number to a customer. If the value
+   * is unset the row is omitted entirely; the production release gate must
+   * supply the real per-outlet number before the Terms can ship.
+   */
+  fssai: isUnsetRegistrationValue(APP.fssaiLicense) ? "" : APP.fssaiLicense,
 } as const;
 
 const seller = `${legalEntityProse}, trading as ${APP.tradeName}, ${APP.registeredAddress}, India`;

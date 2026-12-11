@@ -14,7 +14,10 @@ vi.mock("../src/shared/layouts/AppShell", () => ({
 }));
 
 import { LegalDocumentView } from "../src/features/legal/components/LegalDocumentView";
-import { LEGAL_DOCUMENTS_BY_SLUG } from "../src/features/legal/content/legalContent";
+import {
+  LEGAL_DOCUMENTS_BY_SLUG,
+  LEGAL_FACTS_TO_CONFIRM,
+} from "../src/features/legal/content/legalContent";
 
 /**
  * The four legal pages are the screens a store reviewer opens. A page that
@@ -94,14 +97,17 @@ describe("the in-app legal page renders the shared document", () => {
     await act(async () => root.unmount());
   });
 
-  it("renders the terms with the FSSAI licence marked rather than omitted", async () => {
+  it("omits the unset FSSAI row rather than printing a placeholder", async () => {
     const { host, root } = await mount(
       <LegalDocumentView document={LEGAL_DOCUMENTS_BY_SLUG.terms} />,
     );
 
     const text = host.textContent ?? "";
-    expect(text).toContain("FSSAI licence");
-    expect(text).toContain("[TO BE SUPPLIED: FSSAI licence number for each outlet]");
+    // A customer-facing Terms page never prints "[TO BE SUPPLIED]". The fact is
+    // still tracked by the release gate.
+    expect(text).not.toContain("FSSAI licence");
+    expect(text).not.toContain("[TO BE SUPPLIED");
+    expect(LEGAL_FACTS_TO_CONFIRM.some((fact) => fact.id === "fssai-per-outlet")).toBe(true);
     // The two real lanes: delivery prepaid through Razorpay; cash only at the
     // outlet counter for takeaway and dine-in.
     expect(text).toContain("Delivery: prepaid only");

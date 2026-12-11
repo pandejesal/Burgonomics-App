@@ -41,6 +41,7 @@ const record = (tag: string) => ({
 
 beforeEach(() => {
   sessionStorage.clear();
+  localStorage.clear();
   authenticate(null);
   usePaymentStore.getState().reset();
 });
@@ -76,7 +77,7 @@ describe("paymentStore account isolation", () => {
     expect(usePaymentStore.getState().gatewayOrderId).toBe("order_rzp_b");
   });
 
-  it("keeps reconciliation records scoped per uid in sessionStorage", () => {
+  it("keeps reconciliation records scoped per uid in localStorage", () => {
     persistPaymentReconciliation("account-a", record("a"));
     expect(loadPaymentReconciliation("account-a")?.internalOrderId).toBe("ord_a");
     expect(loadPaymentReconciliation("account-b")).toBeNull();

@@ -135,7 +135,9 @@ export function renderedText(rendered: RenderedDocument): string {
     for (const block of section.blocks) {
       if (block.text) lines.push(block.text);
       block.items?.forEach((item) => lines.push(item));
-      block.rows?.forEach((row) => lines.push(`${row.label}: ${row.value}`));
+      block.rows
+        ?.filter((row) => Boolean(row.value && row.value.trim()))
+        .forEach((row) => lines.push(`${row.label}: ${row.value}`));
     }
   }
   return lines.join("\n");

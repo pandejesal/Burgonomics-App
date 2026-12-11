@@ -115,6 +115,19 @@ export const profileService = {
 
       if (!res.ok) {
         const text = await res.text().catch(() => "");
+        let body: { code?: string; error?: string } | null = null;
+        try {
+          body = JSON.parse(text);
+        } catch {
+          body = null;
+        }
+        if (body?.code === "REAUTH_REQUIRED") {
+          return fail(
+            "REAUTH_REQUIRED",
+            "For your security, sign in again before deleting your account.",
+            false,
+          );
+        }
         return fail("SERVER_ERROR", `Deletion failed (HTTP ${res.status}): ${text}`);
       }
 

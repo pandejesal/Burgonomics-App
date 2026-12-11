@@ -1,6 +1,8 @@
 /* Firebase Cloud Messaging service worker (live).
- * Serves web-push background notifications. Firebase web config below is
- * browser-public by design (same values as src/core/config/firebase.ts).
+ * Serves web-push background notifications. The Firebase config is NOT baked
+ * into this file: Firebase Hosting's reserved `/__/firebase/init.js` supplies
+ * the deployed project's own web-app config, so the same worker is correct on
+ * staging and production.
  * Registered by the app only after the user grants notification permission.
  *
  * C-06 audit (2026-10-25): the previous copy was a proven defect, not just
@@ -156,14 +158,12 @@ self.addEventListener("notificationclick", function (event) {
 });
 
 try {
-  firebase.initializeApp({
-    apiKey: "AIzaSyAuoa6yU-S8bNR3QDI3DjTUvbKNyBu3_Fs",
-    authDomain: "burgonomics-7faa8.firebaseapp.com",
-    projectId: "burgonomics-7faa8",
-    storageBucket: "burgonomics-7faa8.firebasestorage.app",
-    messagingSenderId: "738930066637",
-    appId: "1:738930066637:web:fc1aa0f0e2a52a19df9584",
-  });
+  // Firebase Hosting serves this project's own web-app config at the reserved
+  // `/__/firebase/init.js` path and initializes the compat SDK's default app.
+  // Hardcoding the staging project here bound production web push to
+  // burgonomics-7faa8; a local/dev deploy without the reserved path simply
+  // leaves messaging uninitialized instead of registering a staging worker.
+  importScripts("/__/firebase/init.js");
 
   // Initializes the SDK's push handler. The SDK displays the generic
   // notification payload exactly once; we intentionally do NOT register an

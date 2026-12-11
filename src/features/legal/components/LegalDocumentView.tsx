@@ -94,14 +94,19 @@ export function LegalDocumentView({ document, backTo = "/profile" }: Props) {
                 if (block.kind === "facts") {
                   return (
                     <dl key={index} className="space-y-1.5 text-sm">
-                      {block.rows?.map((row) => (
-                        <div key={row.label} className="flex flex-col gap-0.5 sm:flex-row sm:gap-2">
-                          <dt className="font-semibold text-text-primary sm:w-56 sm:flex-none">
-                            {row.label}
-                          </dt>
-                          <dd className="text-text-secondary">{row.value}</dd>
-                        </div>
-                      ))}
+                      {block.rows
+                        ?.filter((row) => Boolean(row.value && row.value.trim()))
+                        .map((row) => (
+                          <div
+                            key={row.label}
+                            className="flex flex-col gap-0.5 sm:flex-row sm:gap-2"
+                          >
+                            <dt className="font-semibold text-text-primary sm:w-56 sm:flex-none">
+                              {row.label}
+                            </dt>
+                            <dd className="text-text-secondary">{row.value}</dd>
+                          </div>
+                        ))}
                     </dl>
                   );
                 }

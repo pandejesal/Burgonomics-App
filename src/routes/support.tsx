@@ -284,12 +284,18 @@ function ChannelRow({ channel }: { channel: SupportChannel }) {
   // become tappable tel: links. Loop 20/120: same for fixture emails.
   const callOk = channel.kind === "call" && !!channel.value && isSafeTelNumber(channel.value);
   const emailOk = channel.kind === "email" && !!channel.value && isSafeEmail(channel.value);
+  // WhatsApp needs an E.164 number inside a wa.me URL. The old code used the
+  // raw "+91 63576 80401" as the href, which resolves as an invalid relative
+  // path instead of opening WhatsApp.
+  const whatsappDigits =
+    channel.kind === "whatsapp" ? (channel.value ?? "").replace(/\D/g, "") : "";
+  const whatsappOk = whatsappDigits.length >= 10 && whatsappDigits.length <= 15;
   const href = callOk
     ? `tel:${channel.value}`
     : emailOk
       ? `mailto:${channel.value}`
-      : channel.kind === "whatsapp" && channel.value
-        ? channel.value
+      : whatsappOk
+        ? `https://wa.me/${whatsappDigits}`
         : undefined;
 
   const disabled = !channel.available || !href;

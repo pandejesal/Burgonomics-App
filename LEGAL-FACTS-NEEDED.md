@@ -12,10 +12,10 @@ listing can point at a real URL.
 Two things must be true before those pages go to a store:
 
 1. **No page may still show a `[TO BE SUPPLIED: …]` mark.** Those marks are facts only the owner
-   can supply, listed below as **M1-M1**. While any mark is on a page,
+   can supply, listed below as **M1-M0**. While any mark is on a page,
    the page itself says so in a banner and **the release checklist blocks**.
 2. **Every fact printed but never verified must be confirmed** — listed below as
-   **C1-C1**. Those print as ordinary values, so a wrong one is
+   **C1-C2**. Those print as ordinary values, so a wrong one is
    silent, which is exactly why they block the release too.
 
 Both lists are generated from
@@ -23,7 +23,7 @@ Both lists are generated from
 (`LEGAL_PLACEHOLDERS` and `LEGAL_FACTS_TO_CONFIRM`), the same module that renders the pages, so
 the copy a customer reads and the list the owner works from cannot drift apart.
 
-**Status today: 1 facts missing, 1 facts unverified.**
+**Status today: 0 facts missing, 2 facts unverified.**
 This is not a prediction: the pages currently render those marks, and `tests/legal-pages.test.ts`
 pins that they do.
 
@@ -31,14 +31,6 @@ pins that they do.
 
 ## Part 1 — missing facts (rendered as `[TO BE SUPPLIED: …]`)
 
-### M1. FSSAI licence number for each outlet
-
-- **Marked on:** `/legal/terms`
-- **Token id:** `fssai-per-outlet`
-- **Who supplies it:** Owner / Burgonomics team
-- **Why it is needed:** Indian food law requires the licence of the kitchen that prepares the food to be displayed. There is one number per outlet, and the app already promises a per-store number on the menu and at checkout.
-- **Where it lands in code:** src/core/constants/app.ts — fssaiLicense holds the masked 1072XXXXXXXXXX value, which the current terms page suppresses
-- **Done when:** Every live outlet's real 14-digit FSSAI licence number is recorded (per outlet), printed on that outlet's menu/checkout legal surface, and the masked constant is gone.
 
 ---
 
@@ -51,6 +43,14 @@ pins that they do.
 - **Why it is needed:** A data-deletion or grievance request that quietly bounces is the exact failure the DPDP Act penalises. No evidence exists that any of these mailboxes is created.
 - **Where it lands in code:** src/core/constants/app.ts - grievanceEmail, nodalEmail
 - **Done when:** A test email sent from outside the organisation to both addresses is received and answered, and the fact is recorded with its date.
+
+### C2. FSSAI licence number for each outlet — printed today as: Not configured (the masked constant is not printed)
+
+- **Token id:** `fssai-per-outlet`
+- **Who confirms it:** Owner / Burgonomics team
+- **Why it is needed:** Indian food law requires the licence of the kitchen that prepares the food to be displayed. There is one number per outlet. A customer-facing Terms page must not print a placeholder, so the row is omitted until this is supplied; the release gate still blocks on it.
+- **Where it lands in code:** src/core/constants/app.ts — fssaiLicense currently holds the masked 1072XXXXXXXXXX value
+- **Done when:** Every live outlet's real 14-digit FSSAI licence number is recorded (per outlet), printed on that outlet's menu/checkout legal surface, and the masked constant is gone.
 
 ---
 

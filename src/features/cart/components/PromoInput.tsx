@@ -73,6 +73,15 @@ export function PromoInput({ applied, onChanged, showBrowseLink = true }: Props)
       const res = await cartRepository.applyPromo({ code: applied.code, offerId: applied.offerId });
       if (cancelled) return;
       if (!res.success) {
+        // A network/5xx refusal is not proof the coupon died. Deleting it here
+        // forced the customer to retype a valid code. Keep it and let checkout
+        // re-quote; only a definitive invalidity removes it.
+        if (res.error.code === "COUPON_CHECK_UNAVAILABLE") {
+          setError(
+            `Couldn't revalidate coupon ${applied.code}. Check your connection — it will be checked again at checkout.`,
+          );
+          return;
+        }
         await cartRepository.removePromo();
         setError(`Coupon ${applied.code} is no longer valid and was removed.`);
         onChanged();

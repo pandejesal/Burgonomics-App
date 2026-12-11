@@ -24,6 +24,11 @@ import {
   type ModifierSelections,
 } from "@/features/menu/components/ModifierGroupSelector";
 import { NutritionAllergenPanel } from "@/features/menu/components/NutritionAllergenPanel";
+import {
+  defaultSelections,
+  isSelectionValid,
+  unitPriceFor,
+} from "@/features/menu/utils/customizerSelection";
 
 export const Route = createFileRoute("/menu/product/$productId")({
   head: () => ({
@@ -92,17 +97,12 @@ function ProductPage() {
       related: rr.success ? rr.data : [],
     });
 
-    // Initialize required single-choice modifier defaults
+    // Initialize required single-choice modifier defaults. Shared helper: it
+    // only preselects an AVAILABLE option. The old `|| options[0]` chose an
+    // 86ed option and let it into the cart.
     const groups: CustomizationGroup[] = pr.data.customizations || [];
     if (groups.length) {
-      const initial: ModifierSelections = {};
-      groups.forEach((g) => {
-        if (g.selection === "single" && g.required && g.options.length > 0) {
-          const firstAvailable = g.options.find((o) => !o.outOfStock) || g.options[0];
-          initial[g.id] = [firstAvailable.id];
-        }
-      });
-      setSelections(initial);
+      setSelections(defaultSelections(groups));
     }
   };
 
@@ -147,37 +147,22 @@ function ProductPage() {
     });
   };
 
-  // Dynamic unit price calculation
-  const unitPrice = useMemo(() => {
-    if (!p) return 0;
-    let price = p.price;
-
-    groups.forEach((g) => {
-      const selected = selections[g.id] || [];
-      selected.forEach((optId) => {
-        const opt = g.options.find((o) => o.id === optId);
-        if (opt) {
-          price += opt.priceDelta || 0;
-        }
-      });
-    });
-
-    return Math.max(0, price);
+  // Dynamic unit price calculation. `unitPriceFor` returns null for invalid
+  // money or an unavailable/unknown selection, so the CTA refuses instead of
+  // showing a made-up ₹0 or ignoring a price delta.
+  const computedUnitPrice = useMemo(() => {
+    if (!p) return null;
+    return unitPriceFor(p.price, groups, selections);
   }, [p, groups, selections]);
+  const unitPrice = computedUnitPrice ?? 0;
+  const priceValid = computedUnitPrice !== null;
 
   const totalPrice = unitPrice * qty;
 
-  // Validation passed check
   const isValidationPassed = useMemo(() => {
-    if (!groups.length) return true;
-    for (const g of groups) {
-      if (g.required) {
-        const selected = selections[g.id] || [];
-        if (selected.length === 0) return false;
-      }
-    }
-    return true;
-  }, [groups, selections]);
+    if (!priceValid) return false;
+    return isSelectionValid(groups, selections);
+  }, [groups, selections, priceValid]);
 
   if (status === "loading") {
     return (

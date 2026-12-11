@@ -387,6 +387,7 @@ beforeEach(() => {
   );
   localStorage.clear();
   sessionStorage.clear();
+  localStorage.clear();
   lockState.held = false;
   lockState.throwNext = false;
   authEpoch = 0;
@@ -2058,7 +2059,7 @@ describe("checkout — online completion ownership", () => {
     return { started, reply };
   };
   const reconKeys = () =>
-    Object.keys(sessionStorage).filter((key) => key.includes("burgonomics:payment_reconciliation"));
+    Object.keys(localStorage).filter((key) => key.includes("burgonomics:payment_reconciliation"));
   const terminalReceipt = (orderId: string, paymentId: string) => {
     expect(container.textContent).toContain(orderId);
     expect(container.textContent).toContain(paymentId);

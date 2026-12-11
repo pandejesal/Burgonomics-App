@@ -124,11 +124,27 @@ async function backendPost<T>(path: string, body: unknown): Promise<T> {
     ? `${base}${path.replace(/^\/payments/, "")}`
     : `${base}${path}`;
 
-  const res = await fetch(targetUrl, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(body),
-  });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), appConfig.api.timeoutMs);
+  let res: Response;
+  try {
+    res = await fetch(targetUrl, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (controller.signal.aborted) {
+      throw new Error(
+        "Payment request timed out. Check your connection before retrying — a payment may already be in progress.",
+        { cause: err },
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeout);
+  }
 
   // Read the body once so both success and error paths can use it. Some
   // servers answer with an empty body; treat that as an empty object.

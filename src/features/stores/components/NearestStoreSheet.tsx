@@ -72,10 +72,16 @@ export function NearestStoreSheet({
               fullWidth
               size="lg"
               onClick={() => onConfirm(store)}
-              disabled={outOfArea}
-              aria-disabled={outOfArea}
+              disabled={outOfArea || notTakingOrders || closedNow}
+              aria-disabled={outOfArea || notTakingOrders || closedNow}
             >
-              {outOfArea ? "Outside delivery area" : `Continue with ${store.name}`}
+              {outOfArea
+                ? "Outside delivery area"
+                : notTakingOrders
+                  ? "Not taking online orders"
+                  : closedNow
+                    ? "Closed right now"
+                    : `Continue with ${store.name}`}
             </AppButton>
             <AppButton variant="ghost" fullWidth onClick={onChoose}>
               Choose another store
