@@ -553,7 +553,7 @@ function CheckoutPage() {
   const basketSignature = React.useMemo(
     () =>
       JSON.stringify({
-        lines: lines.map((line) => [line.id, line.quantity]),
+        lines: lines.map((line) => [line.lineId ?? line.id, line.quantity]),
         fulfillment,
         promo: promo?.code ?? null,
       }),
