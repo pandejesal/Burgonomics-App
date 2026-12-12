@@ -481,13 +481,24 @@ export const notificationsService = {
         );
       }
       const base = await resolveApiBase();
+      // Same installation id the preferences sync uses, so the server can
+      // match this token to its device_prefs at send time. Dynamic import:
+      // notificationPrefsStore imports this service, so a static import
+      // would create a cycle (same pattern as the firebase/env imports above).
+      const { getInstallationId } = await import(
+        "@/features/settings/state/notificationPrefsStore"
+      );
       const res = await fetch(`${base}/notifications/registerToken`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${idToken}`,
         },
-        body: JSON.stringify({ token, platform: getPlatform() }),
+        body: JSON.stringify({
+          token,
+          platform: getPlatform(),
+          installationId: getInstallationId(),
+        }),
       });
       if (!res.ok) {
         throw new Error(`registerToken HTTP ${res.status}`);

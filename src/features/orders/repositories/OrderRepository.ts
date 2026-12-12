@@ -218,12 +218,18 @@ export class OrderRepository {
     const checkout = useCheckoutStore.getState();
     const address = selectSelectedAddress(useAddressStore.getState());
     if (!sel.activeStore || !sel.fulfillment || cart.lines.length === 0) return null;
+    // The branch MUST match the request hash: createCashOrder/createOnlineDraft
+    // hash `request.branchId` from the quoted fees, and `basketHashOf` folds it
+    // into the digest. Omitting it here made the live hash differ from every
+    // branch-bound attempt, so an ambiguous POST could never replay its own
+    // order and refused with CASH_UNCERTAIN.
+    const basketBranchId = branchIdForQuotedFees(
+      checkout.checkoutFees,
+      sel.activeStore.id
+    );
     return basketHashOf({
       storeId: sel.activeStore.id,
-      // No branchId in the basket identity: the branch is a server-derived
-      // function of storeId (checkout-config), so storeId already identifies
-      // it. Including an optionally-fetched link would let the hash flip
-      // mid-session when the endpoint answers late.
+      ...(basketBranchId ? { branchId: basketBranchId } : {}),
       orderType: sel.fulfillment,
       items: cart.lines.map((line) => ({
         productId: line.productId,

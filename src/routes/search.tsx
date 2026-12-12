@@ -92,6 +92,10 @@ function SearchPage() {
   const trending = useSearchStore((s) => s.trending);
   const kind = useSearchStore((s) => s.kind);
   const error = useSearchStore((s) => s.error);
+  const total = useSearchStore((s) => s.total);
+  const fetchedPageSize = useSearchStore((s) => s.pageSize);
+  const loadingMore = useSearchStore((s) => s.loadingMore);
+  const loadMoreResults = useSearchStore((s) => s.loadMore);
   const setQuery = useSearchStore((s) => s.setQuery);
   const setKind = useSearchStore((s) => s.setKind);
   const submit = useSearchStore((s) => s.submit);
@@ -237,10 +241,39 @@ function SearchPage() {
   // an effect, so a longer revealed page can never leak into the next search.
   // Length + first id alone were not enough: two different queries could share
   // both and still paint every card of the second set.
-  const resultIds = results.map((item) => item.id).join("\u0000");
-  const pageKey = `${query.trim()}\u0000${kind}\u0000${activeFilter}\u0000${resultIds}`;
+  // Identity is the first fetched page only: pages appended by "Load more"
+  // extend beyond it and must not reset the revealed count, while a replaced
+  // result set (same query/kind/filter) still differs in its first page.
+  const identitySize =
+    typeof fetchedPageSize === "number" && fetchedPageSize > 0
+      ? fetchedPageSize
+      : SEARCH_PAGE_SIZE;
+  const firstPageIds = results
+    .slice(0, identitySize)
+    .map((item) => item.id)
+    .join("\u0000");
+  const pageKey = `${query.trim()}\u0000${kind}\u0000${activeFilter}\u0000${firstPageIds}`;
   const visibleCount = visiblePage.key === pageKey ? visiblePage.count : SEARCH_PAGE_SIZE;
   const visibleResults = filteredResults.slice(0, visibleCount);
+
+  // The heading counts every server hit on the unfiltered view, not just the
+  // first fetched page; client filters honestly count the loaded matches.
+  const displayTotal =
+    activeFilter === "all"
+      ? typeof total === "number"
+        ? total
+        : filteredResults.length
+      : filteredResults.length;
+  const hasMoreToShow = visibleResults.length < displayTotal;
+
+  const handleLoadMore = () => {
+    setVisiblePage({ key: pageKey, count: visibleCount + SEARCH_PAGE_SIZE });
+    // Loaded matches exhausted but the server reported more: fetch the next
+    // page (the expanded visible count above then reveals its items).
+    if (visibleCount >= filteredResults.length) {
+      void loadMoreResults?.(store?.id);
+    }
+  };
 
   const handleAdd = async (p: Product) => {
     if (!store) {
@@ -530,7 +563,7 @@ function SearchPage() {
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-3">
                 <Text variant="bodyMedium" tone="secondary" className="font-medium text-sm">
-                  {filteredResults.length} result{filteredResults.length === 1 ? "" : "s"} found
+                  {displayTotal} result{displayTotal === 1 ? "" : "s"} found
                 </Text>
                 {activeFilter !== "all" && (
                   <span className="rounded-full bg-primary/10 px-3 py-1 text-sm font-semibold text-primary-text">
@@ -541,16 +574,15 @@ function SearchPage() {
               {visibleResults.map((p) => (
                 <MenuProductCard key={p.id} product={p} onAdd={handleAdd} searchQuery={query} />
               ))}
-              {visibleCount < filteredResults.length && (
+              {hasMoreToShow && (
                 <div className="flex justify-center pt-2">
                   <button
                     type="button"
-                    onClick={() =>
-                      setVisiblePage({ key: pageKey, count: visibleCount + SEARCH_PAGE_SIZE })
-                    }
-                    className="min-h-11 rounded-full border border-divider bg-surface px-6 py-2 type-label-large font-semibold text-primary-text transition-colors hover:border-primary/40 hover:bg-bg-secondary active:scale-[0.98]"
+                    disabled={Boolean(loadingMore)}
+                    onClick={handleLoadMore}
+                    className="min-h-11 rounded-full border border-divider bg-surface px-6 py-2 type-label-large font-semibold text-primary-text transition-colors hover:border-primary/40 hover:bg-bg-secondary active:scale-[0.98] disabled:opacity-60"
                   >
-                    Load more ({filteredResults.length - visibleCount} remaining)
+                    Load more ({displayTotal - visibleResults.length} remaining)
                   </button>
                 </div>
               )}

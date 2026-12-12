@@ -36,15 +36,23 @@ export const useFavoritesStore = create<FavoritesState>()(
   ),
 );
 
+let lastKnownUid: string | null = null;
 onAuthUidChange((uid) => {
+  const previousUid = lastKnownUid;
+  lastKnownUid = uid;
+  if (!uid) {
+    // Cold-start/initial null (no signed-in uid seen yet) must not wipe
+    // guest favorites; only a real signed-in -> null transition clears.
+    if (!previousUid) return;
+    useFavoritesStore.setState({ items: [] });
+    return;
+  }
   // Read the incoming account before setState's synchronous persist write.
-  const items = uid
-    ? readScopedPersisted<Favorite[]>(
-        STORAGE_KEY,
-        uid,
-        (state) => (Array.isArray(state.items) ? (state.items as Favorite[]) : []),
-        [],
-      )
-    : [];
+  const items = readScopedPersisted<Favorite[]>(
+    STORAGE_KEY,
+    uid,
+    (state) => (Array.isArray(state.items) ? (state.items as Favorite[]) : []),
+    [],
+  );
   useFavoritesStore.setState({ items });
 });

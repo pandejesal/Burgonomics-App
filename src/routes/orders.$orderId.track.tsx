@@ -89,12 +89,33 @@ function TrackOrderPage() {
           // The tracking projection can omit receipt evidence; never let its
           // payment block overwrite a captured amount already on the order.
           const capturedAmountPaise = snapshotPayment?.capturedAmountPaise ?? loadedCaptured;
+          // Never let a stale/disagreeing projection downgrade a server-paid
+          // order: top-level `paymentStatus` completed/captured (or any paid
+          // marker already on the loaded order) outranks a snapshot "pending".
+          // A refunded marker still wins everywhere.
+          const rawStatuses = [
+            (loadedOrder as Order & { paymentStatus?: unknown }).paymentStatus,
+            (snapshotOrder as (typeof snapshotOrder & { paymentStatus?: unknown }) | null)
+              ?.paymentStatus,
+            loadedOrder.payment?.status,
+            snapshotPayment?.status,
+          ];
+          const normalizedStatuses = rawStatuses.map((value) =>
+            typeof value === "string" ? value.trim().toLowerCase() : "",
+          );
+          const serverPaid = normalizedStatuses.some((value) =>
+            ["paid", "completed", "captured"].includes(value),
+          );
+          const isRefunded = normalizedStatuses.includes("refunded");
+          const mergedPaymentStatus =
+            serverPaid && !isRefunded ? "paid" : snapshotPayment?.status;
           return {
             ...loadedOrder,
             ...(snapshotOrder ?? {}),
             payment: {
               ...loadedOrder.payment,
               ...(snapshotPayment ?? {}),
+              ...(mergedPaymentStatus !== undefined ? { status: mergedPaymentStatus } : {}),
               ...(capturedAmountPaise !== undefined ? { capturedAmountPaise } : {}),
             } as Order["payment"],
             status: snapshot?.status ?? loadedOrder.status,

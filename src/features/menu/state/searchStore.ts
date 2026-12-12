@@ -21,10 +21,18 @@ interface SearchState {
   error?: string;
   /** Key (`store|query|kind`) of the in-flight or last completed search. */
   activeKey?: string;
+  /** Server-reported total hits for the active search (all pages). */
+  total: number;
+  /** Last fetched page (1-based; 0 before any search). */
+  page: number;
+  /** Page size the server answered with; drives subsequent page requests. */
+  pageSize: number;
+  loadingMore: boolean;
 
   setQuery: (q: string) => void;
   setKind: (k: SearchKind) => void;
   submit: (storeId?: string) => Promise<void>;
+  loadMore: (storeId?: string) => Promise<void>;
   fetchSuggestions: (storeId?: string) => Promise<void>;
   fetchTrending: (storeId?: string) => Promise<void>;
   clearRecent: () => void;
@@ -33,6 +41,9 @@ interface SearchState {
 }
 
 const MAX_RECENT = 8;
+
+/** First-page size used before the server reports its own in a response. */
+const DEFAULT_PAGE_SIZE = 20;
 
 /**
  * Monotonic submission token. A slow earlier search resolving after a newer
@@ -65,6 +76,10 @@ export const useSearchStore = create<SearchState>()(
       trending: [],
       recent: [],
       kind: "all",
+      total: 0,
+      page: 0,
+      pageSize: DEFAULT_PAGE_SIZE,
+      loadingMore: false,
 
       setQuery(q) {
         const changed = q !== get().query;
@@ -79,6 +94,9 @@ export const useSearchStore = create<SearchState>()(
             status: "idle",
             error: undefined,
             activeKey: undefined,
+            total: 0,
+            page: 0,
+            loadingMore: false,
           });
         }
       },
@@ -108,20 +126,69 @@ export const useSearchStore = create<SearchState>()(
           const res = await menuRepository.search(storeId, q, { kind });
           if (seq !== requestSeq) return; // a newer search owns the screen
           if (!res.success) {
-            set({ status: "error", error: res.error.message, results: [] });
+            set({ status: "error", error: res.error.message, results: [], total: 0, page: 0 });
             return;
           }
           const items = res.data.items;
           set((s) => ({
             status: items.length ? "ready" : "empty",
             results: items,
+            // Retain the server total/page so the UI counts all hits, not
+            // just this first page, and can page beyond it via loadMore().
+            total: res.data.total ?? items.length,
+            page: res.data.page ?? 1,
+            pageSize: res.data.pageSize ?? items.length ?? DEFAULT_PAGE_SIZE,
+            loadingMore: false,
             recent: [q, ...s.recent.filter((x) => x !== q)].slice(0, MAX_RECENT),
           }));
         } catch {
           // A rejected repository call must not strand the UI on the loading
           // skeleton forever.
           if (seq !== requestSeq) return;
-          set({ status: "error", error: "Search failed. Please try again.", results: [] });
+          set({
+            status: "error",
+            error: "Search failed. Please try again.",
+            results: [],
+            total: 0,
+            page: 0,
+            loadingMore: false,
+          });
+        }
+      },
+
+      async loadMore(storeId) {
+        const { query, kind, status, results, total, page, pageSize, loadingMore } = get();
+        const q = query.trim();
+        if (!q || status !== "ready" || loadingMore || results.length >= total) return;
+
+        const seq = ++requestSeq;
+        set({ loadingMore: true });
+        try {
+          const res = await menuRepository.search(storeId, q, {
+            kind,
+            page: page + 1,
+            pageSize: pageSize || DEFAULT_PAGE_SIZE,
+          });
+          if (seq !== requestSeq) return; // a newer search owns the screen
+          if (!res.success) {
+            // Keep the loaded results on screen; the button stays available
+            // to retry instead of replacing a usable list with an error.
+            set({ loadingMore: false });
+            return;
+          }
+          set((s) => {
+            const seen = new Set(s.results.map((item) => item.id));
+            return {
+              results: [...s.results, ...res.data.items.filter((item) => !seen.has(item.id))],
+              total: res.data.total ?? s.total,
+              page: res.data.page ?? page + 1,
+              pageSize: res.data.pageSize ?? s.pageSize,
+              loadingMore: false,
+            };
+          });
+        } catch {
+          if (seq !== requestSeq) return;
+          set({ loadingMore: false });
         }
       },
 
@@ -185,6 +252,9 @@ export const useSearchStore = create<SearchState>()(
           suggestions: [],
           error: undefined,
           activeKey: undefined,
+          total: 0,
+          page: 0,
+          loadingMore: false,
         });
       },
     }),

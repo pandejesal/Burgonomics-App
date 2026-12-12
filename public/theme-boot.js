@@ -11,24 +11,37 @@
 (function () {
   var root = document.documentElement;
   var resolved = "light";
+  function themeFromRaw(raw) {
+    if (!raw) return null;
+    var parsed = JSON.parse(raw);
+    var state =
+      parsed && typeof parsed === "object"
+        ? parsed.state && typeof parsed.state === "object"
+          ? parsed.state
+          : parsed
+        : null;
+    return state &&
+      (state.theme === "system" || state.theme === "light" || state.theme === "dark")
+      ? state.theme
+      : null;
+  }
   try {
-    var raw = window.localStorage.getItem("burg.settings");
-    var theme = "system";
-    if (raw) {
-      var parsed = JSON.parse(raw);
-      var state =
-        parsed && typeof parsed === "object"
-          ? parsed.state && typeof parsed.state === "object"
-            ? parsed.state
-            : parsed
-          : null;
-      if (
-        state &&
-        (state.theme === "system" || state.theme === "light" || state.theme === "dark")
-      ) {
-        theme = state.theme;
+    var theme = null;
+    // Current UI key first, then legacy read-only key (mirrors
+    // readStoredThemePreference in settingsStore.ts).
+    try {
+      theme = themeFromRaw(window.localStorage.getItem("burg.settings.ui.v1"));
+    } catch (error) {
+      theme = null;
+    }
+    if (!theme) {
+      try {
+        theme = themeFromRaw(window.localStorage.getItem("burg.settings"));
+      } catch (error) {
+        theme = null;
       }
     }
+    if (!theme) theme = "system";
     if (theme === "system") {
       resolved =
         window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches

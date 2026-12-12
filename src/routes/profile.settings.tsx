@@ -66,7 +66,12 @@ function Body() {
 
   const reauthenticateForDeletion = async () => {
     const { useAuthStore } = await import("@/features/auth/state/authStore");
-    await useAuthStore.getState().logout({ purgeLocalCaches: true });
+    // Re-auth is NOT deletion: the server refused with REAUTH_REQUIRED and the
+    // account still exists. Purging scoped caches here would irreversibly wipe
+    // this user's addresses, cart, drafts and replay guards while they still
+    // own the account (and might abandon the deletion after signing back in).
+    // Only the successful-deletion path purges.
+    await useAuthStore.getState().logout({ purgeLocalCaches: false });
     window.location.assign("/auth/login");
   };
 

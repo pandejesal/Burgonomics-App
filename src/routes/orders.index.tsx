@@ -71,6 +71,12 @@ function OrderHistoryPage() {
   // newer tab's response and paint the wrong rows / wrong pagination state —
   // the per-effect `cancelled` flag cannot see across these entry points.
   const requestGeneration = React.useRef(0);
+  // Generation of the most recently STARTED list/refresh request. A bare
+  // invalidation bump is not a start: if it supersedes the latest started
+  // request and no replacement ever starts (e.g. the filter was typed then
+  // reverted before the debounce fired), that request's finally is the only
+  // place that can clear `loading` — otherwise the skeleton strands forever.
+  const latestStartedGeneration = React.useRef(0);
   const isMounted = React.useRef(true);
   // Latest filter snapshot for cross-path validity checks (loadMore). Assigned
   // in an effect (not during render) — loadMore fires from post-commit events.
@@ -86,6 +92,17 @@ function OrderHistoryPage() {
   }, []);
   const isCurrentRequest = React.useCallback((gen: number) => {
     return isMounted.current && gen === requestGeneration.current;
+  }, []);
+
+  // Clear `loading` when a request finishes and no newer STARTED request is
+  // in flight to clear it. A superseded request whose replacement has already
+  // started (gen !== latestStartedGeneration) must NOT clear — that would
+  // drop the skeleton onto the previous bucket's rows mid-load.
+  const clearLoadingForFinishedRequest = React.useCallback((gen: number) => {
+    if (!isMounted.current) return;
+    if (gen === latestStartedGeneration.current) {
+      setLoading(false);
+    }
   }, []);
 
   const applyListResult = React.useCallback(
@@ -114,6 +131,7 @@ function OrderHistoryPage() {
     if (!hydrated) return;
     let cancelled = false;
     const gen = ++requestGeneration.current;
+    latestStartedGeneration.current = gen;
     setLoading(true);
     setError(null);
     void orderRepository
@@ -130,13 +148,12 @@ function OrderHistoryPage() {
         setError(toUserMessage(err));
       })
       .finally(() => {
-        if (cancelled || !isCurrentRequest(gen)) return;
-        setLoading(false);
+        clearLoadingForFinishedRequest(gen);
       });
     return () => {
       cancelled = true;
     };
-  }, [hydrated, bucket, sort, search, applyListResult, isCurrentRequest]);
+  }, [hydrated, bucket, sort, search, applyListResult, isCurrentRequest, clearLoadingForFinishedRequest]);
 
   const loadMore = React.useCallback(async () => {
     if (loadingMore || !hasMore) return;
@@ -201,6 +218,7 @@ function OrderHistoryPage() {
 
   const handleRefresh = React.useCallback(() => {
     const gen = ++requestGeneration.current;
+    latestStartedGeneration.current = gen;
     setLoading(true);
     void orderRepository
       .listOrders({ bucket, sort, search, page: 1, pageSize: PAGE_SIZE })
@@ -214,10 +232,9 @@ function OrderHistoryPage() {
         setError(toUserMessage(err));
       })
       .finally(() => {
-        if (!isCurrentRequest(gen)) return;
-        setLoading(false);
+        clearLoadingForFinishedRequest(gen);
       });
-  }, [bucket, sort, search, applyListResult, isCurrentRequest]);
+  }, [bucket, sort, search, applyListResult, isCurrentRequest, clearLoadingForFinishedRequest]);
 
   return (
     <ProtectedRoute>
@@ -275,8 +292,13 @@ function OrderHistoryPage() {
               onChange={(e) => {
                 // Invalidate in-flight reads the moment the customer types —
                 // closing the window between setBucket/setSearch commit and
-                // the filtering effect registering its own generation.
-                requestGeneration.current += 1;
+                // the filtering effect registering its own generation. But a
+                // whitespace-only edit leaves the trimmed (debounced) search
+                // unchanged, so no replacement request will ever start:
+                // bumping here would supersede the in-flight read for nothing.
+                if (e.target.value.trim() !== search) {
+                  requestGeneration.current += 1;
+                }
                 setSearchInput(e.target.value);
               }}
               placeholder="Search by Order # or item name…"
@@ -292,7 +314,10 @@ function OrderHistoryPage() {
                 key={b.id}
                 type="button"
                 onClick={() => {
-                  // Same pre-effect invalidation as the search setter above.
+                  // Same pre-effect invalidation as the search setter above,
+                  // but re-tapping the active tab changes nothing and starts
+                  // no replacement request — don't bump for a no-op.
+                  if (b.id === bucket) return;
                   requestGeneration.current += 1;
                   setBucket(b.id);
                 }}

@@ -1128,19 +1128,23 @@ export const ordersService = {
     // historical docs can carry deliveryOtp plaintext/hash. This is DISPLAY
     // normalization only; the owner endpoint independently proves capture.
     const normalizePayment = (value: unknown): string => {
-      const status = typeof value === "string" ? value.toLowerCase() : "";
+      const status = typeof value === "string" ? value.trim().toLowerCase() : "";
       return status === "completed" || status === "captured" ? "paid" : status;
     };
     const nestedPayment = normalizePayment(order.payment?.status);
     const topPayment = normalizePayment(
       (order as Order & { paymentStatus?: unknown }).paymentStatus,
     );
+    // Top-level `paymentStatus` is the server's captured truth. When it (or
+    // the nested block) says completed/captured/paid, a disagreeing sibling
+    // field must never downgrade a paid order to "pending" on screen — the
+    // kitchen/payment surfaces would then claim an unpaid order.
     const displayPayment = [nestedPayment, topPayment].includes("refunded")
       ? "refunded"
-      : topPayment && topPayment !== nestedPayment
-        ? "pending"
-        : nestedPayment === "paid"
-          ? "paid"
+      : topPayment === "paid" || nestedPayment === "paid"
+        ? "paid"
+        : topPayment && topPayment !== nestedPayment
+          ? "pending"
           : order.payment?.status;
     const etaMinutes = order.estimatedAt
       ? Math.max(0, Math.round((+new Date(order.estimatedAt) - Date.now()) / 60_000))

@@ -336,6 +336,12 @@ function PaymentPage() {
     !isOnline && (connectionStatusKnown === true || browserOnlineEvidence === false);
   const [preflightIssue, setPreflightIssue] = React.useState<string | null>(null);
   const [abandonmentOpen, setAbandonmentOpen] = React.useState(false);
+  // True only after the SERVER proves the dismissed attempt captured no
+  // money (live-gateway non-capture at verification, or a server order
+  // already marked payment-failed with no transaction/reconciliation).
+  // A modal dismissal alone never sets this: the success callback may have
+  // been lost after capture, so Retry stays hidden until proof arrives.
+  const [abandonmentUncapturedProven, setAbandonmentUncapturedProven] = React.useState(false);
   // Loop 11: synchronous re-entry guard — status flips async, so rapid
   // double-tap fires startPayment twice (double charge) before the button
   // shows loading. Reset on every terminal status below.
@@ -452,6 +458,7 @@ function PaymentPage() {
         clearPaymentReconciliation(uid);
         usePaymentStore.getState().clearReconciliation();
         setStatus("success");
+        void cartRepository.clear();
         void navigate({
           to: "/order-confirmation/$orderId",
           params: { orderId },
@@ -904,18 +911,78 @@ function PaymentPage() {
               releaseStale();
               return;
             }
+            if (!submission) return;
             // Razorpay fires `modal.ondismiss` even after `payment.failed`,
             // so a real failure must never be relabelled as "user cancelled":
             // that would hide the failure reason and re-offer a retry that
-            // cannot succeed. Keep the harder failure state.
-            if (usePaymentStore.getState().status === "failed") return;
+            // cannot succeed. Keep the harder failure state. The same goes
+            // once verification has already succeeded or reconciled.
+            const liveStatus = usePaymentStore.getState().status;
+            if (liveStatus === "failed" || liveStatus === "success") return;
+            if (usePaymentStore.getState().reconciliationPending) return;
+            // A persisted pending gateway result means the success callback
+            // DID arrive and verification owns the outcome (it may still
+            // publish verified / uncaptured / reconciliation for this
+            // attempt). Never clobber that with a local "cancelled": show
+            // the unknown-outcome sheet and let verification resolve it.
+            const pendingRepo = paymentRepository as typeof paymentRepository & {
+              loadPendingGatewayResult?: typeof paymentRepository.loadPendingGatewayResult;
+            };
+            const pendingResult =
+              typeof pendingRepo.loadPendingGatewayResult === "function"
+                ? pendingRepo.loadPendingGatewayResult(submission.scope.uid)
+                : null;
+            setAbandonmentUncapturedProven(false);
+            if (pendingResult) {
+              setAbandonmentOpen(true);
+              return;
+            }
+            // No success callback was seen — but that proves nothing about
+            // capture: it may have been lost after money moved. The outcome
+            // is therefore UNKNOWN, never "no amount was charged", and no
+            // retry is offered until the server proves non-capture below.
             setStatus("cancelled");
             setFailure({
               code: "USER_CANCELLED",
-              message: "Payment modal was dismissed.",
-              retryable: true,
+              message:
+                "We don't know whether this payment completed. Check your order history or contact support before paying again.",
+              retryable: false,
             });
             setAbandonmentOpen(true);
+            // Ask the SERVER order (never the dismissal) whether this
+            // attempt is proved uncaptured: the order service only marks
+            // `payment.status: "failed"` after a proven non-capture, and
+            // only with no transaction id and no reconciliation marker is
+            // a fresh attempt safe. Anything else (pending, paid, missing,
+            // unreadable) keeps the unknown outcome and the hidden Retry.
+            void (async () => {
+              const internalId =
+                usePaymentStore.getState().internalOrderId ?? resumeOrderId ?? null;
+              if (!internalId) return;
+              let res: Awaited<ReturnType<typeof orderRepository.getOrder>> | undefined;
+              try {
+                res = await orderRepository.getOrder(internalId);
+              } catch {
+                return;
+              }
+              if (!ownsBoundSubmission(submission)) return;
+              if (!isSameAccountIdentity(submission.scope)) return;
+              if (usePaymentStore.getState().status !== "cancelled") return;
+              const serverOrder = res?.success ? res.data : null;
+              const provenUncaptured =
+                !!serverOrder &&
+                !serverOrder.reconciliation &&
+                !serverOrder.payment?.transactionId &&
+                serverOrder.payment?.status === "failed";
+              if (!provenUncaptured) return;
+              setAbandonmentUncapturedProven(true);
+              setFailure({
+                code: "USER_CANCELLED",
+                message:
+                  "No amount was charged to your account. Your cart items and discounts have been preserved.",
+                retryable: true,
+              });
+            })();
           },
           onExternalWallet: (walletName) => {
             logger.info("payment.externalWallet", { walletName });
@@ -1231,6 +1298,7 @@ function PaymentPage() {
 
     setStatus("preparing");
     setAbandonmentOpen(false);
+    setAbandonmentUncapturedProven(false);
 
     // CUS-09: a previous tap already created the internal order AND the
     // Razorpay order and is only waiting for the customer to accept the
@@ -1533,6 +1601,10 @@ function PaymentPage() {
         reason,
       });
       const copy = describePaymentRecovery(reason);
+      // Verification owns this outcome now: the dismissal sheet (if the
+      // modal closed mid-verification) must not sit over the recovery panel.
+      setAbandonmentOpen(false);
+      setAbandonmentUncapturedProven(false);
       setStatus("waiting");
       setFailure({
         code: reason,
@@ -1581,6 +1653,9 @@ function PaymentPage() {
         toast.error("Payment verification failed", { description: outcome.message });
         // Server-proven non-capture: no money moved, so the persisted proof
         // is spent and the in-session retry may legitimately re-attempt.
+        // This is the ONLY verification outcome that may surface Retry on
+        // the dismissal sheet.
+        setAbandonmentUncapturedProven(true);
         paymentRepository.clearPendingGatewayResult?.(reconUid);
         void orderRepository.markPaymentFailed(outcome.internalOrderId).catch(() => undefined);
         return;
@@ -1650,6 +1725,8 @@ function PaymentPage() {
       clearPaymentReconciliation(reconUid);
       paymentRepository.clearPendingGatewayResult?.(reconUid);
       usePaymentStore.getState().clearReconciliation();
+      setAbandonmentOpen(false);
+      setAbandonmentUncapturedProven(false);
       setStatus("success");
       AudioService.playSuccess();
       void HapticService.notification("success");
@@ -2364,12 +2441,27 @@ function PaymentPage() {
       {/* Abandonment Recovery Bottom Sheet */}
       <RazorpayModalHandler
         isAbandonmentOpen={abandonmentOpen}
+        canRetryPayment={abandonmentUncapturedProven}
         onCloseAbandonment={() => setAbandonmentOpen(false)}
         onRetryPayment={() => void retry()}
         onChangePaymentMethod={() => {
           setAbandonmentOpen(false);
           void navigate({ to: "/checkout" });
         }}
+        onViewOrderHistory={() => {
+          setAbandonmentOpen(false);
+          void navigate({ to: "/orders" });
+        }}
+        onContactSupport={() =>
+          void navigate({
+            to: "/support",
+            search: {
+              topic: "payment",
+              paymentId: failure?.paymentId,
+              message: failure?.message,
+            },
+          })
+        }
       />
       <ConfirmDialog
         open={repricePrompt !== null}

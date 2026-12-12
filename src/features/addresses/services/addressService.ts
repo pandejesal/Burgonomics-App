@@ -125,6 +125,19 @@ async function clearSiblingDefaults(uid: string, keepId: string): Promise<void> 
   if (changed) await batch.commit();
 }
 
+/**
+ * Best-effort wrapper: the target create/update has already committed by the
+ * time this runs, so a sibling-clear failure must not turn that success into
+ * a reported failure. Log for telemetry and keep the committed result.
+ */
+async function clearSiblingDefaultsBestEffort(uid: string, keepId: string): Promise<void> {
+  try {
+    await clearSiblingDefaults(uid, keepId);
+  } catch (error) {
+    console.warn("Firestore address sibling-default clear failed (create/update already committed):", error);
+  }
+}
+
 export const addressService = {
   async list(): Promise<ApiResult<Address[]>> {
     try {
@@ -170,7 +183,7 @@ export const addressService = {
         ...input,
       };
       await setDoc(doc(db, `users/${user.uid}/addresses`, created.id), clean(created));
-      if (created.isDefault) await clearSiblingDefaults(user.uid, created.id);
+      if (created.isDefault) await clearSiblingDefaultsBestEffort(user.uid, created.id);
       return ok(created);
     } catch (error) {
       return writeFailure(error, "create", "We couldn't save your address. Please try again.");
@@ -195,7 +208,7 @@ export const addressService = {
       await updateDoc(doc(db, `users/${user.uid}/addresses`, id), payload);
       // Exactly one default may exist. Without this, editing a non-default
       // address with "make default" checked left TWO defaults.
-      if (patch.isDefault === true) await clearSiblingDefaults(user.uid, id);
+      if (patch.isDefault === true) await clearSiblingDefaultsBestEffort(user.uid, id);
       return ok({ id, ...patch });
     } catch (error) {
       return writeFailure(error, "update", "We couldn't update your address. Please try again.");

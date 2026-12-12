@@ -722,6 +722,24 @@ function CheckoutPage() {
       return;
     }
 
+    // Never place any order — least of all a zero-due one — on an unverified
+    // bill. `finalPayable` defaults to 0 while totals are null/unverified, so
+    // the zero-due branch below would otherwise mint a free order. The pay
+    // button already gates this, but deferred calls (auth success, quote
+    // recovery, reprice Continue) reach here through the ref without it.
+    if (billBlocked) {
+      const message = repriceFailed
+        ? "Couldn't re-check today's prices — retry above"
+        : totalsFailed
+          ? "Couldn't compute your bill — retry above"
+          : totals === null
+            ? "Bill is still being computed"
+            : "Prices are still being verified — please wait a moment before paying.";
+      setValidationError(message);
+      toast.error(message);
+      return;
+    }
+
     if (!fulfillmentSupported) {
       setValidationError(fulfillmentBlockMessage);
       return;
@@ -1114,7 +1132,9 @@ function CheckoutPage() {
     // 3. Online Razorpay Flow. A zero-due bill uses the existing server cash
     // creator: it validates the coupon and writes a real zero-due order. It
     // must NOT mint an unpaid online draft or claim payment success.
-    if (recoveringZeroDue || finalPayable <= 0) {
+    // Defence in depth behind the handlePlaceOrder guard above: an unverified
+    // bill (totals null => finalPayable 0) must never enter this branch.
+    if (!billBlocked && (recoveringZeroDue || finalPayable <= 0)) {
       try {
         const zeroRouteScope = captureCompletionScope();
         const zeroDue = await orderRepository.createCashOrder({ zeroDueOnly: true });

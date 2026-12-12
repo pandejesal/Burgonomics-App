@@ -54,7 +54,28 @@ function Body() {
   const items = useNotificationsStore((s) => s.items);
   const unread = useNotificationsStore((s) => s.unreadCount);
   const [filter, setFilter] = React.useState<Filter>("all");
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [isRefreshing, setIsRefreshing] = React.useState(false);
   const resolvedRef = React.useRef<string | null>(null);
+
+  // Load the persisted Firestore inbox on mount. `refresh()` hydrates the
+  // store only on success, so a failed read leaves local notifications
+  // untouched — we surface the failure instead of rendering them as gone.
+  const loadNotifications = React.useCallback(async () => {
+    setIsRefreshing(true);
+    try {
+      const res = await notificationRepository.refresh();
+      setLoadError(res.success ? null : res.error.message);
+    } catch {
+      setLoadError("Could not load your notifications.");
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void loadNotifications();
+  }, [loadNotifications]);
 
   // Background tap contract (§11): the SW opens `?ref=<inbox doc id>`; the
   // app resolves the document AFTER auth. A missing/denied ref leaves the
@@ -128,7 +149,29 @@ function Body() {
           })}
         </div>
 
-        {visible.length === 0 ? (
+        {loadError && (
+          <div
+            role="alert"
+            className="rounded-2xl border border-error/30 bg-error/10 px-4 py-3 text-text-primary"
+          >
+            <p className="type-label-large">{loadError}</p>
+            {items.length > 0 && (
+              <p className="mt-1 type-body-medium text-text-secondary">
+                You're seeing notifications saved on this device.
+              </p>
+            )}
+            <button
+              type="button"
+              disabled={isRefreshing}
+              onClick={() => void loadNotifications()}
+              className="mt-2 inline-flex min-h-11 items-center rounded-full bg-primary px-4 type-label-large text-primary-foreground disabled:opacity-60"
+            >
+              Try again
+            </button>
+          </div>
+        )}
+
+        {visible.length === 0 && !loadError ? (
           <EmptyState
             icon={<BellOff className="h-8 w-8" aria-hidden />}
             title="No notifications"
@@ -138,7 +181,7 @@ function Body() {
                 : "No notifications match this filter yet."
             }
           />
-        ) : (
+        ) : visible.length === 0 ? null : (
           <ul className="space-y-2">
             {visible.map((n) => (
               <li key={n.id}>

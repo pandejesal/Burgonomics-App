@@ -838,6 +838,57 @@ describe("Firestore Security Rules — CRM Hierarchy & RBAC", () => {
     );
   });
 
+  it("44b. [CHATS-DM-CREATE-CLAMP] DM create requires exactly 2 participants incl. creator and deterministic dm_<a>_<b> id (either order)", async () => {
+    const creatorDb = testEnv.authenticatedContext("dm_creator_1").firestore();
+    // Legit: sorted order and reversed order both admitted.
+    await assertSucceeds(
+      setDoc(doc(creatorDb, "chats", "dm_dm_creator_1_dm_peer_1"), {
+        type: "direct_dm",
+        participantIds: ["dm_creator_1", "dm_peer_1"],
+      }),
+    );
+    await assertSucceeds(
+      setDoc(doc(creatorDb, "chats", "dm_dm_peer_2_dm_creator_1"), {
+        type: "direct_dm",
+        participantIds: ["dm_creator_1", "dm_peer_2"],
+      }),
+    );
+    // Attacker-authored membership: 3 participants, creator absent, or an
+    // id that does not match the participant pair are all denied — and the
+    // brand arm (channel-scoped) cannot bypass the clamp for a DM-shaped room.
+    await assertFails(
+      setDoc(doc(creatorDb, "chats", "dm_dm_creator_1_victim_999"), {
+        type: "direct_dm",
+        participantIds: ["dm_creator_1", "dm_peer_1", "victim_999"],
+      }),
+    );
+    await assertFails(
+      setDoc(doc(creatorDb, "chats", "dm_victim_a_victim_b"), {
+        type: "direct_dm",
+        participantIds: ["victim_a", "victim_b"],
+      }),
+    );
+    await assertFails(
+      setDoc(doc(creatorDb, "chats", "dm_dm_creator_1_someone_else"), {
+        type: "direct_dm",
+        participantIds: ["dm_creator_1", "dm_peer_1"],
+      }),
+    );
+    await assertFails(
+      setDoc(doc(creatorDb, "chats", "arbitrary_room_1"), {
+        type: "direct_dm",
+        participantIds: ["dm_creator_1", "dm_peer_1"],
+      }),
+    );
+    const brandDb = testEnv.authenticatedContext("brand_owner_1").firestore();
+    await assertFails(
+      setDoc(doc(brandDb, "chats", "dm_brand_owner_1_victim_999"), {
+        type: "direct_dm",
+        participantIds: ["brand_owner_1", "dm_peer_1", "victim_999"],
+      }),
+    );
+  });
+
   it("45. [PRODUCTS-COMBO-CREATE-ALLOW] Branch staff can create a combo product with price (pins createComboMeal payload)", async () => {
     const branch1Db = testEnv.authenticatedContext("branch_owner_1").firestore();
     await assertSucceeds(

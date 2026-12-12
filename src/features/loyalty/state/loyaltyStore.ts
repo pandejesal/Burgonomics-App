@@ -89,6 +89,7 @@ export const useLoyaltyStore = create<LoyaltyState>((set, get) => ({
       // Server is truth: adopt unconditionally, even downward (post-purchase
       // debits must show).
       set({ balance: server, lastSyncedAt: at });
+      persist({ balance: server, lastSyncedAt: at });
     } catch (err) {
       // Offline / denied / missing doc: keep the last cached value.
       // Callers (checkout) already clamp display; charge-time truth is

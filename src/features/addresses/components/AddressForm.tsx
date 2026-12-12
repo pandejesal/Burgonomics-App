@@ -142,6 +142,10 @@ export function AddressForm({ initial, onCancel, onSaved }: Props) {
   const [isDefault, setIsDefault] = useState(initial?.isDefault ?? false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Synchronous in-flight guard: `busy` state only updates on re-render, so
+  // two submits in the same tick (before the Keyboard awaits resolve) would
+  // both pass a state check and create two addresses. A ref flips instantly.
+  const submittingRef = useRef(false);
 
   const [mapCenter, setMapCenter] = useState({
     lat: initial?.lat || DEFAULT_CENTER.lat,
@@ -327,6 +331,9 @@ export function AddressForm({ initial, onCancel, onSaved }: Props) {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setBusy(true);
     setError(null);
 
     // Dismiss keyboard on submit
@@ -340,20 +347,20 @@ export function AddressForm({ initial, onCancel, onSaved }: Props) {
       // Keyboard plugin not active
     }
 
-    setBusy(true);
-
     // Explicit JS validation — native constraint validation can fail
     // silently inside Android WebView, so surface errors ourselves.
     if (!line1.trim()) {
       setError("Please enter your flat / house / building number.");
       toast.error("Please enter your flat / house / building number.");
       setBusy(false);
+      submittingRef.current = false;
       return;
     }
     if (!city.trim()) {
       setError("Please enter your city.");
       toast.error("Please enter your city.");
       setBusy(false);
+      submittingRef.current = false;
       return;
     }
     const cleanPincode = pincode.replace(/\D/g, "");
@@ -361,6 +368,7 @@ export function AddressForm({ initial, onCancel, onSaved }: Props) {
       setError("Please enter a valid 6-digit pincode.");
       toast.error("Please enter a valid 6-digit pincode.");
       setBusy(false);
+      submittingRef.current = false;
       return;
     }
 
@@ -371,6 +379,7 @@ export function AddressForm({ initial, onCancel, onSaved }: Props) {
       setError(message);
       toast.error(message);
       setBusy(false);
+      submittingRef.current = false;
       return;
     }
 
@@ -379,6 +388,7 @@ export function AddressForm({ initial, onCancel, onSaved }: Props) {
       setError("Please enter your state.");
       toast.error("Please enter your state.");
       setBusy(false);
+      submittingRef.current = false;
       return;
     }
 
@@ -390,6 +400,7 @@ export function AddressForm({ initial, onCancel, onSaved }: Props) {
       setError("Please add a contact number so we can reach you about this delivery.");
       toast.error("Please add a contact number so we can reach you about this delivery.");
       setBusy(false);
+      submittingRef.current = false;
       return;
     }
 
@@ -415,6 +426,7 @@ export function AddressForm({ initial, onCancel, onSaved }: Props) {
       : await addressRepository.create(payload);
 
     setBusy(false);
+    submittingRef.current = false;
     if (!res.success) {
       setError(res.error.message);
       toast.error(res.error.message);
