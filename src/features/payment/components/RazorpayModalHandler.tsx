@@ -75,10 +75,10 @@ export function RazorpayModalHandler({
               <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-800 dark:text-amber-300 space-y-1">
                 <p className="font-bold">We don&apos;t know whether this payment completed.</p>
                 <p className="text-[11px] opacity-90">
-                  The payment outcome is unknown — your payment may still have completed even
-                  though the payment window was closed. Please don&apos;t pay again yet. Check
-                  your order history for the latest status, or contact support if it doesn&apos;t
-                  look right there.
+                  The payment outcome is unknown — your payment may still have completed even though
+                  the payment window was closed. Please don&apos;t pay again yet. Check your order
+                  history for the latest status, or contact support if it doesn&apos;t look right
+                  there.
                 </p>
               </div>
             ) : (

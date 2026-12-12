@@ -485,9 +485,8 @@ export const notificationsService = {
       // match this token to its device_prefs at send time. Dynamic import:
       // notificationPrefsStore imports this service, so a static import
       // would create a cycle (same pattern as the firebase/env imports above).
-      const { getInstallationId } = await import(
-        "@/features/settings/state/notificationPrefsStore"
-      );
+      const { getInstallationId } =
+        await import("@/features/settings/state/notificationPrefsStore");
       const res = await fetch(`${base}/notifications/registerToken`, {
         method: "POST",
         headers: {

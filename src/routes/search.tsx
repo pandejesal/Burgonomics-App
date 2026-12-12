@@ -245,9 +245,7 @@ function SearchPage() {
   // extend beyond it and must not reset the revealed count, while a replaced
   // result set (same query/kind/filter) still differs in its first page.
   const identitySize =
-    typeof fetchedPageSize === "number" && fetchedPageSize > 0
-      ? fetchedPageSize
-      : SEARCH_PAGE_SIZE;
+    typeof fetchedPageSize === "number" && fetchedPageSize > 0 ? fetchedPageSize : SEARCH_PAGE_SIZE;
   const firstPageIds = results
     .slice(0, identitySize)
     .map((item) => item.id)
@@ -264,7 +262,12 @@ function SearchPage() {
         ? total
         : filteredResults.length
       : filteredResults.length;
-  const hasMoreToShow = visibleResults.length < displayTotal;
+  // A client filter only sees loaded pages. If the server reported more hits,
+  // the filter may still match on an unloaded page: keep Load more reachable
+  // instead of claiming there are no matches after page 1.
+  const hasServerMore = typeof total === "number" && total > results.length;
+  const hasMoreToShow =
+    visibleResults.length < displayTotal || (activeFilter !== "all" && hasServerMore);
 
   const handleLoadMore = () => {
     setVisiblePage({ key: pageKey, count: visibleCount + SEARCH_PAGE_SIZE });
@@ -582,21 +585,48 @@ function SearchPage() {
                     onClick={handleLoadMore}
                     className="min-h-11 rounded-full border border-divider bg-surface px-6 py-2 type-label-large font-semibold text-primary-text transition-colors hover:border-primary/40 hover:bg-bg-secondary active:scale-[0.98] disabled:opacity-60"
                   >
-                    Load more ({displayTotal - visibleResults.length} remaining)
+                    {activeFilter === "all"
+                      ? `Load more (${displayTotal - visibleResults.length} remaining)`
+                      : hasServerMore
+                        ? "Load more results"
+                        : `Load more (${displayTotal - visibleResults.length} remaining)`}
                   </button>
                 </div>
               )}
             </div>
           )}
 
-          {status === "ready" && results.length > 0 && filteredResults.length === 0 && (
-            <EmptyState
-              title="No matching items for this filter"
-              description="Try selecting 'All Items' or a different filter tag."
-              actionLabel="Clear Filter"
-              onAction={() => handleFilterSelect("all")}
-            />
-          )}
+          {status === "ready" &&
+            results.length > 0 &&
+            filteredResults.length === 0 &&
+            !hasServerMore && (
+              <EmptyState
+                title="No matching items for this filter"
+                description="Try selecting 'All Items' or a different filter tag."
+                actionLabel="Clear Filter"
+                onAction={() => handleFilterSelect("all")}
+              />
+            )}
+
+          {store &&
+            status === "ready" &&
+            filteredResults.length === 0 &&
+            activeFilter !== "all" &&
+            hasServerMore && (
+              <div className="flex flex-col items-center gap-3 pt-4 text-center">
+                <Text variant="bodyMedium" tone="secondary" className="text-sm">
+                  No matches on the loaded results — more results are available.
+                </Text>
+                <button
+                  type="button"
+                  disabled={Boolean(loadingMore)}
+                  onClick={handleLoadMore}
+                  className="min-h-11 rounded-full border border-divider bg-surface px-6 py-2 type-label-large font-semibold text-primary-text transition-colors hover:border-primary/40 hover:bg-bg-secondary active:scale-[0.98] disabled:opacity-60"
+                >
+                  Load more results
+                </button>
+              </div>
+            )}
         </div>
       </div>
 

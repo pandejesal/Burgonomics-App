@@ -153,7 +153,15 @@ function OrderHistoryPage() {
     return () => {
       cancelled = true;
     };
-  }, [hydrated, bucket, sort, search, applyListResult, isCurrentRequest, clearLoadingForFinishedRequest]);
+  }, [
+    hydrated,
+    bucket,
+    sort,
+    search,
+    applyListResult,
+    isCurrentRequest,
+    clearLoadingForFinishedRequest,
+  ]);
 
   const loadMore = React.useCallback(async () => {
     if (loadingMore || !hasMore) return;

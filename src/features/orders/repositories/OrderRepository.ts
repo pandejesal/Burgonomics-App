@@ -223,10 +223,7 @@ export class OrderRepository {
     // into the digest. Omitting it here made the live hash differ from every
     // branch-bound attempt, so an ambiguous POST could never replay its own
     // order and refused with CASH_UNCERTAIN.
-    const basketBranchId = branchIdForQuotedFees(
-      checkout.checkoutFees,
-      sel.activeStore.id
-    );
+    const basketBranchId = branchIdForQuotedFees(checkout.checkoutFees, sel.activeStore.id);
     return basketHashOf({
       storeId: sel.activeStore.id,
       ...(basketBranchId ? { branchId: basketBranchId } : {}),
@@ -1080,13 +1077,22 @@ export class OrderRepository {
 
     void fetchOnce();
 
+    // `refresh` is a manual/window-event re-fetch. Without clearing the
+    // pending timer it starts a SECOND polling chain; both re-arm and only the
+    // newest handle is tracked, so stop() can no longer cancel the older one.
+    const refresh = async () => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      await fetchOnce();
+    };
+
     return {
       stop: () => {
         stopped = true;
         if (timer) clearTimeout(timer);
         if (fsUnsubscribe) fsUnsubscribe();
       },
-      refresh: fetchOnce,
+      refresh,
     };
   }
 }

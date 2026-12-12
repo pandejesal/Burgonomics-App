@@ -134,7 +134,10 @@ async function clearSiblingDefaultsBestEffort(uid: string, keepId: string): Prom
   try {
     await clearSiblingDefaults(uid, keepId);
   } catch (error) {
-    console.warn("Firestore address sibling-default clear failed (create/update already committed):", error);
+    console.warn(
+      "Firestore address sibling-default clear failed (create/update already committed):",
+      error,
+    );
   }
 }
 

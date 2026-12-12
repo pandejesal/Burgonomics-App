@@ -107,8 +107,7 @@ function TrackOrderPage() {
             ["paid", "completed", "captured"].includes(value),
           );
           const isRefunded = normalizedStatuses.includes("refunded");
-          const mergedPaymentStatus =
-            serverPaid && !isRefunded ? "paid" : snapshotPayment?.status;
+          const mergedPaymentStatus = serverPaid && !isRefunded ? "paid" : snapshotPayment?.status;
           return {
             ...loadedOrder,
             ...(snapshotOrder ?? {}),

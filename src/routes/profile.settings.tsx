@@ -75,6 +75,20 @@ function Body() {
     window.location.assign("/auth/login");
   };
 
+  const changeNotification = async (
+    patch: Parameters<typeof settingsRepository.updateNotifications>[0],
+  ) => {
+    const res = await settingsRepository.updateNotifications(patch);
+    if (!res.success) {
+      // The store keeps the last server-confirmed value on failure, but the
+      // old code discarded the result entirely: a conflict/offline refusal was
+      // invisible and the toggle silently reverted on the next hydrate.
+      toast.error("Couldn't save that notification preference.", {
+        description: res.error.message,
+      });
+    }
+  };
+
   const changeTheme = (theme: ThemePreference) => {
     setThemeError(null);
     void settingsRepository
@@ -150,19 +164,19 @@ function Body() {
               label="Offers & promotions"
               description="Deals, combos and special limited drops."
               value={notificationPrefs.desired.offers}
-              onChange={(v) => void settingsRepository.updateNotifications({ offers: v })}
+              onChange={(v) => void changeNotification({ offers: v })}
             />
             <ToggleRow
               label="Order updates"
               description="Preparation, dispatch and live delivery tracking."
               value={notificationPrefs.desired.orderUpdates}
-              onChange={(v) => void settingsRepository.updateNotifications({ orderUpdates: v })}
+              onChange={(v) => void changeNotification({ orderUpdates: v })}
             />
             <ToggleRow
               label="Announcements"
               description="Product launches and store news."
               value={notificationPrefs.desired.announcements}
-              onChange={(v) => void settingsRepository.updateNotifications({ announcements: v })}
+              onChange={(v) => void changeNotification({ announcements: v })}
             />
           </div>
         </section>
