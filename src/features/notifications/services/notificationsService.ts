@@ -12,6 +12,7 @@ import {
 import { getPlatform } from "@/shared/platform/platform";
 import { getCachedDeviceToken } from "@/shared/platform/pushNotifications";
 import { logger } from "@/core/logging/logger";
+import type { DocumentData, QueryDocumentSnapshot } from "firebase/firestore";
 
 async function getIdToken(): Promise<string | null> {
   try {
@@ -322,6 +323,12 @@ export async function updateNotificationPreferences(
   }
 }
 
+/**
+ * Firestore caps a write batch at 500 writes. Stay safely under that cap:
+ * page size for the mark-all-read scan and max updates per batch commit.
+ */
+const MARK_ALL_READ_PAGE_SIZE = 400;
+
 export const notificationsService = {
   /**
    * C11 (session 20261129): the tray reads the owner's real inbox.
@@ -385,45 +392,132 @@ export const notificationsService = {
    * (firestore.rules allows the owner `update` with
    * affectedKeys().hasOnly(['read','readAt','updatedAt'])).
    *
-   * A Firestore failure (signed out / offline) resolves ok anyway so the
-   * caller still clears the local badge (queued/degraded path). Never
-   * throws, never fabricates a server confirmation.
+   * A Firestore write failure is reported as `fail(...)` (retryable), NOT
+   * resolved ok: the repository only mutates local state on success, so an
+   * ok-on-failure return cleared the badge while nothing was marked read.
+   * Never throws; a signed-out call remains a no-op ok (nothing to write).
    */
   async markRead(id: string): Promise<ApiResult<{ id: string }>> {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return ok({ id });
     try {
-      const uid = auth.currentUser?.uid;
-      if (!uid) return ok({ id });
       const { db } = await import("@/core/config/firebase");
       const { doc, updateDoc, serverTimestamp } = await import("firebase/firestore");
       await updateDoc(doc(db, "users", uid, "notifications", id), {
         read: true,
         updatedAt: serverTimestamp(),
       });
-    } catch (err: any) {
-      logger.warn("notifications.markReadDegraded", { id, message: err?.message || String(err) });
+      return ok({ id });
+    } catch (err: unknown) {
+      logger.warn("notifications.markReadFailed", {
+        id,
+        message: err instanceof Error ? err.message : String(err),
+      });
+      return fail(
+        "NOTIFICATION_MARK_READ_FAILED",
+        "Could not mark that notification as read.",
+        true,
+      );
     }
-    return ok({ id });
   },
 
   async markAllRead(): Promise<ApiResult<null>> {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return ok(null);
     try {
-      const uid = auth.currentUser?.uid;
-      if (!uid) return ok(null);
       const { db } = await import("@/core/config/firebase");
-      const { collection, getDocs, writeBatch, serverTimestamp } =
-        await import("firebase/firestore");
-      const snap = await getDocs(collection(db, "users", uid, "notifications"));
-      const batch = writeBatch(db);
-      snap.docs.forEach((d) => {
-        if (d.data()?.read !== true) {
-          batch.update(d.ref, { read: true, updatedAt: serverTimestamp() });
+      const firestore = await import("firebase/firestore");
+      const { collection, getDocs, writeBatch, serverTimestamp } = firestore;
+      // Optional pagination helpers, read defensively: a firestore module
+      // (or test double) without them throws on access instead of returning
+      // undefined, and the fallback below still chunks correctly.
+      const readOptionalExport = (load: () => unknown): unknown => {
+        try {
+          return load();
+        } catch {
+          return undefined;
         }
+      };
+      const queryFn = readOptionalExport(() => firestore.query) as
+        typeof firestore.query | undefined;
+      const limitFn = readOptionalExport(() => firestore.limit) as
+        typeof firestore.limit | undefined;
+      const startAfterFn = readOptionalExport(() => firestore.startAfter) as
+        typeof firestore.startAfter | undefined;
+      const notificationsCollection = collection(db, "users", uid, "notifications");
+
+      // Docs already handled in this call. Guards against a page source that
+      // repeats a page (cursor-less mocks) looping or double-writing.
+      const seenDocKeys = new Set<string>();
+      const writeUnreadDocs = async (
+        docs: ReadonlyArray<QueryDocumentSnapshot<DocumentData>>,
+      ): Promise<void> => {
+        const unreadRefs: QueryDocumentSnapshot<DocumentData>["ref"][] = [];
+        for (const d of docs) {
+          const docKey =
+            typeof d.id === "string" && d.id.length > 0 ? `id:${d.id}` : `ref:${String(d.ref)}`;
+          if (seenDocKeys.has(docKey)) continue;
+          seenDocKeys.add(docKey);
+          if (d.data()?.read !== true) unreadRefs.push(d.ref);
+        }
+        // Chunk at <=400 (Firestore batch cap is 500) and commit sequentially:
+        // one oversized batch would fail atomically and mark nothing read.
+        for (let offset = 0; offset < unreadRefs.length; offset += MARK_ALL_READ_PAGE_SIZE) {
+          const batch = writeBatch(db);
+          for (const ref of unreadRefs.slice(offset, offset + MARK_ALL_READ_PAGE_SIZE)) {
+            batch.update(ref, { read: true, updatedAt: serverTimestamp() });
+          }
+          await batch.commit();
+        }
+      };
+
+      const canPaginate =
+        typeof queryFn === "function" &&
+        typeof limitFn === "function" &&
+        typeof startAfterFn === "function";
+
+      if (canPaginate) {
+        // Paginate the scan (unbounded getDocs does not scale and a single
+        // returned page must never be treated as the whole inbox). The
+        // implicit __name__ ordering makes startAfter(snapshot) stable.
+        let lastDoc: QueryDocumentSnapshot<DocumentData> | undefined;
+        for (;;) {
+          const pageQuery = lastDoc
+            ? queryFn!(
+                notificationsCollection,
+                startAfterFn!(lastDoc),
+                limitFn!(MARK_ALL_READ_PAGE_SIZE),
+              )
+            : queryFn!(notificationsCollection, limitFn!(MARK_ALL_READ_PAGE_SIZE));
+          const snap = await getDocs(pageQuery);
+          if (snap.docs.length === 0) break;
+          await writeUnreadDocs(snap.docs);
+          // Only a full page can have a successor; a short page is the last
+          // one. (A page longer than the limit means the source ignored it
+          // and already returned everything, chunked above.)
+          if (snap.docs.length !== MARK_ALL_READ_PAGE_SIZE) break;
+          const nextLastDoc = snap.docs[snap.docs.length - 1];
+          if (!nextLastDoc || nextLastDoc === lastDoc) break;
+          lastDoc = nextLastDoc;
+        }
+      } else {
+        const snap = await getDocs(notificationsCollection);
+        await writeUnreadDocs(snap.docs);
+      }
+      return ok(null);
+    } catch (err: unknown) {
+      // Real write/read failure: report it so the caller keeps local state
+      // (and the badge) untouched instead of clearing it over a failed write.
+      // Earlier chunks may already have committed; a refresh reconciles.
+      logger.warn("notifications.markAllReadFailed", {
+        message: err instanceof Error ? err.message : String(err),
       });
-      await batch.commit();
-    } catch (err: any) {
-      logger.warn("notifications.markAllReadDegraded", { message: err?.message || String(err) });
+      return fail(
+        "NOTIFICATION_MARK_READ_FAILED",
+        "Could not mark your notifications as read.",
+        true,
+      );
     }
-    return ok(null);
   },
 
   /**

@@ -285,6 +285,9 @@ function Page() {
           }
           orders={pastOrders}
           preselectedOrderId={search.orderId}
+          // Payment deep link without an orderId: the payment may predate
+          // any order, so never preselect the most recent unrelated order.
+          noOrderPreselection={search.topic === "payment" && !search.orderId}
           stores={pickerStores}
           hasActiveStore={!!activeStore}
           isSubmitting={isSubmitting}

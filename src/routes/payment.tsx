@@ -452,12 +452,30 @@ function PaymentPage() {
         });
       };
       const clearGuardAndSucceed = (orderId: string) => {
+        // Read the LIVE cart at success time, not the render closure: the
+        // customer may have built a new basket since the old payment. Only an
+        // empty live cart belongs to the paid order — a non-empty one is a
+        // newer basket that this success must never clear or navigate away from.
+        const liveLines =
+          (typeof useCartStore.getState === "function" ? useCartStore.getState().lines : lines) ??
+          [];
+        const liveCartIsEmpty = !liveLines.some(
+          (line) => line.quantity == null || Number(line.quantity) > 0,
+        );
         if (typeof repo.clearPendingGatewayResult === "function") {
           repo.clearPendingGatewayResult(uid);
         }
         clearPaymentReconciliation(uid);
         usePaymentStore.getState().clearReconciliation();
         setStatus("success");
+        if (!liveCartIsEmpty) {
+          // The guard is spent, but the new cart is not ours to clean: keep
+          // it, stay on this screen, and say plainly what happened.
+          const message = `Order ${orderId} was paid, so the pending-payment check is cleared. Your new cart is kept unchanged — please review it before paying for it.`;
+          setPreflightIssue(message);
+          toast.success?.("Earlier order paid", { description: message });
+          return;
+        }
         void cartRepository.clear();
         void navigate({
           to: "/order-confirmation/$orderId",

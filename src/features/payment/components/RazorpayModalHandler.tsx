@@ -35,11 +35,56 @@ export function RazorpayModalHandler({
   className,
 }: RazorpayModalHandlerProps) {
   const outcomeUnknown = !canRetryPayment;
+  const headingId = React.useId();
+  const dialogRef = React.useRef<HTMLDivElement>(null);
+  const closeButtonRef = React.useRef<HTMLButtonElement>(null);
+  const primaryButtonRef = React.useRef<HTMLButtonElement>(null);
+  const previouslyFocusedElementRef = React.useRef<HTMLElement | null>(null);
+
+  React.useEffect(() => {
+    if (!isAbandonmentOpen) return;
+    const activeElement = document.activeElement;
+    previouslyFocusedElementRef.current =
+      activeElement instanceof HTMLElement ? activeElement : null;
+    // Focus entry: primary action (falling back to Close) so keyboard/AT
+    // users land inside the modal sheet instead of behind it on the Pay CTA.
+    (primaryButtonRef.current ?? closeButtonRef.current)?.focus();
+    return () => {
+      const previouslyFocusedElement = previouslyFocusedElementRef.current;
+      if (previouslyFocusedElement?.isConnected) {
+        previouslyFocusedElement.focus();
+      }
+      previouslyFocusedElementRef.current = null;
+    };
+  }, [isAbandonmentOpen]);
+
+  const handleDialogKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Tab" || !dialogRef.current) return;
+    const focusableElements = Array.from(
+      dialogRef.current.querySelectorAll<HTMLElement>("button:not([disabled])"),
+    );
+    const firstElement = focusableElements[0];
+    const lastElement = focusableElements[focusableElements.length - 1];
+    if (!firstElement || !lastElement) return;
+    if (event.shiftKey && document.activeElement === firstElement) {
+      event.preventDefault();
+      lastElement.focus();
+    } else if (!event.shiftKey && document.activeElement === lastElement) {
+      event.preventDefault();
+      firstElement.focus();
+    }
+  };
+
   return (
     <AnimatePresence>
       {isAbandonmentOpen && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs">
           <motion.div
+            ref={dialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={headingId}
+            onKeyDown={handleDialogKeyDown}
             initial={{ opacity: 0, y: 100 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 100 }}
@@ -54,11 +99,15 @@ export function RazorpayModalHandler({
                 <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-600 flex items-center justify-center">
                   <ShoppingBag className="w-4 h-4" />
                 </div>
-                <h3 className="text-sm font-black text-text uppercase tracking-wider">
+                <h3
+                  id={headingId}
+                  className="text-sm font-black text-text uppercase tracking-wider"
+                >
                   {outcomeUnknown ? "Payment outcome unknown" : "Payment Incomplete"}
                 </h3>
               </div>
               <button
+                ref={closeButtonRef}
                 type="button"
                 aria-label="Close payment incomplete notice"
                 onClick={() => {
@@ -95,6 +144,7 @@ export function RazorpayModalHandler({
               <div className="space-y-2.5 pt-1">
                 {onViewOrderHistory && (
                   <button
+                    ref={primaryButtonRef}
                     type="button"
                     onClick={() => {
                       void HapticService.selection();
@@ -124,6 +174,7 @@ export function RazorpayModalHandler({
             ) : (
               <div className="space-y-2.5 pt-1">
                 <button
+                  ref={primaryButtonRef}
                   type="button"
                   onClick={() => {
                     void HapticService.impact("medium");

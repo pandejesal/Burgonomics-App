@@ -205,7 +205,7 @@ export const PRIVACY_POLICY: LegalDocument = {
             "Order and transaction data: items ordered, customisation notes, order timestamps, and the payment reference returned by the payment gateway. We never receive or store your card number, UPI PIN or bank credentials.",
             "Device and usage data: app platform, IP address, and the push-notification token used to deliver order updates when notifications are enabled.",
             "Support information: messages, order references and photos you choose to attach when raising a support ticket.",
-            "Location, only when you allow it: used to show the nearest outlet and to give the delivery partner the drop-off point. You can type an address instead and the app still works.",
+            "Location, only when you allow it: used to show the nearest outlet and to give the delivery partner the drop-off point. When you pick a point on the map or ask the app to look up your location, your precise coordinates (latitude and longitude) are sent to OpenStreetMap's Nominatim service (nominatim.openstreetmap.org) to turn that point into a readable address, and map tiles for the area shown are loaded from OpenStreetMap tile servers (tile.openstreetmap.org), which receive the tiles requested and your IP address. You can type an address instead and the app still works.",
           ],
         },
       ],
@@ -218,6 +218,7 @@ export const PRIVACY_POLICY: LegalDocument = {
           kind: "list",
           items: [
             "To take, prepare and deliver your order, and to send the kitchen ticket to the outlet's point-of-sale system.",
+            "To show maps and find the nearest outlet, and — when you pick a point on a map or look up your location — to convert that point into a readable address through OpenStreetMap's Nominatim reverse-geocoding service.",
             "To process payment through an RBI-authorised payment gateway (Razorpay) for prepaid delivery orders, or to collect cash at the outlet counter for takeaway and dine-in orders.",
             "To send transactional order updates (order placed, preparing, out for delivery, delivered).",
             "To answer a support ticket or grievance you raise.",
@@ -250,6 +251,11 @@ export const PRIVACY_POLICY: LegalDocument = {
               label: "Delivery",
               value:
                 "The courier that accepts the delivery for your order; it receives the drop-off address, the contact number for the hand-over and the order value.",
+            },
+            {
+              label: "Geocoding and map tiles",
+              value:
+                "OpenStreetMap — Nominatim reverse geocoding (nominatim.openstreetmap.org) receives the precise latitude and longitude of a location you pick or look up, to convert it to a readable address; OpenStreetMap tile servers (tile.openstreetmap.org) serve the map tiles for the area shown and receive the tile requests and your IP address. These OpenStreetMap servers are outside India, so those requests are an international transfer of that location and request data (see Retention below).",
             },
           ],
         },
@@ -290,7 +296,7 @@ export const PRIVACY_POLICY: LegalDocument = {
             "Profile and saved addresses: until you erase them or delete your account.",
             "One-time-password logs: 180 days, without the code itself.",
             "Support tickets: 3 years.",
-            "Storage: Google Firebase in asia-south1 (Mumbai), India. No international transfer.",
+            "Storage: Google Firebase in asia-south1 (Mumbai), India. International transfer: the OpenStreetMap requests described above are sent to OpenStreetMap servers outside India — precise coordinates to nominatim.openstreetmap.org for reverse geocoding when you pick or look up a location, and map-tile requests (with your IP address) to tile.openstreetmap.org when a map is shown. That is an international transfer of the location and request data involved in those requests.",
           ],
         },
       ],

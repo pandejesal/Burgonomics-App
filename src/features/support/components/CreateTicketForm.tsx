@@ -17,6 +17,12 @@ import type { Order } from "@/features/orders";
 interface CreateTicketFormProps {
   orders?: Order[];
   preselectedOrderId?: string;
+  /**
+   * Payment deep link with no orderId: never preselect the most recent
+   * order (it is unrelated — payment may have failed before order
+   * creation), and offer the explicit "not linked" option instead.
+   */
+  noOrderPreselection?: boolean;
   initialCategory?: TicketCategory;
   initialDescription?: string;
   isSubmitting?: boolean;
@@ -51,6 +57,7 @@ const CATEGORIES: { code: TicketCategory; label: string; Icon: LucideIcon }[] = 
 export function CreateTicketForm({
   orders = [],
   preselectedOrderId,
+  noOrderPreselection,
   initialCategory,
   initialDescription,
   isSubmitting = false,
@@ -59,9 +66,14 @@ export function CreateTicketForm({
   onSubmit,
   onCancel,
 }: CreateTicketFormProps) {
-  const [selectedOrderId, setSelectedOrderId] = useState<string>(
-    preselectedOrderId || orders[0]?.id || "",
-  );
+  // Payment topic without an orderId must not silently attach the most
+  // recent unrelated order (wrong branch routing). The route passes
+  // `noOrderPreselection` for `?topic=payment` with no `?orderId=`; a
+  // payment-prefilled form without a preselected order means the same.
+  const suppressDefaultOrder =
+    noOrderPreselection === true || (initialCategory === "PAYMENT_ISSUE" && !preselectedOrderId);
+  const initialOrderId = preselectedOrderId || (suppressDefaultOrder ? "" : orders[0]?.id || "");
+  const [selectedOrderId, setSelectedOrderId] = useState<string>(initialOrderId);
   // Distinct picker options: directory/recent stores first, then the store
   // snapshot carried by each past order (real outlets the customer used).
   const storeOptions = React.useMemo(() => {
@@ -77,7 +89,7 @@ export function CreateTicketForm({
   const orderBranchId = matchedOrder?.branchId?.trim() ? matchedOrder.branchId.trim() : undefined;
   const needsStorePicker = !orderBranchId && hasActiveStore === false;
   const [selectedStoreId, setSelectedStoreId] = useState<string>(() => {
-    const initial = orders.find((o) => o.id === (preselectedOrderId || orders[0]?.id || ""));
+    const initial = orders.find((o) => o.id === initialOrderId);
     const snapId = initial?.store?.id;
     return typeof snapId === "string" ? snapId : "";
   });
@@ -198,7 +210,9 @@ export function CreateTicketForm({
             onChange={(e) => setSelectedOrderId(e.target.value)}
             className="min-h-11 w-full rounded-xl border border-divider bg-bg-secondary px-3 py-2 text-base font-medium text-text focus:border-primary focus:outline-none"
           >
-            <option value="">-- No specific order --</option>
+            <option value="">
+              {suppressDefaultOrder ? "Not linked to an order" : "-- No specific order --"}
+            </option>
             {/* Deep-linked order not (yet) in the loaded list: still preselect it. */}
             {preselectedOrderId && !orders.some((o) => o.id === preselectedOrderId) && (
               <option value={preselectedOrderId}>
