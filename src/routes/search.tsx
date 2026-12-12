@@ -96,6 +96,8 @@ function SearchPage() {
   const fetchedPageSize = useSearchStore((s) => s.pageSize);
   const loadingMore = useSearchStore((s) => s.loadingMore);
   const loadMoreResults = useSearchStore((s) => s.loadMore);
+  const lastUrlSyncedQuery = useSearchStore((s) => s.lastUrlSyncedQuery);
+  const markUrlSynced = useSearchStore((s) => s.markUrlSynced);
   const setQuery = useSearchStore((s) => s.setQuery);
   const setKind = useSearchStore((s) => s.setKind);
   const submit = useSearchStore((s) => s.submit);
@@ -123,6 +125,17 @@ function SearchPage() {
     inputRef.current?.focus();
   }, []);
 
+  // Last query the URL was synced FROM (seeded from the store so it survives
+  // a remount). Recorded BEFORE every navigate that writes `q`, and when a
+  // deep-linked `q` is adopted. The URL→state effect ignores a `q` equal to
+  // it: that value only re-arrived because kind/filter changed, and applying
+  // it would revert text typed since (whose debounce has not fired yet).
+  const lastUrlSyncedQueryRef = useRef<string | undefined>(lastUrlSyncedQuery);
+  const syncUrlSyncedQuery = (q: string | undefined) => {
+    lastUrlSyncedQueryRef.current = q;
+    markUrlSynced?.(q);
+  };
+
   // Sync from URL search params. The URL is the single source of truth for a
   // deep link: apply every pending param FIRST, then submit once. The previous
   // ordering submitted with the pre-kind state and the debounced effect
@@ -133,10 +146,17 @@ function SearchPage() {
   // stale URL value revert what the user just typed.)
   useEffect(() => {
     let changed = false;
-    if (searchParams.q && searchParams.q !== query) {
-      setQuery(searchParams.q);
-      changed = true;
+    if (searchParams.q && searchParams.q !== lastUrlSyncedQueryRef.current) {
+      // A genuinely new URL query (deep link / back-forward): adopt it as the
+      // new baseline, including when it already equals the typed query.
+      syncUrlSyncedQuery(searchParams.q);
+      if (searchParams.q !== query) {
+        setQuery(searchParams.q);
+        changed = true;
+      }
     }
+    // else: `q` is the value the URL was generated from — keep any newer
+    // typed input and still apply kind/filter below.
     if (searchParams.kind && searchParams.kind !== kind) {
       setKind(searchParams.kind);
       changed = true;
@@ -155,6 +175,7 @@ function SearchPage() {
     const timer = setTimeout(() => {
       void fetchSuggestions(store?.id);
       void submit(store?.id);
+      syncUrlSyncedQuery(q);
       void navigate({
         to: "/search",
         search: (prev: SearchParamsSchema) => ({
@@ -184,6 +205,7 @@ function SearchPage() {
     void HapticService.impact("light");
     setQuery(q);
     await submit(store?.id);
+    syncUrlSyncedQuery(q);
     void navigate({
       to: "/search",
       search: (prev: SearchParamsSchema) => ({ ...prev, q }),
@@ -356,6 +378,7 @@ function SearchPage() {
                 aria-label="Clear search query"
                 onClick={() => {
                   setQuery("");
+                  syncUrlSyncedQuery(undefined);
                   inputRef.current?.focus();
                   void navigate({
                     to: "/search",
@@ -552,6 +575,7 @@ function SearchPage() {
               actionLabel="Clear search"
               onAction={() => {
                 setQuery("");
+                syncUrlSyncedQuery(undefined);
                 inputRef.current?.focus();
                 void navigate({
                   to: "/search",

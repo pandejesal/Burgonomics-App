@@ -28,7 +28,15 @@ interface SearchState {
   /** Page size the server answered with; drives subsequent page requests. */
   pageSize: number;
   loadingMore: boolean;
+  /**
+   * Last query value the `/search` route wrote to — or adopted from — the URL.
+   * The route ignores a URL `q` equal to this value: it is the value the URL
+   * itself was generated from, so re-applying it (e.g. when only kind/filter
+   * changed while a debounce was pending) would revert newer typed input.
+   */
+  lastUrlSyncedQuery?: string;
 
+  markUrlSynced: (q?: string) => void;
   setQuery: (q: string) => void;
   setKind: (k: SearchKind) => void;
   submit: (storeId?: string) => Promise<void>;
@@ -80,6 +88,10 @@ export const useSearchStore = create<SearchState>()(
       page: 0,
       pageSize: DEFAULT_PAGE_SIZE,
       loadingMore: false,
+
+      markUrlSynced(q) {
+        if (q !== get().lastUrlSyncedQuery) set({ lastUrlSyncedQuery: q });
+      },
 
       setQuery(q) {
         const changed = q !== get().query;
@@ -255,6 +267,7 @@ export const useSearchStore = create<SearchState>()(
           total: 0,
           page: 0,
           loadingMore: false,
+          lastUrlSyncedQuery: undefined,
         });
       },
     }),

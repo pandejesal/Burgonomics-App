@@ -290,6 +290,25 @@ describe("branch gate, customer ledger and ticket history privileges", () => {
           petpoojaItemId: "POS-OTHER",
         }),
       );
+      // Parity with `products`: discount/margin and stock-push fields are
+      // server-owned on the legacy mirror too.
+      await assertFails(
+        updateDoc(doc(staffDb(), "menu", BRANCH, "items", "item_1"), { compareAtPrice: 499 }),
+      );
+      await assertFails(
+        updateDoc(doc(staffDb(), "menu", BRANCH, "items", "item_1"), { discountPercentage: 90 }),
+      );
+      await assertFails(
+        updateDoc(doc(staffDb(), "menu", BRANCH, "items", "item_1"), { costPrice: 1 }),
+      );
+      await assertFails(
+        updateDoc(doc(staffDb(), "menu", BRANCH, "items", "item_1"), { stockVersion: 999 }),
+      );
+      await assertFails(
+        updateDoc(doc(staffDb(), "menu", BRANCH, "items", "item_1"), {
+          stockPushClaim: { by: "forged" },
+        }),
+      );
     });
 
     it("ALLOWS a branch owner 86-ing an item", async () => {
