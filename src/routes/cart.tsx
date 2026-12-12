@@ -371,7 +371,12 @@ function CartPage() {
   };
 
   const subtotal = totals?.subtotal ?? lines.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0);
-  const discountAmount = promo?.discount ? Math.abs(promo.discount) : (totals?.promoDiscount ?? 0);
+  // The ENGINE-capped discount is authoritative for display: the raw store
+  // coupon can be stale after a basket edit (the retryable quote failure keeps
+  // it), and rendering it directly produced a discount larger than the basket
+  // with a ₹0 To Pay and inflated savings. `totals.promoDiscount` is clamped to
+  // the subtotal by the pricing engine.
+  const discountAmount = Math.max(0, totals?.promoDiscount ?? 0);
   // R8/P2: the cart cannot know the courier fare or the outlet's packaging
   // charge, so it prints neither. Both rows read "Calculated at checkout" and
   // the estimate total omits them. GST is the inclusive share of the
