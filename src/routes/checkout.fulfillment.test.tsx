@@ -463,6 +463,7 @@ function payButton(): HTMLButtonElement {
     return (
       /fulfillment/i.test(text) ||
       /^pay\b/i.test(text.trim()) ||
+      /^place order\b/i.test(text.trim()) ||
       text.includes("PAYMENT UNDER REVIEW")
     );
   });

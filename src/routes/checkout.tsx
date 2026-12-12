@@ -1660,7 +1660,11 @@ function CheckoutPage() {
               title={placeOrderBlockReason}
               className="flex min-h-12 min-w-0 flex-1 items-center justify-center gap-2 rounded-full bg-primary px-4 py-3 type-button text-primary-foreground shadow-sm transition-colors hover:bg-primary-hover active:scale-[0.98] disabled:opacity-50 cursor-pointer aria-disabled:opacity-50"
             >
-              <Lock className="h-4 w-4 stroke-[2.5px]" />
+              {/* A lock is an online-payment signifier; counter cash opens no
+                  gateway, so it must not borrow it. */}
+              {paymentMethod !== "cash" && (
+                <Lock className="h-4 w-4 stroke-[2.5px]" />
+              )}
               <span>
                 {!fulfillmentSupported
                   ? "Choose fulfillment"
@@ -1692,7 +1696,9 @@ function CheckoutPage() {
                                     ? "Pay — bill unavailable"
                                     : totals === null
                                       ? "Pay — checking bill"
-                                      : `Pay ${formatINR(finalPayable)} securely`}
+                                      : paymentMethod === "cash"
+                                        ? `Place order — pay ${formatINR(finalPayable)} at the counter`
+                                        : `Pay ${formatINR(finalPayable)} securely`}
               </span>
             </button>
             {placeOrderBlockReason ? (

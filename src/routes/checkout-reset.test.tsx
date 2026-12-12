@@ -306,7 +306,7 @@ async function mount() {
 
 function payButton(): HTMLButtonElement {
   const button = Array.from(container.querySelectorAll("button")).find((b) =>
-    /^(pay|choose fulfillment)\b/i.test((b.textContent ?? "").trim()),
+    /^(pay|place order|choose fulfillment)\b/i.test((b.textContent ?? "").trim()),
   );
   expect(button).toBeDefined();
   return button as HTMLButtonElement;
