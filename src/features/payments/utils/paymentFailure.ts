@@ -71,6 +71,17 @@ export function describePaymentFailure(input: {
 }): FailurePanelContent {
   const { status, message, retryable, code } = input;
   if (status === "cancelled") {
+    // A dismissal proves NOTHING about capture. Only a server-proven
+    // non-capture may offer Retry; an unknown outcome must never invite a
+    // second payment (the success callback can be lost after money moved).
+    if (!retryable) {
+      return {
+        title: "Payment outcome unknown",
+        body: `${message} Do not pay again until the order status is confirmed.`,
+        showRetry: false,
+        showContactSupport: true,
+      };
+    }
     return {
       title: "Payment cancelled",
       body: `${message} You can try again. If your bank shows a charge, contact support.`,

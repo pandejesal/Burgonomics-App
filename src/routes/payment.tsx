@@ -1748,7 +1748,11 @@ function PaymentPage() {
       setStatus("success");
       AudioService.playSuccess();
       void HapticService.notification("success");
-      void cartRepository.clear();
+      // A RESUMED order (opened from history) was not billed against this
+      // device's cart, so clearing it would destroy an unrelated new basket.
+      // The reload path keeps a non-empty live cart for the same reason, and
+      // cash states the rule explicitly.
+      if (!resumeOrderId) void cartRepository.clear();
       const orderId = created.data.id;
       void navigate({
         to: "/order-confirmation/$orderId",
