@@ -907,6 +907,39 @@ describe("Firestore Security Rules — CRM Hierarchy & RBAC", () => {
     );
   });
 
+  it("46b. [PRODUCTS-COMBO-RESTID-DENY] Branch roles cannot choose the customer-menu scope", async () => {
+    // restId decides which outlet's customer menu renders the product. A branch
+    // role writing it could plant a combo in another outlet's menu. The server
+    // trigger derives it from the writer's own branch secrets.
+    const branch1Db = testEnv.authenticatedContext("branch_owner_1").firestore();
+    await assertFails(
+      setDoc(doc(branch1Db, "products", "combo_evil_scope"), {
+        id: "combo_evil_scope",
+        name: "Injected Combo",
+        price: 1,
+        categoryId: "cat_combos",
+        categoryName: "Combo Meals",
+        branchId: "branch_01",
+        inStock: true,
+        isCombo: true,
+        restId: "victim_outlet_999",
+      }),
+    );
+    // Brand catalog imports keep the field.
+    const brandDb = testEnv.authenticatedContext("brand_owner_1").firestore();
+    await assertSucceeds(
+      setDoc(doc(brandDb, "products", "prod_brand_scope_ok"), {
+        name: "Brand Combo",
+        price: 199,
+        categoryId: "cat_combos",
+        categoryName: "Combo Meals",
+        branchId: "branch_01",
+        isCombo: true,
+        restId: "5439",
+      }),
+    );
+  });
+
   it("46. [PRODUCTS-CREATE-DENYLIST-DENY] Branch staff cannot plant costPrice / discount fields / fabricated petpoojaItemId at birth", async () => {
     const branch1Db = testEnv.authenticatedContext("branch_owner_1").firestore();
     const base = {

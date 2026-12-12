@@ -9,6 +9,10 @@
       "gzipBytes": 513,
       "chunkCount": 1
     },
+    "notificationsService": {
+      "gzipBytes": 17583,
+      "chunkCount": 1
+    },
     "MenuRepository": {
       "gzipBytes": 436,
       "chunkCount": 1
