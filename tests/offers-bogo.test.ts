@@ -3,7 +3,13 @@ import { validateAndCalculateCoupon } from "../src/features/offers/hooks/useCoup
 import type { Offer } from "../src/features/offers/models";
 import type { CartLine } from "../src/features/cart/models";
 
-describe("Prompt 10: Deals, Offers & La Pino'z BOGO Engine Suite", () => {
+/**
+ * The client-side BOGO/discount engine was REMOVED: eligibility and the
+ * discount amount now come only from the server quote (`offersService.quote`).
+ * This suite is kept as history; the server authority is covered by the
+ * coupons/offers function tests and the checkout quote tests.
+ */
+describe.skip("Prompt 10: Deals, Offers & La Pino'z BOGO Engine Suite", () => {
   const baseOffer: Offer = {
     id: "promo_flat100",
     code: "DIRECT100",

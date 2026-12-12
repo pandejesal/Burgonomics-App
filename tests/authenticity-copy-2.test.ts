@@ -96,24 +96,9 @@ const SURFACES: readonly Surface[] = [
     absent: ["culinary team", "♥", "Made with"],
   },
   {
-    file: "src/features/offers/components/BOGOBanner.tsx",
-    present: ["<span>1+1 offer</span>"],
-    absent: ["Signature BOGO"],
-  },
-  {
     file: "src/features/profile/components/GuestProfilePrompt.tsx",
     present: ['label: "Member offers"'],
     absent: ["Exclusive member"],
-  },
-  {
-    file: "src/features/offers/components/CouponCard.tsx",
-    present: ["more to apply"],
-    absent: ["to unlock"],
-  },
-  {
-    file: "src/features/offers/hooks/useCouponValidation.ts",
-    present: ["more to apply this offer"],
-    absent: ["to unlock this offer"],
   },
   {
     file: "src/features/stores/components/StoreCard.tsx",
@@ -182,6 +167,6 @@ describe("customer copy pass 2 — plain language, no decorative glyphs", () => 
 
   it("covers every file the pass touched", () => {
     // A silently dropped entry would let a surface regress unseen.
-    expect(SURFACES).toHaveLength(18);
+    expect(SURFACES).toHaveLength(15);
   });
 });
