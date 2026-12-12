@@ -8,6 +8,7 @@ import { useSettingsStore } from "@/features/settings/state/settingsStore";
 import { useNotificationPrefsStore } from "@/features/settings/state/notificationPrefsStore";
 import { settingsRepository } from "@/features/settings/repositories/SettingsRepository";
 import { profileRepository } from "@/features/profile/repositories/ProfileRepository";
+import { purgeScopedLocalCaches } from "@/features/auth/utils/scopedPersistence";
 import { ThemePreferenceControl } from "@/features/settings/components/ThemePreferenceControl";
 import type { ThemePreference } from "@/features/settings/models";
 import { toast } from "sonner";
@@ -44,11 +45,13 @@ function Body() {
     setReauthNeeded(false);
     const res = await profileRepository.requestAccountDeletion();
     if (res.success) {
+      // No timer: purge synchronously (marker-first, so an interrupted purge
+      // retries at next boot) BEFORE logout triggers navigation away.
+      const { useAuthStore } = await import("@/features/auth/state/authStore");
+      const uid = useAuthStore.getState().user?.id;
+      if (uid) purgeScopedLocalCaches(uid);
       toast.success("Account deleted. Order history anonymized, all personal data removed.");
-      setTimeout(async () => {
-        const { useAuthStore } = await import("@/features/auth/state/authStore");
-        await useAuthStore.getState().logout({ purgeLocalCaches: true });
-      }, 1000);
+      await useAuthStore.getState().logout({ purgeLocalCaches: true });
     } else if (res.error.code === "REAUTH_REQUIRED") {
       // The server requires auth_time inside 5 minutes; a token refresh does
       // not move it. Signing out and back in is the re-authentication.

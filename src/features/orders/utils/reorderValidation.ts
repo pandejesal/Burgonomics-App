@@ -76,11 +76,14 @@ function resolveProductId(line: CartLine): string | undefined {
 
 /**
  * A money field is only trustworthy when it is an actual finite number. An
- * absent delta means "no surcharge"; anything else (NaN, Infinity, "40", null
- * from a broken doc) is invalid data and must NOT be coerced to 0.
+ * absent (`undefined`) delta means "no surcharge"; anything else (NaN,
+ * Infinity, "40", and especially `null` from a broken doc) is invalid data
+ * and must NOT be coerced to 0 — `null` is a present-but-corrupt value, not
+ * an absent field.
  */
 function readMoney(raw: unknown): { ok: true; value: number } | { ok: false } {
-  if (raw === undefined || raw === null) return { ok: true, value: 0 };
+  if (raw === undefined) return { ok: true, value: 0 };
+  if (raw === null) return { ok: false };
   if (typeof raw !== "number" || !Number.isFinite(raw)) return { ok: false };
   return { ok: true, value: raw };
 }

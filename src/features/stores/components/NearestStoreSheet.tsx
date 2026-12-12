@@ -6,6 +6,10 @@ import { StoreCard } from "./StoreCard";
 import type { Store } from "@/features/stores/models/Store";
 import { isStoreInDeliveryArea } from "@/features/stores/utils/serviceArea";
 import { resolveStoreOpenState } from "@/features/stores/utils/openState";
+import {
+  outletConfigService,
+  STORE_NOT_LINKED_CODE,
+} from "@/features/stores/services/outletConfigService";
 
 interface NearestStoreSheetProps {
   open: boolean;
@@ -34,23 +38,62 @@ export function NearestStoreSheet({
   fulfillment,
   userCoords,
 }: NearestStoreSheetProps) {
+  // Same server source StoreCard uses: an explicit `store.acceptsOnline`
+  // wins, otherwise resolve from checkout-config (cached per store).
+  // STORE_NOT_LINKED means not taking online orders; a transient failure
+  // stays UNKNOWN (never guessed unavailable).
+  const [fetchedAcceptsOnline, setFetchedAcceptsOnline] = React.useState<{
+    storeId: string;
+    value: boolean | null;
+  } | null>(null);
+  const storeAcceptsOnlineProp = store?.acceptsOnline;
+  const storeId = store?.id;
+  React.useEffect(() => {
+    if (!storeId || typeof storeAcceptsOnlineProp === "boolean") return;
+    let cancelled = false;
+    void outletConfigService.getCheckoutConfig(storeId).then((res) => {
+      if (cancelled) return;
+      if (res.success) {
+        setFetchedAcceptsOnline({ storeId, value: res.data.acceptsOnline });
+      } else if (res.error.code === STORE_NOT_LINKED_CODE) {
+        setFetchedAcceptsOnline({ storeId, value: false });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [storeId, storeAcceptsOnlineProp]);
+
+  const acceptsOnline =
+    typeof storeAcceptsOnlineProp === "boolean"
+      ? storeAcceptsOnlineProp
+      : storeId && fetchedAcceptsOnline?.storeId === storeId
+        ? fetchedAcceptsOnline.value
+        : null;
+  const onlineUnavailable = acceptsOnline === false;
+
   // Check if store is out of delivery area
   const outOfArea =
     fulfillment === "delivery" && userCoords && store
       ? !isStoreInDeliveryArea(store, userCoords.lat, userCoords.lng)
       : false;
 
-  // "We can prep everything" is only true while the outlet is actually taking
-  // orders. The sheet used to promise it for a closed/unlinked outlet, one tap
-  // before checkout refused the basket.
+  // ONE resolved availability decision, shared with the embedded StoreCard
+  // (which receives the resolved acceptsOnline): within resolved hours AND
+  // accepting online orders. "We can prep everything" is only true then.
   const openState = store ? resolveStoreOpenState(store) : null;
   const hoursUnknown = Boolean(openState?.hoursUnconfigured || openState?.hoursInvalid);
-  const notTakingOrders = store?.acceptsOnline === false || hoursUnknown;
-  const closedNow = Boolean(openState && !openState.isOpen) || store?.isOpen === false;
+  const closedNow = Boolean(openState && !openState.isOpen);
+  const availabilityBlocked = onlineUnavailable || closedNow;
+  const blocked = outOfArea || availabilityBlocked;
+
   const description =
-    store && (notTakingOrders || closedNow)
-      ? `${store.name} ${notTakingOrders ? "isn't taking online orders" : "is closed"} right now. Browse the menu or choose another store.`
+    store && availabilityBlocked
+      ? `${store.name} ${onlineUnavailable ? "isn't taking online orders" : hoursUnknown ? "has unavailable hours" : "is closed"} right now. Browse the menu or choose another store.`
       : "We can prep everything from your closest kitchen. You can always switch later.";
+
+  const resolvedStore: Store | null =
+    store && acceptsOnline != null ? { ...store, acceptsOnline } : store;
 
   return (
     <BottomSheet
@@ -59,10 +102,10 @@ export function NearestStoreSheet({
       title={store ? nearestStoreTitle(store.name) : "Nearest store"}
       description={description}
     >
-      {store && (
+      {store && resolvedStore && (
         <div className="space-y-4">
           <StoreCard
-            store={store}
+            store={resolvedStore}
             onSelect={onConfirm}
             outOfArea={outOfArea}
             fulfillment={fulfillment}
@@ -71,17 +114,21 @@ export function NearestStoreSheet({
             <AppButton
               fullWidth
               size="lg"
-              onClick={() => onConfirm(store)}
-              disabled={outOfArea || notTakingOrders || closedNow}
-              aria-disabled={outOfArea || notTakingOrders || closedNow}
+              onClick={() => {
+                if (!blocked) onConfirm(store);
+              }}
+              disabled={blocked}
+              aria-disabled={blocked}
             >
               {outOfArea
                 ? "Outside delivery area"
-                : notTakingOrders
+                : onlineUnavailable
                   ? "Not taking online orders"
-                  : closedNow
-                    ? "Closed right now"
-                    : `Continue with ${store.name}`}
+                  : hoursUnknown
+                    ? "Hours unavailable"
+                    : closedNow
+                      ? "Closed right now"
+                      : `Continue with ${store.name}`}
             </AppButton>
             <AppButton variant="ghost" fullWidth onClick={onChoose}>
               Choose another store

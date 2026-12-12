@@ -20,6 +20,8 @@ import { AppButton } from "@/shared/components/common/AppButton";
 import { Text } from "@/shared/components/common/Text";
 import { Skeleton } from "@/shared/components/feedback/Skeleton";
 import { EmptyState } from "@/shared/components/feedback/EmptyState";
+import { FailureState } from "@/shared/components/feedback/FailureState";
+import { toUserMessage } from "@/core/errors/userMessages";
 import { toast } from "@/shared/components/feedback/AppToaster";
 import { useHydrated } from "@/shared/hooks/useHydrated";
 import { HapticService } from "@/core/services/haptics";
@@ -72,6 +74,8 @@ function OrderConfirmationPage() {
 
   const [order, setOrder] = React.useState<Order | null>(cachedOrder);
   const [loading, setLoading] = React.useState(!cachedOrder);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [reloadToken, setReloadToken] = React.useState(0);
   // Legacy order documents have no whatsappOptIn field — render those as
   // off (never assert consent the document does not store); new orders are
   // stamped with a boolean at creation.
@@ -128,11 +132,17 @@ function OrderConfirmationPage() {
         if (cancelled) return;
         // Preserve the cached order on ok(null): a backend miss/denial must
         // not masquerade as "not found" nor wipe the just-placed order.
-        if (res.success && res.data) setOrder(res.data);
+        if (res.success && res.data) {
+          setOrder(res.data);
+          setLoadError(null);
+        } else if (!res.success) {
+          // A failed read is not an absent order: surface a retry instead
+          // of the "Order Not Found" empty state below.
+          setLoadError(toUserMessage(res));
+        }
       })
       .catch(() => {
-        // Keep the cached order (or the not-found empty state); the
-        // realtime listener below still gets a chance to fill in.
+        if (!cancelled) setLoadError("We couldn't load this order. Please try again.");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -177,7 +187,7 @@ function OrderConfirmationPage() {
       cancelled = true;
       if (unsub) unsub();
     };
-  }, [hydrated, orderId]);
+  }, [hydrated, orderId, reloadToken]);
 
   // One-time push opt-in: read the recorded answer once hydrated. This effect
   // NEVER prompts and never blocks the receipt — it only decides whether the
@@ -190,6 +200,24 @@ function OrderConfirmationPage() {
 
   if (!hydrated || loading) return <ConfirmationSkeleton />;
 
+  // A failed read must never read as "Order not found" (only a confirmed
+  // empty result may). With no cached order to show, offer a retry.
+  if (!order && loadError) {
+    return (
+      <AppShell title="Order" showTabs={false} showTopBar>
+        <FailureState
+          title="Couldn't load this order"
+          message={loadError}
+          onRetry={() => {
+            setLoadError(null);
+            setLoading(true);
+            setReloadToken((value) => value + 1);
+          }}
+        />
+      </AppShell>
+    );
+  }
+
   if (!order) {
     return (
       <AppShell title="Order Confirmed" showTabs={false} showTopBar>
@@ -199,6 +227,55 @@ function OrderConfirmationPage() {
           actionLabel="Back to Home"
           onAction={() => navigate({ to: "/home" })}
         />
+      </AppShell>
+    );
+  }
+
+  // A cancelled/failed order reopened here must not get the success
+  // celebration, countdown or tracking CTA below.
+  const rawStatus = order.status as unknown;
+  const statusKind =
+    rawStatus && typeof rawStatus === "object"
+      ? (rawStatus as { kind?: unknown }).kind
+      : undefined;
+  const statusCode =
+    typeof rawStatus === "string"
+      ? rawStatus
+      : rawStatus && typeof rawStatus === "object"
+        ? ((rawStatus as { code?: unknown }).code as string | undefined)
+        : undefined;
+  const isCancelled =
+    statusKind === "cancelled" ||
+    statusCode?.toUpperCase() === "CANCELLED" ||
+    statusCode?.toUpperCase() === "CANCELED";
+  const isFailedOrder = statusKind === "failed" || statusCode?.toUpperCase() === "FAILED";
+  if (isCancelled || isFailedOrder) {
+    return (
+      <AppShell
+        title={isCancelled ? "Order cancelled" : "Order failed"}
+        showTabs={false}
+        showTopBar={false}
+      >
+        <div className="mx-auto max-w-[560px] space-y-5 px-4 pb-12 pt-8 sm:px-6">
+          <section className="space-y-4 rounded-2xl border border-divider bg-surface p-5 shadow-xs">
+            <h1 className="text-xl font-semibold text-text">
+              {isCancelled ? "Order cancelled" : "Order failed"}
+            </h1>
+            <p className="text-sm leading-relaxed text-text-secondary">
+              Order {order.shortCode} —{" "}
+              {isCancelled
+                ? "this order was cancelled and will not be prepared. If you paid online, any refund is handled by the store and your bank; please contact support if it does not arrive."
+                : "this order could not be completed and will not be prepared. Please contact support if you were charged."}
+            </p>
+            <button
+              type="button"
+              onClick={() => void navigate({ to: "/orders" })}
+              className="min-h-11 text-sm font-semibold text-primary-text underline-offset-2 hover:underline"
+            >
+              View all orders
+            </button>
+          </section>
+        </div>
       </AppShell>
     );
   }
@@ -426,7 +503,9 @@ function OrderConfirmationPage() {
             <MetaRow icon={<FileText className="h-4 w-4" />} label="Payment status">
               <span className="font-semibold text-text">
                 {order.payment.label} ·{" "}
-                {order.payment.status === "paid"
+                {order.payment.status === "paid" ||
+                (order.payment.status as string) === "completed" ||
+                (order.payment.status as string) === "captured"
                   ? "Paid"
                   : order.payment.status === "CASH_PENDING"
                     ? "Cash on Delivery (Pending)"

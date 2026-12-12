@@ -24,10 +24,12 @@ import { EmptyState } from "@/shared/components/feedback/EmptyState";
 import { cn } from "@/lib/utils";
 import { isSafeTelNumber, isSafeEmail } from "@/shared/utils/urlSafety";
 import { supportRepository } from "@/features/support/repositories/SupportRepository";
+import { validateSupportSearch } from "@/features/support/utils/supportSearch";
 import { useCustomerTickets } from "@/features/support/hooks/useCustomerTickets";
 import { CreateTicketForm } from "@/features/support/components/CreateTicketForm";
 import { TicketListAccordion } from "@/features/support/components/TicketListAccordion";
 import { useOrdersStore } from "@/features/orders";
+import { useStoreSelection } from "@/features/stores/state/storeStore";
 import type { Order } from "@/features/orders";
 import type { FaqItem, IssueCategory, SupportChannel } from "@/features/support/models";
 import { toast } from "sonner";
@@ -43,14 +45,9 @@ export const Route = createFileRoute("/support")({
       },
     ],
   }),
-  validateSearch: (search: Record<string, unknown>) => ({
-    topic: typeof search.topic === "string" ? search.topic : undefined,
-    paymentId: typeof search.paymentId === "string" ? search.paymentId : undefined,
-    // Order-context deep link (MT-08): the tracking page routes customers here
-    // with the order id so the ticket can be traced without retyping it.
-    orderId: typeof search.orderId === "string" ? search.orderId : undefined,
-    message: typeof search.message === "string" ? search.message : undefined,
-  }),
+  // Shared validator: safe `ticketId` (push/inbox deep link, expands that
+  // ticket) plus the MT-08 `orderId` (tracking page, preselects that order).
+  validateSearch: validateSupportSearch,
   component: Page,
 });
 
@@ -82,7 +79,8 @@ function Page() {
     return res.success ? res.data : [];
   }, []);
   const [faqQuery, setFaqQuery] = React.useState("");
-  const [openTicket, setOpenTicket] = React.useState(!!paymentPrefill);
+  // `?orderId=` (MT-08) also opens the drawer, preselected to that order.
+  const [openTicket, setOpenTicket] = React.useState(!!paymentPrefill || !!search.orderId);
   const [openFeedback, setOpenFeedback] = React.useState(false);
 
   const { tickets, createTicket, isSubmitting, listError, refresh } = useCustomerTickets();
@@ -94,6 +92,16 @@ function Page() {
     const st = useOrdersStore.getState();
     return orderIds.map((id) => st.byId[id]).filter(Boolean) as Order[];
   }, [orderIds]);
+  // No active store must not dead-end ticket creation: the form offers the
+  // selected order's branchId, or this picker (recent + directory stores;
+  // past-order snapshots are added by the form itself).
+  const activeStore = useStoreSelection((s) => s.activeStore);
+  const directoryStores = useStoreSelection((s) => s.stores);
+  const recentStores = useStoreSelection((s) => s.recentStores);
+  const pickerStores = React.useMemo(
+    () => [...recentStores, ...directoryStores].map((s) => ({ id: s.id, name: s.name })),
+    [recentStores, directoryStores],
+  );
 
   const filteredFaqs: FaqItem[] = React.useMemo(() => {
     const q = faqQuery.trim().toLowerCase();
@@ -156,7 +164,11 @@ function Page() {
               onAction={() => void refresh()}
             />
           ) : (
-            <TicketListAccordion tickets={tickets} onOpenNewTicket={() => setOpenTicket(true)} />
+            <TicketListAccordion
+              tickets={tickets}
+              initialOpenId={search.ticketId}
+              onOpenNewTicket={() => setOpenTicket(true)}
+            />
           )}
         </section>
 
@@ -176,12 +188,25 @@ function Page() {
             <ul className="space-y-2">
               {channels.map((c) => (
                 <li key={c.id}>
-                  <ChannelRow channel={c} />
+                  <ChannelRow channel={c} onRaiseTicket={() => setOpenTicket(true)} />
                 </li>
               ))}
             </ul>
           )}
         </section>
+
+        {/* DPDP escalation notice — mirrors the Grievance Redressal page. */}
+        <div className="space-y-2 rounded-3xl border border-divider bg-surface p-5">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-5 w-5 text-primary-text" aria-hidden />
+            <h3 className="type-title-large text-text">Data-protection escalation</h3>
+          </div>
+          <p className="text-sm leading-relaxed text-text-secondary">
+            If a grievance about your personal data remains unresolved after contacting us (see
+            Privacy &amp; data requests above), you may complain to the Data Protection Board of
+            India under the Digital Personal Data Protection Act, 2023.
+          </p>
+        </div>
 
         {/* Share Feedback */}
         <div className="space-y-3 rounded-3xl border border-divider bg-surface p-5">
@@ -251,8 +276,17 @@ function Page() {
         description="Your ticket is sent to our support team — track it under Your Tickets below. For urgent help, contact the store directly."
       >
         <CreateTicketForm
-          key={paymentPrefill ? `pay-${paymentPrefill.paymentId}` : "blank"}
+          key={
+            paymentPrefill
+              ? `pay-${paymentPrefill.paymentId}`
+              : search.orderId
+                ? `order-${search.orderId}`
+                : "blank"
+          }
           orders={pastOrders}
+          preselectedOrderId={search.orderId}
+          stores={pickerStores}
+          hasActiveStore={!!activeStore}
           isSubmitting={isSubmitting}
           onSubmit={handleTicketSubmit}
           onCancel={() => setOpenTicket(false)}
@@ -278,7 +312,13 @@ function Page() {
   );
 }
 
-function ChannelRow({ channel }: { channel: SupportChannel }) {
+function ChannelRow({
+  channel,
+  onRaiseTicket,
+}: {
+  channel: SupportChannel;
+  onRaiseTicket: () => void;
+}) {
   const Icon = ICONS[channel.kind] ?? MessageSquare;
   // Loop 19/120: masked fixture values (e.g. "+911****3123") must never
   // become tappable tel: links. Loop 20/120: same for fixture emails.
@@ -297,6 +337,31 @@ function ChannelRow({ channel }: { channel: SupportChannel }) {
       : whatsappOk
         ? `https://wa.me/${whatsappDigits}`
         : undefined;
+
+  // Primary in-app channel (`kind: "form"`): no external href exists, so it
+  // must act in-app — tapping it opens the ticket drawer. Previously it
+  // rendered as a dead, disabled-looking div.
+  if (channel.kind === "form" && channel.available) {
+    return (
+      <button
+        type="button"
+        onClick={onRaiseTicket}
+        className="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-2xl border border-divider bg-surface p-4 text-left text-text transition-colors hover:border-primary hover:bg-bg-secondary"
+      >
+        <div className="grid h-10 w-10 flex-none place-items-center rounded-xl bg-primary text-primary-foreground">
+          <Icon className="h-5 w-5" aria-hidden />
+        </div>
+        <div className="min-w-0 flex-1">
+          <span className="text-sm font-semibold break-words">{channel.label}</span>
+          {channel.helper && (
+            <span className="block text-sm leading-relaxed text-text-secondary break-words">
+              {channel.helper}
+            </span>
+          )}
+        </div>
+      </button>
+    );
+  }
 
   const disabled = !channel.available || !href;
   const Wrapper: React.ElementType = href && !disabled ? "a" : "div";

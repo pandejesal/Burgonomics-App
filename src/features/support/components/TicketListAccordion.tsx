@@ -28,9 +28,12 @@ export const TicketListAccordion = React.memo(function TicketListAccordion({
 }: Props) {
   const [openId, setOpenId] = React.useState<string | null>(initialOpenId ?? null);
 
-  // Late-arriving server tickets: expand the deeplink target once it lands.
+  const deepLinkConsumed = React.useRef(false);
+  // Late-arriving server tickets: expand the deeplink target once it lands
+  // (once only — a later refresh must not undo the user collapsing it).
   React.useEffect(() => {
-    if (initialOpenId && tickets.some((t) => t.id === initialOpenId)) {
+    if (!deepLinkConsumed.current && initialOpenId && tickets.some((t) => t.id === initialOpenId)) {
+      deepLinkConsumed.current = true;
       setOpenId(initialOpenId);
     }
   }, [initialOpenId, tickets]);

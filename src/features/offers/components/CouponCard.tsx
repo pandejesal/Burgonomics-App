@@ -1,16 +1,20 @@
 import * as React from "react";
-import { useState, useMemo } from "react";
+import { useState } from "react";
 import { Copy, Check, ChevronDown, ChevronUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { HapticService } from "@/core/services/haptics";
 import type { Offer } from "../models";
-import { validateAndCalculateCoupon } from "../hooks/useCouponValidation";
-import { useCartStore } from "@/features/cart/state/cartStore";
+import {
+  validateAndCalculateCoupon,
+  type ServerCouponQuote,
+} from "../hooks/useCouponValidation";
 
 interface CouponCardProps {
   offer: Offer;
   applied?: boolean;
+  /** Server quote for this basket, when known. Eligibility/discount come from it. */
+  quote?: ServerCouponQuote | null;
   onApply?: (offer: Offer) => void;
   onRemove?: (offer: Offer) => void;
   className?: string;
@@ -19,6 +23,7 @@ interface CouponCardProps {
 export function CouponCard({
   offer,
   applied = false,
+  quote,
   onApply,
   onRemove,
   className,
@@ -26,12 +31,9 @@ export function CouponCard({
   const [copied, setCopied] = useState(false);
   const [showTerms, setShowTerms] = useState(false);
 
-  const lines = useCartStore((s) => s.lines);
-  const subtotal = useMemo(() => {
-    return lines.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0);
-  }, [lines]);
-
-  const validation = validateAndCalculateCoupon(offer, subtotal, lines);
+  // Eligibility is the server's word (offer status / quote) — never a
+  // client-side cart sum compared against the offer here.
+  const validation = validateAndCalculateCoupon(offer, 0, [], quote);
   const isEligible = validation.isValid;
 
   const handleCopyCode = (e: React.MouseEvent) => {
@@ -126,24 +128,11 @@ export function CouponCard({
           </button>
         </div>
 
-        {/* Real-time MOV Progress Bar (if shortfall exists) */}
-        {!isEligible && validation.progressToUnlock && (
-          <div className="space-y-2 rounded-xl border border-divider bg-bg-secondary p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-              <span className="font-semibold text-warning">
-                Add ₹{validation.progressToUnlock.shortfall} more to apply
-              </span>
-              <span className="tabular-nums text-text-secondary">
-                ₹{validation.progressToUnlock.current} / ₹{validation.progressToUnlock.required}
-              </span>
-            </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-divider">
-              <div
-                className="h-full rounded-full bg-accent transition-all duration-300"
-                style={{ width: `${validation.progressToUnlock.percentage}%` }}
-              />
-            </div>
-          </div>
+        {/* Server-stated reason when the offer/quote says it cannot apply. */}
+        {!isEligible && !applied && validation.errorMessage && (
+          <p className="text-sm font-semibold text-warning" role="status">
+            {validation.errorMessage}
+          </p>
         )}
 
         {/* Metadata Footer & Terms Accordion Trigger */}
@@ -151,9 +140,7 @@ export function CouponCard({
           <div className="flex flex-wrap items-center gap-3">
             {offer.eligibility?.minOrderValue ? (
               <span>Min order: ₹{offer.eligibility.minOrderValue}</span>
-            ) : (
-              <span>No minimum order</span>
-            )}
+            ) : null}
             {offer.discount?.maxDiscount && (
               <span>Max discount: ₹{offer.discount.maxDiscount}</span>
             )}
@@ -173,16 +160,25 @@ export function CouponCard({
           </button>
         </div>
 
-        {/* Expandable Terms & Conditions */}
+        {/* Expandable Terms & Conditions — only terms the server stated. */}
         {showTerms && (
           <div className="animate-in space-y-1.5 rounded-xl border border-divider bg-bg-secondary p-3.5 text-sm leading-relaxed text-text-secondary fade-in duration-150">
             <div className="mb-1 font-semibold text-text">Terms &amp; Conditions:</div>
-            <div>• Valid only on direct app orders at Burgonomics.</div>
-            <div>• Cannot be combined with other promo codes.</div>
-            {offer.discount?.maxDiscount && (
-              <div>• Maximum discount capped at ₹{offer.discount.maxDiscount}.</div>
+            {offer.termsAndConditions?.length ? (
+              offer.termsAndConditions.map((term, i) => <div key={i}>• {term}</div>)
+            ) : (
+              <>
+                {offer.eligibility?.minOrderValue ? (
+                  <div>• Minimum order ₹{offer.eligibility.minOrderValue}.</div>
+                ) : null}
+                {offer.discount?.maxDiscount ? (
+                  <div>• Maximum discount capped at ₹{offer.discount.maxDiscount}.</div>
+                ) : null}
+                {!offer.eligibility?.minOrderValue && !offer.discount?.maxDiscount && (
+                  <div>No additional terms were provided for this offer.</div>
+                )}
+              </>
             )}
-            <div>• Valid on all 100% Pure Vegetarian menu items.</div>
           </div>
         )}
       </div>

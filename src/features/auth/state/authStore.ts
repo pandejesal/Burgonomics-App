@@ -12,6 +12,8 @@ import { profileRepository } from "@/features/profile/repositories/ProfileReposi
 import {
   configureAuthUidSource,
   purgeScopedLocalCaches,
+  retryPendingPurgeOnBoot,
+  writePendingPurge,
 } from "@/features/auth/utils/scopedPersistence";
 import { fail } from "@/core/network/http";
 
@@ -412,6 +414,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         return true;
       };
       try {
+        // Interrupted account-erasure purge (marker-first): finish it now,
+        // before any persisted store rehydrates the deleted uid's rows.
+        retryPendingPurgeOnBoot();
         // A6/A3-c11 item 5: any plaintext web copy of a Firebase token is
         // removed on boot before anything reads storage.
         scrubLegacyWebTokens();
@@ -744,6 +749,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     repo().cancelChallenge?.();
     const { refreshToken, user: currentUser } = get();
     const uid = currentUser?.id;
+    // Marker-first erasure: record the pending purge synchronously, before
+    // any await below, so dying mid-logout still retries it at next boot.
+    if (options?.purgeLocalCaches && uid) writePendingPurge(uid);
     // CUS-05: await the unlink BEFORE sign-out so the unregister call still
     // holds a valid auth token (fire-and-forget raced the sign-out and lost
     // it). Bounded by DEVICE_UNLINK_TIMEOUT_MS so a dead network cannot trap

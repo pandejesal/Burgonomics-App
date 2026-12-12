@@ -44,6 +44,9 @@ let lastEmittedUid: string | null | undefined = undefined;
  * Idempotent per source object; called by authStore at module init.
  */
 export function configureAuthUidSource(source: AuthUidSource): void {
+  // Boot-time retry of any interrupted account-erasure purge (marker-first
+  // discipline in purgeScopedLocalCaches); a no-op when no marker is pending.
+  retryPendingPurge();
   uidSource = source;
   source.subscribe((s) => {
     const uid = s?.user?.id ?? null;
@@ -122,6 +125,8 @@ export function scopedNamespacedStorage(
  */
 export const USER_SCOPED_CACHE_KEYS = [
   "burg.addresses", // saved delivery addresses
+  "burg.orders", // order history cache (order ids, addresses, totals)
+  "burg.favorites.local", // favourite items
   "burg.notifications", // in-app notification tray (bodies may carry order detail)
   "burgonomics.loyalty.v1", // cached loyalty balance
   "burg.cart", // cart lines
@@ -135,33 +140,166 @@ export const USER_SCOPED_CACHE_KEYS = [
 ] as const;
 
 /**
+ * Pending-purge marker: written BEFORE any erasure purge runs, cleared only
+ * once storage verifies no scoped row for that uid survives. If the app dies
+ * (or a remove fails) mid-purge, the marker is retried at next boot instead
+ * of silently leaving the deleted account's rows behind.
+ */
+export const PENDING_PURGE_STORAGE_KEY = "burg.pendingPurge.v1";
+
+export interface PendingPurgeRecord {
+  uids: string[];
+  requestedAt: number;
+}
+
+export function readPendingPurge(): PendingPurgeRecord | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(PENDING_PURGE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed === "string" && parsed) return { uids: [parsed], requestedAt: 0 };
+    if (!parsed || typeof parsed !== "object") return null;
+    const record = parsed as { uids?: unknown; uid?: unknown; requestedAt?: unknown };
+    const uids: string[] = [];
+    if (Array.isArray(record.uids)) {
+      for (const uid of record.uids) if (typeof uid === "string" && uid) uids.push(uid);
+    }
+    if (typeof record.uid === "string" && record.uid && !uids.includes(record.uid)) {
+      uids.push(record.uid);
+    }
+    if (uids.length === 0) return null;
+    return {
+      uids,
+      requestedAt: typeof record.requestedAt === "number" ? record.requestedAt : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Records `uid` for erasure retry (merging with any marker already present). */
+export function writePendingPurge(uid: string | null | undefined): boolean {
+  if (!uid || typeof window === "undefined") return false;
+  try {
+    const existing = readPendingPurge();
+    const uids = existing?.uids.includes(uid) ? existing.uids : [...(existing?.uids ?? []), uid];
+    window.localStorage.setItem(
+      PENDING_PURGE_STORAGE_KEY,
+      JSON.stringify({ uids, requestedAt: existing?.requestedAt || Date.now() }),
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Drops the given uids from the marker (all of them when omitted). */
+export function clearPendingPurge(uids?: readonly string[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (!uids || uids.length === 0) {
+      window.localStorage.removeItem(PENDING_PURGE_STORAGE_KEY);
+      return;
+    }
+    const existing = readPendingPurge();
+    if (!existing) return;
+    const remaining = existing.uids.filter((uid) => !uids.includes(uid));
+    if (remaining.length === 0) {
+      window.localStorage.removeItem(PENDING_PURGE_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(
+        PENDING_PURGE_STORAGE_KEY,
+        JSON.stringify({ uids: remaining, requestedAt: existing.requestedAt }),
+      );
+    }
+  } catch {
+    // Marker cleanup is best-effort; a stuck marker only re-runs an idempotent purge.
+  }
+}
+
+function scopedKeyForms(baseKey: string, uid: string): string[] {
+  return [scopedStorageKey(baseKey, uid), `${baseKey}:${uid}`, `${baseKey}.${uid}`];
+}
+
+function removeScopedKeys(uid: string, baseKeys: readonly string[]): string[] {
+  const removed: string[] = [];
+  for (const baseKey of baseKeys) {
+    for (const key of scopedKeyForms(baseKey, uid)) {
+      try {
+        if (window.localStorage.getItem(key) === null) continue;
+        window.localStorage.removeItem(key);
+        removed.push(key);
+      } catch {
+        // Restricted/quota-frozen storage: the pending-purge marker (if the
+        // write landed) keeps this uid queued for the next-boot retry.
+      }
+    }
+  }
+  return removed;
+}
+
+/**
+ * True while any scoped row for `uid` survives (or storage cannot be read,
+ * which is treated as "not verified gone" so the marker is kept).
+ */
+function hasRemainingScopedCaches(uid: string, baseKeys: readonly string[]): boolean {
+  try {
+    for (const baseKey of baseKeys) {
+      for (const key of scopedKeyForms(baseKey, uid)) {
+        if (window.localStorage.getItem(key) !== null) return true;
+      }
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/**
  * Removes every per-uid row of a listed base for ONE uid. Never falls back to
  * the unscoped legacy keys: those are the guest scope, not this account's.
  * Sweeps all three separators writers have used — `::`, the retired `:`, and
  * the dot form (`burg.notifPrefs.v1.<uid>`) of the per-account prefs store —
  * so no per-uid row of a listed base survives in any of them. Returns the keys
  * actually removed so the caller can log an audit trail.
+ *
+ * Marker-first: the pending-purge marker is written before the first removal
+ * and cleared only after storage verifies nothing remains, so an interrupted
+ * or failed purge is retried at next boot ({@link retryPendingPurge}).
  */
 export function purgeScopedLocalCaches(
   uid: string | null | undefined,
   baseKeys: readonly string[] = USER_SCOPED_CACHE_KEYS,
 ): string[] {
   if (!uid || typeof window === "undefined") return [];
+  const marked = writePendingPurge(uid);
+  const removed = removeScopedKeys(uid, baseKeys);
+  if (marked && !hasRemainingScopedCaches(uid, baseKeys)) clearPendingPurge([uid]);
+  return removed;
+}
+
+/**
+ * Next-boot retry of any interrupted erasure purge: runs the purge for every
+ * uid still on the marker and clears each uid once verified gone. Returns
+ * the keys removed by this pass.
+ */
+export function retryPendingPurge(
+  baseKeys: readonly string[] = USER_SCOPED_CACHE_KEYS,
+): string[] {
+  if (typeof window === "undefined") return [];
+  const marker = readPendingPurge();
+  if (!marker) return [];
   const removed: string[] = [];
-  for (const baseKey of baseKeys) {
-    for (const key of [scopedStorageKey(baseKey, uid), `${baseKey}:${uid}`, `${baseKey}.${uid}`]) {
-      try {
-        if (window.localStorage.getItem(key) === null) continue;
-        window.localStorage.removeItem(key);
-        removed.push(key);
-      } catch {
-        // Restricted/quota-frozen storage: nothing can be purged locally; the
-        // server-side erasure still stands and the caller logs the miss.
-      }
-    }
+  for (const uid of marker.uids) {
+    removed.push(...removeScopedKeys(uid, baseKeys));
+    if (!hasRemainingScopedCaches(uid, baseKeys)) clearPendingPurge([uid]);
   }
   return removed;
 }
+
+/** Alias naming the boot-retry call site in authStore. */
+export const retryPendingPurgeOnBoot = retryPendingPurge;
 
 /** In-memory Storage stand-in for non-browser (SSR/node test) runtimes. */
 export function createMemoryStorage(): Storage {

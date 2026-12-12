@@ -57,6 +57,26 @@ export interface AddItemInput {
 export class CartRepository {
   readonly name = "CartRepository";
 
+  /**
+   * Monotonic promo-quote sequence. Every new quote (apply / refresh /
+   * recheck) and every explicit clear/remove bumps it, so a slow quote that
+   * resolves after a newer one — or after the basket was cleared or the
+   * store switched — is recognised as stale and never commits its promo.
+   */
+  private promoQuoteSeq = 0;
+
+  /** Identity of the basket a quote was priced against (lines + store + epoch). */
+  private basketFingerprint(): string {
+    const s = useCartStore.getState();
+    return `${s.storeId ?? ""}|${s.basketEpoch ?? 0}|${s.lines
+      .map((l) => `${l.lineId}:${l.productId}:${l.quantity}:${l.unitPrice}`)
+      .join(",")}`;
+  }
+
+  private promoIdentity(promo: AppliedPromo | null | undefined): string {
+    return promo ? `${promo.code}|${promo.offerId ?? ""}` : "";
+  }
+
   // -- Reads -----------------------------------------------------------
   getLines(): CartLine[] {
     return useCartStore.getState().lines;
@@ -148,6 +168,9 @@ export class CartRepository {
   }
 
   async clear(): Promise<ApiResult<void>> {
+    // Invalidate any in-flight quote first: it must not resurrect a promo
+    // onto the emptied basket when its server answer lands.
+    this.promoQuoteSeq += 1;
     useCartStore.getState().clear();
     return ok(undefined);
   }
@@ -227,6 +250,13 @@ export class CartRepository {
     codeOrInput: string | { code?: string; offerId?: string },
   ): Promise<ApiResult<AppliedPromo>> {
     const s = useCartStore.getState();
+    // Quote fencing: remember exactly which basket/store this quote prices.
+    // If the basket changes, is cleared, or the store switches while the
+    // server answers, the quote is stale and must not be committed.
+    const quoteSeq = ++this.promoQuoteSeq;
+    const quoteFingerprint = this.basketFingerprint();
+    const isStaleQuote = () =>
+      quoteSeq !== this.promoQuoteSeq || quoteFingerprint !== this.basketFingerprint();
 
     try {
       const payload = typeof codeOrInput === "string" ? { code: codeOrInput } : codeOrInput;
@@ -244,6 +274,19 @@ export class CartRepository {
         })),
       });
       if (!res.success) return res;
+      if (isStaleQuote()) {
+        // The basket was cleared, the store switched, or a newer quote
+        // superseded this one while the server answered. Committing now
+        // would resurrect a promo onto a basket it was never priced for.
+        return {
+          success: false,
+          error: {
+            code: "PRICING_CALCULATION_ERROR",
+            message: "Your cart changed while the coupon was being checked — please try again.",
+            retryable: true,
+          },
+        };
+      }
       const applied: AppliedPromo = {
         offerId: res.data.offerId,
         code: res.data.code,
@@ -252,7 +295,7 @@ export class CartRepository {
         savingsLabel: res.data.savingsLabel,
         type: res.data.type,
       };
-      s.setPromo(applied);
+      useCartStore.getState().setPromo(applied);
       return ok(applied);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -267,12 +310,20 @@ export class CartRepository {
   }
 
   async removePromo(): Promise<ApiResult<void>> {
-    const s = useCartStore.getState();
-    const current = s.promo;
+    // Invalidate in-flight quotes so a late server answer cannot resurrect
+    // the promo being removed.
+    this.promoQuoteSeq += 1;
+    const current = useCartStore.getState().promo;
+    const identity = this.promoIdentity(current);
     if (current?.offerId) {
       await offerRepository.remove(current.offerId);
     }
-    s.setPromo(null);
+    // Only clear if the promo on the cart is still the one being removed —
+    // a different coupon applied meanwhile must survive.
+    const now = useCartStore.getState();
+    if (this.promoIdentity(now.promo) === identity) {
+      now.setPromo(null);
+    }
     return ok(undefined);
   }
 
@@ -292,9 +343,19 @@ export class CartRepository {
     const promo = useCartStore.getState().promo;
     if (!promo) return;
     if (useCartStore.getState().lines.length === 0) return;
+    const fingerprint = this.basketFingerprint();
+    const identity = this.promoIdentity(promo);
     const res = await this.applyPromo({ code: promo.code, offerId: promo.offerId });
-    if (!res.success && !res.error.retryable) {
-      useCartStore.getState().setPromo(null);
+    if (res.success) return; // applyPromo already fenced its own commit
+    if (!res.error.retryable) {
+      // Definitive refusal clears the coupon — but only the very promo this
+      // refresh quoted, and only if the basket/store has not changed since
+      // (applyPromo reports a changed basket as a retryable stale quote,
+      // which never reaches this branch; this guards the identity too).
+      const now = useCartStore.getState();
+      if (this.basketFingerprint() === fingerprint && this.promoIdentity(now.promo) === identity) {
+        now.setPromo(null);
+      }
     }
   }
 
@@ -379,6 +440,12 @@ export class CartRepository {
       // subtotal. Sending only a subtotal made every recheck fail
       // `CART_EMPTY`, which wiped a perfectly good coupon and halted checkout.
       const current = useCartStore.getState();
+      // Fence this recheck the same way applyPromo fences a quote: if the
+      // basket is cleared, the store switches, or another promo lands while
+      // the server answers, the answer must not resurrect/clear/clobber it.
+      const recheckSeq = ++this.promoQuoteSeq;
+      const recheckFingerprint = this.basketFingerprint();
+      const recheckIdentity = this.promoIdentity(promo);
       const recheck = await offerRepository.apply({
         code: promo.code,
         offerId: promo.offerId,
@@ -391,6 +458,23 @@ export class CartRepository {
           ...couponSelectionsForLine(line),
         })),
       });
+      const nowAfterRecheck = useCartStore.getState();
+      if (
+        recheckSeq !== this.promoQuoteSeq ||
+        recheckFingerprint !== this.basketFingerprint() ||
+        this.promoIdentity(nowAfterRecheck.promo) !== recheckIdentity
+      ) {
+        return ok({
+          valid: false,
+          issues: [
+            {
+              code: "other",
+              message:
+                "Your cart changed while we checked your coupon. Please review your cart and try again.",
+            },
+          ],
+        });
+      }
       if (!recheck.success) {
         if (recheck.error.retryable) {
           // The authority could not be reached. That does NOT prove the code is
@@ -453,6 +537,11 @@ export class CartRepository {
       );
       if (productsRes.success) {
         const res = s.revalidateWithProducts(productsRes.data.items);
+        // Revalidation may have repriced lines, which changes the subtotal
+        // the applied promo was quoted against. Re-quote it (refreshPromo
+        // clears it on a definitive refusal and keeps it on a network blip)
+        // instead of trusting a discount computed for the old basket.
+        await this.refreshPromoForBasket();
         return ok({ revalidated: true, messages: res.messages });
       }
     } catch (err) {

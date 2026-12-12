@@ -107,6 +107,7 @@ import {
   persistPaymentReconciliation,
   clearPaymentReconciliation,
   hydratePaymentReconciliation,
+  loadPaymentReconciliation,
 } from "@/features/payments/state/paymentStore";
 
 /**
@@ -211,6 +212,10 @@ function PaymentPage() {
   const failure = usePaymentStore((s) => s.failure);
   const reconciliationPending = usePaymentStore((s) => s.reconciliationPending);
   const reconciliationReason = usePaymentStore((s) => s.reconciliationReason);
+  // Hydrated from the persisted reconciliation record on reload — the ids the
+  // recovery surface must keep showing when in-memory failure/order are gone.
+  const storeInternalOrderId = usePaymentStore((s) => s.internalOrderId);
+  const storeGatewayOrderId = usePaymentStore((s) => s.gatewayOrderId);
   const setStatus = usePaymentStore((s) => s.setStatus);
   const setMethod = usePaymentStore((s) => s.setMethod);
   const setOrder = usePaymentStore((s) => s.setOrder);
@@ -290,6 +295,11 @@ function PaymentPage() {
   // A confirmed order with a stale submission scope is terminal: its id is
   // shown and no further PAY can create a second order.
   const [terminalOrderId, setTerminalOrderId] = React.useState<string | null>(null);
+  // Gateway payment id recovered after a reload (the in-memory failure that
+  // carried it is gone). Shown on the recovery panel / support link so the
+  // reference survives the reload that interrupted verification.
+  const [recoveredPaymentId, setRecoveredPaymentId] = React.useState<string | null>(null);
+  const reloadRecheckFor = React.useRef<string | null>(null);
   // CUS-11: the accepted server total is what the To Pay bar must show while
   // Razorpay is open (display only; the gateway already has this amount).
   const [acceptedServerTotal, setAcceptedServerTotal] = React.useState<number | null>(null);
@@ -373,6 +383,163 @@ function PaymentPage() {
       }
     };
   }, [resetPayment]);
+
+  // Reload on the gateway-return route: a reload between Razorpay returning
+  // and verification settling loses the in-memory callback. Re-verify
+  // SERVER-side (the persisted gateway proof, or the server order document
+  // when only a reconciliation record survives) BEFORE showing success or
+  // clearing the reconciliation guard. Any failed/unavailable verification
+  // keeps the guard, PAY disabled, and the recovery panel with support —
+  // never a retry that could charge again.
+  React.useEffect(() => {
+    if (!hydrated || !isBootstrapped || !isAuthenticated) return;
+    const uid = useAuthStore.getState().user?.id ?? null;
+    if (!uid || reloadRecheckFor.current === uid) return;
+    const repo = paymentRepository as typeof paymentRepository & {
+      loadPendingGatewayResult?: typeof paymentRepository.loadPendingGatewayResult;
+      clearPendingGatewayResult?: typeof paymentRepository.clearPendingGatewayResult;
+    };
+    const pending =
+      typeof repo.loadPendingGatewayResult === "function"
+        ? repo.loadPendingGatewayResult(uid)
+        : null;
+    const record = loadPaymentReconciliation(uid);
+    if (!pending && !record) {
+      reloadRecheckFor.current = uid;
+      return;
+    }
+    reloadRecheckFor.current = uid;
+    const scope = captureCompletionScope();
+    let cancelled = false;
+    void (async () => {
+      const internalId =
+        pending?.internalOrderId ?? record?.internalOrderId ?? storeInternalOrderId ?? null;
+      const gatewayId = pending?.orderId ?? record?.gatewayOrderId ?? storeGatewayOrderId ?? null;
+      if (pending) {
+        setRecoveredPaymentId(pending.paymentId);
+        if (pending.internalOrderId)
+          usePaymentStore.getState().setInternalOrderId(pending.internalOrderId);
+        usePaymentStore.getState().setGatewayOrderId(pending.orderId);
+      }
+      // Guard stays UP for the whole recheck: PAY must not open while the
+      // outcome is still unproven.
+      const reason0: RecoveryReason =
+        record && isRecoveryReason(record.reason) ? record.reason : "PAYMENT_SYNC_PENDING";
+      usePaymentStore.getState().setReconciliation(true, reason0, internalId, gatewayId);
+      setStatus("waiting");
+
+      const keepRecovery = (reason: RecoveryReason, paymentId: string | null) => {
+        if (cancelled || !isSameAccountIdentity(scope)) return;
+        usePaymentStore.getState().setReconciliation(true, reason, internalId, gatewayId);
+        persistPaymentReconciliation(uid, {
+          internalOrderId: internalId,
+          gatewayOrderId: gatewayId,
+          reason,
+        });
+        setRecoveredPaymentId(paymentId);
+        setStatus("waiting");
+        setFailure({
+          code: reason,
+          message: describePaymentRecovery(reason).body,
+          retryable: false,
+          paymentId: paymentId ?? undefined,
+        });
+      };
+      const clearGuardAndSucceed = (orderId: string) => {
+        if (typeof repo.clearPendingGatewayResult === "function") {
+          repo.clearPendingGatewayResult(uid);
+        }
+        clearPaymentReconciliation(uid);
+        usePaymentStore.getState().clearReconciliation();
+        setStatus("success");
+        void navigate({
+          to: "/order-confirmation/$orderId",
+          params: { orderId },
+          replace: true,
+        });
+      };
+
+      if (pending) {
+        let verify: Awaited<ReturnType<typeof paymentRepository.verifyPayment>> | null = null;
+        try {
+          verify = await paymentRepository.verifyPayment({
+            orderId: pending.orderId,
+            paymentId: pending.paymentId,
+            signature: pending.signature,
+            method: pending.method,
+            internalOrderId: pending.internalOrderId ?? undefined,
+          });
+        } catch {
+          verify = null;
+        }
+        if (cancelled || !isSameAccountIdentity(scope)) return;
+        if (!verify) {
+          keepRecovery("PAYMENT_SYNC_PENDING", pending.paymentId);
+          return;
+        }
+        const outcome = resolveVerifyOutcome({
+          verify,
+          internalOrderId: pending.internalOrderId,
+          gatewayOrderId: pending.orderId,
+          paymentId: pending.paymentId,
+        });
+        if (outcome.kind !== "verified") {
+          // Failed verification after reload: guard stays, PAY stays
+          // disabled, support is offered — never a retry-charge.
+          keepRecovery(
+            outcome.kind === "reconciliation" ? outcome.reason : "PAYMENT_SYNC_PENDING",
+            pending.paymentId,
+          );
+          return;
+        }
+        const verification = outcome.verification;
+        setVerification(verification);
+        let created: Awaited<ReturnType<typeof orderRepository.finalizePaidOrder>> | null = null;
+        try {
+          created = await orderRepository.finalizePaidOrder({
+            confirmedOrderId: pending.internalOrderId ?? verification.confirmedOrderId,
+            transactionId: pending.paymentId,
+          });
+        } catch {
+          created = null;
+        }
+        if (cancelled || !isSameAccountIdentity(scope)) return;
+        if (!created?.success) {
+          keepRecovery("PAYMENT_SYNC_PENDING", pending.paymentId);
+          return;
+        }
+        clearGuardAndSucceed(created.data.id);
+        return;
+      }
+
+      // No surviving gateway proof (legacy record): re-read the SERVER order.
+      // Only a server-paid order with no reconciliation marker may clear the
+      // guard; anything else keeps it and offers support.
+      let serverPaymentId: string | null = null;
+      if (internalId) {
+        let res: Awaited<ReturnType<typeof orderRepository.getOrder>> | null = null;
+        try {
+          res = await orderRepository.getOrder(internalId);
+        } catch {
+          res = null;
+        }
+        if (cancelled || !isSameAccountIdentity(scope)) return;
+        const serverOrder = res?.success ? res.data : null;
+        serverPaymentId = serverOrder?.payment?.transactionId ?? null;
+        if (serverOrder && serverOrder.payment?.status === "paid" && !serverOrder.reconciliation) {
+          clearGuardAndSucceed(serverOrder.id);
+          return;
+        }
+      }
+      keepRecovery(reason0, serverPaymentId);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // storeInternalOrderId/storeGatewayOrderId are read once as a fallback;
+    // the uid/ref guards keep this to a single recheck per account.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated, isBootstrapped, isAuthenticated, user?.id, navigate, setStatus, setFailure]);
 
   // CUS-16: resume an abandoned unpaid order — bind this attempt to the id in
   // the URL so the gateway order, verification and finalize all name that
@@ -1341,6 +1508,14 @@ function PaymentPage() {
     // order created before Razorpay opened (never to the gateway id alone).
     const internalOrderId = usePaymentStore.getState().internalOrderId;
     const reconUid = submission.scope.uid;
+    // Persist the gateway proof BEFORE verifying: if this tab reloads while
+    // verification is in flight, the mount recheck re-runs the server-side
+    // verification instead of losing the money trail. Cleared only on a
+    // proven outcome below; kept through reconciliation for support.
+    paymentRepository.persistPendingGatewayResult?.(reconUid, {
+      ...result,
+      internalOrderId: internalOrderId ?? result.internalOrderId,
+    });
     /**
      * Every uncertain post-gateway outcome funnels through here: persist the
      * uid-scoped reconciliation record (which blocks a new payment now and
@@ -1404,6 +1579,9 @@ function PaymentPage() {
           paymentId: result.paymentId,
         });
         toast.error("Payment verification failed", { description: outcome.message });
+        // Server-proven non-capture: no money moved, so the persisted proof
+        // is spent and the in-session retry may legitimately re-attempt.
+        paymentRepository.clearPendingGatewayResult?.(reconUid);
         void orderRepository.markPaymentFailed(outcome.internalOrderId).catch(() => undefined);
         return;
       }
@@ -1463,10 +1641,14 @@ function PaymentPage() {
           gatewayOrderId: result.orderId ?? null,
           reason: "PAYMENT_SYNC_PENDING",
         });
+        // Order already finalized server-side: the reload recheck resolves
+        // via that order document, so the gateway proof is spent.
+        paymentRepository.clearPendingGatewayResult?.(reconUid);
         toast.info("Payment received — order placed", { description: message });
         return;
       }
       clearPaymentReconciliation(reconUid);
+      paymentRepository.clearPendingGatewayResult?.(reconUid);
       usePaymentStore.getState().clearReconciliation();
       setStatus("success");
       AudioService.playSuccess();
@@ -2141,14 +2323,14 @@ function PaymentPage() {
         {recoveryReason && status !== "success" && (
           <PaymentRecoveryPanel
             reason={recoveryReason}
-            paymentId={failure?.paymentId ?? null}
-            orderId={order?.orderId ?? null}
+            paymentId={failure?.paymentId ?? recoveredPaymentId ?? null}
+            orderId={order?.orderId ?? storeInternalOrderId ?? storeGatewayOrderId ?? null}
             onContactSupport={() =>
               void navigate({
                 to: "/support",
                 search: {
                   topic: "payment",
-                  paymentId: failure?.paymentId ?? undefined,
+                  paymentId: failure?.paymentId ?? recoveredPaymentId ?? undefined,
                   message: failure?.message ?? undefined,
                 },
               })

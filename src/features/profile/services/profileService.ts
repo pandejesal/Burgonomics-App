@@ -101,14 +101,21 @@ export const profileService = {
       const token = await user.getIdToken(true);
       // Same API root as every other server-owned route. This used to fall back
       // to the owner's production project when no env var was set, so a local
-      // build could delete a real account. `functionsApiRoot` fails closed.
+      // build could delete a real account. `functionsApiRoot` fails closed and
+      // must run BEFORE App Check (a build without a base must fail with the
+      // typed config error, not an attestation error).
       const apiBase = functionsApiRoot(appConfig.integrations.paymentsApiBaseUrl);
+      const { getAppCheckToken } = await import("@/core/config/firebase");
+      const appCheckToken = await getAppCheckToken();
       const res = await fetch(`${apiBase}/auth/deleteAccount`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Accept: "application/json",
           Authorization: `Bearer ${token}`,
+          // The route is App Check-enrolled; without this header enforcement
+          // would 403 every DPDP deletion.
+          ...(appCheckToken ? { "X-Firebase-AppCheck": appCheckToken } : {}),
         },
         body: JSON.stringify({ confirm: true }),
       });

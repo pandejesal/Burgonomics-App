@@ -20,7 +20,9 @@ const variants: Record<Variant, string> = {
     "bg-surface text-primary-text border-2 border-primary shadow-[var(--shadow-low)] hover:bg-primary/5 dark:bg-surface-elevated",
   outlined: "bg-transparent text-primary-text border-2 border-primary hover:bg-primary/5",
   ghost: "bg-transparent text-primary-text hover:bg-primary/5",
-  danger: "bg-error text-white shadow-[var(--shadow-low)] hover:brightness-110",
+  // `--error-foreground`, not white: in the dark theme --error is #f87171 and
+  // white on it is ~2.8:1. The token holds the accessible dark ink (7.6:1).
+  danger: "bg-error text-[var(--error-foreground)] shadow-[var(--shadow-low)] hover:brightness-110",
   // `cta` is the strongest call to action on a screen, so it carries the
   // primary green. Orange is reserved for sparse highlights and badges.
   cta: "bg-primary text-primary-foreground shadow-[var(--shadow-brand)] hover:brightness-110",

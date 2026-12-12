@@ -189,6 +189,9 @@ function OrderDetailsPage() {
     );
   }
 
+  const paymentState = orderPaymentState(order);
+  const rawPaymentStatus = order.payment.status as string;
+
   const share = async () => {
     const res = await orderRepository.buildShareMessage(order.id);
     if (!res.success) {
@@ -274,7 +277,7 @@ function OrderDetailsPage() {
 
           {/* CUS-16: an unpaid online order has no kitchen progress to show.
               Offer the same two real paths as tracking. */}
-          {orderPaymentState(order) === "unpaid" && (
+          {paymentState === "unpaid" && (
             <section
               data-testid="unpaid-order-notice"
               className="space-y-3 rounded-[var(--radius-large)] border border-warning/40 bg-warning/10 p-4"
@@ -303,14 +306,32 @@ function OrderDetailsPage() {
               </div>
             </section>
           )}
+          {paymentState === "confirming" && (
+            <section
+              data-testid="confirming-payment-notice"
+              className="space-y-3 rounded-[var(--radius-large)] border border-warning/40 bg-warning/10 p-4"
+            >
+              <div>
+                <Text variant="titleLarge">Confirming payment</Text>
+                <Text variant="bodyMedium" tone="secondary">
+                  We&rsquo;re confirming your payment. Please don&rsquo;t pay again &mdash; the
+                  kitchen starts only after payment is confirmed.
+                </Text>
+              </div>
+            </section>
+          )}
           <CancelOrderDialog
             open={confirmCancelOpen}
             onOpenChange={setConfirmCancelOpen}
             onConfirm={() => void handleCancelUnpaid()}
           />
 
-          {/* Timeline */}
-          {tracking && tracking.steps.length > 0 && (
+          {/* Timeline — an unpaid/confirming order never reached the kitchen,
+              so a kitchen timeline must not render for it. */}
+          {paymentState !== "unpaid" &&
+            paymentState !== "confirming" &&
+            tracking &&
+            tracking.steps.length > 0 && (
             <section className="rounded-[var(--radius-large)] border border-divider bg-surface p-4">
               <Text variant="titleLarge" className="mb-4">
                 Timeline
@@ -372,7 +393,12 @@ function OrderDetailsPage() {
                         ? "Payment Failed"
                         : order.payment.status === "refunded"
                           ? "Refunded"
-                          : order.payment.status}
+                          : rawPaymentStatus === "authorized" ||
+                              rawPaymentStatus === "awaiting_capture"
+                            ? "Confirming payment"
+                            : rawPaymentStatus === "completed" || rawPaymentStatus === "captured"
+                              ? "Paid"
+                              : order.payment.status}
             </Text>
             {order.payment.transactionId && (
               <Text variant="caption" tone="secondary" className="mt-0.5 block">

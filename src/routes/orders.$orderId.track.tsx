@@ -79,11 +79,29 @@ function TrackOrderPage() {
   // signal must hide a code in the same commit. No code is ever merged here.
   const order: Order | null =
     loadedOrder && loadedOrder.id === orderId
-      ? {
-          ...loadedOrder,
-          ...(snapshot && snapshot.order?.id === orderId ? snapshot.order : {}),
-          status: snapshot?.status ?? loadedOrder.status,
-        }
+      ? (() => {
+          const snapshotOrder =
+            snapshot && snapshot.order?.id === orderId ? snapshot.order : null;
+          const snapshotPayment = snapshotOrder?.payment as
+            | (Order["payment"] & { capturedAmountPaise?: number })
+            | undefined;
+          const loadedCaptured = (
+            loadedOrder.payment as Order["payment"] & { capturedAmountPaise?: number }
+          )?.capturedAmountPaise;
+          // The tracking projection can omit receipt evidence; never let its
+          // payment block overwrite a captured amount already on the order.
+          const capturedAmountPaise = snapshotPayment?.capturedAmountPaise ?? loadedCaptured;
+          return {
+            ...loadedOrder,
+            ...(snapshotOrder ?? {}),
+            payment: {
+              ...loadedOrder.payment,
+              ...(snapshotPayment ?? {}),
+              ...(capturedAmountPaise !== undefined ? { capturedAmountPaise } : {}),
+            } as Order["payment"],
+            status: snapshot?.status ?? loadedOrder.status,
+          };
+        })()
       : null;
   const trackingState = usePorterLiveTracking(order);
   // Loop: no fabricated fallback — a missing store phone must hide the call

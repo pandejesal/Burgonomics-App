@@ -5,8 +5,14 @@ import type { Offer } from "../models";
 
 export interface CouponValidationResult {
   isValid: boolean;
+  /** Server-quoted discount only. `0` until the server quotes/applies the coupon. */
   discountAmount: number;
   errorMessage?: string;
+  /**
+   * Retained for backward compatibility with existing consumers. Client-side
+   * progress toward a minimum is no longer computed: eligibility comes from
+   * the server offer/quote, so this is never populated by this hook.
+   */
   progressToUnlock?: {
     shortfall: number;
     required: number;
@@ -15,83 +21,69 @@ export interface CouponValidationResult {
   };
 }
 
+/** Shape of a server coupon quote (`POST /coupons/quote`) or an applied promo. */
+export interface ServerCouponQuote {
+  valid?: boolean;
+  discount?: number;
+  message?: string;
+  /** Server-quoted savings line, e.g. an applied promo's `savingsLabel`. */
+  savingsLabel?: string;
+}
+
+const STATUS_MESSAGES: Partial<Record<Offer["status"], string>> = {
+  upcoming: "This offer isn't available yet.",
+  expired: "This offer has expired.",
+  exhausted: "This offer is no longer available.",
+  ineligible: "This offer isn't available for your cart.",
+};
+
 /**
- * Pure coupon calculation engine verifying Minimum Order Value, Max Discount Cap, and BOGO pair rules.
+ * Eligibility comes from the server, never from client arithmetic:
+ * a supplied server quote wins; otherwise the offer's own server-set
+ * `status` decides. No discount is calculated here — flat/percent/BOGO
+ * amounts (and any code-string inference) are the server's job, applied
+ * via `cartRepository.applyPromo`. Until a quote exists, `discountAmount`
+ * is `0` and the actual Apply call surfaces the server's verdict.
+ *
+ * The legacy `cartSubtotal`/`cartLines` parameters are kept so existing
+ * positional callers keep compiling; they are deliberately not used to
+ * gate eligibility. A quote object may also be passed as the second
+ * argument by newer callers.
  */
 export function validateAndCalculateCoupon(
   offer: Offer,
-  cartSubtotal: number,
+  cartSubtotal: number | ServerCouponQuote = 0,
   cartLines: CartLine[] = [],
+  quote?: ServerCouponQuote | null,
 ): CouponValidationResult {
-  const minOrder = offer.eligibility?.minOrderValue || 0;
+  void cartLines;
+  const serverQuote =
+    quote ?? (cartSubtotal !== null && typeof cartSubtotal === "object" ? cartSubtotal : null);
 
-  // 1. Check Minimum Order Value (MOV)
-  if (cartSubtotal < minOrder) {
-    const shortfall = minOrder - cartSubtotal;
-    const percentage = Math.min(100, Math.round((cartSubtotal / minOrder) * 100));
+  if (serverQuote) {
+    const isValid = serverQuote.valid ?? (serverQuote.discount ?? 0) > 0;
+    if (isValid) {
+      return { isValid: true, discountAmount: serverQuote.discount ?? 0 };
+    }
     return {
       isValid: false,
       discountAmount: 0,
-      errorMessage: `Add items worth ₹${shortfall} more to apply this offer`,
-      progressToUnlock: {
-        shortfall,
-        required: minOrder,
-        current: cartSubtotal,
-        percentage,
-      },
+      errorMessage:
+        serverQuote.message ??
+        serverQuote.savingsLabel ??
+        "This coupon can't be used right now.",
     };
   }
 
-  // 2. BOGO Promotion (Buy 1 Get 1 Free - lowest priced eligible item free)
-  if (offer.type === "combo" || offer.code?.toUpperCase().includes("BOGO")) {
-    const expandedItems: { price: number; name: string }[] = [];
-    cartLines.forEach((l) => {
-      for (let i = 0; i < l.quantity; i++) {
-        expandedItems.push({ price: l.unitPrice, name: l.name });
-      }
-    });
-
-    if (expandedItems.length < 2) {
-      return {
-        isValid: false,
-        discountAmount: 0,
-        errorMessage: "Add 2 or more eligible burgers to activate Buy 1 Get 1 Free",
-        progressToUnlock: {
-          shortfall: 1,
-          required: 2,
-          current: expandedItems.length,
-          percentage: (expandedItems.length / 2) * 100,
-        },
-      };
-    }
-
-    // Sort ascending by price: lowest item is free
-    const sorted = [...expandedItems].sort((a, b) => a.price - b.price);
-    const bogoFreeDiscount = sorted[0].price;
-
+  if (offer.status && offer.status !== "active") {
     return {
-      isValid: true,
-      discountAmount: bogoFreeDiscount,
+      isValid: false,
+      discountAmount: 0,
+      errorMessage: STATUS_MESSAGES[offer.status] ?? "This offer isn't available.",
     };
   }
 
-  // 3. Flat or Percentage Discount
-  let calculatedDiscount = 0;
-  if (offer.discount.mode === "flat") {
-    calculatedDiscount = offer.discount.value || 0;
-  } else if (offer.discount.mode === "percent" && offer.discount.value) {
-    calculatedDiscount = Math.round((cartSubtotal * offer.discount.value) / 100);
-  }
-
-  // 4. Max Discount Cap Enforcement
-  if (offer.discount.maxDiscount && offer.discount.maxDiscount > 0) {
-    calculatedDiscount = Math.min(calculatedDiscount, offer.discount.maxDiscount);
-  }
-
-  return {
-    isValid: true,
-    discountAmount: calculatedDiscount,
-  };
+  return { isValid: true, discountAmount: 0 };
 }
 
 export function useCouponValidation() {
@@ -103,10 +95,28 @@ export function useCouponValidation() {
   }, [lines]);
 
   const checkCoupon = useCallback(
-    (offer: Offer): CouponValidationResult => {
-      return validateAndCalculateCoupon(offer, subtotal, lines);
+    (offer: Offer, quote?: ServerCouponQuote | null): CouponValidationResult => {
+      // A promo already in the cart is a server quote that was applied to
+      // this exact basket; prefer it over re-deriving anything locally.
+      const matchingPromo =
+        promo && (promo.offerId === offer.id || (!!offer.code && promo.code === offer.code))
+          ? promo
+          : null;
+      return validateAndCalculateCoupon(
+        offer,
+        subtotal,
+        lines,
+        quote ??
+          (matchingPromo
+            ? {
+                valid: true,
+                discount: matchingPromo.discount,
+                message: matchingPromo.savingsLabel ?? matchingPromo.description,
+              }
+            : undefined),
+      );
     },
-    [subtotal, lines],
+    [subtotal, lines, promo],
   );
 
   return {

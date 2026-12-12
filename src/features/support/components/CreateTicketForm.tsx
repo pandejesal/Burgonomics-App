@@ -20,6 +20,10 @@ interface CreateTicketFormProps {
   initialCategory?: TicketCategory;
   initialDescription?: string;
   isSubmitting?: boolean;
+  /** Directory/recent stores offered when no active store is selected. */
+  stores?: readonly { id: string; name: string }[];
+  /** False shows the store picker / order-branch routing instead of a dead end. */
+  hasActiveStore?: boolean;
   onSubmit: (data: {
     orderId?: string;
     orderShortCode?: string;
@@ -27,6 +31,10 @@ interface CreateTicketFormProps {
     description: string;
     photos: string[];
     photoFiles: File[];
+    /** Server-written branchId of the selected order, when it has one. */
+    branchId?: string;
+    /** Picked store (no active store, no order branch) for the hook to resolve. */
+    storeId?: string;
   }) => Promise<void> | void;
   onCancel?: () => void;
 }
@@ -46,12 +54,42 @@ export function CreateTicketForm({
   initialCategory,
   initialDescription,
   isSubmitting = false,
+  stores = [],
+  hasActiveStore,
   onSubmit,
   onCancel,
 }: CreateTicketFormProps) {
   const [selectedOrderId, setSelectedOrderId] = useState<string>(
     preselectedOrderId || orders[0]?.id || "",
   );
+  // Distinct picker options: directory/recent stores first, then the store
+  // snapshot carried by each past order (real outlets the customer used).
+  const storeOptions = React.useMemo(() => {
+    const byId = new Map<string, { id: string; name: string }>();
+    for (const s of stores) if (s.id && !byId.has(s.id)) byId.set(s.id, { id: s.id, name: s.name });
+    for (const o of orders) {
+      const snap = o.store;
+      if (snap?.id && !byId.has(snap.id)) byId.set(snap.id, { id: snap.id, name: snap.name });
+    }
+    return [...byId.values()];
+  }, [stores, orders]);
+  const matchedOrder = orders.find((o) => o.id === selectedOrderId);
+  const orderBranchId = matchedOrder?.branchId?.trim() ? matchedOrder.branchId.trim() : undefined;
+  const needsStorePicker = !orderBranchId && hasActiveStore === false;
+  const [selectedStoreId, setSelectedStoreId] = useState<string>(() => {
+    const initial = orders.find((o) => o.id === (preselectedOrderId || orders[0]?.id || ""));
+    const snapId = initial?.store?.id;
+    return typeof snapId === "string" ? snapId : "";
+  });
+  // Changing the related order re-preselects that order's store in the picker.
+  React.useEffect(() => {
+    const snapId = matchedOrder?.store?.id;
+    setSelectedStoreId(typeof snapId === "string" ? snapId : "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedOrderId]);
+  const effectiveStoreId = storeOptions.some((s) => s.id === selectedStoreId)
+    ? selectedStoreId
+    : "";
   const [category, setCategory] = useState<TicketCategory>(initialCategory ?? "FOOD_QUALITY");
   const [description, setDescription] = useState(initialDescription ?? "");
   // Local files only — previews use object URLs, uploads go to Storage via
@@ -115,8 +153,11 @@ export function CreateTicketForm({
       toast.error("Please enter a description of at least 10 characters");
       return;
     }
+    if (needsStorePicker && storeOptions.length > 0 && !effectiveStoreId) {
+      toast.error("Please pick the store this ticket is about");
+      return;
+    }
 
-    const matchedOrder = orders.find((o) => o.id === selectedOrderId);
     const shortCode = matchedOrder?.shortCode || selectedOrderId?.slice(-6).toUpperCase();
 
     onSubmit({
@@ -126,6 +167,10 @@ export function CreateTicketForm({
       description: description.trim(),
       photos: [],
       photoFiles,
+      // Order-linked branch wins; otherwise the hook resolves the picked
+      // store (shown only when no active store exists).
+      branchId: orderBranchId,
+      storeId: needsStorePicker && effectiveStoreId ? effectiveStoreId : undefined,
     });
   };
 
@@ -154,6 +199,12 @@ export function CreateTicketForm({
             className="min-h-11 w-full rounded-xl border border-divider bg-bg-secondary px-3 py-2 text-base font-medium text-text focus:border-primary focus:outline-none"
           >
             <option value="">-- No specific order --</option>
+            {/* Deep-linked order not (yet) in the loaded list: still preselect it. */}
+            {preselectedOrderId && !orders.some((o) => o.id === preselectedOrderId) && (
+              <option value={preselectedOrderId}>
+                #{preselectedOrderId.slice(-6).toUpperCase()} • Burgonomics
+              </option>
+            )}
             {orders.map((o) => (
               <option key={o.id} value={o.id}>
                 #{o.shortCode || o.id.slice(-6).toUpperCase()} • {o.store?.name || "Burgonomics"} (
@@ -161,6 +212,45 @@ export function CreateTicketForm({
               </option>
             ))}
           </select>
+        </div>
+      )}
+
+      {/* Related order carries its server branch — offer that routing
+          explicitly instead of failing when no active store is selected. */}
+      {orderBranchId && (
+        <p role="status" className="text-sm text-text-secondary">
+          This ticket will go to{" "}
+          <span className="font-semibold text-text">{matchedOrder?.store?.name || "your order's store"}</span>{" "}
+          from your selected order.
+        </p>
+      )}
+
+      {/* No active store and no order branch: let the customer pick the
+          store here rather than hitting a dead-end error on submit. */}
+      {needsStorePicker && (
+        <div className="space-y-2">
+          <label htmlFor="support-ticket-store" className="block type-label-large text-text-secondary">
+            Store for this ticket
+          </label>
+          <select
+            id="support-ticket-store"
+            value={effectiveStoreId}
+            onChange={(e) => setSelectedStoreId(e.target.value)}
+            required={storeOptions.length > 0}
+            className="min-h-11 w-full rounded-xl border border-divider bg-bg-secondary px-3 py-2 text-base font-medium text-text focus:border-primary focus:outline-none"
+          >
+            <option value="">Select a store…</option>
+            {storeOptions.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+          <p className="text-sm text-text-secondary">
+            {storeOptions.length > 0
+              ? "No store is selected right now — pick one so we can route this ticket to the right team."
+              : "Select a related order above, or choose a store on the Stores page first, so we can route this ticket."}
+          </p>
         </div>
       )}
 

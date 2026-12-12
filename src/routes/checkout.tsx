@@ -60,7 +60,10 @@ import {
   GETTING_DELIVERY_PRICE,
   GETTING_ORDER_PRICE,
 } from "@/features/checkout/utils/deliveryQuoteView";
-import { retirePriceChangedCashAttemptAtomic } from "@/features/payments/services/pendingCashOrder";
+import {
+  canRetireUnconfirmedForNewBasket,
+  retirePriceChangedCashAttemptAtomic,
+} from "@/features/payments/services/pendingCashOrder";
 import {
   type CompletionScope,
   captureCompletionScope,
@@ -320,6 +323,21 @@ function CheckoutPage() {
   // CUS-11: once the customer accepts the server's total, the To Pay bar must
   // show that figure while Razorpay is open — not the stale client estimate.
   const [acceptedServerTotal, setAcceptedServerTotal] = React.useState<number | null>(null);
+  // A NEW server quote (new deliveryQuoteId) invalidates any total accepted
+  // against the previous quote: drop both acceptance stores so the payable
+  // falls back to the freshly computed bill and the reprice gate re-arms.
+  // The last ready quote id is kept across loading gaps, so the same quote
+  // returning after a refresh does not spuriously clear the acceptance.
+  const lastReadyQuoteId = React.useRef<string | null>(null);
+  const readyQuoteId = feesState.status === "ready" ? feesState.deliveryQuoteId : null;
+  React.useEffect(() => {
+    if (!readyQuoteId) return;
+    if (lastReadyQuoteId.current !== null && lastReadyQuoteId.current !== readyQuoteId) {
+      acceptedServerAmount.current = null;
+      setAcceptedServerTotal(null);
+    }
+    lastReadyQuoteId.current = readyQuoteId;
+  }, [readyQuoteId]);
   // Fail-closed billing: when the totals computation fails (e.g. no store
   // pricing available), PAY must stay disabled instead of charging ₹0.
   const [totalsFailed, setTotalsFailed] = React.useState(false);
@@ -663,8 +681,10 @@ function CheckoutPage() {
     }
     setTotals(recomputed.data);
     setTotalsFailed(false);
-    // A new quote invalidates any earlier acceptance.
+    // A new quote invalidates any earlier acceptance — both stores, so the
+    // payable and the sticky bar cannot keep showing the superseded total.
     acceptedServerAmount.current = null;
+    setAcceptedServerTotal(null);
     if (displayed !== null && recomputed.data.grandTotal !== displayed) {
       setRepricePrompt({ displayed, authoritative: recomputed.data.grandTotal });
       return;
@@ -799,6 +819,33 @@ function CheckoutPage() {
         }
       }
       const cashPending = pendingAttempt?.record ?? null;
+      // P1: an UNCONFIRMED attempt for a DIFFERENT basket must never be
+      // implicitly replayed — its success would be authorised by this fresh
+      // scope, clearing the current cart for the old order. An explicit
+      // PRICE_CHANGED continuation (`cash` arg, scope already validated) is
+      // exempt. Provably never-sent / proven-no-write attempts fall through:
+      // the repository retires them under the account lock and starts a new
+      // attempt for the live basket. Anything outcome-unknown is refused
+      // here with honest copy instead of placing either basket.
+      if (
+        pendingAttempt &&
+        !pendingAttempt.record.confirmed &&
+        !pendingAttempt.matchesBasket &&
+        !cash &&
+        paymentMethod === "cash" &&
+        !canRetireUnconfirmedForNewBasket(
+          pendingAttempt.record,
+          typeof orderRepository.currentBasketHash === "function"
+            ? orderRepository.currentBasketHash()
+            : undefined,
+        )
+      ) {
+        const message =
+          "Your previous cash checkout is still being confirmed for a different basket. Check your orders before placing this order — please don't pay again for that basket.";
+        setValidationError(message);
+        toast.error("Previous checkout still confirming", { description: message });
+        return;
+      }
       recoveringZeroDue = cashPending?.request.zeroDueOnly === true;
       if (paymentMethod !== "cash" && ((cashPending && !cashPending.request.zeroDueOnly) || cash)) {
         setValidationError("Finish your previous checkout before changing payment method.");

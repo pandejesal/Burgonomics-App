@@ -187,6 +187,25 @@ function SearchPage() {
     });
   };
 
+  // A kind-tab tap is a new search intent in the new tab: setKind clears the
+  // store's dedupe key synchronously, so submit() right after it queries the
+  // new kind instead of leaving the previous tab's results on screen. The URL
+  // sync effect cannot be relied on for this — by the time it runs it sees
+  // kind already updated and reports "no change".
+  const handleKindSelect = (k: SearchKind) => {
+    void HapticService.selection();
+    setKind(k);
+    void navigate({
+      to: "/search",
+      search: (prev: SearchParamsSchema) => ({
+        ...prev,
+        kind: k !== "all" ? k : undefined,
+      }),
+      replace: true,
+    });
+    if (query.trim()) void submit(store?.id);
+  };
+
   const handleFilterSelect = (filterId: FilterId) => {
     void HapticService.selection();
     setActiveFilter(filterId);
@@ -329,17 +348,7 @@ function SearchPage() {
                     key={k}
                     type="button"
                     aria-pressed={active}
-                    onClick={() => {
-                      setKind(k);
-                      void navigate({
-                        to: "/search",
-                        search: (prev: SearchParamsSchema) => ({
-                          ...prev,
-                          kind: k !== "all" ? k : undefined,
-                        }),
-                        replace: true,
-                      });
-                    }}
+                    onClick={() => handleKindSelect(k)}
                     className={cn(
                       "min-h-11 whitespace-nowrap rounded-xl border px-3.5 py-2 text-sm font-semibold transition-colors select-none active:scale-[0.96] cursor-pointer",
                       active

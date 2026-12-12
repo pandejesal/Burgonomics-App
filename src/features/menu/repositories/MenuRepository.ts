@@ -37,8 +37,11 @@ export class MenuRepository {
   getProduct(id: string, storeId?: string): Promise<ApiResult<ProductDetails | null>> {
     return this.service.getProduct(id, storeId);
   }
-  listCustomizations(productId: string): Promise<ApiResult<CustomizationGroup[]>> {
-    return this.service.listCustomizations(productId);
+  listCustomizations(
+    productId: string,
+    storeId?: string,
+  ): Promise<ApiResult<CustomizationGroup[]>> {
+    return this.service.listCustomizations(productId, storeId);
   }
   listRelatedProducts(productId: string, storeId?: string): Promise<ApiResult<Product[]>> {
     return this.service.listRelatedProducts(productId, storeId);
@@ -59,12 +62,13 @@ export class MenuRepository {
     return this.service.listTrending(storeId);
   }
 
-  // Legacy passthroughs.
-  listItems(categoryId?: string): Promise<ApiResult<MenuItem[]>> {
-    return this.service.listItems(categoryId);
+  // Legacy passthroughs — still store-scoped: without a storeId they
+  // resolve to an honest empty/failure, never an unscoped read.
+  listItems(categoryId?: string, storeId?: string): Promise<ApiResult<MenuItem[]>> {
+    return this.service.listItems(categoryId, storeId);
   }
-  getItem(id: string): Promise<ApiResult<MenuItem | null>> {
-    return this.service.getItem(id);
+  getItem(id: string, storeId?: string): Promise<ApiResult<MenuItem | null>> {
+    return this.service.getItem(id, storeId);
   }
 
   // Real-time synchronization (<5s sync).
@@ -88,8 +92,9 @@ export class MenuRepository {
   subscribeProduct(
     id: string,
     callback: (result: ApiResult<ProductDetails | null>) => void,
+    storeId?: string,
   ): () => void {
-    return this.service.subscribeProduct(id, callback);
+    return this.service.subscribeProduct(id, callback, storeId);
   }
 
   /**

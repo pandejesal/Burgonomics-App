@@ -297,39 +297,17 @@ async function readLegacyStoreRestId(storeId: string): Promise<string | null> {
   }
 }
 
-/** Delivery store id → POS restID, resolved through menu-scope first. */
-const restIdCache = new Map<string, string | undefined>();
-async function resolveRestId(storeId: string | undefined): Promise<string | undefined> {
-  if (!storeId) return undefined;
-  if (restIdCache.has(storeId)) return restIdCache.get(storeId);
-  const scope = await outletConfigService.getMenuScope(storeId);
-  if (scope.success) {
-    // Outlet links change in the console, not mid-session — cache hard.
-    restIdCache.set(storeId, scope.data.restId);
-    return scope.data.restId;
-  }
-  const legacy = await readLegacyStoreRestId(storeId);
-  if (legacy) {
-    // Returned UNCACHED: the endpoint is the source of truth, so the next
-    // call must retry it first — a session-pinned legacy value could keep
-    // serving (and pricing) a stale outlet after the endpoint links/changes.
-    return legacy;
-  }
-  // No positive resolution (endpoint down, outlet unlinked): fall through to
-  // the raw store id UNCACHED, so the next call retries both sources instead
-  // of pinning a guess for the session.
-  return storeId;
-}
-
 /**
- * Verified delivery-store → POS restID mapping, used wherever a *wrong*
- * answer would be worse than no answer (single-product reads for the cart).
+ * The ONLY delivery-store → POS restID resolution for menu reads.
  *
- * Unlike `resolveRestId` this never falls back to the raw store id: an
+ * It never falls back to the raw store id and never to an unscoped read: an
  * unlinked store, a missing store doc or a failed resolution all return an
  * honest `MENU_SCOPE_UNRESOLVED` failure, and callers fail closed instead of
  * reading another outlet's inventory. A `503`/transport failure says so with
  * retry copy; a `404 STORE_NOT_LINKED` says the menu isn't linked yet.
+ * (Side note on the legacy branch below: a legacy value is returned
+ * UNCACHED — the endpoint is the source of truth, so the next call must
+ * retry it first rather than pinning a session-stale outlet.)
  */
 type VerifiedMenuScope = { restId: string } | { restId: null; failure: ApiFailure };
 
@@ -352,9 +330,8 @@ async function resolveVerifiedMenuScope(storeId: string | undefined): Promise<Ve
 
   const legacy = await readLegacyStoreRestId(storeId);
   if (legacy) {
-    // Returned UNCACHED (see resolveRestId): never pin the transitional
-    // document fallback as a session success — the endpoint is retried
-    // first on the very next call.
+    // Returned UNCACHED: never pin the transitional document fallback as a
+    // session success — the endpoint is retried first on the next call.
     return { restId: legacy };
   }
   if (scope.error.code === STORE_NOT_LINKED_CODE) {
@@ -405,7 +382,9 @@ const productsCache = new Map<string, { at: number; items: Product[] }>();
 const PRODUCTS_CACHE_TTL_MS = 30_000;
 
 async function fetchStoreProductsCached(restId: string | undefined): Promise<Product[]> {
-  const key = restId ?? "__unscoped__";
+  // Defense in depth: no verified restId, no read (and nothing cached).
+  if (!restId) return [];
+  const key = restId;
   const hit = productsCache.get(key);
   if (hit && Date.now() - hit.at < PRODUCTS_CACHE_TTL_MS) return hit.items;
   // Raw fetch here — calling the cached wrapper would recurse forever.
@@ -441,22 +420,6 @@ function deriveCategories(all: Product[]): MenuCategory[] {
     }
   }
   return [...seen.values()].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-}
-
-/**
- * Unscoped read — the legacy exact-SKU / shared-link path (search, favourites,
- * the product route before a store is selected). Unchanged semantics: direct
- * doc first, then the Petpooja item-id join.
- */
-async function loadProductUnscoped(id: string): Promise<ApiResult<ProductDetails | null>> {
-  const direct = await getDoc(doc(db, "products", id));
-  if (direct.exists()) return ok(toProductDetails(direct.data(), direct.id));
-
-  const alt = await getDocs(
-    query(collection(db, "products"), where("petpoojaItemId", "==", id), limit(1)),
-  );
-  if (alt.empty) return ok(null);
-  return ok(toProductDetails(alt.docs[0].data(), alt.docs[0].id));
 }
 
 /**
@@ -530,8 +493,9 @@ export const menuService = {
 
   async listCategories(storeId?: string): Promise<ApiResult<MenuCategory[]>> {
     try {
-      const restId = await resolveRestId(storeId);
-      const all = await fetchStoreProductsCached(restId);
+      const scope = await resolveVerifiedMenuScope(storeId);
+      if (scope.restId === null) return scope.failure;
+      const all = await fetchStoreProductsCached(scope.restId);
       return ok(deriveCategories(all));
     } catch (e: any) {
       console.error("Failed to list categories", e);
@@ -545,9 +509,13 @@ export const menuService = {
     page = 1,
     pageSize = 100,
   ): Promise<ApiResult<ProductPage>> {
+    // No store selected: honest empty page, and crucially NO query — an
+    // unscoped read would return other outlets' items and prices.
+    if (!storeId) return ok({ items: [], page, pageSize, total: 0 });
     try {
-      const restId = await resolveRestId(storeId);
-      let all = await fetchStoreProductsCached(restId);
+      const scope = await resolveVerifiedMenuScope(storeId);
+      if (scope.restId === null) return scope.failure;
+      let all = await fetchStoreProductsCached(scope.restId);
       if (categoryId) {
         all = all.filter((p) => p.categoryId === categoryId);
       }
@@ -559,19 +527,25 @@ export const menuService = {
   },
 
   async getProduct(id: string, storeId?: string): Promise<ApiResult<ProductDetails | null>> {
+    // No selected store means no verified scope: fail closed rather than
+    // returning whichever outlet's doc happens to carry this id/SKU.
+    if (!storeId) {
+      return fail("PRODUCT_SCOPE_UNRESOLVED", "No menu is linked to this store yet.");
+    }
     try {
-      return storeId !== undefined
-        ? await loadProductScoped(id, storeId)
-        : await loadProductUnscoped(id);
+      return await loadProductScoped(id, storeId);
     } catch (e: any) {
       console.error("Failed to get product", e);
       return fail("MENU_FETCH_FAILED", "Could not load product details.");
     }
   },
 
-  async listCustomizations(productId: string): Promise<ApiResult<CustomizationGroup[]>> {
+  async listCustomizations(
+    productId: string,
+    storeId?: string,
+  ): Promise<ApiResult<CustomizationGroup[]>> {
     try {
-      const detail = await this.getProduct(productId);
+      const detail = await this.getProduct(productId, storeId);
       // A failed read is not "this item has no options": propagating it keeps
       // the customizer from offering a required group it never saw.
       if (!detail.success) {
@@ -587,15 +561,16 @@ export const menuService = {
 
   async listRelatedProducts(productId: string, storeId?: string): Promise<ApiResult<Product[]>> {
     try {
-      const current = await this.getProduct(productId);
+      const current = await this.getProduct(productId, storeId);
       // The caller already handles an empty rail, but a failed read must not be
       // dressed up as "no related items".
       if (!current.success) {
         return fail(current.error.code, current.error.message, current.error.retryable);
       }
       if (!current.data) return ok([]);
-      const restId = await resolveRestId(storeId);
-      const all = await fetchStoreProductsCached(restId);
+      const scope = await resolveVerifiedMenuScope(storeId);
+      if (scope.restId === null) return scope.failure;
+      const all = await fetchStoreProductsCached(scope.restId);
       return ok(
         all
           .filter((p) => p.id !== productId && p.categoryId === current.data!.categoryId)
@@ -612,11 +587,12 @@ export const menuService = {
 
   async listPopular(storeId?: string): Promise<ApiResult<Product[]>> {
     try {
-      // Server products carry no popularity tags yet — serve in-stock first.
-      const restId = await resolveRestId(storeId);
-      const all = await fetchStoreProductsCached(restId);
-      const inStock = all.filter((p) => p.inStock !== false);
-      return ok((inStock.length > 0 ? inStock : all).slice(0, 8));
+      // Server products carry no popularity tags yet — serve in-stock only.
+      // Never fall back to out-of-stock rows when none are in stock.
+      const scope = await resolveVerifiedMenuScope(storeId);
+      if (scope.restId === null) return scope.failure;
+      const all = await fetchStoreProductsCached(scope.restId);
+      return ok(all.filter((p) => p.inStock === true).slice(0, 8));
     } catch (e: any) {
       console.error("Failed to list popular products", e);
       return fail("MENU_FETCH_FAILED", "Could not load popular items.");
@@ -625,10 +601,10 @@ export const menuService = {
 
   async listFeatured(storeId?: string): Promise<ApiResult<Product[]>> {
     try {
-      const restId = await resolveRestId(storeId);
-      const all = await fetchStoreProductsCached(restId);
-      const inStock = all.filter((p) => p.inStock !== false);
-      return ok((inStock.length > 0 ? inStock : all).slice(0, 8));
+      const scope = await resolveVerifiedMenuScope(storeId);
+      if (scope.restId === null) return scope.failure;
+      const all = await fetchStoreProductsCached(scope.restId);
+      return ok(all.filter((p) => p.inStock === true).slice(0, 8));
     } catch (e: any) {
       console.error("Failed to list featured products", e);
       return fail("MENU_FETCH_FAILED", "Could not load featured items.");
@@ -647,8 +623,9 @@ export const menuService = {
       const term = searchQuery.trim().toLowerCase();
       if (!term) return ok({ items: [], page, pageSize, total: 0 });
 
-      const restId = await resolveRestId(storeId);
-      const all = await fetchStoreProductsCached(restId);
+      const scope = await resolveVerifiedMenuScope(storeId);
+      if (scope.restId === null) return scope.failure;
+      const all = await fetchStoreProductsCached(scope.restId);
 
       // `kind` is a real scope over the one payload we have: every doc carries
       // its category, so combos are the POS "Combos" category and offers are
@@ -685,7 +662,9 @@ export const menuService = {
     searchQuery: string,
   ): Promise<ApiResult<SearchSuggestion[]>> {
     const page = await this.search(storeId, searchQuery, { page: 1, pageSize: 6 });
-    if (!page.success) return ok([]);
+    if (!page.success) {
+      return fail(page.error.code, page.error.message, page.error.retryable, page.error.details);
+    }
     return ok(
       page.data.items.map((p) => ({
         id: `sug_${p.id}`,
@@ -704,9 +683,10 @@ export const menuService = {
    */
   async listTrending(storeId?: string): Promise<ApiResult<SearchSuggestion[]>> {
     try {
-      const restId = await resolveRestId(storeId);
-      const products = await fetchStoreProductsCached(restId);
-      const candidates = products.filter((p) => p.inStock !== false);
+      const scope = await resolveVerifiedMenuScope(storeId);
+      if (scope.restId === null) return scope.failure;
+      const products = await fetchStoreProductsCached(scope.restId);
+      const candidates = products.filter((p) => p.inStock === true);
       if (candidates.length === 0) return ok([]);
 
       const rank = (p: Product): number => {
@@ -740,13 +720,16 @@ export const menuService = {
     }
   },
 
-  async listItems(categoryId?: string): Promise<ApiResult<MenuItem[]>> {
-    const page = await this.listProducts(undefined, categoryId);
+  async listItems(
+    categoryId?: string,
+    storeId?: string,
+  ): Promise<ApiResult<MenuItem[]>> {
+    const page = await this.listProducts(storeId, categoryId);
     return page.success ? ok(page.data.items) : page;
   },
 
-  async getItem(id: string): Promise<ApiResult<MenuItem | null>> {
-    const detail = await this.getProduct(id);
+  async getItem(id: string, storeId?: string): Promise<ApiResult<MenuItem | null>> {
+    const detail = await this.getProduct(id, storeId);
     return detail.success ? ok(detail.data as MenuItem | null) : detail;
   },
 
@@ -762,14 +745,13 @@ export const menuService = {
     let cancelled = false;
     void (async () => {
       try {
-        const restId = await resolveRestId(storeId);
+        const scope = await resolveVerifiedMenuScope(storeId);
         if (cancelled) return;
-        // No restId means NO scope. The old fallback streamed the first 100
-        // products of every outlet as if they were this store's menu.
-        if (!restId) {
-          callback(fail("MENU_SCOPE_UNRESOLVED", "No menu is linked to this store yet."));
+        if (scope.restId === null) {
+          callback(scope.failure);
           return;
         }
+        const restId = scope.restId;
         const q = query(collection(db, "products"), where("restId", "==", restId));
         innerUnsub = onSnapshot(
           q,
@@ -812,13 +794,14 @@ export const menuService = {
     let cancelled = false;
     void (async () => {
       try {
-        const restId = await resolveRestId(storeId);
+        const scope = await resolveVerifiedMenuScope(storeId);
         if (cancelled) return;
-        // Same scope rule as the category listener: no restId, no stream.
-        if (!restId) {
-          callback(fail("MENU_SCOPE_UNRESOLVED", "No menu is linked to this store yet."));
+        // Same scope rule as the category listener: no verified restId, no stream.
+        if (scope.restId === null) {
+          callback(scope.failure);
           return;
         }
+        const restId = scope.restId;
         const q = query(collection(db, "products"), where("restId", "==", restId));
         innerUnsub = onSnapshot(
           q,
@@ -866,12 +849,13 @@ export const menuService = {
     let cancelled = false;
     void (async () => {
       try {
-        const restId = await resolveRestId(storeId);
+        const scope = await resolveVerifiedMenuScope(storeId);
         if (cancelled) return;
-        if (!restId) {
-          callback(fail("MENU_SCOPE_UNRESOLVED", "No menu is linked to this store yet."));
+        if (scope.restId === null) {
+          callback(scope.failure);
           return;
         }
+        const restId = scope.restId;
         innerUnsub = onSnapshot(
           query(collection(db, "products"), where("restId", "==", restId)),
           (snap) => {
@@ -912,23 +896,45 @@ export const menuService = {
   subscribeProduct(
     id: string,
     callback: (result: ApiResult<ProductDetails | null>) => void,
+    storeId?: string,
   ): () => void {
-    const unsub = onSnapshot(
-      doc(db, "products", id),
-      (snap) => {
-        if (!snap.exists()) {
-          callback(ok(null));
+    let innerUnsub: Unsubscribe | null = null;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const scope = await resolveVerifiedMenuScope(storeId);
+        if (cancelled) return;
+        if (scope.restId === null) {
+          callback(scope.failure);
           return;
         }
-        const data = snap.data();
-        callback(ok(toProductDetails(data, snap.id)));
-      },
-      (err) => {
-        console.warn("menuService.subscribeProduct snapshot error:", err);
+        const restId = scope.restId;
+        innerUnsub = onSnapshot(
+          doc(db, "products", id),
+          (snap) => {
+            if (!snap.exists()) {
+              callback(ok(null));
+              return;
+            }
+            const data = snap.data();
+            // Another outlet's doc (or an unowned one) is not this store's
+            // product — never stream its price/details as if it were.
+            callback(ok(data.restId === restId ? toProductDetails(data, snap.id) : null));
+          },
+          (err) => {
+            console.warn("menuService.subscribeProduct snapshot error:", err);
+            callback(fail("PRODUCT_SYNC_FAILED", "Could not sync product details."));
+          },
+        );
+      } catch (err) {
+        console.warn("menuService.subscribeProduct setup error:", err);
         callback(fail("PRODUCT_SYNC_FAILED", "Could not sync product details."));
-      },
-    );
+      }
+    })();
 
-    return unsub;
+    return () => {
+      cancelled = true;
+      if (innerUnsub) innerUnsub();
+    };
   },
 };

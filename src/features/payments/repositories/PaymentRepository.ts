@@ -627,6 +627,60 @@ export class PaymentRepository {
     return this.service.verify(enriched);
   }
 
+  // -- Gateway-return recovery (reload safety) --------------------------
+  //
+  // The Razorpay callback result (payment id + signature) lives in memory
+  // only. A reload between the gateway returning and verification settling
+  // would lose it, leaving the screen unable to prove the payment either way.
+  // Persist it uid-scoped BEFORE verifying, so a reload on the payment route
+  // can re-run the SERVER verification with the exact same proof. The record
+  // is cleared only after a verified outcome has been applied (or a
+  // server-proven non-capture), never on a failed/unverified one — a failed
+  // re-verification keeps the recovery ids for support.
+
+  persistPendingGatewayResult(
+    uid: string | null | undefined,
+    result: PaymentResult,
+  ): void {
+    persistPendingGatewayResult(uid, result);
+  }
+
+  loadPendingGatewayResult(
+    uid: string | null | undefined,
+  ): PendingGatewayReturn | null {
+    return loadPendingGatewayResult(uid);
+  }
+
+  clearPendingGatewayResult(uid: string | null | undefined): void {
+    clearPendingGatewayResult(uid);
+  }
+
+  /**
+   * Re-run the server-side verification for a gateway return that a reload
+   * interrupted. Fails closed when no pending result survives: callers must
+   * keep the reconciliation guard and offer support, never clear the guard
+   * or show success on the strength of local state alone.
+   */
+  async reverifyPendingGatewayReturn(
+    uid: string | null | undefined,
+  ): Promise<ApiResult<PaymentVerification>> {
+    const pending = loadPendingGatewayResult(uid);
+    if (!pending) {
+      return fail(
+        "NO_PENDING_GATEWAY_RETURN",
+        "No interrupted payment to re-verify.",
+        false,
+      );
+    }
+    return this.verifyPayment({
+      orderId: pending.orderId,
+      paymentId: pending.paymentId,
+      signature: pending.signature,
+      method: pending.method,
+      internalOrderId: pending.internalOrderId ?? undefined,
+    });
+  }
+
   cancelPayment(orderId: string): Promise<ApiResult<null>> {
     return this.service.cancel(orderId);
   }
@@ -645,3 +699,84 @@ export class PaymentRepository {
 }
 
 export const paymentRepository = new PaymentRepository();
+
+/** A gateway callback result persisted across a reload until verified. */
+export interface PendingGatewayReturn {
+  /** Razorpay gateway order id (`order_XXXX`). */
+  orderId: string;
+  paymentId: string;
+  signature: string;
+  method: PaymentResult["method"];
+  /** Internal `orders/{id}` the gateway order was bound to, when known. */
+  internalOrderId: string | null;
+  createdAt: number;
+}
+
+function pendingGatewayKey(uid: string): string {
+  // localStorage, uid-scoped — same lifetime as the reconciliation record:
+  // an interrupted payment must still be re-verifiable after a reload.
+  return `burgonomics:payment_gateway_return:${uid}`;
+}
+
+export function persistPendingGatewayResult(
+  uid: string | null | undefined,
+  result: PaymentResult,
+): void {
+  if (!uid || typeof localStorage === "undefined") return;
+  if (!result?.orderId || !result?.paymentId || !result?.signature) return;
+  try {
+    const record: PendingGatewayReturn = {
+      orderId: result.orderId,
+      paymentId: result.paymentId,
+      signature: result.signature,
+      method: result.method,
+      internalOrderId: result.internalOrderId ?? null,
+      createdAt: Date.now(),
+    };
+    localStorage.setItem(pendingGatewayKey(uid), JSON.stringify(record));
+  } catch {
+    // Storage unavailable: the in-memory callback still verifies this tab;
+    // a reload then falls back to the reconciliation guard + support.
+  }
+}
+
+export function loadPendingGatewayResult(
+  uid: string | null | undefined,
+): PendingGatewayReturn | null {
+  if (!uid || typeof localStorage === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(pendingGatewayKey(uid));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingGatewayReturn>;
+    if (
+      typeof parsed?.orderId !== "string" ||
+      typeof parsed.paymentId !== "string" ||
+      typeof parsed.signature !== "string" ||
+      !parsed.orderId ||
+      !parsed.paymentId ||
+      !parsed.signature
+    ) {
+      return null;
+    }
+    return {
+      orderId: parsed.orderId,
+      paymentId: parsed.paymentId,
+      signature: parsed.signature,
+      method: (parsed.method ?? "online") as PaymentResult["method"],
+      internalOrderId:
+        typeof parsed.internalOrderId === "string" ? parsed.internalOrderId : null,
+      createdAt: typeof parsed.createdAt === "number" ? parsed.createdAt : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function clearPendingGatewayResult(uid: string | null | undefined): void {
+  if (!uid || typeof localStorage === "undefined") return;
+  try {
+    localStorage.removeItem(pendingGatewayKey(uid));
+  } catch {
+    // ignore
+  }
+}

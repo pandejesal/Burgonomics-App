@@ -172,6 +172,37 @@ export function classifyCashLifecycle(record: PendingCashOrder): CashLifecycle {
   return isTrustedNoWriteMarker(record) ? "settled-no-write" : "unknown";
 }
 
+/**
+ * True only when the attempt PROVABLY belongs to the live basket. A missing
+ * live hash (no basket to bind to) or a missing stored hash never matches:
+ * an implicit replay must not be authorised by a fresh scope captured for a
+ * different checkout.
+ */
+export function cashAttemptMatchesBasket(
+  record: PendingCashOrder,
+  liveBasketHash: string | null | undefined,
+): boolean {
+  return liveBasketHash != null && record.basketHash === liveBasketHash;
+}
+
+/**
+ * True only when an unconfirmed mismatched attempt may be retired so a NEW
+ * attempt can start for the live basket: it was provably never sent, or the
+ * server provably declined it with no write. An outcome-unknown sent attempt
+ * (including legacy records without reliable send knowledge) is never
+ * retireable here — replaying a different basket must be refused, not
+ * silently replaced, because the old POST may still have reached the server.
+ */
+export function canRetireUnconfirmedForNewBasket(
+  record: PendingCashOrder,
+  liveBasketHash: string | null | undefined,
+): boolean {
+  if (record.confirmed || liveBasketHash === undefined) return false;
+  if (cashAttemptMatchesBasket(record, liveBasketHash)) return false;
+  const lifecycle = classifyCashLifecycle(record);
+  return lifecycle === "never-sent" || lifecycle === "settled-no-write";
+}
+
 /** Deterministic, non-cryptographic hash of the basket identity. */
 function hashOf(value: string): string {
   let hash = 5381;
@@ -306,6 +337,11 @@ export function minimalReplayRequest(request: CashOrderRequest): ReplayableCashR
  *    must never be replayed onto a later basket; or
  *  - `basketHash` is supplied and differs from the attempt's own basket — the
  *    customer has built something else, so the old attempt is abandoned.
+ *
+ * Only provably-never-sent / proven-no-write attempts are pruned this way. An
+ * outcome-unknown mismatched attempt is returned as preserved evidence and
+ * must be refused by the caller (see `canRetireUnconfirmedForNewBasket`),
+ * never implicitly replayed for the new basket.
  */
 export function readPendingCashOrder(
   nowMs: number = Date.now(),
@@ -330,7 +366,23 @@ export function readPendingCashOrder(
       record.unknownEarlierSend ||
       record.priceChangeDeclined ||
       record.activeProof;
-    if (hasEvidence) return record;
+    if (hasEvidence) {
+      // A proven no-write for a DIFFERENT basket is retired so the live basket
+      // starts its own attempt. An outcome-unknown mismatched attempt is kept
+      // as evidence (never erased by a reader), but it is NOT replayable:
+      // callers must check `cashAttemptMatchesBasket` /
+      // `canRetireUnconfirmedForNewBasket` before any implicit replay.
+      if (
+        !record.confirmed &&
+        basketHash !== undefined &&
+        record.basketHash !== basketHash &&
+        classifyCashLifecycle(record) === "settled-no-write"
+      ) {
+        writeRaw(null);
+        return null;
+      }
+      return record;
+    }
     const createdMs = typeof record.createdAtMs === "number" ? record.createdAtMs : 0;
     const expired =
       typeof nowMs === "number" && Number.isFinite(nowMs) && createdMs > 0
@@ -396,7 +448,19 @@ export function peekPendingCashOrder(
       record.unknownEarlierSend ||
       record.priceChangeDeclined ||
       record.activeProof;
-    if (hasEvidence) return record;
+    if (hasEvidence) {
+      // Observation mirrors `readPendingCashOrder`: a proven no-write for a
+      // different basket is reported absent (never erased here); an unknown
+      // mismatched attempt stays visible as evidence so callers refuse it.
+      if (
+        !record.confirmed &&
+        basketHash !== undefined &&
+        record.basketHash !== basketHash &&
+        classifyCashLifecycle(record) === "settled-no-write"
+      )
+        return null;
+      return record;
+    }
     const createdMs = typeof record.createdAtMs === "number" ? record.createdAtMs : 0;
     const expired = createdMs > 0 && nowMs >= createdMs + PENDING_CASH_ORDER_TTL_MS;
     const basketChanged = basketHash !== undefined && record.basketHash !== basketHash;
@@ -443,10 +507,16 @@ export function claimPendingCashOrderUnlocked(
   request: CashOrderRequest,
 ): PendingCashOrder {
   if (uid !== currentScopedUid()) throw new Error("Cash checkout account changed");
-  return (
-    readPendingCashOrder(Date.now(), basketHashOf(request)) ??
-    savePendingCashOrder(attemptId, request.orderId, request)
-  );
+  const requestBasketHash = basketHashOf(request);
+  const existing = readPendingCashOrder(Date.now(), requestBasketHash);
+  if (!existing) return savePendingCashOrder(attemptId, request.orderId, request);
+  // `readPendingCashOrder` already retired never-sent / proven-no-write
+  // mismatches. Anything unconfirmed left for another basket is unknown
+  // evidence: never claim it for this request, and never overwrite it with a
+  // new order id (the old POST may still have reached the server).
+  if (!existing.confirmed && existing.basketHash !== requestBasketHash)
+    throw new Error("Previous cash checkout belongs to a different basket");
+  return existing;
 }
 
 /**

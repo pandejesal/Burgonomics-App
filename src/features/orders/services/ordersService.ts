@@ -766,7 +766,20 @@ export const ordersService = {
     return ok(canonical);
   },
 
-  async listOrders(query: OrderListQuery = {}): Promise<ApiResult<OrderListResult>> {
+  async listOrders(
+    query: OrderListQuery & {
+      forceRefresh?: boolean;
+      refresh?: boolean;
+      bypassCache?: boolean;
+    } = {},
+    options?: { forceRefresh?: boolean; refresh?: boolean; bypassCache?: boolean },
+  ): Promise<ApiResult<OrderListResult>> {
+    // An explicit refresh must bypass the once-per-session history cache
+    // (and its failure cooldown); ordinary bucket/sort/search calls keep it.
+    const forceRefresh = Boolean(
+      query.forceRefresh || query.refresh || query.bypassCache ||
+        options?.forceRefresh || options?.refresh || options?.bypassCache,
+    );
     // eslint-disable-next-line no-useless-assignment -- initial value is a fallback only
     let all: Order[] = [];
     /**
@@ -798,7 +811,11 @@ export const ordersService = {
       // The in-memory map below is the cache — one fetch per uid per scope;
       // createOrder/cancelOrder mutate the same map, so it stays coherent.
       // (Cross-device orders appear on next reload — documented tradeoff.)
-      if (user && !historyFetchedFor.has(user.uid) && Date.now() >= historyRetryAfterMs) {
+      if (
+        user &&
+        (forceRefresh ||
+          (!historyFetchedFor.has(user.uid) && Date.now() >= historyRetryAfterMs))
+      ) {
         const startedUid = user.uid;
         const ordersRef = collection(db, "orders");
         const q = fsQuery(ordersRef, where("userId", "==", startedUid));
@@ -831,7 +848,9 @@ export const ordersService = {
           // Merge with the memory map (createOrder/cancelOrder writes land here
           // too) and re-anchor the timeline clock to the server's own timestamps.
           for (const { order, server } of fsOrders) {
-            if (!orders.has(order.id)) {
+            // A forced refresh overwrites stale session-cache rows with
+            // server truth; a first fetch only fills missing rows.
+            if (forceRefresh || !orders.has(order.id)) {
               orders.set(order.id, order);
             }
             seedProgression(order.id, order, server);
@@ -1136,6 +1155,16 @@ export const ordersService = {
           transactionId: order.payment?.transactionId,
           paidAt: order.payment?.paidAt,
           refundStatus: order.payment?.refundStatus,
+          // Receipt evidence: the tracking merge must not drop the server's
+          // captured amount (the receipt proves "paid" from it).
+          ...(typeof (order.payment as { capturedAmountPaise?: unknown })?.capturedAmountPaise ===
+          "number"
+            ? {
+                capturedAmountPaise: (
+                  order.payment as { capturedAmountPaise?: number }
+                ).capturedAmountPaise,
+              }
+            : {}),
         },
         reconciliation: order.reconciliation,
         deliveryOtpConsumedAt: order.deliveryOtpConsumedAt,

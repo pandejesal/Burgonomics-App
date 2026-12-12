@@ -218,33 +218,26 @@ describe("getProduct(id, storeId) — store binding", () => {
   });
 });
 
-describe("getProduct(id) — unscoped legacy path is preserved", () => {
-  it("reads the exact doc without requiring or touching a store mapping", async () => {
+describe("getProduct(id) without a selected store fails closed", () => {
+  it("refuses instead of reading an unscoped product doc", async () => {
     productDocs.set("prod_burger", { ...burgerDoc, restId: undefined });
 
     const result = await menuService.getProduct("prod_burger");
 
-    expect(result.success).toBe(true);
-    if (result.success) expect(result.data?.id).toBe("prod_burger");
-    expect(
-      firestore.getDoc.mock.calls.some(
-        (call) =>
-          (call[0] as { __doc?: { collectionName?: string } }).__doc?.collectionName === "stores",
-      ),
-    ).toBe(false);
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.code).toBe("PRODUCT_SCOPE_UNRESOLVED");
+    expect(firestore.getDoc).not.toHaveBeenCalled();
   });
 
-  it("uses the unscoped item-id join (limit 1, no restId constraint) for legacy link ids", async () => {
+  it("refuses a legacy SKU id rather than joining without a restId", async () => {
     productDocs.clear();
     legacyMatches = [{ name: "Shared SKU", price: 50, inStock: true }];
 
     const result = await menuService.getProduct("9001");
 
-    expect(result.success).toBe(true);
-    expect(lastQuery?.constraints).toEqual([
-      { kind: "where", field: "petpoojaItemId", op: "==", value: "9001" },
-      { kind: "limit", value: 1 },
-    ]);
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.code).toBe("PRODUCT_SCOPE_UNRESOLVED");
+    expect(firestore.getDocs).not.toHaveBeenCalled();
   });
 });
 

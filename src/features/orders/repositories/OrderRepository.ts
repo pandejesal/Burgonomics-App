@@ -23,6 +23,8 @@ import {
 import { cashPriceChangedPaise } from "@/features/payments/services/cashCheckoutDecision";
 import {
   basketHashOf,
+  canRetireUnconfirmedForNewBasket,
+  cashAttemptMatchesBasket,
   claimPendingCashOrderUnlocked,
   completeCashSubmit,
   ownsAttempt,
@@ -323,9 +325,34 @@ export class OrderRepository {
       // older than the TTL, or that belongs to a basket the customer has since
       // replaced, is retired HERE — so an abandoned COD checkout can never be
       // replayed onto a new basket (A6-c11 item 1).
-      prior = readPendingCashOrder(Date.now(), this.currentBasketHash() ?? undefined);
+      const liveBasketHash = this.currentBasketHash();
+      prior = readPendingCashOrder(Date.now(), liveBasketHash ?? undefined);
       if (opts.attemptId && (!prior || prior.attemptId !== opts.attemptId || prior.uid !== uid))
         return fail("ATTEMPT_CHANGED", "Please review your current checkout.");
+      // P1: an UNCONFIRMED attempt for a DIFFERENT basket must never be
+      // implicitly replayed under a fresh completion scope — its success
+      // would clear the live cart and navigate to the old order. An explicit
+      // `attemptId` replay (a reconfirmed PRICE_CHANGED continuation, whose
+      // scope the caller already validated) is the only exemption. A
+      // provably never-sent / proven-no-write attempt is retired so the live
+      // basket starts fresh; an outcome-unknown one is refused honestly.
+      if (
+        prior &&
+        !prior.confirmed &&
+        !opts.attemptId &&
+        !cashAttemptMatchesBasket(prior, liveBasketHash)
+      ) {
+        if (canRetireUnconfirmedForNewBasket(prior, liveBasketHash)) {
+          clearPendingCashOrder();
+          prior = null;
+        } else {
+          return fail(
+            "CASH_UNCERTAIN",
+            "Your previous cash checkout is still being confirmed for a different basket. Check your orders before placing this order.",
+            true,
+          );
+        }
+      }
       if (prior) {
         if (opts.zeroDueOnly && !prior.request.zeroDueOnly) {
           return fail("ATTEMPT_CHANGED", "Finish your previous cash checkout first.");

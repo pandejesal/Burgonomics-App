@@ -9,6 +9,11 @@ import type { Fulfillment, Store } from "@/features/stores/models/Store";
 import { storeSupportsFulfillment } from "@/features/stores/state/storeStore";
 import { useRovingRadioGroup } from "@/shared/a11y/useRovingRadioGroup";
 import { MAX_PICKUP_DISTANCE_KM } from "@/features/stores/utils/serviceArea";
+import { resolveStoreOpenState } from "@/features/stores/utils/openState";
+import {
+  outletConfigService,
+  STORE_NOT_LINKED_CODE,
+} from "@/features/stores/services/outletConfigService";
 
 /**
  * MT-05 pickup geofence: Dine-In and Takeaway mean the customer physically
@@ -60,6 +65,48 @@ export function FulfillmentSheet({
     if (open) setSelected(value);
   }, [open, value]);
 
+  // Same server source StoreCard uses: an explicit `store.acceptsOnline`
+  // wins, otherwise resolve from checkout-config (cached per store).
+  // STORE_NOT_LINKED means not taking online orders; a transient failure
+  // stays UNKNOWN (never guessed unavailable).
+  const [fetchedAcceptsOnline, setFetchedAcceptsOnline] = React.useState<{
+    storeId: string;
+    value: boolean | null;
+  } | null>(null);
+  const storeAcceptsOnlineProp = store?.acceptsOnline;
+  const storeId = store?.id;
+  React.useEffect(() => {
+    if (!storeId || typeof storeAcceptsOnlineProp === "boolean") return;
+    let cancelled = false;
+    void outletConfigService.getCheckoutConfig(storeId).then((res) => {
+      if (cancelled) return;
+      if (res.success) {
+        setFetchedAcceptsOnline({ storeId, value: res.data.acceptsOnline });
+      } else if (res.error.code === STORE_NOT_LINKED_CODE) {
+        setFetchedAcceptsOnline({ storeId, value: false });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [storeId, storeAcceptsOnlineProp]);
+
+  const acceptsOnline =
+    typeof storeAcceptsOnlineProp === "boolean"
+      ? storeAcceptsOnlineProp
+      : storeId && fetchedAcceptsOnline?.storeId === storeId
+        ? fetchedAcceptsOnline.value
+        : null;
+  const onlineUnavailable = acceptsOnline === false;
+
+  // ONE resolved availability decision (same as StoreCard/NearestStoreSheet):
+  // within resolved hours AND accepting online orders. Drives the dine-in
+  // open badge, every option's supported flag, and Continue.
+  const openState = store ? resolveStoreOpenState(store) : null;
+  const hoursUnknown = Boolean(openState?.hoursUnconfigured || openState?.hoursInvalid);
+  const availabilityBlocked =
+    onlineUnavailable || (openState ? !openState.isOpen : false);
+
   const options: OptionMeta[] = React.useMemo(() => {
     const s = store;
     return [
@@ -68,7 +115,7 @@ export function FulfillmentSheet({
         title: "Delivery",
         Icon: Bike,
         description: "We'll deliver your order to your selected address.",
-        supported: !!s?.supports.delivery,
+        supported: !!s?.supports.delivery && !availabilityBlocked,
         detail: (
           <div className="flex flex-wrap items-center gap-2">
             <AppBadge tone="neutral">
@@ -95,7 +142,7 @@ export function FulfillmentSheet({
         title: "Takeaway",
         Icon: ShoppingBag,
         description: "Pick up your order directly from the restaurant.",
-        supported: !!s?.supports.takeaway && !isPickupTooFar(s, "takeaway"),
+        supported: !!s?.supports.takeaway && !isPickupTooFar(s, "takeaway") && !availabilityBlocked,
         detail: (
           <div className="flex flex-wrap items-center gap-2">
             <AppBadge tone="neutral">
@@ -119,20 +166,30 @@ export function FulfillmentSheet({
         title: "Dine-In",
         Icon: Utensils,
         description: "Enjoy your meal at the restaurant.",
-        supported: !!s?.supports.dineIn && !isPickupTooFar(s, "dinein"),
+        supported: !!s?.supports.dineIn && !isPickupTooFar(s, "dinein") && !availabilityBlocked,
         detail: (
           <div className="flex flex-wrap items-center gap-2">
             <Text variant="caption" tone="secondary" className="line-clamp-1">
               {s?.name ?? ""}
             </Text>
             <AppBadge
-              tone={s?.isOpen === true ? "success" : s?.isOpen === false ? "error" : "neutral"}
+              tone={
+                onlineUnavailable || hoursUnknown
+                  ? "neutral"
+                  : openState?.isOpen
+                    ? "success"
+                    : s
+                      ? "error"
+                      : "neutral"
+              }
             >
-              {s?.isOpen === true
-                ? "Open now"
-                : s?.isOpen === false
-                  ? "Closed"
-                  : "Hours unavailable"}
+              {onlineUnavailable
+                ? "Not taking orders"
+                : hoursUnknown
+                  ? "Hours unavailable"
+                  : openState?.isOpen
+                    ? "Open now"
+                    : "Closed"}
             </AppBadge>
             <AppBadge tone="neutral">
               <Clock className="mr-1 inline h-3 w-3" aria-hidden />
@@ -145,12 +202,15 @@ export function FulfillmentSheet({
         ),
       },
     ];
-  }, [store]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- openState fields are primitives of the same resolution
+  }, [store, availabilityBlocked, onlineUnavailable, hoursUnknown, openState?.isOpen]);
 
   const canConfirm =
     selected != null &&
+    !availabilityBlocked &&
     storeSupportsFulfillment(store, selected) &&
-    !isPickupTooFar(store, selected);
+    !isPickupTooFar(store, selected) &&
+    (options.find((option) => option.key === selected)?.supported ?? false);
 
   // APG roving tabindex: one tab stop, arrows move the local `selected` state.
   // Unsupported options are natively disabled, so arrows and Tab skip them.
@@ -170,6 +230,18 @@ export function FulfillmentSheet({
       title={title}
       description={store ? `Choose how you'd like your order from ${store.name}.` : undefined}
     >
+      {store && availabilityBlocked && (
+        <div
+          role="note"
+          className="mb-3 rounded-[var(--radius-medium)] border border-warning/40 bg-warning/10 p-3 text-xs font-medium text-text-primary"
+        >
+          {onlineUnavailable
+            ? `${store.name} isn't taking online orders right now.`
+            : hoursUnknown
+              ? `${store.name}'s hours are unavailable right now.`
+              : `${store.name} is closed right now.`}
+        </div>
+      )}
       <div
         role="radiogroup"
         aria-label="Fulfillment method"

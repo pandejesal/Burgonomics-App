@@ -44,6 +44,11 @@ export interface CreateTicketParams {
   /** Local files to upload to Storage before the ticket POST. */
   photoFiles?: File[];
   branchId?: string;
+  /**
+   * Store picked in the form when no active store exists. Resolved to its
+   * server-owned branchId via checkout-config — never sent as the branchId.
+   */
+  storeId?: string;
 }
 
 const CATEGORY_LABELS: Record<TicketCategory, string> = {
@@ -283,19 +288,47 @@ export function useCustomerTickets() {
         const sessionUser = useAuthStore.getState().user;
         const { useStoreSelection } = await import("@/features/stores/state/storeStore");
         const activeStore = useStoreSelection.getState().activeStore;
+        // No active store must not be a dead end when the ticket is about a
+        // known order: that order carries the server-written branchId (and,
+        // failing that, its store snapshot id, resolvable via the same
+        // checkout-config lookup). Look it up here too so direct callers
+        // that only pass orderId still route correctly.
+        let orderBranchId: string | undefined;
+        let orderStoreId: string | undefined;
+        if (params.orderId) {
+          try {
+            const { useOrdersStore } = await import("@/features/orders/state/ordersStore");
+            const order = useOrdersStore.getState().byId[params.orderId];
+            orderBranchId = order?.branchId?.trim() ? order.branchId.trim() : undefined;
+            const snapshotId = order?.store?.id;
+            orderStoreId =
+              typeof snapshotId === "string" && snapshotId.trim() ? snapshotId.trim() : undefined;
+          } catch {
+            // Cache unreadable: fall through to the picked/active store.
+          }
+        }
         // Branch link from checkout-config (server-owned), never from the
-        // store document. A caller-supplied branchId (e.g. from the order
-        // being discussed) wins; a briefly-unavailable endpoint degrades to
-        // "" exactly as an unlinked outlet did before.
-        const resolvedBranchId =
-          params.branchId ??
-          (await outletConfigService.resolveBranchId(activeStore?.id ?? null)) ??
-          "";
+        // store document. Precedence: caller/order branchId, then a store
+        // picked in the form, then the active store, then the order's store.
+        const pickedStoreId = params.storeId?.trim() ? params.storeId.trim() : undefined;
+        const candidateStoreIds = [
+          ...new Set(
+            [pickedStoreId, activeStore?.id, orderStoreId].filter(
+              (id): id is string => !!id?.trim(),
+            ),
+          ),
+        ];
+        let resolvedBranchId =
+          (params.branchId?.trim() ? params.branchId.trim() : undefined) ?? orderBranchId ?? "";
+        for (const storeId of candidateStoreIds) {
+          if (resolvedBranchId) break;
+          resolvedBranchId = (await outletConfigService.resolveBranchId(storeId)) ?? "";
+        }
         if (!resolvedBranchId) {
           // The server's createTicketSchema requires branchId (min 1). Sending
-          // "" produced an opaque 400; say what the customer must do instead.
+          // "" produced an opaque 400; point at the in-form remedy instead.
           toast.error(
-            "Choose a store before raising a ticket so we can route it to the right team.",
+            "Pick the store this ticket is about, or select an order above, so we can route it to the right team.",
           );
           return { success: false };
         }

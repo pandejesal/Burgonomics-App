@@ -312,12 +312,19 @@ export function useReorderItems() {
       }
 
       const liveProducts = plan.lines.map((line) => line.product);
-      for (const planLine of plan.lines) {
-        store.addLine(toCartLine(planLine, pending.targetStoreId));
+      const addedLines = plan.lines.map((planLine) => toCartLine(planLine, pending.targetStoreId));
+      for (const added of addedLines) {
+        store.addLine(added);
       }
-      // Re-price/flag against the catalogue we just verified, so the new lines
-      // cannot defer the stock truth the cart would otherwise catch later.
-      const validation = useCartStore.getState().revalidateWithProducts(liveProducts);
+      // Re-price/flag ONLY the lines just added (by generated line id, or by
+      // product id for an add that merged into an identical existing line)
+      // against the catalogue we just verified. Passing this partial product
+      // set unscoped used to mark every unrelated pre-existing cart line
+      // unavailable ("could not verify") even though it was never re-read.
+      const validation = useCartStore.getState().revalidateWithProducts(liveProducts, {
+        lineIds: addedLines.map((line) => line.lineId),
+        productIds: liveProducts.map((product) => product.id),
+      });
       if (validation.messages.length > 0) {
         toast.info(validation.messages.slice(0, 2).join(" "));
       }

@@ -349,7 +349,13 @@ function OffersPage() {
 
         {/* Signature BOGO Promotion Banner — only while the coupon is live */}
         {bogoOffer && (
-          <BOGOBanner code={bogoOffer.code} onApplyCode={(code) => void submitCoupon(code)} />
+          <BOGOBanner
+            offer={bogoOffer}
+            title={bogoOffer.title}
+            description={bogoOffer.description}
+            termsAndConditions={bogoOffer.termsAndConditions}
+            onApplyCode={(code) => void submitCoupon(code)}
+          />
         )}
 
         {/* Coupon entry */}

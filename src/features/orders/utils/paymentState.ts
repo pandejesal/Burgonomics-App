@@ -28,11 +28,21 @@ export function orderPaymentState(
   // Legacy documents with no payment block kept their previous presentation.
   if (!payment) return "paid";
   if (payment.method === "cod" || CASH_STATUSES.has(payment.status)) return "cash";
-  if (payment.status === "paid" || payment.status === "refunded") return "paid";
-  if (payment.status !== "pending" && payment.status !== "failed") return "paid";
+  const status = typeof payment.status === "string" ? payment.status.trim().toLowerCase() : "";
+  if (
+    status === "paid" ||
+    status === "completed" ||
+    status === "captured" ||
+    status === "refunded"
+  )
+    return "paid";
   // A cancelled/failed order already has honest terminal copy of its own.
   if (order?.status?.kind === "cancelled" || order?.status?.kind === "failed") return "paid";
-  if (payment.status === "failed") return "unpaid";
+  // Authorized / awaiting capture: money is held but NOT captured, so the
+  // order is not paid and the customer must not be told to pay again.
+  if (status === "authorized" || status === "awaiting_capture") return "confirming";
+  if (status === "failed") return "unpaid";
+  if (status !== "pending") return "paid";
 
   const placedAt = Date.parse(order?.placedAt ?? "");
   if (Number.isFinite(placedAt)) {

@@ -11,8 +11,8 @@ import { useAddressStore, selectSelectedAddress } from "@/features/addresses/sta
 export interface NearestStoreResult {
   store: Store;
   distanceKm: number;
-  /** `undefined` when neither hours nor the doc's `isOpen` say anything. */
-  isOpen: boolean | undefined;
+  /** Resolved verdict: explicit `false` when closed or hours are unknown. */
+  isOpen: boolean;
   closingStatusText: string;
 }
 
@@ -134,7 +134,10 @@ export function useNearestStore() {
         // the device clock and ignored a staff close.
         const openState = resolveStoreOpenState(store);
         const hoursUnknown = openState.hoursUnconfigured || openState.hoursInvalid;
-        const isOpen = hoursUnknown ? undefined : openState.isOpen;
+        // Keep the resolver's explicit `false` (hours-unknown included):
+        // overwriting it with `undefined` would erase a staff-closed
+        // `isOpen: false` on the ranked store copy below.
+        const isOpen = openState.isOpen;
         const statusText = hoursUnknown
           ? "Hours unavailable"
           : openState.isOpen

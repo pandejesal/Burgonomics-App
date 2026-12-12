@@ -42,7 +42,7 @@ const store: Store = {
   lng: 72.77,
   phone: "+919876543210",
   imageUrl: null,
-  hours: null,
+  hours: { open: "12:00 AM", close: "11:59 PM" },
   isOpen: true,
   isBusy: false,
   isRecentlyOpened: false,

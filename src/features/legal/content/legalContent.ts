@@ -311,6 +311,11 @@ export const PRIVACY_POLICY: LegalDocument = {
               value:
                 "Acknowledgement within 24 hours; resolution within 15 days (IT Rules 2021, rule 3(2)).",
             },
+            {
+              label: "Data Protection Board escalation",
+              value:
+                "If a grievance about your personal data remains unresolved, you may complain to the Data Protection Board of India under the Digital Personal Data Protection Act, 2023.",
+            },
           ],
         },
       ],
@@ -562,6 +567,11 @@ export const GRIEVANCE_POLICY: LegalDocument = {
               label: "If unresolved",
               value:
                 "You may escalate in writing to the Nodal contact above; the complaint and its history move with it.",
+            },
+            {
+              label: "Data Protection Board escalation",
+              value:
+                "For a grievance about your personal data that remains unresolved, you may complain to the Data Protection Board of India under the Digital Personal Data Protection Act, 2023.",
             },
             {
               label: "Data erasure",

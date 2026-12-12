@@ -83,7 +83,14 @@ export const useAddressStore = create<AddressState>()(
 
       update: (id, patch) =>
         set((s) => ({
-          addresses: s.addresses.map((a) => (a.id === id ? { ...a, ...patch } : a)),
+          addresses: s.addresses.map((a) =>
+            a.id === id
+              ? { ...a, ...patch }
+              : // Exactly one default: promoting this row demotes the others.
+                patch.isDefault === true
+                ? { ...a, isDefault: false }
+                : a,
+          ),
         })),
 
       remove: (id) =>

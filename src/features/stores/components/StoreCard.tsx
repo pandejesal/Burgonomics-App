@@ -1,5 +1,4 @@
 import * as React from "react";
-import { formatStoredHour } from "@/core/constants/operatingHours";
 import { resolveStoreOpenState } from "@/features/stores/utils/openState";
 import {
   MapPin,
@@ -21,7 +20,7 @@ import { AppBadge } from "@/shared/components/common/AppBadge";
 import { Text } from "@/shared/components/common/Text";
 import { BottomSheet } from "@/shared/components/common/BottomSheet";
 import type { Store } from "@/features/stores/models/Store";
-import { closesSoon, formatDistance } from "@/features/stores/utils/distance";
+import { formatDistance } from "@/features/stores/utils/distance";
 import {
   MAX_PICKUP_DISTANCE_KM,
   OUT_OF_AREA_MESSAGE,
@@ -95,15 +94,36 @@ export function StoreCard({
   const openState = React.useMemo(() => resolveStoreOpenState(store), [store]);
   const hoursUnknown = openState.hoursUnconfigured || openState.hoursInvalid;
 
-  const closingSoon = openState.isOpen && store.hours != null && closesSoon(store.hours.close);
+  // ONE resolved availability decision for every entry point on this card
+  // (main row, chevron, detail CTA) and for the badge/label: the outlet must
+  // be within its resolved hours AND accepting online orders. A closed (or
+  // hours-unknown, which the resolver holds closed) or not-taking-orders
+  // outlet is never selectable and never presented as open.
+  const availabilityBlocked = onlineUnavailable || !openState.isOpen;
+  const blockedReason = onlineUnavailable
+    ? "isn't taking online orders right now"
+    : hoursUnknown
+      ? "has unavailable hours right now"
+      : "is closed right now";
 
-  const openLabel = hoursUnknown
-    ? "Hours unavailable"
-    : openState.isOpen
-      ? store.hours
-        ? `Open now, closes at ${formatStoredHour(store.hours.close)}`
-        : "Open now"
-      : "Closed";
+  // Derived from the resolver (store hours → admin_stores mirror hours), not
+  // raw `store.hours`, so an admin-mirror-only outlet reports the same
+  // closing-soon/open verdict in the detail sheet as on the card.
+  const closingSoon =
+    openState.isOpen &&
+    !onlineUnavailable &&
+    openState.minutesUntilClose > 0 &&
+    openState.minutesUntilClose <= 60;
+
+  const openLabel = onlineUnavailable
+    ? "Not taking online orders"
+    : hoursUnknown
+      ? "Hours unavailable"
+      : openState.isOpen
+        ? openState.closeLabel
+          ? `Open now, closes at ${openState.closeLabel}`
+          : "Open now"
+        : "Closed";
 
   const label = `${store.name}${store.area ? `, ${store.area}` : ""}. ${openLabel}. ${
     onlineUnavailable ? "Online ordering unavailable. " : ""
@@ -117,7 +137,7 @@ export function StoreCard({
     store.distanceKm != null &&
     store.distanceKm > MAX_PICKUP_DISTANCE_KM &&
     (fulfillment === "takeaway" || fulfillment === "dinein");
-  const isSelectionDisabled = isDeliveryDisabled || isPickupTooFar;
+  const isSelectionDisabled = isDeliveryDisabled || isPickupTooFar || availabilityBlocked;
 
   /** Blocked taps still answer with the reason instead of doing nothing. */
   const explainOutOfArea = () => {
@@ -130,6 +150,29 @@ export function StoreCard({
     toast.error(
       `${store.name} is ${Math.round(store.distanceKm!)} km away. Takeaway and Dine-In are restricted to nearby branches (< ${MAX_PICKUP_DISTANCE_KM} km).`,
     );
+  };
+
+  /**
+   * The single selection gate shared by the main row, the chevron and the
+   * detail CTA. Returns true only when the store was actually selected.
+   */
+  const handleSelect = (): boolean => {
+    if (isDeliveryDisabled) {
+      explainOutOfArea();
+      return false;
+    }
+    if (isPickupTooFar) {
+      explainTooFar();
+      return false;
+    }
+    if (availabilityBlocked) {
+      void HapticService.impact("medium");
+      toast.error(`${store.name} ${blockedReason}.`);
+      return false;
+    }
+    void HapticService.impact("light");
+    onSelect?.(store);
+    return true;
   };
 
   const handleOpenInMaps = (e?: React.MouseEvent) => {
@@ -214,31 +257,13 @@ export function StoreCard({
           {/* Main Tappable Row Area */}
           <button
             type="button"
-            onClick={() => {
-              // Out of area for delivery: stay unselectable but say why.
-              if (isDeliveryDisabled) {
-                explainOutOfArea();
-                return;
-              }
-              if (isPickupTooFar) {
-                explainTooFar();
-                return;
-              }
-              // The card already says "Online ordering unavailable"; selecting
-              // it still built a cart that checkout could never accept.
-              if (onlineUnavailable) {
-                toast.error(`${store.name} isn't taking online orders right now.`);
-                return;
-              }
-              void HapticService.impact("light");
-              onSelect?.(store);
-            }}
+            onClick={() => handleSelect()}
             aria-label={label}
             aria-pressed={selected || undefined}
-            aria-disabled={isSelectionDisabled || onlineUnavailable}
+            aria-disabled={isSelectionDisabled}
             className={cn(
               "flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer focus:outline-none select-none active:opacity-80",
-              (isSelectionDisabled || onlineUnavailable) && "cursor-not-allowed opacity-60",
+              isSelectionDisabled && "cursor-not-allowed opacity-60",
             )}
           >
             {/* 36px Circular Store Initial / Icon */}
@@ -280,16 +305,20 @@ export function StoreCard({
               {/* Line 2: Badges · Distance · prep time / real delivery ETA */}
               <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0 text-text-secondary text-xs">
                 <AppBadge
-                  tone={hoursUnknown ? "neutral" : openState.isOpen ? "success" : "neutral"}
+                  tone={
+                    !onlineUnavailable && !hoursUnknown && openState.isOpen ? "success" : "neutral"
+                  }
                   className="text-[10px] px-1.5 py-0 shrink-0 font-semibold"
                 >
-                  {hoursUnknown
-                    ? "Hours unavailable"
-                    : openState.isOpen
-                      ? closingSoon
-                        ? "Closes Soon"
-                        : "Open"
-                      : "Closed"}
+                  {onlineUnavailable
+                    ? "Not taking orders"
+                    : hoursUnknown
+                      ? "Hours unavailable"
+                      : openState.isOpen
+                        ? closingSoon
+                          ? "Closes Soon"
+                          : "Open"
+                        : "Closed"}
                 </AppBadge>
                 {onlineUnavailable && (
                   <AppBadge
@@ -343,19 +372,12 @@ export function StoreCard({
             </button>
             <button
               type="button"
-              onClick={() => {
-                if (isDeliveryDisabled) {
-                  explainOutOfArea();
-                  return;
-                }
-                void HapticService.impact("light");
-                onSelect?.(store);
-              }}
+              onClick={() => handleSelect()}
               aria-label={`Select ${store.name}`}
-              aria-disabled={isDeliveryDisabled}
+              aria-disabled={isSelectionDisabled}
               className={cn(
                 "relative flex h-8 w-8 items-center justify-center text-text-secondary/50 cursor-pointer after:absolute after:-inset-1.5 after:content-['']",
-                isDeliveryDisabled && "cursor-not-allowed opacity-40",
+                isSelectionDisabled && "cursor-not-allowed opacity-40",
               )}
             >
               <ChevronRight className="h-4 w-4" />
@@ -402,18 +424,23 @@ export function StoreCard({
                 <span>Operating Hours</span>
               </div>
               <p className="mt-1 text-sm font-semibold text-text-primary">
-                {store.hours
-                  ? `${formatStoredHour(store.hours.open)} - ${formatStoredHour(store.hours.close)}`
+                {/* Resolved hours incl. admin_stores mirror — raw `store.hours`
+                    alone would claim "unavailable" for a mirror-only outlet
+                    the resolver just reported open/closed. */}
+                {openState.openLabel && openState.closeLabel
+                  ? `${openState.openLabel} - ${openState.closeLabel}`
                   : "Opening hours unavailable"}
               </p>
               <p className="mt-0.5 text-xs text-text-secondary">
-                {store.isOpen === true
-                  ? closingSoon
-                    ? "Closing soon"
-                    : "Open now"
-                  : store.isOpen === false
-                    ? "Currently closed"
-                    : "Hours unavailable"}
+                {onlineUnavailable
+                  ? "Not taking online orders"
+                  : hoursUnknown
+                    ? "Hours unavailable"
+                    : openState.isOpen
+                      ? closingSoon
+                        ? "Closing soon"
+                        : "Open now"
+                      : "Currently closed"}
               </p>
             </div>
 
@@ -540,19 +567,14 @@ export function StoreCard({
           <button
             type="button"
             onClick={() => {
-              if (isDeliveryDisabled) {
-                // Reason toast (not `disabled`) so the tap is never dead air.
-                explainOutOfArea();
-                return;
-              }
-              setShowDetail(false);
-              void HapticService.impact("light");
-              onSelect?.(store);
+              // Reason toast (not `disabled`) so the tap is never dead air;
+              // the sheet stays open when the outlet cannot be selected.
+              if (handleSelect()) setShowDetail(false);
             }}
-            aria-disabled={isDeliveryDisabled}
+            aria-disabled={isSelectionDisabled}
             className={cn(
               "w-full mt-2 py-3 px-4 rounded-[var(--radius-medium)] bg-primary text-white font-bold text-sm shadow-sm hover:bg-primary/90 transition-colors cursor-pointer",
-              isDeliveryDisabled && "cursor-not-allowed opacity-50 hover:bg-primary",
+              isSelectionDisabled && "cursor-not-allowed opacity-50 hover:bg-primary",
             )}
           >
             Select This Kitchen

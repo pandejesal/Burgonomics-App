@@ -50,7 +50,7 @@ beforeEach(() => {
 describe("menuService list reads fail closed", () => {
   it("returns success:false from every list read when the backing read throws", async () => {
     const results = await Promise.all([
-      menuService.listCustomizations("prod_1"),
+      menuService.listCustomizations("prod_1", "store_fail_customizations"),
       menuService.listRelatedProducts("prod_1", "store_fail_customizations"),
       menuService.listPopular("store_fail_popular"),
       menuService.listFeatured("store_fail_featured"),

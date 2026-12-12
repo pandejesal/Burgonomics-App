@@ -104,6 +104,27 @@ function clean<T extends object>(o: T): T {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 }
 
+/**
+ * Exactly one address may be the default. Creating/updating one as default
+ * used to leave the previous default in place (two defaults, and hydration
+ * picked an arbitrary first row). Best-effort sibling clear after the target
+ * write; a failure leaves the old row default only until the next save.
+ */
+async function clearSiblingDefaults(uid: string, keepId: string): Promise<void> {
+  const { db } = await import("@/core/config/firebase");
+  const { collection, getDocs, writeBatch } = await import("firebase/firestore");
+  const snap = await getDocs(collection(db, `users/${uid}/addresses`));
+  const batch = writeBatch(db);
+  let changed = false;
+  snap.forEach((row) => {
+    if (row.id !== keepId && row.data()?.isDefault === true) {
+      batch.update(row.ref, { isDefault: false });
+      changed = true;
+    }
+  });
+  if (changed) await batch.commit();
+}
+
 export const addressService = {
   async list(): Promise<ApiResult<Address[]>> {
     try {
@@ -149,6 +170,7 @@ export const addressService = {
         ...input,
       };
       await setDoc(doc(db, `users/${user.uid}/addresses`, created.id), clean(created));
+      if (created.isDefault) await clearSiblingDefaults(user.uid, created.id);
       return ok(created);
     } catch (error) {
       return writeFailure(error, "create", "We couldn't save your address. Please try again.");
@@ -171,6 +193,9 @@ export const addressService = {
         payload[key] = value === undefined ? deletion : value;
       }
       await updateDoc(doc(db, `users/${user.uid}/addresses`, id), payload);
+      // Exactly one default may exist. Without this, editing a non-default
+      // address with "make default" checked left TWO defaults.
+      if (patch.isDefault === true) await clearSiblingDefaults(user.uid, id);
       return ok({ id, ...patch });
     } catch (error) {
       return writeFailure(error, "update", "We couldn't update your address. Please try again.");

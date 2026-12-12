@@ -9,6 +9,20 @@ export const PRICE_LOCK_DURATION_MS = 10 * 60 * 1000; // 10 minutes
 /** Money rounding — 2 decimals, matching `pricingEngine`. */
 const round2 = (value: number): number => Math.round((value + Number.EPSILON) * 100) / 100;
 
+/**
+ * Optional scope for `revalidateWithProducts`. When supplied, ONLY lines
+ * matching a listed line id or product id are revalidated; every other line
+ * is returned untouched. This is what reorder uses: it verifies its own
+ * freshly-read products, and a partial product set must never mark the
+ * customer's unrelated existing lines unavailable. Omitting the scope keeps
+ * the full-catalogue semantics (any line missing from `products` fails
+ * closed as unavailable).
+ */
+export interface RevalidateScope {
+  lineIds?: Iterable<string>;
+  productIds?: Iterable<string>;
+}
+
 interface CartState {
   // Persisted
   storeId: string | null;
@@ -19,6 +33,13 @@ interface CartState {
   // Runtime
   status: CartStatus;
   error: string | null;
+  /**
+   * Monotonic basket-change counter (not persisted). Bumped by every
+   * pricing-relevant mutation (add/remove/quantity/clear/reset) so an
+   * in-flight promo quote can detect that the basket it priced no longer
+   * exists and must not resurrect its promo.
+   */
+  basketEpoch: number;
   /** Future sync placeholder — flips to true when a mutation happens offline. */
   syncPending: boolean;
 
@@ -35,7 +56,10 @@ interface CartState {
   setSyncPending: (v: boolean) => void;
   renewPriceLock: () => void;
   isPriceLockExpired: () => boolean;
-  revalidateWithProducts: (products: Product[]) => { changed: boolean; messages: string[] };
+  revalidateWithProducts: (
+    products: Product[],
+    scope?: RevalidateScope,
+  ) => { changed: boolean; messages: string[] };
   /** Replace all lines. Used when a store switch confirms a wipe. */
   reset: (storeId?: string | null) => void;
 }
@@ -52,6 +76,7 @@ export const useCartStore = create<CartState>()(
 
       status: "empty",
       error: null,
+      basketEpoch: 0,
       syncPending: false,
 
       addLine: (line) =>
@@ -78,6 +103,7 @@ export const useCartStore = create<CartState>()(
           return {
             lines,
             storeId: line.storeId,
+            basketEpoch: s.basketEpoch + 1,
             priceLockExpiresAt: Date.now() + PRICE_LOCK_DURATION_MS,
             status: "ready",
             error: null,
@@ -89,6 +115,7 @@ export const useCartStore = create<CartState>()(
           const lines = s.lines.filter((l) => l.lineId !== lineId);
           return {
             lines,
+            basketEpoch: s.basketEpoch + 1,
             status: initialStatus(lines),
             storeId: lines.length ? s.storeId : null,
             promo: lines.length ? s.promo : null,
@@ -103,6 +130,7 @@ export const useCartStore = create<CartState>()(
         }
         const validQuantity = Math.min(99, Math.max(1, Math.floor(quantity)));
         set((s) => ({
+          basketEpoch: s.basketEpoch + 1,
           lines: s.lines.map((l) => (l.lineId === lineId ? { ...l, quantity: validQuantity } : l)),
         }));
       },
@@ -115,14 +143,15 @@ export const useCartStore = create<CartState>()(
         })),
 
       clear: () =>
-        set({
+        set((s) => ({
           lines: [],
           storeId: null,
           promo: null,
+          basketEpoch: s.basketEpoch + 1,
           priceLockExpiresAt: null,
           status: "empty",
           error: null,
-        }),
+        })),
 
       setPromo: (promo) => set({ promo }),
       setStatus: (status) => set({ status }),
@@ -140,13 +169,25 @@ export const useCartStore = create<CartState>()(
         return Date.now() > expires;
       },
 
-      revalidateWithProducts: (products: Product[]) => {
+      revalidateWithProducts: (products: Product[], scope?: RevalidateScope) => {
         const s = get();
         const productMap = new Map(products.map((p) => [p.id, p]));
+        const scopeLineIds = scope?.lineIds ? new Set(scope.lineIds) : undefined;
+        const scopeProductIds = scope?.productIds ? new Set(scope.productIds) : undefined;
         const messages: string[] = [];
         let changed = false;
 
         const updatedLines = s.lines.map((line) => {
+          // Scoped revalidation (reorder): lines outside the scope were never
+          // part of this read, so absence from `products` proves nothing
+          // about them — leave them exactly as they are.
+          if (
+            scope !== undefined &&
+            !scopeLineIds?.has(line.lineId) &&
+            !scopeProductIds?.has(line.productId)
+          ) {
+            return line;
+          }
           const prod = productMap.get(line.productId);
           if (!prod) {
             // Fail-closed: a cart line whose product cannot be verified against
@@ -162,6 +203,25 @@ export const useCartStore = create<CartState>()(
             };
           }
 
+          // A present-but-corrupt modifier delta (null from a broken doc,
+          // NaN, a string) is unverifiable money: fail closed instead of
+          // coercing it to 0 and repricing the line at its base. An absent
+          // (`undefined`) delta still means "no surcharge", matching
+          // reorderValidation.readMoney.
+          const hasInvalidDelta = (line.modifiers ?? []).some((m) => {
+            const raw: unknown = (m as { priceDelta?: unknown }).priceDelta;
+            return raw !== undefined && (typeof raw !== "number" || !Number.isFinite(raw));
+          });
+          if (hasInvalidDelta) {
+            changed = true;
+            messages.push(`${line.name} has a price we can't verify right now — please review your cart.`);
+            return {
+              ...line,
+              availability: "unavailable" as const,
+              unavailableReason: "Could not verify this item's price in the live menu.",
+            };
+          }
+
           let lineChanged = false;
           let newPrice = line.unitPrice;
           let newAvailability = line.availability;
@@ -171,7 +231,10 @@ export const useCartStore = create<CartState>()(
           // lines don't get a bogus "price updated" message — and so the add-on
           // deltas survive a menu price change instead of being stripped.
           const modifierDelta = (line.modifiers ?? []).reduce(
-            (sum, m) => sum + (Number(m.priceDelta) || 0),
+            (sum, m) =>
+              sum + (typeof (m as { priceDelta?: unknown }).priceDelta === "number"
+                ? (m.priceDelta as number)
+                : 0),
             0,
           );
           const lineBasePrice = round2(line.unitPrice - modifierDelta);
@@ -218,6 +281,10 @@ export const useCartStore = create<CartState>()(
         if (changed) {
           set({
             lines: updatedLines,
+            // Prices/availability moved: any promo quoted for the old basket
+            // is stale and must be re-quoted (CartRepository does this right
+            // after calling us) rather than committed by a racing quote.
+            basketEpoch: s.basketEpoch + 1,
             priceLockExpiresAt: Date.now() + PRICE_LOCK_DURATION_MS,
           });
         } else {
@@ -230,14 +297,15 @@ export const useCartStore = create<CartState>()(
       },
 
       reset: (storeId = null) =>
-        set({
+        set((s) => ({
           lines: [],
           storeId,
           promo: null,
+          basketEpoch: s.basketEpoch + 1,
           priceLockExpiresAt: null,
           status: "empty",
           error: null,
-        }),
+        })),
     }),
     {
       name: "burg.cart",
