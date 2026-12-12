@@ -20,8 +20,7 @@
           ? parsed.state
           : parsed
         : null;
-    return state &&
-      (state.theme === "system" || state.theme === "light" || state.theme === "dark")
+    return state && (state.theme === "system" || state.theme === "light" || state.theme === "dark")
       ? state.theme
       : null;
   }
