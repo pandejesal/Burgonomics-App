@@ -39,6 +39,57 @@ import {
   PICKUP_TOO_FAR_MESSAGE,
 } from "@/features/stores/utils/serviceArea";
 
+type NormalizedSearchResult =
+  | { status: "ok"; stores: Store[] }
+  | { status: "empty"; stores: Store[] }
+  | { status: "error"; error: string };
+
+/**
+ * Normalizes a search outcome at the UI boundary. The store returns a
+ * discriminated ok/empty/error result; a bare array is accepted as the
+ * legacy success shape. Anything unrecognizable is an error, never an
+ * empty match — a failed lookup must not claim "no stores match".
+ */
+function normalizeSearchResult(result: unknown): NormalizedSearchResult {
+  const fallbackError = "Search failed. Please try again.";
+  if (Array.isArray(result)) {
+    return result.length > 0
+      ? { status: "ok", stores: result as Store[] }
+      : { status: "empty", stores: [] };
+  }
+  if (result && typeof result === "object") {
+    const r = result as Record<string, unknown>;
+    const stores = (
+      Array.isArray(r.stores) ? r.stores : Array.isArray(r.data) ? r.data : []
+    ) as Store[];
+    const errorText =
+      typeof r.error === "string"
+        ? r.error
+        : r.error && typeof r.error === "object" && typeof (r.error as { message?: unknown }).message === "string"
+          ? ((r.error as { message: string }).message as string)
+          : typeof r.message === "string"
+            ? r.message
+            : fallbackError;
+    const discriminant =
+      typeof r.status === "string"
+        ? r.status
+        : typeof r.kind === "string"
+          ? r.kind
+          : r.ok === true || r.success === true
+            ? stores.length > 0
+              ? "ok"
+              : "empty"
+            : r.ok === false || r.success === false
+              ? "error"
+              : "";
+    if (discriminant === "error") return { status: "error", error: errorText };
+    if (discriminant === "empty") return { status: "empty", stores: [] };
+    if (discriminant === "ok") return { status: "ok", stores };
+    return stores.length > 0 ? { status: "ok", stores } : { status: "empty", stores: [] };
+  }
+  return { status: "error", error: fallbackError };
+}
+
 /** Rounds a km distance to 1 decimal, or undefined when it is not usable. */
 function roundKm(km: number): number | undefined {
   return Number.isFinite(km) ? Number.parseFloat(km.toFixed(1)) : undefined;
@@ -106,6 +157,8 @@ function StoreSelectionPage() {
 
   const [query, setQuery] = useState("");
   const [searchResults, setSearchResults] = useState<Store[] | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchRetry, setSearchRetry] = useState(0);
   const [searching, setSearching] = useState(false);
   const [pulling, setPulling] = useState(false);
   const [nearestSheet, setNearestSheet] = useState<Store | null>(null);
@@ -230,27 +283,36 @@ function StoreSelectionPage() {
     }
   }, [permission.coords, permission.status, loadNearby]);
 
-  // Debounced search.
+  // Debounced search. A failed lookup keeps the loaded directory on screen
+  // (searchResults stays null) and surfaces a retryable search error —
+  // it must never be rendered as "no stores match your search".
   useEffect(() => {
     const q = query.trim();
     if (!q) {
       setSearchResults(null);
+      setSearchError(null);
       setSearching(false);
       return;
     }
     let cancelled = false;
     setSearching(true);
     const t = setTimeout(async () => {
-      const results = await searchStores(q);
+      const result = normalizeSearchResult(await searchStores(q));
       if (cancelled) return;
-      setSearchResults(results);
+      if (result.status === "error") {
+        setSearchResults(null);
+        setSearchError(result.error);
+      } else {
+        setSearchResults(result.stores);
+        setSearchError(null);
+      }
       setSearching(false);
     }, 250);
     return () => {
       cancelled = true;
       clearTimeout(t);
     };
-  }, [query, searchStores]);
+  }, [query, searchStores, searchRetry]);
 
   const onUseLocation = async () => {
     const res = await permission.request();
@@ -372,10 +434,15 @@ function StoreSelectionPage() {
 
   const resolvingLocation = permission.status === "idle" || permission.status === "prompting";
   const directoryPending = (status === "idle" || status === "loading") && stores.length === 0;
+  // A search failure also lands in the store's global `error`, but it is a
+  // SEARCH error, not a directory failure: while one is active the loaded
+  // directory stays visible under the search-specific retry state.
+  const directoryError = searchError ? null : error;
   // Never a false "no stores": idle, the first GPS prompt and an in-flight read
   // are all loading states.
-  const initialLoading = !error && (directoryPending || (!hasLocation && resolvingLocation));
-  const locationRequired = !hasLocation && !resolvingLocation && !error && !browseAll;
+  const initialLoading =
+    !directoryError && (directoryPending || (!hasLocation && resolvingLocation));
+  const locationRequired = !hasLocation && !resolvingLocation && !directoryError && !browseAll;
 
   /**
    * ONE visibility policy for every list on this screen (all stores, nearby,
@@ -451,7 +518,8 @@ function StoreSelectionPage() {
   const hasDirectoryRows = stores.length > 0;
   // Three distinct truths: nothing to show yet (loading), a real failure
   // (error), or zero rows that survive the radius for a known position.
-  const showEmpty = !initialLoading && !error && !locationRequired && listStores.length === 0;
+  const showEmpty =
+    !initialLoading && !directoryError && !locationRequired && listStores.length === 0;
 
   return (
     <AppShell
@@ -629,20 +697,39 @@ function StoreSelectionPage() {
         </div>
 
         {/* Error: friendly copy, never raw backend strings. */}
-        {error && !initialLoading && (
+        {directoryError && !initialLoading && (
           <FailureState
             kind={
-              /offline|network|fetch|failed to fetch|unavailable|timeout/i.test(error)
+              /offline|network|fetch|failed to fetch|unavailable|timeout/i.test(directoryError)
                 ? "OFFLINE"
                 : "UNKNOWN"
             }
             title="We couldn't load stores"
             message={
-              /offline|network|fetch|failed to fetch|unavailable|timeout/i.test(error)
+              /offline|network|fetch|failed to fetch|unavailable|timeout/i.test(directoryError)
                 ? "You're offline. Check your connection and try again."
                 : "Something went wrong. Please try again."
             }
             onRetry={() => void refresh()}
+          />
+        )}
+
+        {/* Search failure: honest and retryable — never an empty-match claim.
+            The loaded directory below stays on screen. */}
+        {searchError && !initialLoading && (
+          <FailureState
+            kind={
+              /offline|network|fetch|failed to fetch|unavailable|timeout/i.test(searchError)
+                ? "OFFLINE"
+                : "UNKNOWN"
+            }
+            title="We couldn't search stores"
+            message={
+              /offline|network|fetch|failed to fetch|unavailable|timeout/i.test(searchError)
+                ? "You're offline. Search didn't go through — check your connection and try again. Your stores are still listed below."
+                : "Search didn't go through. Please try again — your stores are still listed below."
+            }
+            onRetry={() => setSearchRetry((n) => n + 1)}
           />
         )}
 
@@ -732,7 +819,7 @@ function StoreSelectionPage() {
         )}
 
         {/* All / Search results */}
-        {!initialLoading && !error && !locationRequired && (
+        {!initialLoading && !directoryError && !locationRequired && (
           <section aria-labelledby="all-stores">
             <div className="mb-3 flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
               <Text as="h2" variant="titleMedium" tone="secondary" id="all-stores">

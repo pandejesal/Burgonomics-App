@@ -109,11 +109,16 @@ export function CreateTicketForm({
   const [photoFiles, setPhotoFiles] = useState<File[]>([]);
   const [previews, setPreviews] = useState<string[]>([]);
 
+  // Revoke object URLs only on unmount. Revoking on every previews change
+  // killed URLs that were still rendered (adding B revoked A's live preview;
+  // removing one shifted surviving URLs into revoked slots).
+  const previewsRef = React.useRef<string[]>([]);
+  previewsRef.current = previews;
   React.useEffect(() => {
     return () => {
-      for (const url of previews) URL.revokeObjectURL(url);
+      for (const url of previewsRef.current) URL.revokeObjectURL(url);
     };
-  }, [previews]);
+  }, []);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -204,8 +209,9 @@ export function CreateTicketForm({
       {/* 1. Order Selector */}
       {orders.length > 0 && (
         <div className="space-y-2">
-          <label className="block type-label-large text-text-secondary">Select related order</label>
+          <label htmlFor="support-related-order" className="block type-label-large text-text-secondary">Select related order</label>
           <select
+            id="support-related-order"
             value={selectedOrderId}
             onChange={(e) => setSelectedOrderId(e.target.value)}
             className="min-h-11 w-full rounded-xl border border-divider bg-bg-secondary px-3 py-2 text-base font-medium text-text focus:border-primary focus:outline-none"
@@ -301,7 +307,7 @@ export function CreateTicketForm({
       {/* 3. Description Field */}
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <label className="type-label-large text-text-secondary">Describe the problem</label>
+          <label htmlFor="support-description" className="type-label-large text-text-secondary">Describe the problem</label>
           <span
             className={`text-sm ${description.length >= 10 ? "text-success" : "text-text-secondary"}`}
           >
@@ -309,6 +315,7 @@ export function CreateTicketForm({
           </span>
         </div>
         <textarea
+          id="support-description"
           rows={4}
           value={description}
           onChange={(e) => setDescription(e.target.value)}

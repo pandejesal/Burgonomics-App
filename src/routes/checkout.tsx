@@ -545,6 +545,36 @@ function CheckoutPage() {
   }, [hydrated, pricesVerified, lines, fulfillment, promo, recompute, feesState]);
 
   const rawGrandTotal = totals?.grandTotal ?? 0;
+  // A total accepted against one BASKET must not survive an edit to that basket
+  // (add/remove an item, change quantity, switch fulfillment, apply/remove a
+  // promo). The quote id only changes for delivery, so a takeaway/dine-in
+  // acceptance lived forever and the sticky bar kept showing a superseded
+  // figure. Key the acceptance to the basket itself.
+  const basketSignature = React.useMemo(
+    () =>
+      JSON.stringify({
+        lines: lines.map((line) => [line.id, line.quantity]),
+        fulfillment,
+        promo: promo?.code ?? null,
+      }),
+    [lines, fulfillment, promo]
+  );
+  const acceptedSignature = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (acceptedServerTotal === null) {
+      acceptedSignature.current = null;
+      return;
+    }
+    if (acceptedSignature.current === null) {
+      acceptedSignature.current = basketSignature;
+      return;
+    }
+    if (acceptedSignature.current !== basketSignature) {
+      acceptedServerAmount.current = null;
+      acceptedSignature.current = null;
+      setAcceptedServerTotal(null);
+    }
+  }, [acceptedServerTotal, basketSignature]);
   // Owner decision 2026-11-25 (#1): the delivery tip is HIDDEN at launch, so
   // "To Pay" is the server's own total and carries no tip.
   // Once the customer accepts a reprice, the accepted server total is the

@@ -18,6 +18,18 @@ export type StoreLocation = Store;
 export type StoreLoadStatus =
   "idle" | "detecting_location" | "loading" | "ready" | "permission_denied" | "error";
 
+/**
+ * Discriminated search outcome. A failed lookup must never be
+ * indistinguishable from "zero matches": `[]` used to mean both, so the
+ * stores screen rendered a false empty-match claim and hid the directory.
+ */
+export type StoreSearchResult =
+  | { status: "ok"; stores: Store[] }
+  | { status: "empty"; stores: [] }
+  | { status: "error"; error: string };
+
+export type SearchStoresResult = StoreSearchResult;
+
 export type FulfillmentStatus = "none" | "selecting" | "selected" | "changed" | "unsupported";
 
 const MAX_RECENTS = 5;
@@ -47,7 +59,7 @@ interface StoreState {
   loadStores: (coords?: Coords) => Promise<void>;
   loadNearby: (coords: Coords) => Promise<void>;
   refresh: () => Promise<void>;
-  searchStores: (query: string) => Promise<Store[]>;
+  searchStores: (query: string) => Promise<StoreSearchResult>;
   addSearchTerm: (term: string) => void;
   clearSearchHistory: () => void;
   markPermissionDenied: () => void;
@@ -234,9 +246,15 @@ export const useStoreSelection = create<StoreState>()(
         const res = await storeRepository.search(query, get().coords ?? undefined);
         if (!res.success) {
           set({ error: res.error.message });
-          return [];
+          return { status: "error", error: res.error.message };
         }
-        return res.data;
+        // A successful lookup supersedes any earlier failure. Without this,
+        // the stale global error kept the loaded directory hidden behind
+        // the error state even after recovery.
+        set({ error: null });
+        return res.data.length > 0
+          ? { status: "ok", stores: res.data }
+          : { status: "empty", stores: [] };
       },
 
       addSearchTerm: (term) => {

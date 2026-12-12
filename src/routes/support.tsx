@@ -22,6 +22,7 @@ import { Text } from "@/shared/components/common/Text";
 import { BottomSheet } from "@/shared/components/common/BottomSheet";
 import { EmptyState } from "@/shared/components/feedback/EmptyState";
 import { cn } from "@/lib/utils";
+import { useRovingRadioGroup } from "@/shared/a11y/useRovingRadioGroup";
 import { isSafeTelNumber, isSafeEmail } from "@/shared/utils/urlSafety";
 import { supportRepository } from "@/features/support/repositories/SupportRepository";
 import { validateSupportSearch } from "@/features/support/utils/supportSearch";
@@ -296,7 +297,7 @@ function Page() {
           initialCategory={paymentPrefill ? "PAYMENT_ISSUE" : undefined}
           initialDescription={
             paymentPrefill
-              ? `Payment ${paymentPrefill.paymentId} succeeded but my order was not created. Please confirm my payment and create the order or refund me.`
+              ? `I need help with payment ${paymentPrefill.paymentId}. My order was not created. Note: the app may not have confirmed this payment — please check its real status before treating it as successful, and create the order or refund me accordingly.`
               : undefined
           }
         />
@@ -437,6 +438,14 @@ function FeedbackForm({ onSubmitted }: { onSubmitted: () => void }) {
   const [suggestion, setSuggestion] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  // APG radio contract: one Tab stop for the group; Arrow/Home/End move
+  // selection and focus together (a native button per star would otherwise
+  // put all five in the Tab order with dead arrow keys).
+  const ratingGroup = useRovingRadioGroup(
+    [1, 2, 3, 4, 5].map((n) => ({ id: String(n) })),
+    rating > 0 ? String(rating) : null,
+    (id) => setRating(Number(id)),
+  );
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -472,6 +481,7 @@ function FeedbackForm({ onSubmitted }: { onSubmitted: () => void }) {
         <div
           role="radiogroup"
           aria-label="Rate your experience"
+          onKeyDown={ratingGroup.handleGroupKeyDown}
           className="mt-2 flex items-center gap-1"
         >
           {[1, 2, 3, 4, 5].map((n) => {
@@ -482,6 +492,8 @@ function FeedbackForm({ onSubmitted }: { onSubmitted: () => void }) {
                 type="button"
                 role="radio"
                 aria-checked={rating === n}
+                tabIndex={ratingGroup.tabIndexFor(String(n))}
+                data-roving-value={String(n)}
                 aria-label={`${n} star${n === 1 ? "" : "s"}`}
                 onClick={() => setRating(n)}
                 className="grid h-11 w-11 place-items-center rounded-full transition-transform active:scale-90"
