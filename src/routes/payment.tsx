@@ -306,6 +306,24 @@ function PaymentPage() {
   // The exact server total already accepted, so the structural display/charge
   // divergence does not prompt again on re-entry.
   const acceptedServerAmount = React.useRef<number | null>(null);
+  // A NEW server quote invalidates a total accepted against the previous one.
+  // Without this, a quote refresh moved BOTH the fresh totals and the server
+  // amount together, so `needsRepriceAcceptance` stayed false and the gateway
+  // could open on an amount the customer never saw.
+  const lastAcceptedQuoteId = React.useRef<string | null>(null);
+  const acceptedQuoteId =
+    feesState.status === "ready" ? feesState.deliveryQuoteId ?? null : null;
+  React.useEffect(() => {
+    if (!acceptedQuoteId) return;
+    if (
+      lastAcceptedQuoteId.current !== null &&
+      lastAcceptedQuoteId.current !== acceptedQuoteId
+    ) {
+      acceptedServerAmount.current = null;
+      setAcceptedServerTotal(null);
+    }
+    lastAcceptedQuoteId.current = acceptedQuoteId;
+  }, [acceptedQuoteId]);
   // M5: the SERVER total a customer reconfirmed after a cash PRICE_CHANGED, in
   // paise. The repository posts this exact number instead of the stale cart one.
   const acceptedCashTotalPaise = React.useRef<number | null>(null);
@@ -470,8 +488,11 @@ function PaymentPage() {
         setStatus("success");
         if (!liveCartIsEmpty) {
           // The guard is spent, but the new cart is not ours to clean: keep
-          // it, stay on this screen, and say plainly what happened.
-          const message = `Order ${orderId} was paid, so the pending-payment check is cleared. Your new cart is kept unchanged — please review it before paying for it.`;
+          // it — and BLOCK pay. Leaving the CTA armed here let the customer
+          // pay the same basket a second time (the durable online draft was
+          // already consumed on the first success).
+          const message = `Order ${orderId} was paid, so the pending-payment check is cleared. Your new cart is kept unchanged — open your orders, then start a fresh checkout for it.`;
+          setTerminalOrderId(orderId);
           setPreflightIssue(message);
           toast.success?.("Earlier order paid", { description: message });
           return;
