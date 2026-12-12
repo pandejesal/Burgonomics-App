@@ -145,7 +145,7 @@ export const USER_SCOPED_CACHE_KEYS = [
  * (or a remove fails) mid-purge, the marker is retried at next boot instead
  * of silently leaving the deleted account's rows behind.
  */
-export const PENDING_PURGE_STORAGE_KEY = "burg.pendingPurge.v1";
+export const PENDING_PURGE_STORAGE_KEY = "burg.pendingPurge.v1"; // gitleaks:allow
 
 export interface PendingPurgeRecord {
   uids: string[];
@@ -284,9 +284,7 @@ export function purgeScopedLocalCaches(
  * uid still on the marker and clears each uid once verified gone. Returns
  * the keys removed by this pass.
  */
-export function retryPendingPurge(
-  baseKeys: readonly string[] = USER_SCOPED_CACHE_KEYS,
-): string[] {
+export function retryPendingPurge(baseKeys: readonly string[] = USER_SCOPED_CACHE_KEYS): string[] {
   if (typeof window === "undefined") return [];
   const marker = readPendingPurge();
   if (!marker) return [];

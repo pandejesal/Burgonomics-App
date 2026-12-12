@@ -460,7 +460,7 @@ function PaymentPage() {
       };
 
       if (pending) {
-        let verify: Awaited<ReturnType<typeof paymentRepository.verifyPayment>> | null = null;
+        let verify: Awaited<ReturnType<typeof paymentRepository.verifyPayment>> | undefined;
         try {
           verify = await paymentRepository.verifyPayment({
             orderId: pending.orderId,
@@ -470,7 +470,7 @@ function PaymentPage() {
             internalOrderId: pending.internalOrderId ?? undefined,
           });
         } catch {
-          verify = null;
+          verify = undefined;
         }
         if (cancelled || !isSameAccountIdentity(scope)) return;
         if (!verify) {
@@ -494,14 +494,14 @@ function PaymentPage() {
         }
         const verification = outcome.verification;
         setVerification(verification);
-        let created: Awaited<ReturnType<typeof orderRepository.finalizePaidOrder>> | null = null;
+        let created: Awaited<ReturnType<typeof orderRepository.finalizePaidOrder>> | undefined;
         try {
           created = await orderRepository.finalizePaidOrder({
             confirmedOrderId: pending.internalOrderId ?? verification.confirmedOrderId,
             transactionId: pending.paymentId,
           });
         } catch {
-          created = null;
+          created = undefined;
         }
         if (cancelled || !isSameAccountIdentity(scope)) return;
         if (!created?.success) {
@@ -517,11 +517,11 @@ function PaymentPage() {
       // guard; anything else keeps it and offers support.
       let serverPaymentId: string | null = null;
       if (internalId) {
-        let res: Awaited<ReturnType<typeof orderRepository.getOrder>> | null = null;
+        let res: Awaited<ReturnType<typeof orderRepository.getOrder>> | undefined;
         try {
           res = await orderRepository.getOrder(internalId);
         } catch {
-          res = null;
+          res = undefined;
         }
         if (cancelled || !isSameAccountIdentity(scope)) return;
         const serverOrder = res?.success ? res.data : null;
