@@ -7,8 +7,10 @@ export function generateAasa(teamId) {
   return {
     applinks: {
       apps: [],
+      // Shared hosts serve one document, so authorize both app IDs.
       details: [
         { appID: `${teamId}.com.burgonomics`, paths: ["/orders/*", "/menu/*", "/profile/*"] },
+        { appID: `${teamId}.com.burgonomics.partner`, paths: ["/orders/*", "/tickets/*"] },
       ],
     },
   };

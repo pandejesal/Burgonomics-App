@@ -29,12 +29,7 @@ export function orderPaymentState(
   if (!payment) return "paid";
   if (payment.method === "cod" || CASH_STATUSES.has(payment.status)) return "cash";
   const status = typeof payment.status === "string" ? payment.status.trim().toLowerCase() : "";
-  if (
-    status === "paid" ||
-    status === "completed" ||
-    status === "captured" ||
-    status === "refunded"
-  )
+  if (status === "paid" || status === "completed" || status === "captured" || status === "refunded")
     return "paid";
   // A cancelled/failed order already has honest terminal copy of its own.
   if (order?.status?.kind === "cancelled" || order?.status?.kind === "failed") return "paid";

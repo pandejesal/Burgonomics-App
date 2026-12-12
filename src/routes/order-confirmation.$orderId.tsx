@@ -235,9 +235,7 @@ function OrderConfirmationPage() {
   // celebration, countdown or tracking CTA below.
   const rawStatus = order.status as unknown;
   const statusKind =
-    rawStatus && typeof rawStatus === "object"
-      ? (rawStatus as { kind?: unknown }).kind
-      : undefined;
+    rawStatus && typeof rawStatus === "object" ? (rawStatus as { kind?: unknown }).kind : undefined;
   const statusCode =
     typeof rawStatus === "string"
       ? rawStatus

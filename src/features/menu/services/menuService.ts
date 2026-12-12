@@ -720,10 +720,7 @@ export const menuService = {
     }
   },
 
-  async listItems(
-    categoryId?: string,
-    storeId?: string,
-  ): Promise<ApiResult<MenuItem[]>> {
+  async listItems(categoryId?: string, storeId?: string): Promise<ApiResult<MenuItem[]>> {
     const page = await this.listProducts(storeId, categoryId);
     return page.success ? ok(page.data.items) : page;
   },

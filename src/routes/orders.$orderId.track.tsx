@@ -80,11 +80,9 @@ function TrackOrderPage() {
   const order: Order | null =
     loadedOrder && loadedOrder.id === orderId
       ? (() => {
-          const snapshotOrder =
-            snapshot && snapshot.order?.id === orderId ? snapshot.order : null;
+          const snapshotOrder = snapshot && snapshot.order?.id === orderId ? snapshot.order : null;
           const snapshotPayment = snapshotOrder?.payment as
-            | (Order["payment"] & { capturedAmountPaise?: number })
-            | undefined;
+            (Order["payment"] & { capturedAmountPaise?: number }) | undefined;
           const loadedCaptured = (
             loadedOrder.payment as Order["payment"] & { capturedAmountPaise?: number }
           )?.capturedAmountPaise;

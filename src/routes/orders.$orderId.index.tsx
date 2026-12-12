@@ -332,16 +332,16 @@ function OrderDetailsPage() {
             paymentState !== "confirming" &&
             tracking &&
             tracking.steps.length > 0 && (
-            <section className="rounded-[var(--radius-large)] border border-divider bg-surface p-4">
-              <Text variant="titleLarge" className="mb-4">
-                Timeline
-              </Text>
-              <OrderTimeline
-                steps={tracking.steps}
-                cancelled={order.status.kind === "cancelled" || order.status.kind === "failed"}
-              />
-            </section>
-          )}
+              <section className="rounded-[var(--radius-large)] border border-divider bg-surface p-4">
+                <Text variant="titleLarge" className="mb-4">
+                  Timeline
+                </Text>
+                <OrderTimeline
+                  steps={tracking.steps}
+                  cancelled={order.status.kind === "cancelled" || order.status.kind === "failed"}
+                />
+              </section>
+            )}
 
           {/* Fulfillment */}
           <section className="rounded-[var(--radius-large)] border border-divider bg-surface p-4">

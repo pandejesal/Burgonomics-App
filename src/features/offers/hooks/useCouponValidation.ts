@@ -69,9 +69,7 @@ export function validateAndCalculateCoupon(
       isValid: false,
       discountAmount: 0,
       errorMessage:
-        serverQuote.message ??
-        serverQuote.savingsLabel ??
-        "This coupon can't be used right now.",
+        serverQuote.message ?? serverQuote.savingsLabel ?? "This coupon can't be used right now.",
     };
   }
 

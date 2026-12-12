@@ -5,10 +5,7 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { HapticService } from "@/core/services/haptics";
 import type { Offer } from "../models";
-import {
-  validateAndCalculateCoupon,
-  type ServerCouponQuote,
-} from "../hooks/useCouponValidation";
+import { validateAndCalculateCoupon, type ServerCouponQuote } from "../hooks/useCouponValidation";
 
 interface CouponCardProps {
   offer: Offer;

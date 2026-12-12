@@ -214,7 +214,9 @@ export const useCartStore = create<CartState>()(
           });
           if (hasInvalidDelta) {
             changed = true;
-            messages.push(`${line.name} has a price we can't verify right now — please review your cart.`);
+            messages.push(
+              `${line.name} has a price we can't verify right now — please review your cart.`,
+            );
             return {
               ...line,
               availability: "unavailable" as const,
@@ -232,7 +234,8 @@ export const useCartStore = create<CartState>()(
           // deltas survive a menu price change instead of being stripped.
           const modifierDelta = (line.modifiers ?? []).reduce(
             (sum, m) =>
-              sum + (typeof (m as { priceDelta?: unknown }).priceDelta === "number"
+              sum +
+              (typeof (m as { priceDelta?: unknown }).priceDelta === "number"
                 ? (m.priceDelta as number)
                 : 0),
             0,

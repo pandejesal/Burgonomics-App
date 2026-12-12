@@ -638,16 +638,11 @@ export class PaymentRepository {
   // server-proven non-capture), never on a failed/unverified one — a failed
   // re-verification keeps the recovery ids for support.
 
-  persistPendingGatewayResult(
-    uid: string | null | undefined,
-    result: PaymentResult,
-  ): void {
+  persistPendingGatewayResult(uid: string | null | undefined, result: PaymentResult): void {
     persistPendingGatewayResult(uid, result);
   }
 
-  loadPendingGatewayResult(
-    uid: string | null | undefined,
-  ): PendingGatewayReturn | null {
+  loadPendingGatewayResult(uid: string | null | undefined): PendingGatewayReturn | null {
     return loadPendingGatewayResult(uid);
   }
 
@@ -666,11 +661,7 @@ export class PaymentRepository {
   ): Promise<ApiResult<PaymentVerification>> {
     const pending = loadPendingGatewayResult(uid);
     if (!pending) {
-      return fail(
-        "NO_PENDING_GATEWAY_RETURN",
-        "No interrupted payment to re-verify.",
-        false,
-      );
+      return fail("NO_PENDING_GATEWAY_RETURN", "No interrupted payment to re-verify.", false);
     }
     return this.verifyPayment({
       orderId: pending.orderId,
@@ -763,8 +754,7 @@ export function loadPendingGatewayResult(
       paymentId: parsed.paymentId,
       signature: parsed.signature,
       method: (parsed.method ?? "online") as PaymentResult["method"],
-      internalOrderId:
-        typeof parsed.internalOrderId === "string" ? parsed.internalOrderId : null,
+      internalOrderId: typeof parsed.internalOrderId === "string" ? parsed.internalOrderId : null,
       createdAt: typeof parsed.createdAt === "number" ? parsed.createdAt : 0,
     };
   } catch {

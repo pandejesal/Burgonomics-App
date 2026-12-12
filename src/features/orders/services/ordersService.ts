@@ -777,8 +777,12 @@ export const ordersService = {
     // An explicit refresh must bypass the once-per-session history cache
     // (and its failure cooldown); ordinary bucket/sort/search calls keep it.
     const forceRefresh = Boolean(
-      query.forceRefresh || query.refresh || query.bypassCache ||
-        options?.forceRefresh || options?.refresh || options?.bypassCache,
+      query.forceRefresh ||
+      query.refresh ||
+      query.bypassCache ||
+      options?.forceRefresh ||
+      options?.refresh ||
+      options?.bypassCache,
     );
     // eslint-disable-next-line no-useless-assignment -- initial value is a fallback only
     let all: Order[] = [];
@@ -813,8 +817,7 @@ export const ordersService = {
       // (Cross-device orders appear on next reload — documented tradeoff.)
       if (
         user &&
-        (forceRefresh ||
-          (!historyFetchedFor.has(user.uid) && Date.now() >= historyRetryAfterMs))
+        (forceRefresh || (!historyFetchedFor.has(user.uid) && Date.now() >= historyRetryAfterMs))
       ) {
         const startedUid = user.uid;
         const ordersRef = collection(db, "orders");
@@ -1160,9 +1163,8 @@ export const ordersService = {
           ...(typeof (order.payment as { capturedAmountPaise?: unknown })?.capturedAmountPaise ===
           "number"
             ? {
-                capturedAmountPaise: (
-                  order.payment as { capturedAmountPaise?: number }
-                ).capturedAmountPaise,
+                capturedAmountPaise: (order.payment as { capturedAmountPaise?: number })
+                  .capturedAmountPaise,
               }
             : {}),
         },

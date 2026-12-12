@@ -104,8 +104,7 @@ export function FulfillmentSheet({
   // open badge, every option's supported flag, and Continue.
   const openState = store ? resolveStoreOpenState(store) : null;
   const hoursUnknown = Boolean(openState?.hoursUnconfigured || openState?.hoursInvalid);
-  const availabilityBlocked =
-    onlineUnavailable || (openState ? !openState.isOpen : false);
+  const availabilityBlocked = onlineUnavailable || (openState ? !openState.isOpen : false);
 
   const options: OptionMeta[] = React.useMemo(() => {
     const s = store;
@@ -202,7 +201,6 @@ export function FulfillmentSheet({
         ),
       },
     ];
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- openState fields are primitives of the same resolution
   }, [store, availabilityBlocked, onlineUnavailable, hoursUnknown, openState?.isOpen]);
 
   const canConfirm =

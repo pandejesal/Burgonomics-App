@@ -220,7 +220,9 @@ export function CreateTicketForm({
       {orderBranchId && (
         <p role="status" className="text-sm text-text-secondary">
           This ticket will go to{" "}
-          <span className="font-semibold text-text">{matchedOrder?.store?.name || "your order's store"}</span>{" "}
+          <span className="font-semibold text-text">
+            {matchedOrder?.store?.name || "your order's store"}
+          </span>{" "}
           from your selected order.
         </p>
       )}
@@ -229,7 +231,10 @@ export function CreateTicketForm({
           store here rather than hitting a dead-end error on submit. */}
       {needsStorePicker && (
         <div className="space-y-2">
-          <label htmlFor="support-ticket-store" className="block type-label-large text-text-secondary">
+          <label
+            htmlFor="support-ticket-store"
+            className="block type-label-large text-text-secondary"
+          >
             Store for this ticket
           </label>
           <select
