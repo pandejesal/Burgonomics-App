@@ -38,6 +38,8 @@ export function CategoryPills({
 
   return (
     <div
+      role="group"
+      aria-label="Menu categories"
       className={cn(
         "w-full overflow-x-auto no-scrollbar py-1 flex items-center gap-2 select-none",
         className,
@@ -61,7 +63,12 @@ export function CategoryPills({
                 : "bg-surface text-text-secondary border-divider hover:text-text hover:border-primary/40",
             )}
           >
-            {cat.isVeg && <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />}
+            {cat.isVeg && (
+              <>
+                <span aria-hidden="true" className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                <span className="sr-only">Vegetarian,</span>
+              </>
+            )}
             <span>{cat.name}</span>
             {cat.count !== undefined && (
               <span
@@ -71,6 +78,7 @@ export function CategoryPills({
                 )}
               >
                 {cat.count}
+                <span className="sr-only"> items</span>
               </span>
             )}
           </button>

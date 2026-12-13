@@ -191,6 +191,11 @@ function OrderDetailsPage() {
 
   const paymentState = orderPaymentState(order);
   const rawPaymentStatus = order.payment.status as string;
+  // The parked-payment recovery panel is the ONE payment surface for a
+  // reconciliation-marked order. The marker means money was captured but
+  // could not be applied, so the unpaid/confirming sections (and their
+  // "Complete payment" CTA) must not render alongside it.
+  const hasReconciliationMarker = order.reconciliation?.state === "payment_review";
 
   const share = async () => {
     const res = await orderRepository.buildShareMessage(order.id);
@@ -257,10 +262,10 @@ function OrderDetailsPage() {
               this is the only surface that still tells them not to pay again,
               with the payment reference support needs. Read-only: the client
               never writes this field. */}
-          {order.reconciliation?.state === "payment_review" && (
+          {hasReconciliationMarker && (
             <PaymentRecoveryPanel
-              reason={recoveryReasonForOrderMarker(order.reconciliation.reason)}
-              paymentId={order.reconciliation.razorpayPaymentId ?? null}
+              reason={recoveryReasonForOrderMarker(order.reconciliation?.reason)}
+              paymentId={order.reconciliation?.razorpayPaymentId ?? null}
               orderId={order.id}
               onContactSupport={() =>
                 void navigate({
@@ -277,7 +282,7 @@ function OrderDetailsPage() {
 
           {/* CUS-16: an unpaid online order has no kitchen progress to show.
               Offer the same two real paths as tracking. */}
-          {paymentState === "unpaid" && (
+          {paymentState === "unpaid" && !hasReconciliationMarker && (
             <section
               data-testid="unpaid-order-notice"
               className="space-y-3 rounded-[var(--radius-large)] border border-warning/40 bg-warning/10 p-4"
@@ -306,7 +311,7 @@ function OrderDetailsPage() {
               </div>
             </section>
           )}
-          {paymentState === "confirming" && (
+          {paymentState === "confirming" && !hasReconciliationMarker && (
             <section
               data-testid="confirming-payment-notice"
               className="space-y-3 rounded-[var(--radius-large)] border border-warning/40 bg-warning/10 p-4"
@@ -379,7 +384,9 @@ function OrderDetailsPage() {
             </Text>
             <Text variant="bodyMedium" tone="secondary">
               {order.payment.label} ·{" "}
-              {order.payment.status === "paid"
+              {hasReconciliationMarker
+                ? "Payment under review"
+                : order.payment.status === "paid"
                 ? "Paid"
                 : order.payment.status === "CASH_PENDING"
                   ? "Cash Pending"

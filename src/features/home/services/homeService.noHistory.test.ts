@@ -28,7 +28,7 @@ beforeEach(() => {
   firestore.getBestSellers.mockResolvedValue([]);
   firestore.getPopularCombos.mockResolvedValue([]);
   firestore.getRecommendations.mockResolvedValue([]);
-  firestore.getQuickReorder.mockResolvedValue([]);
+  firestore.getQuickReorder.mockResolvedValue({ items: [], degraded: false });
 });
 
 describe("Home aggregate does not load order history", () => {

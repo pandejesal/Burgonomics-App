@@ -276,11 +276,19 @@ export const MenuProductCard = React.memo(function MenuProductCard({
           data-testid="product-price-badge"
           className="absolute bottom-1.5 right-1.5 z-10 flex max-w-[calc(100%-0.75rem)] flex-wrap items-baseline justify-end gap-x-1 rounded-md border border-divider bg-surface px-1.5 py-0.5 text-right text-text-primary shadow-sm"
         >
-          <span className="text-sm font-semibold tabular-nums text-text-primary">
+          <span
+            className="text-sm font-semibold tabular-nums text-text-primary"
+            aria-label={`Price: ${formatINR(price)}`}
+          >
+            <span className="sr-only">Price: </span>
             {formatINR(price)}
           </span>
           {compareAtPrice && compareAtPrice > price && (
-            <span className="text-xs text-text-secondary line-through tabular-nums">
+            <span
+              className="text-xs text-text-secondary line-through tabular-nums"
+              aria-label={`Original price: ${formatINR(compareAtPrice)}`}
+            >
+              <span className="sr-only">Original price: </span>
               {formatINR(compareAtPrice)}
             </span>
           )}
@@ -456,6 +464,9 @@ export const MenuProductCard = React.memo(function MenuProductCard({
             <div className="flex min-w-0 flex-1 flex-col gap-1 p-2">
               <div className="flex min-w-0 items-start gap-1.5">
                 <VegIndicator veg={veg} />
+                {veg !== undefined && (
+                  <span className="sr-only">{veg ? "Vegetarian" : "Non-vegetarian"}</span>
+                )}
                 {/* Compact grid: a two-line visual summary at 14px. The full
                     name stays in the DOM, in the title attribute and in the
                     stretched link's accessible name. */}
@@ -480,6 +491,11 @@ export const MenuProductCard = React.memo(function MenuProductCard({
               {/* Customisable is already carried by the visible "Add +" action,
                   so the label is announced rather than painted here. */}
               {customizable && <span className="sr-only">Customisable</span>}
+              {disabled && (
+                <span className="sr-only">
+                  Sold out{unavailableReason ? `: ${unavailableReason}` : ""}
+                </span>
+              )}
               {badgeRow}
               <div className="mt-auto flex items-center justify-end pt-1">{AddButton}</div>
             </div>
@@ -520,6 +536,9 @@ export const MenuProductCard = React.memo(function MenuProductCard({
             <div>
               <div className="flex items-center gap-2 min-w-0">
                 <VegIndicator veg={veg} />
+                {veg !== undefined && (
+                  <span className="sr-only">{veg ? "Vegetarian" : "Non-vegetarian"}</span>
+                )}
                 <Text
                   as="h3"
                   variant="titleMedium"
@@ -539,15 +558,30 @@ export const MenuProductCard = React.memo(function MenuProductCard({
                 </Text>
               )}
               {meta}
+              {disabled && (
+                <span className="sr-only">
+                  Sold out{unavailableReason ? `: ${unavailableReason}` : ""}
+                </span>
+              )}
               {badgeRow}
             </div>
             <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
               <div className="flex items-baseline gap-2 shrink-0">
-                <Text as="span" variant="titleLarge" className="font-semibold tabular-nums">
+                <Text
+                  as="span"
+                  variant="titleLarge"
+                  className="font-semibold tabular-nums"
+                  aria-label={`Price: ${formatINR(price)}`}
+                >
+                  <span className="sr-only">Price: </span>
                   {formatINR(price)}
                 </Text>
                 {compareAtPrice && compareAtPrice > price && (
-                  <span className="type-caption text-text-secondary line-through font-mono">
+                  <span
+                    className="type-caption text-text-secondary line-through font-mono"
+                    aria-label={`Original price: ${formatINR(compareAtPrice)}`}
+                  >
+                    <span className="sr-only">Original price: </span>
                     {formatINR(compareAtPrice)}
                   </span>
                 )}

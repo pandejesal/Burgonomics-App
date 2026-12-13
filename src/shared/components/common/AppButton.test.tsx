@@ -296,6 +296,82 @@ describe("AppButton — native form submission (B02 submit repair)", () => {
   });
 });
 
+describe("AppButton — loading accessible name & polite status (P1 a11y)", () => {
+  /** Accessible name as AT computes it: aria-label wins, else text content. */
+  const accessibleName = (button: HTMLButtonElement) =>
+    button.getAttribute("aria-label") ??
+    button.textContent?.trim().replace(/\s+/g, " ");
+
+  it("keeps the pay label as the accessible name while loading (string children)", async () => {
+    await mount(<AppButton loading>Pay ₹499</AppButton>);
+    const button = findButton();
+
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    expect(button.querySelector("svg.animate-spin")?.getAttribute("aria-hidden")).not.toBeNull();
+    // Unnamed-button regression: name must survive the spinner swap.
+    expect(accessibleName(button)).toBe("Pay ₹499");
+    expect(button.getAttribute("aria-label")).toBe("Pay ₹499");
+    const srLabel = button.querySelector("span.sr-only");
+    expect(srLabel?.textContent).toBe("Pay ₹499");
+  });
+
+  it("keeps the accessible name for node children via sr-only text while loading", async () => {
+    await mount(
+      <AppButton loading>
+        Pay <span>₹499</span>
+      </AppButton>,
+    );
+    const button = findButton();
+
+    expect(accessibleName(button)).toBe("Pay ₹499");
+    expect(button.querySelector("span.sr-only")?.textContent).toBe("Pay ₹499");
+  });
+
+  it("preserves a caller-supplied aria-label while loading", async () => {
+    await mount(
+      <AppButton loading aria-label="Pay ₹499 now">
+        Pay
+      </AppButton>,
+    );
+    const button = findButton();
+
+    expect(accessibleName(button)).toBe("Pay ₹499 now");
+    expect(button.getAttribute("aria-busy")).toBe("true");
+  });
+
+  it("announces 'preparing' in a polite sr-only status region outside the button while loading", async () => {
+    await mount(<AppButton loading>Pay ₹499</AppButton>);
+    const button = findButton();
+    const status = host!.querySelector('[role="status"]');
+
+    expect(status).not.toBeNull();
+    expect(status!.getAttribute("aria-live")).toBe("polite");
+    expect(status!.className.split(/\s+/)).toContain("sr-only");
+    expect(status!.textContent).toMatch(/preparing/i);
+    // Outside the button so it cannot pollute the button's accessible name.
+    expect(button.contains(status)).toBe(false);
+  });
+
+  it("supports a custom loadingLabel while loading", async () => {
+    await mount(
+      <AppButton loading loadingLabel="Preparing payment…">
+        Pay
+      </AppButton>,
+    );
+    expect(host!.querySelector('[role="status"]')?.textContent).toBe("Preparing payment…");
+  });
+
+  it("is silent (no busy, empty status) when not loading", async () => {
+    await mount(<AppButton>Pay</AppButton>);
+    const button = findButton();
+    const status = host!.querySelector('[role="status"]');
+    expect(button.getAttribute("aria-busy")).toBeNull();
+    expect(accessibleName(button)).toBe("Pay");
+    expect(status?.textContent ?? "").toBe("");
+  });
+});
+
 describe("AppButton source — no synthetic submit dispatch (ownership boundary)", () => {
   const source = readFileSync(
     resolve(process.cwd(), "src/shared/components/common/AppButton.tsx"),

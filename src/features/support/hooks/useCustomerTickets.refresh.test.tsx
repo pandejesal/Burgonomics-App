@@ -1,0 +1,241 @@
+/**
+ * P1 privacy/data-loss fences in useCustomerTickets.refresh:
+ * - a previous account's in-flight read (or its failure) must never
+ *   overwrite/persist over the new account's list after an account switch;
+ * - a superseded refresh for the same account is discarded (generation);
+ * - a ticket created locally while a refresh is in flight survives that
+ *   refresh landing with a snapshot that predates the creation;
+ * - rows the server no longer returns (and that predate the read) are
+ *   still dropped — the server list stays the source of truth.
+ *
+ * @vitest-environment jsdom
+ */
+import * as React from "react";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ok, type ApiResult } from "@/core/network/http";
+import type { TicketReadRow } from "@/features/support/services/ticketReads";
+import type { CustomerTicket } from "./useCustomerTickets";
+
+(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+const fixture = vi.hoisted(() => ({
+  user: null as { id: string; phone: string; name?: string } | null,
+  listTickets: vi.fn(),
+  submitTicket: vi.fn(),
+  uploadEvidence: vi.fn(),
+}));
+
+vi.mock("@/features/support/services/supportService", () => ({
+  supportService: {
+    listTickets: fixture.listTickets,
+    submitTicketToLiveBackend: fixture.submitTicket,
+    uploadEvidence: fixture.uploadEvidence,
+  },
+}));
+
+vi.mock("@/features/stores/services/outletConfigService", () => ({
+  outletConfigService: { resolveBranchId: vi.fn(async () => "branch_1") },
+}));
+
+vi.mock("@/features/stores/state/storeStore", () => {
+  const useStoreSelection = Object.assign(
+    (selector: (state: { activeStore: { id: string } }) => unknown) =>
+      selector({ activeStore: { id: "store_1" } }),
+    { getState: () => ({ activeStore: { id: "store_1" } }) },
+  );
+  return { useStoreSelection };
+});
+
+vi.mock("@/features/auth/state/authStore", () => {
+  const useAuthStore = Object.assign(
+    (
+      selector: (state: {
+        user: { id: string; phone: string; name?: string } | null;
+      }) => unknown,
+    ) => selector({ user: fixture.user }),
+    { getState: () => ({ user: fixture.user }) },
+  );
+  return { useAuthStore };
+});
+
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+
+import { ticketsKeyFor, useCustomerTickets } from "./useCustomerTickets";
+
+type HookResult = ReturnType<typeof useCustomerTickets>;
+type Deferred<T> = {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (err: unknown) => void;
+};
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (err: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+const reads: Deferred<ApiResult<TicketReadRow[]>>[] = [];
+
+const row = (id: string): TicketReadRow => ({
+  id,
+  ticketNumber: `TKT-${id.toUpperCase()}`,
+  subject: "Help needed",
+  description: "Please help with this order",
+  status: "OPEN",
+  category: "late_delivery",
+  priority: "normal",
+  attachments: [],
+  createdAt: new Date(Date.now() - 60_000).toISOString(),
+});
+
+let hookResult: HookResult | undefined;
+function Probe() {
+  hookResult = useCustomerTickets();
+  return <output>{hookResult.tickets.map((t) => t.id).join(",")}</output>;
+}
+const ids = () => hookResult?.tickets.map((t) => t.id) ?? [];
+
+let container: HTMLDivElement;
+let root: Root;
+
+async function mount() {
+  await act(async () => root.render(<Probe />));
+}
+async function rerender() {
+  await act(async () => root.render(<Probe />));
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  fixture.user = { id: "uid_a", phone: "+919800000000", name: "A" };
+  reads.length = 0;
+  hookResult = undefined;
+  fixture.listTickets.mockReset();
+  fixture.listTickets.mockImplementation(() => {
+    const d = deferred<ApiResult<TicketReadRow[]>>();
+    reads.push(d);
+    return d.promise;
+  });
+  fixture.submitTicket.mockReset();
+  fixture.uploadEvidence.mockReset();
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  localStorage.clear();
+});
+
+describe("useCustomerTickets refresh fences", () => {
+  it("discards a previous account's in-flight read after an account switch", async () => {
+    await mount();
+    expect(reads).toHaveLength(1); // uid_a read in flight
+
+    fixture.user = { id: "uid_b", phone: "+919811111111", name: "B" };
+    await rerender();
+    expect(reads).toHaveLength(2); // uid_b read started
+
+    await act(async () => reads[1].resolve(ok([row("b1")])));
+    expect(ids()).toEqual(["b1"]);
+
+    // Previous account's read lands late: no state overwrite, no persist.
+    await act(async () => reads[0].resolve(ok([row("a1")])));
+    expect(ids()).toEqual(["b1"]);
+    expect(hookResult?.listError).toBeNull();
+
+    const storedB = localStorage.getItem(ticketsKeyFor("uid_b")) ?? "";
+    expect(storedB).toContain('"b1"');
+    expect(storedB).not.toContain('"a1"');
+    const storedA = localStorage.getItem(ticketsKeyFor("uid_a")) ?? "";
+    expect(storedA).not.toContain('"a1"');
+  });
+
+  it("discards a previous account's read failure after an account switch", async () => {
+    await mount();
+    fixture.user = { id: "uid_b", phone: "+919811111111", name: "B" };
+    await rerender();
+
+    await act(async () => reads[1].resolve(ok([row("b1")])));
+    await act(async () => reads[0].reject(new Error("boom")));
+
+    expect(ids()).toEqual(["b1"]);
+    expect(hookResult?.listError).toBeNull();
+  });
+
+  it("discards a superseded refresh for the same account (generation guard)", async () => {
+    await mount();
+    await act(async () => reads[0].resolve(ok([])));
+    expect(ids()).toEqual([]);
+
+    await act(async () => {
+      void hookResult?.refresh();
+    });
+    await act(async () => {
+      void hookResult?.refresh();
+    });
+    expect(reads).toHaveLength(3);
+
+    await act(async () => reads[2].resolve(ok([row("x1")])));
+    expect(ids()).toEqual(["x1"]);
+
+    await act(async () => reads[1].resolve(ok([row("y1")])));
+    expect(ids()).toEqual(["x1"]);
+  });
+
+  it("keeps a just-created ticket when an earlier-started refresh lands without it", async () => {
+    await mount();
+    expect(reads).toHaveLength(1); // refresh in flight before creation
+
+    fixture.submitTicket.mockResolvedValue(
+      ok({ id: "new1", ticketNumber: "TKT-NEW1", createdAt: Date.now() }),
+    );
+    let created: { success: boolean } | undefined;
+    await act(async () => {
+      created = await hookResult?.createTicket({
+        category: "OTHER",
+        description: "My order never arrived at all",
+        branchId: "branch_1",
+      });
+    });
+    expect(created?.success).toBe(true);
+    expect(ids()).toEqual(["new1"]);
+
+    // The in-flight refresh's snapshot predates the creation.
+    await act(async () => reads[0].resolve(ok([])));
+    expect(ids()).toEqual(["new1"]);
+    expect(localStorage.getItem(ticketsKeyFor("uid_a")) ?? "").toContain('"new1"');
+  });
+
+  it("drops a stale cached row the server no longer returns", async () => {
+    const stale: CustomerTicket = {
+      id: "old1",
+      ticketNumber: "TKT-OLD1",
+      category: "OTHER",
+      categoryLabel: "General Query or Feedback",
+      description: "Old cached ticket text",
+      photos: [],
+      status: "OPEN",
+      priority: "normal",
+      escalationLevel: 1,
+      createdAt: new Date(Date.now() - 86_400_000).toISOString(),
+      slaMinutes: null,
+    };
+    localStorage.setItem(ticketsKeyFor("uid_a"), JSON.stringify([stale]));
+
+    await mount();
+    expect(ids()).toEqual(["old1"]); // cache shown while loading
+
+    await act(async () => reads[0].resolve(ok([])));
+    expect(ids()).toEqual([]);
+  });
+});

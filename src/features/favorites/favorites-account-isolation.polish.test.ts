@@ -25,6 +25,13 @@ const favorite: Favorite = {
   name: "A's favorite",
   addedAt: 1,
 };
+const guestFavorite: Favorite = {
+  id: "fav-guest",
+  kind: "product",
+  refId: "product-guest",
+  name: "Guest favorite",
+  addedAt: 2,
+};
 
 beforeEach(() => {
   localStorage.clear();
@@ -58,6 +65,38 @@ describe("device-local favorites account isolation", () => {
     authenticate("account-b");
     authenticate("account-a");
     expect(useFavoritesStore.getState().items).toEqual([]);
+  });
+
+  it("restores guest favorites on sign-out instead of wiping the guest scope", () => {
+    useFavoritesStore.getState().add(guestFavorite);
+    expect(localStorage.getItem("burg.favorites.local")).toContain("fav-guest");
+
+    authenticate("account-a");
+    expect(useFavoritesStore.getState().items).toEqual([]);
+    useFavoritesStore.getState().add(favorite);
+
+    authenticate(null);
+    expect(useFavoritesStore.getState().items).toEqual([guestFavorite]);
+    expect(localStorage.getItem("burg.favorites.local")).toContain("fav-guest");
+    expect(localStorage.getItem("burg.favorites.local")).not.toContain("fav-a");
+    // Signed-in scope stays intact for the returning account.
+    expect(localStorage.getItem("burg.favorites.local::account-a")).toContain("fav-a");
+
+    authenticate("account-a");
+    expect(useFavoritesStore.getState().items).toEqual([favorite]);
+    authenticate(null);
+    expect(useFavoritesStore.getState().items).toEqual([guestFavorite]);
+  });
+
+  it("keeps the signed-in scope intact on sign-out when the guest scope is empty", () => {
+    authenticate("account-a");
+    useFavoritesStore.getState().add(favorite);
+    authenticate(null);
+    expect(useFavoritesStore.getState().items).toEqual([]);
+    expect(localStorage.getItem("burg.favorites.local::account-a")).toContain("fav-a");
+    expect(localStorage.getItem("burg.favorites.local")).not.toContain("fav-a");
+    authenticate("account-a");
+    expect(useFavoritesStore.getState().items).toEqual([favorite]);
   });
 
   it("rejects an in-flight toggle when the account changes, including A to B to A", async () => {

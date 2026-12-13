@@ -11,7 +11,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { TicketCategory } from "../hooks/useCustomerTickets";
+import type { TicketCategory, CreateTicketResult } from "../hooks/useCustomerTickets";
 import type { Order } from "@/features/orders";
 
 interface CreateTicketFormProps {
@@ -37,11 +37,13 @@ interface CreateTicketFormProps {
     description: string;
     photos: string[];
     photoFiles: File[];
+    /** Explicit confirmation to submit after a photo-upload failure. */
+    submitWithoutPhotos?: boolean;
     /** Server-written branchId of the selected order, when it has one. */
     branchId?: string;
     /** Picked store (no active store, no order branch) for the hook to resolve. */
     storeId?: string;
-  }) => Promise<void> | void;
+  }) => Promise<CreateTicketResult | void> | void;
   onCancel?: () => void;
 }
 
@@ -108,6 +110,9 @@ export function CreateTicketForm({
   // the ticket hook. Nothing base64 is ever produced or persisted here.
   const [photoFiles, setPhotoFiles] = useState<File[]>([]);
   const [previews, setPreviews] = useState<string[]>([]);
+  // Set only when the hook rejects a submit for PHOTO_UPLOAD_FAILED: the
+  // form (text + files) is retained and the user chooses retry vs. proceed.
+  const [photoUploadFailed, setPhotoUploadFailed] = useState(false);
 
   // Revoke object URLs only on unmount. Revoking on every previews change
   // killed URLs that were still rendered (adding B revoked A's live preview;
@@ -126,6 +131,9 @@ export function CreateTicketForm({
 
     if (photoFiles.length + files.length > 3) {
       toast.error("You can upload a maximum of 3 photos");
+      // Reset so the same selection can be re-picked (browsers suppress
+      // `change` for an unchanged value) instead of trapping the input.
+      e.target.value = "";
       return;
     }
 
@@ -144,6 +152,7 @@ export function CreateTicketForm({
       newPreviews.push(URL.createObjectURL(file));
     }
     if (accepted.length > 0) {
+      setPhotoUploadFailed(false);
       setPhotoFiles((prev) => [...prev, ...accepted].slice(0, 3));
       setPreviews((prev) => [...prev, ...newPreviews].slice(0, 3));
     }
@@ -152,12 +161,39 @@ export function CreateTicketForm({
   };
 
   const handleRemovePhoto = (index: number) => {
+    setPhotoUploadFailed(false);
     setPhotoFiles((prev) => prev.filter((_, i) => i !== index));
     setPreviews((prev) => {
       const removed = prev[index];
       if (removed) URL.revokeObjectURL(removed);
       return prev.filter((_, i) => i !== index);
     });
+  };
+
+  const buildPayload = (submitWithoutPhotos: boolean) => {
+    const shortCode = matchedOrder?.shortCode || selectedOrderId?.slice(-6).toUpperCase();
+    return {
+      orderId: selectedOrderId || undefined,
+      orderShortCode: shortCode || undefined,
+      category,
+      description: description.trim(),
+      photos: [],
+      photoFiles: submitWithoutPhotos ? [] : photoFiles,
+      submitWithoutPhotos,
+      // Order-linked branch wins; otherwise the hook resolves the picked
+      // store (shown only when no active store exists).
+      branchId: orderBranchId,
+      storeId: needsStorePicker && effectiveStoreId ? effectiveStoreId : undefined,
+    };
+  };
+
+  // Returns true when the submit is known to have failed only on photos,
+  // so the retained form can offer the explicit proceed-without-photos path.
+  const submitTicket = async (submitWithoutPhotos: boolean): Promise<boolean> => {
+    const res = await onSubmit(buildPayload(submitWithoutPhotos));
+    const photoFailed = res?.success === false && res.error?.code === "PHOTO_UPLOAD_FAILED";
+    setPhotoUploadFailed(photoFailed);
+    return photoFailed;
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -174,21 +210,7 @@ export function CreateTicketForm({
       toast.error("Please pick the store this ticket is about");
       return;
     }
-
-    const shortCode = matchedOrder?.shortCode || selectedOrderId?.slice(-6).toUpperCase();
-
-    onSubmit({
-      orderId: selectedOrderId || undefined,
-      orderShortCode: shortCode || undefined,
-      category,
-      description: description.trim(),
-      photos: [],
-      photoFiles,
-      // Order-linked branch wins; otherwise the hook resolves the picked
-      // store (shown only when no active store exists).
-      branchId: orderBranchId,
-      storeId: needsStorePicker && effectiveStoreId ? effectiveStoreId : undefined,
-    });
+    void submitTicket(false);
   };
 
   return (
@@ -280,8 +302,8 @@ export function CreateTicketForm({
       )}
 
       {/* 2. Issue Category Grid */}
-      <div className="space-y-2">
-        <label className="block type-label-large text-text-secondary">Issue category</label>
+      <fieldset className="space-y-2">
+        <legend className="type-label-large text-text-secondary">Issue category</legend>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {CATEGORIES.map((cat) => (
             <button
@@ -302,22 +324,25 @@ export function CreateTicketForm({
             </button>
           ))}
         </div>
-      </div>
+      </fieldset>
 
       {/* 3. Description Field */}
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <label htmlFor="support-description" className="type-label-large text-text-secondary">Describe the problem</label>
           <span
-            className={`text-sm ${description.length >= 10 ? "text-success" : "text-text-secondary"}`}
+            id="support-description-counter"
+            aria-live="polite"
+            className={`text-sm ${description.trim().length >= 10 ? "text-success" : "text-text-secondary"}`}
           >
-            {description.length}/10 min chars
+            {description.trim().length}/10 min chars
           </span>
         </div>
         <textarea
           id="support-description"
           rows={4}
           value={description}
+          aria-describedby="support-description-counter"
           onChange={(e) => setDescription(e.target.value)}
           placeholder="Please share specific details (e.g. burger was cold upon arrival, or missing Peri Peri dip)."
           className="w-full rounded-2xl border border-divider bg-bg-secondary px-4 py-3 text-base leading-relaxed text-text placeholder:text-text-secondary focus:border-primary focus:outline-none"
@@ -368,6 +393,36 @@ export function CreateTicketForm({
           )}
         </div>
       </div>
+
+      {photoUploadFailed && (
+        <div
+          role="alert"
+          className="space-y-3 rounded-2xl border border-error/40 bg-error/5 p-4 text-sm text-text-secondary"
+        >
+          <p>
+            Your photos couldn&apos;t be uploaded, so your ticket wasn&apos;t submitted. Your
+            description and photos are still here — try again, or submit without photos.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => void submitTicket(false)}
+              className="min-h-11 rounded-xl border border-divider bg-bg-secondary px-4 py-2 text-sm font-semibold text-text hover:bg-surface disabled:opacity-50"
+            >
+              Try again with photos
+            </button>
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => void submitTicket(true)}
+              className="min-h-11 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-50"
+            >
+              Submit without photos
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 5. Support-flow notice — honest generic copy (no unverifiable SLA guarantee) */}
       <div className="space-y-1.5 rounded-2xl border border-primary/20 bg-primary/5 p-4 text-sm text-text-secondary">

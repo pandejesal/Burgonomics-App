@@ -90,6 +90,15 @@ afterEach(async () => {
 
 const radios = () => Array.from(host!.querySelectorAll<HTMLButtonElement>('button[role="radio"]'));
 
+async function pressOnGroup(key: string) {
+  const group = host!.querySelector('[role="radiogroup"]');
+  if (!group) throw new Error("radiogroup not found");
+  await act(async () => {
+    group.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  });
+  await act(async () => {});
+}
+
 async function pressFocused(key: string) {
   const target = document.activeElement;
   if (!target) throw new Error("nothing is focused");
@@ -158,6 +167,26 @@ describe("useRovingRadioGroup", () => {
     await pressFocused("ArrowUp");
     expect(onSelect).toHaveBeenLastCalledWith("opt-a");
     expect(document.activeElement).toBe(radios()[0]);
+  });
+
+  it("does not put the single tab stop on a selected but disabled (aria-disabled) option", async () => {
+    await mountControlled("opt-b", ["opt-b"]);
+    // opt-b is selected yet disabled: Tab must land on the first enabled option.
+    expect(radios().map((radio) => radio.tabIndex)).toEqual([0, -1, -1]);
+  });
+
+  it("ArrowLeft from outside the group wraps to the last enabled option, not the second-to-last", async () => {
+    const { onSelect } = await mountControlled("opt-a");
+    await pressOnGroup("ArrowLeft");
+    expect(onSelect).toHaveBeenCalledWith("opt-c");
+    expect(document.activeElement).toBe(radios()[2]);
+  });
+
+  it("ArrowLeft from outside the group skips a disabled last option", async () => {
+    const { onSelect } = await mountControlled("opt-a", ["opt-c"]);
+    await pressOnGroup("ArrowLeft");
+    expect(onSelect).toHaveBeenCalledWith("opt-b");
+    expect(document.activeElement).toBe(radios()[1]);
   });
 
   it("leaves click selection untouched", async () => {

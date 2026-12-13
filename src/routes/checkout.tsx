@@ -99,6 +99,9 @@ import {
   persistPaymentReconciliation,
   clearPaymentReconciliation,
   hydratePaymentReconciliation,
+  computeBasketHash,
+  isBasketEmpty,
+  releaseStalePaidBasketGuard,
 } from "@/features/payments/state/paymentStore";
 import { orderRepository } from "@/features/orders";
 import { cashPriceChangedPaise } from "@/features/payments/services/cashCheckoutDecision";
@@ -283,6 +286,15 @@ function CheckoutPage() {
   // switch re-hydrates instead of leaving the previous account's state behind.
   React.useEffect(() => {
     hydratePaymentReconciliation(user?.id ?? null);
+    // A finalized paid-basket marker blocks only while the cart still holds
+    // that basket; a cleared/changed cart releases it (see paymentStore).
+    const cartNow =
+      typeof useCartStore.getState === "function" ? useCartStore.getState() : { lines, promo };
+    releaseStalePaidBasketGuard(
+      user?.id ?? null,
+      computeBasketHash(cartNow.lines, cartNow.promo?.code ?? null),
+      isBasketEmpty(cartNow.lines),
+    );
   }, [user?.id]);
   const setPaymentMethod = usePaymentStore((s) => s.setMethod);
   const setPaymentStatus = usePaymentStore((s) => s.setStatus);
@@ -798,6 +810,13 @@ function CheckoutPage() {
     }
 
     const uid = useAuthStore.getState().user?.id ?? null;
+    const cartNow =
+      typeof useCartStore.getState === "function" ? useCartStore.getState() : { lines, promo };
+    releaseStalePaidBasketGuard(
+      uid,
+      computeBasketHash(cartNow.lines, cartNow.promo?.code ?? null),
+      isBasketEmpty(cartNow.lines),
+    );
     const pendingRecon =
       usePaymentStore.getState().reconciliationPending || !!loadPaymentReconciliation(uid);
     if (pendingRecon) {
@@ -1317,6 +1336,16 @@ function CheckoutPage() {
       await razorpayAdapter.openCheckout(
         {
           onSuccess: async (result: PaymentResult) => {
+            // Basket paid for, hashed at gateway return so the durable
+            // records below are scoped to it (mirrors payment.tsx).
+            const paidCart =
+              typeof useCartStore.getState === "function"
+                ? useCartStore.getState()
+                : { lines, promo };
+            const paidBasketHash = computeBasketHash(
+              paidCart.lines,
+              paidCart.promo?.code ?? null,
+            );
             try {
               // Persist the attempt BEFORE verifying: a reload or crash between
               // the gateway returning and verification settling otherwise leaves
@@ -1324,8 +1353,13 @@ function CheckoutPage() {
               // The mount/tap guard reads this record and blocks payment; the
               // success/uncaptured paths below clear it.
               try {
+                // Persist under the SUBMITTING uid even if the session expired
+                // while the modal was open: the identity fence below still
+                // blocks verify-outcome publication, cart clear and navigation
+                // for a foreign identity, but the durable proof must survive
+                // so re-login as the payer can reconcile (mirrors payment.tsx).
                 const preUid = submittedScope?.uid;
-                if (preUid && isSameAccountIdentity(submittedScope)) {
+                if (preUid) {
                   persistPaymentReconciliation(preUid, {
                     internalOrderId:
                       usePaymentStore.getState().internalOrderId ??
@@ -1336,6 +1370,7 @@ function CheckoutPage() {
                       result.orderId ??
                       null,
                     reason: "PAYMENT_SYNC_PENDING",
+                    basketHash: paidBasketHash,
                   });
                 }
               } catch {
@@ -1371,6 +1406,7 @@ function CheckoutPage() {
                   gatewayOrderId:
                     usePaymentStore.getState().gatewayOrderId ?? result.orderId ?? null,
                   reason: "TRANSFER_IN_PROGRESS",
+                  basketHash: paidBasketHash,
                 });
                 setPaymentStatus("waiting");
                 const transferCopy = describePaymentRecovery("TRANSFER_IN_PROGRESS");
@@ -1401,6 +1437,7 @@ function CheckoutPage() {
                   gatewayOrderId:
                     usePaymentStore.getState().gatewayOrderId ?? result.orderId ?? null,
                   reason: "ORDER_TERMINAL",
+                  basketHash: paidBasketHash,
                 });
                 setPaymentStatus("waiting");
                 const terminalCopy = describePaymentRecovery("ORDER_TERMINAL");
@@ -1466,6 +1503,7 @@ function CheckoutPage() {
                   internalOrderId: outcome.internalOrderId,
                   gatewayOrderId: outcome.gatewayOrderId,
                   reason: outcome.reason,
+                  basketHash: paidBasketHash,
                 });
                 setPaymentStatus("waiting");
                 const copy = describePaymentRecovery(outcome.reason);
@@ -1509,6 +1547,7 @@ function CheckoutPage() {
                   internalOrderId: verify.data.confirmedOrderId ?? null,
                   gatewayOrderId: result.orderId ?? null,
                   reason: "PAYMENT_SYNC_PENDING",
+                  basketHash: paidBasketHash,
                 });
                 setPaymentStatus("waiting");
                 setPaymentFailure({
@@ -1550,6 +1589,8 @@ function CheckoutPage() {
                   internalOrderId: created.data.id,
                   gatewayOrderId: result.orderId ?? null,
                   reason: "PAYMENT_SYNC_PENDING",
+                  basketHash: paidBasketHash,
+                  finalizedOrderId: created.data.id,
                 });
                 return;
               }
@@ -1596,6 +1637,7 @@ function CheckoutPage() {
                 internalOrderId: boundInternal,
                 gatewayOrderId: boundGateway,
                 reason: "PAYMENT_SYNC_PENDING",
+                basketHash: paidBasketHash,
               });
               setPaymentStatus("waiting");
               const copy = describePaymentRecovery("PAYMENT_SYNC_PENDING");

@@ -16,9 +16,11 @@
  * Badging API degrades silently, never throws into the read path.
  */
 import type { ApiResult } from "@/core/network/http";
-import { ok } from "@/core/network/http";
+import { fail, ok } from "@/core/network/http";
 import { notificationsService } from "@/features/notifications/services/notificationsService";
 import {
+  captureNotificationsIdentity,
+  isNotificationsIdentityCurrent,
   useNotificationsStore,
   type AppNotification,
 } from "@/features/notifications/state/notificationsStore";
@@ -35,8 +37,21 @@ export class NotificationRepository {
   }
 
   async refresh(): Promise<ApiResult<AppNotification[]>> {
+    // Tag the read with the identity that asked for it. If the account
+    // switches while the network read is in flight, the response belongs
+    // to the old account and must be dropped — hydrating it would persist
+    // user A's notifications under user B's scoped storage key.
+    const identity = captureNotificationsIdentity();
     const res = await notificationsService.list();
-    if (res.success) useNotificationsStore.getState().hydrate(res.data);
+    if (!res.success) return res;
+    if (!isNotificationsIdentityCurrent(identity)) {
+      return fail(
+        "AUTH_CHANGED",
+        "Your session changed before your notifications could load. Reopen notifications after signing in.",
+        false,
+      );
+    }
+    useNotificationsStore.getState().hydrate(res.data, identity);
     return res;
   }
 

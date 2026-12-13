@@ -94,13 +94,34 @@ const ADDRESS_B: Address = {
   isDefault: false,
 };
 
-/** Firestore QuerySnapshot stand-in: `forEach` over doc-like entries. */
-function snapshot(ids: string[]) {
+/**
+ * Firestore QuerySnapshot stand-in for `clearSiblingDefaults`, which reads
+ * `snap.docs` (`id` / `ref` / `data().isDefault`) — the shape the real SDK
+ * returns. `defaultId` marks the one pre-write default, if any.
+ */
+function snapshot(ids: string[], defaultId?: string) {
+  const docs = ids.map((id) => ({
+    id,
+    ref: { id },
+    data: () => ({ id, isDefault: id === defaultId }),
+  }));
   return {
+    docs,
     forEach: (cb: (d: { id: string; data: () => Record<string, unknown> }) => void) => {
-      for (const id of ids) cb({ id, data: () => ({ id }) });
+      for (const doc of docs) cb(doc);
     },
   };
+}
+
+/**
+ * Sequence getDocs for a verified default switch: the first read observes
+ * the PRE-commit state, the re-read after `batch.commit()` resolves observes
+ * the client's own committed writes (Firestore guarantees read-your-writes
+ * after the commit ack). Repeating the pre-write snapshot forever is not a
+ * state a real client can see, and correctly reports `unconverged`.
+ */
+function mockDefaultSwitchGetDocs(pre: ReturnType<typeof snapshot>, post: ReturnType<typeof snapshot>) {
+  mocks.mockGetDocs.mockResolvedValueOnce(pre).mockResolvedValueOnce(post).mockResolvedValue(post);
 }
 
 /** Snapshot of full address documents (the seed read returns `doc.data()`). */
@@ -282,7 +303,7 @@ describe("R02 · swallowed cloud failures now surface as typed errors (F9)", () 
   });
 
   it("setDefault reports WRITE_FAILED when the batch commit rejects", async () => {
-    mocks.mockGetDocs.mockResolvedValue(snapshot(["addr_a", "addr_b"]));
+    mocks.mockGetDocs.mockResolvedValue(snapshot(["addr_a", "addr_b"], "addr_a"));
     batch.commit.mockRejectedValue(new Error("unavailable"));
     const res = await addressService.setDefault("addr_b");
     expect(res.success).toBe(false);
@@ -299,7 +320,7 @@ describe("R02 · swallowed cloud failures now surface as typed errors (F9)", () 
 
 describe("R02 · setDefault on a nonexistent server id fails without clearing defaults (F11)", () => {
   it("does not commit the batch when the target id is absent", async () => {
-    mocks.mockGetDocs.mockResolvedValue(snapshot(["addr_a", "addr_b"]));
+    mocks.mockGetDocs.mockResolvedValue(snapshot(["addr_a", "addr_b"], "addr_a"));
     const res = await addressService.setDefault("addr_ghost");
     expect(res.success).toBe(false);
     if (!res.success) expect(res.error.code).toBe("NOT_FOUND");
@@ -316,7 +337,10 @@ describe("R02 · setDefault on a nonexistent server id fails without clearing de
   });
 
   it("commits exactly one default when the target exists", async () => {
-    mocks.mockGetDocs.mockResolvedValue(snapshot(["addr_a", "addr_b"]));
+    mockDefaultSwitchGetDocs(
+      snapshot(["addr_a", "addr_b"], "addr_a"),
+      snapshot(["addr_a", "addr_b"], "addr_b"),
+    );
     const res = await addressService.setDefault("addr_b");
     expect(res.success).toBe(true);
     expect(batch.commit).toHaveBeenCalledTimes(1);
@@ -326,7 +350,7 @@ describe("R02 · setDefault on a nonexistent server id fails without clearing de
 
   it("repository leaves the local default untouched when setDefault fails", async () => {
     useAddressStore.setState({ addresses: [ADDRESS_A, ADDRESS_B], selectedId: "addr_a" });
-    mocks.mockGetDocs.mockResolvedValue(snapshot(["addr_a", "addr_b"]));
+    mocks.mockGetDocs.mockResolvedValue(snapshot(["addr_a", "addr_b"], "addr_a"));
 
     const res = await addressRepository.setDefault("addr_ghost");
     expect(res.success).toBe(false);
@@ -339,7 +363,10 @@ describe("R02 · setDefault on a nonexistent server id fails without clearing de
 
   it("repository still switches the local default on success", async () => {
     useAddressStore.setState({ addresses: [ADDRESS_A, ADDRESS_B], selectedId: "addr_a" });
-    mocks.mockGetDocs.mockResolvedValue(snapshot(["addr_a", "addr_b"]));
+    mockDefaultSwitchGetDocs(
+      snapshot(["addr_a", "addr_b"], "addr_a"),
+      snapshot(["addr_a", "addr_b"], "addr_b"),
+    );
 
     const res = await addressRepository.setDefault("addr_b");
     expect(res.success).toBe(true);
@@ -547,7 +574,10 @@ describe("R02/R19 · account switch inside a mutation's remote await never leaks
       line1: "A's other flat",
     };
     useAddressStore.setState({ addresses: [SECRET_A, otherA], selectedId: SECRET_A.id });
-    mocks.mockGetDocs.mockResolvedValue(snapshot(["addr_secret_a", "addr_a2"]));
+    mockDefaultSwitchGetDocs(
+      snapshot(["addr_secret_a", "addr_a2"], "addr_secret_a"),
+      snapshot(["addr_secret_a", "addr_a2"], "addr_a2"),
+    );
     const slow = deferred<void>();
     batch.commit.mockReturnValue(slow.promise);
 
@@ -800,14 +830,14 @@ describe("Address debt · delete-default promotion is server-confirmed", () => {
     stableUser();
     useAddressStore.setState({ addresses: [ADDRESS_A, ADDRESS_B], selectedId: "addr_a" });
     mocks.mockDeleteDoc.mockResolvedValue(undefined);
-    mocks.mockGetDocs.mockResolvedValue(snapshot(["addr_b"]));
+    mockDefaultSwitchGetDocs(snapshot(["addr_b"]), snapshot(["addr_b"], "addr_b"));
 
     const res = await addressRepository.remove("addr_a");
 
     expect(res.success).toBe(true);
     expect(mocks.mockDeleteDoc).toHaveBeenCalledTimes(1);
-    // The promotion read + batch is the server mirror, not a local-only claim.
-    expect(mocks.mockGetDocs).toHaveBeenCalledTimes(1);
+    // Promotion read + batch, then the post-commit verification re-read.
+    expect(mocks.mockGetDocs).toHaveBeenCalledTimes(2);
     expect(batch.commit).toHaveBeenCalledTimes(1);
     const list = useAddressStore.getState().addresses;
     expect(list.map((a) => a.id)).toEqual(["addr_b"]);
@@ -875,7 +905,7 @@ describe("Address debt · delete-default promotion is server-confirmed", () => {
       selectedId: SECRET_A.id,
     });
     mocks.mockDeleteDoc.mockResolvedValue(undefined);
-    mocks.mockGetDocs.mockResolvedValue(snapshot(["addr_a2"]));
+    mockDefaultSwitchGetDocs(snapshot(["addr_a2"]), snapshot(["addr_a2"], "addr_a2"));
     const slow = deferred<void>();
     batch.commit.mockReturnValue(slow.promise);
 

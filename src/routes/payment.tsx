@@ -108,6 +108,8 @@ import {
   clearPaymentReconciliation,
   hydratePaymentReconciliation,
   loadPaymentReconciliation,
+  computeBasketHash,
+  isBasketEmpty,
 } from "@/features/payments/state/paymentStore";
 
 /**
@@ -288,6 +290,12 @@ function PaymentPage() {
   const [repricePrompt, setRepricePrompt] = React.useState<{
     displayed: number;
     authoritative: number;
+    // The fresh breakdown behind `authoritative`, held in the prompt and
+    // applied to `totals` ONLY on acceptance. Overwriting `totals` before
+    // the customer confirms would leave a declined total on screen — and
+    // the next Pay would then see displayed === fresh and submit it
+    // without acceptance ever happening.
+    freshTotals?: CartTotals;
     // Scope of the submission that earned the prompt; Continue must bind to
     // it rather than re-reading a cart/note edited while the dialog is open.
     cash?: { attemptId: string; paise: number; scope: CompletionScope | null };
@@ -327,6 +335,11 @@ function PaymentPage() {
   // M5: the SERVER total a customer reconfirmed after a cash PRICE_CHANGED, in
   // paise. The repository posts this exact number instead of the stale cart one.
   const acceptedCashTotalPaise = React.useRef<number | null>(null);
+  // A cash PRICE_CHANGED decline whose attempt cannot be proven safe to
+  // retire must keep the cash tender (and its preserved attempt) instead of
+  // switching to online, where a tap could replay it. Cleared only by an
+  // explicit method change in the list, mirroring checkout.tsx.
+  const cashRetirementBlocked = React.useRef(false);
   // CUS-09: the internal `orders/{id}` document AND the Razorpay order minted
   // by the attempt that raised the reprice prompt. Accepting the new total must
   // CONTINUE from this exact pair. Re-running the place-order path wrote the
@@ -459,6 +472,8 @@ function PaymentPage() {
           internalOrderId: internalId,
           gatewayOrderId: gatewayId,
           reason,
+          basketHash: pending?.basketHash ?? record?.basketHash ?? null,
+          finalizedOrderId: record?.finalizedOrderId ?? null,
         });
         setRecoveredPaymentId(paymentId);
         setStatus("waiting");
@@ -470,27 +485,51 @@ function PaymentPage() {
         });
       };
       const clearGuardAndSucceed = (orderId: string) => {
-        // Read the LIVE cart at success time, not the render closure: the
-        // customer may have built a new basket since the old payment. Only an
-        // empty live cart belongs to the paid order — a non-empty one is a
-        // newer basket that this success must never clear or navigate away from.
-        const liveLines =
-          (typeof useCartStore.getState === "function" ? useCartStore.getState().lines : lines) ??
-          [];
-        const liveCartIsEmpty = !liveLines.some(
-          (line) => line.quantity == null || Number(line.quantity) > 0,
-        );
+        // Read the LIVE cart at success time, not the render closure. The
+        // guard is scoped to the PAID basket (its hash was persisted with
+        // the gateway return): only an empty cart, or a cart proven to be a
+        // DIFFERENT basket, may release the durable guards. A non-empty
+        // cart matching the paid hash — or a legacy record with no hash to
+        // prove it is new — keeps a durable do-not-pay marker, so a reload
+        // or /checkout cannot re-offer the same basket for a second charge.
+        const liveState =
+          typeof useCartStore.getState === "function" ? useCartStore.getState() : null;
+        const liveLines = liveState?.lines ?? lines ?? [];
+        const liveCartIsEmpty = isBasketEmpty(liveLines);
+        const liveBasketHash = computeBasketHash(liveLines, liveState?.promo?.code ?? null);
+        const paidBasketHash = pending?.basketHash ?? record?.basketHash ?? null;
+        const samePaidBasket =
+          !liveCartIsEmpty && (paidBasketHash === null || liveBasketHash === paidBasketHash);
         if (typeof repo.clearPendingGatewayResult === "function") {
           repo.clearPendingGatewayResult(uid);
+        }
+        if (samePaidBasket) {
+          // Paid basket still in the cart: the gateway proof is spent, but
+          // the reconciliation record becomes the durable marker, scoped to
+          // this finalized order + basket hash.
+          persistPaymentReconciliation(uid, {
+            internalOrderId: orderId,
+            gatewayOrderId: gatewayId,
+            reason: reason0,
+            basketHash: paidBasketHash ?? liveBasketHash,
+            finalizedOrderId: orderId,
+          });
+          usePaymentStore
+            .getState()
+            .setReconciliation(true, reason0, orderId, gatewayId, paidBasketHash ?? liveBasketHash, orderId);
+          setStatus("success");
+          const message = `Order ${orderId} was already paid. Your cart still holds that basket, so it cannot be paid again — open your orders, then clear or change the cart to start fresh.`;
+          setTerminalOrderId(orderId);
+          setPreflightIssue(message);
+          toast.success?.("Earlier order paid", { description: message });
+          return;
         }
         clearPaymentReconciliation(uid);
         usePaymentStore.getState().clearReconciliation();
         setStatus("success");
         if (!liveCartIsEmpty) {
-          // The guard is spent, but the new cart is not ours to clean: keep
-          // it — and BLOCK pay. Leaving the CTA armed here let the customer
-          // pay the same basket a second time (the durable online draft was
-          // already consumed on the first success).
+          // Proven new basket: guard released, cart kept — but PAY stays
+          // blocked on this mount so the customer re-enters via checkout.
           const message = `Order ${orderId} was paid, so the pending-payment check is cleared. Your new cart is kept unchanged — open your orders, then start a fresh checkout for it.`;
           setTerminalOrderId(orderId);
           setPreflightIssue(message);
@@ -529,13 +568,31 @@ function PaymentPage() {
           gatewayOrderId: pending.orderId,
           paymentId: pending.paymentId,
         });
+        if (outcome.kind === "uncaptured") {
+          // The server PROVED this attempt captured nothing. Keeping the
+          // durable guard here would block every future basket forever, with
+          // no in-app way to clear it. Release the proof records and surface
+          // the honest failure; the retryable flag (not a permanent guard)
+          // decides whether a fresh attempt is safe.
+          if (typeof repo.clearPendingGatewayResult === "function") {
+            repo.clearPendingGatewayResult(uid);
+          }
+          clearPaymentReconciliation(uid);
+          usePaymentStore.getState().clearReconciliation();
+          setStatus("idle");
+          setFailure({
+            code: outcome.code,
+            message: outcome.message,
+            retryable: outcome.retryable,
+            paymentId: outcome.paymentId,
+          });
+          return;
+        }
         if (outcome.kind !== "verified") {
-          // Failed verification after reload: guard stays, PAY stays
-          // disabled, support is offered — never a retry-charge.
-          keepRecovery(
-            outcome.kind === "reconciliation" ? outcome.reason : "PAYMENT_SYNC_PENDING",
-            pending.paymentId,
-          );
+          // Outcome unproven (reconciliation / gateway still processing):
+          // guard stays, PAY stays disabled, support is offered — never a
+          // retry-charge.
+          keepRecovery(outcome.reason, pending.paymentId);
           return;
         }
         const verification = outcome.verification;
@@ -574,6 +631,28 @@ function PaymentPage() {
         serverPaymentId = serverOrder?.payment?.transactionId ?? null;
         if (serverOrder && serverOrder.payment?.status === "paid" && !serverOrder.reconciliation) {
           clearGuardAndSucceed(serverOrder.id);
+          return;
+        }
+        // Proven non-capture (same rule as the dismissal check): failed +
+        // no transaction id + no reconciliation marker. This is the ONLY
+        // server outcome that releases a record-only guard; paid (handled
+        // above, record re-scoped by clearGuardAndSucceed), missing,
+        // pending or unreadable orders keep it via keepRecovery below.
+        const provenUncaptured =
+          !!serverOrder &&
+          !serverOrder.reconciliation &&
+          !serverOrder.payment?.transactionId &&
+          serverOrder.payment?.status === "failed";
+        if (provenUncaptured) {
+          clearPaymentReconciliation(uid);
+          usePaymentStore.getState().clearReconciliation();
+          setStatus("idle");
+          setFailure({
+            code: "USER_CANCELLED",
+            message:
+              "No amount was charged to your account. Your cart items and discounts have been preserved.",
+            retryable: true,
+          });
           return;
         }
       }
@@ -658,7 +737,14 @@ function PaymentPage() {
   // not charged by the gateway, not recorded for cash, and must never appear in
   // the amount compared against the server — so the comparison uses the server
   // bill exactly, with no tip term on either side.
-  const displayedBillTotal = totals === null ? undefined : Math.max(0, totals.grandTotal);
+  // Single source for every displayed/charged comparison: once a server
+  // total is accepted it IS the bill (To Pay bar, Grand Total, COD cap and
+  // reprice gates all read this); before acceptance it is the verified
+  // cart/order total. The breakdown reconciles the gap via `acceptedDelta`.
+  const displayedBillTotal =
+    totals === null
+      ? undefined
+      : Math.max(0, acceptedServerTotal ?? totals.grandTotal);
 
   // Owner decision 2026-11-26: delivery is Razorpay-only. A server-verified
   // zero-due delivery bill still uses the cash creator with `zeroDueOnly`; it
@@ -684,6 +770,7 @@ function PaymentPage() {
     // alone. Once offline is actually OBSERVED, the delivery-cash correction
     // still applies — offline is not an excuse to keep a retired tender.
     if (resume || zeroDueBill || (!isOnline && !observedOffline)) return;
+    if (cashRetirementBlocked.current) return;
     if (method === "cash" && !codAvailability.allowed) {
       setMethod("online");
       setPreflightIssue(codAvailability.reason ?? "Delivery is paid online only.");
@@ -984,6 +1071,45 @@ function PaymentPage() {
             // capture: it may have been lost after money moved. The outcome
             // is therefore UNKNOWN, never "no amount was charged", and no
             // retry is offered until the server proves non-capture below.
+            // Persist a durable uid-scoped do-not-pay record SYNCHRONOUSLY,
+            // before the async server check below: a reload (resetPayment +
+            // hydrate finds nothing today) or a /checkout re-entry must not
+            // let the same cart start a second gateway order while capture
+            // is unproven. No payment id is known on this path, so the
+            // reconciliation record (not a pending gateway result) is the
+            // durable trace; the server check clears it ONLY on proven
+            // non-capture (failed + no transaction + no recon marker).
+            const dismissalUid = submission.scope.uid;
+            const dismissalInternalId =
+              usePaymentStore.getState().internalOrderId ?? resumeOrderId ?? null;
+            const dismissalGatewayId =
+              serverOrder.orderId ??
+              serverOrder.razorpayOrderId ??
+              usePaymentStore.getState().gatewayOrderId ??
+              null;
+            const dismissalCart =
+              typeof useCartStore.getState === "function"
+                ? useCartStore.getState()
+                : { lines: billingLines, promo: billingPromo };
+            const dismissalBasketHash = computeBasketHash(
+              dismissalCart.lines,
+              dismissalCart.promo?.code ?? billingPromo?.code ?? null,
+            );
+            persistPaymentReconciliation(dismissalUid, {
+              internalOrderId: dismissalInternalId,
+              gatewayOrderId: dismissalGatewayId,
+              reason: "PAYMENT_SYNC_PENDING",
+              basketHash: dismissalBasketHash,
+            });
+            usePaymentStore
+              .getState()
+              .setReconciliation(
+                true,
+                "PAYMENT_SYNC_PENDING",
+                dismissalInternalId,
+                dismissalGatewayId,
+                dismissalBasketHash,
+              );
             setStatus("cancelled");
             setFailure({
               code: "USER_CANCELLED",
@@ -999,8 +1125,9 @@ function PaymentPage() {
             // a fresh attempt safe. Anything else (pending, paid, missing,
             // unreadable) keeps the unknown outcome and the hidden Retry.
             void (async () => {
-              const internalId =
-                usePaymentStore.getState().internalOrderId ?? resumeOrderId ?? null;
+              const internalId = dismissalInternalId;
+              // No internal order to ask about: the durable record above
+              // stays (unreadable/unprovable keeps do-not-pay).
               if (!internalId) return;
               let res: Awaited<ReturnType<typeof orderRepository.getOrder>> | undefined;
               try {
@@ -1017,7 +1144,14 @@ function PaymentPage() {
                 !serverOrder.reconciliation &&
                 !serverOrder.payment?.transactionId &&
                 serverOrder.payment?.status === "failed";
+              // Paid, missing, pending or otherwise unprovable: KEEP the
+              // durable record persisted above — it is the only thing
+              // stopping a reload//checkout second charge.
               if (!provenUncaptured) return;
+              // Proven non-capture is the ONLY outcome that releases the
+              // durable do-not-pay record for this dismissal.
+              clearPaymentReconciliation(dismissalUid);
+              usePaymentStore.getState().clearReconciliation();
               setAbandonmentUncapturedProven(true);
               setFailure({
                 code: "USER_CANCELLED",
@@ -1088,6 +1222,20 @@ function PaymentPage() {
             // `safe` stays false: fail closed, no auto-pay, keep the tender.
           }
           if (!safe) {
+            // Retirement was not proven safe (e.g. a newer same-attempt
+            // write invalidated the decline marker): keep cash selected and
+            // latch the block so no later tap can switch tender out from
+            // under the preserved attempt. The accepted cash total is also
+            // cleared: retained, it makes the displayed bill exceed the cap,
+            // and both render-time corrections (route effect and the method
+            // list's own) would immediately switch cash→online again. The
+            // durable attempt in storage is untouched and still governs any
+            // recovery; the latch stops a fresh cash submit meanwhile.
+            cashRetirementBlocked.current = true;
+            acceptedServerAmount.current = null;
+            setAcceptedServerTotal(null);
+            acceptedCashTotalPaise.current = null;
+            setMethod("cash");
             setStatus("idle");
             setPreflightIssue(
               "We couldn't safely switch payment method. Check your orders and try again.",
@@ -1095,6 +1243,14 @@ function PaymentPage() {
             return;
           }
         }
+        // The cash tender is refused and (above) any attempt was retired, so
+        // the accepted CASH server total must not leak into the online flow:
+        // left in place, the next online tap compared the gateway's amount
+        // against this stale total and raised a spurious reprice prompt
+        // instead of opening checkout.
+        acceptedServerAmount.current = null;
+        setAcceptedServerTotal(null);
+        acceptedCashTotalPaise.current = null;
         setMethod("online");
         setStatus("idle");
         setPreflightIssue(liveCod.reason ?? "Delivery is paid online only.");
@@ -1198,6 +1354,17 @@ function PaymentPage() {
     // Delivery cash is refused at the action boundary, before recovery or any
     // repository call. A restored/stale cash choice or an in-place mode switch
     // cannot re-open a tender the owner retired for delivery orders.
+    if (
+      !resume &&
+      cashRetirementBlocked.current &&
+      usePaymentStore.getState().method === "cash"
+    ) {
+      setStatus("idle");
+      setPreflightIssue(
+        "We couldn't safely switch payment method. Check your orders and try again.",
+      );
+      return;
+    }
     if (!resume && !zeroDueBill) {
       const liveMethod = usePaymentStore.getState().method;
       const liveCod = cashOnDeliveryAvailability(
@@ -1436,16 +1603,23 @@ function PaymentPage() {
         }
         if (
           needsRepriceAcceptance(
-            totals.grandTotal,
+            displayedBillTotal,
             fresh.data.grandTotal,
             acceptedServerAmount.current,
           )
         ) {
-          setTotals(fresh.data);
+          // Hold the fresh bill in the prompt; do NOT overwrite `totals`
+          // before acceptance. Cancelling must leave the old bill on
+          // screen so the next Pay re-offers this same prompt instead of
+          // silently submitting the declined total.
           payInFlight.current = false;
           setStatus("idle");
           quoteRepricePrompt.current = true;
-          setRepricePrompt({ displayed: totals.grandTotal, authoritative: fresh.data.grandTotal });
+          setRepricePrompt({
+            displayed: displayedBillTotal as number,
+            authoritative: fresh.data.grandTotal,
+            freshTotals: fresh.data,
+          });
           return;
         }
         // The SERVER creates the cash order (owner decision 2026-11-20): it
@@ -1532,15 +1706,21 @@ function PaymentPage() {
             toast.error("Delivery price unavailable", { description: message });
             return;
           }
-          setTotals(recalculated.data);
           setTotalsFailed(false);
           setAcceptedServerTotal(null);
           acceptedServerAmount.current = null;
           if (displayed !== null && recalculated.data.grandTotal !== displayed) {
+            // Same rule as the cash reprice: keep the old bill on screen and
+            // hold the recalculated one in the prompt until accepted.
             quoteRepricePrompt.current = true;
-            setRepricePrompt({ displayed, authoritative: recalculated.data.grandTotal });
+            setRepricePrompt({
+              displayed,
+              authoritative: recalculated.data.grandTotal,
+              freshTotals: recalculated.data,
+            });
             return;
           }
+          setTotals(recalculated.data);
           await startPayment();
           return;
         }
@@ -1611,22 +1791,34 @@ function PaymentPage() {
     // R5-B4: a post-money callback from a superseded attempt owns neither the
     // guard it would release nor the right to publish into the newer attempt.
     if (!ownsBoundSubmission(submission)) return;
-    // R5-B3: once the gateway has returned, money may have moved. Only the
-    // submitting account may drive verification/finalization/reconciliation;
-    // a different uid/session lifetime publishes nothing.
-    if (!submission || !isSameAccountIdentity(submission.scope)) return;
+    // Persist the gateway proof under the SUBMITTING uid BEFORE the
+    // identity/epoch fence. The session can expire while the modal is open;
+    // money may already have moved, so that expiry must not erase the sole
+    // client trace. Cleared only on a proven outcome below; kept through
+    // reconciliation for support and for re-login recovery.
     // Contract §3: verification binds the gateway payment to the internal
     // order created before Razorpay opened (never to the gateway id alone).
     const internalOrderId = usePaymentStore.getState().internalOrderId;
-    const reconUid = submission.scope.uid;
-    // Persist the gateway proof BEFORE verifying: if this tab reloads while
-    // verification is in flight, the mount recheck re-runs the server-side
-    // verification instead of losing the money trail. Cleared only on a
-    // proven outcome below; kept through reconciliation for support.
-    paymentRepository.persistPendingGatewayResult?.(reconUid, {
-      ...result,
-      internalOrderId: internalOrderId ?? result.internalOrderId,
-    });
+    const reconUid = submission?.scope.uid ?? null;
+    // Basket paid for, hashed at gateway return: the durable records below
+    // are scoped to it, so a reload can tell the paid basket from a new one.
+    const paidCart =
+      typeof useCartStore.getState === "function" ? useCartStore.getState() : { lines, promo };
+    const paidBasketHash = computeBasketHash(paidCart.lines, paidCart.promo?.code ?? null);
+    paymentRepository.persistPendingGatewayResult?.(
+      reconUid,
+      {
+        ...result,
+        internalOrderId: internalOrderId ?? result.internalOrderId,
+      },
+      paidBasketHash,
+    );
+    // R5-B3: once the gateway has returned, money may have moved. Only the
+    // submitting account may drive verification/finalization/reconciliation.
+    // A different uid/session lifetime publishes, navigates and clears
+    // nothing — but the durable proof above stays, so re-login as the payer
+    // can reconcile instead of starting a second payment.
+    if (!submission || !isSameAccountIdentity(submission.scope)) return;
     /**
      * Every uncertain post-gateway outcome funnels through here: persist the
      * uid-scoped reconciliation record (which blocks a new payment now and
@@ -1637,11 +1829,12 @@ function PaymentPage() {
       const store = usePaymentStore.getState();
       const boundInternal = confirmedInternal ?? internalOrderId ?? store.internalOrderId ?? null;
       const boundGateway = result.orderId ?? store.gatewayOrderId ?? null;
-      store.setReconciliation(true, reason, boundInternal, boundGateway);
+      store.setReconciliation(true, reason, boundInternal, boundGateway, paidBasketHash);
       persistPaymentReconciliation(reconUid, {
         internalOrderId: boundInternal,
         gatewayOrderId: boundGateway,
         reason,
+        basketHash: paidBasketHash,
       });
       const copy = describePaymentRecovery(reason);
       // Verification owns this outcome now: the dismissal sheet (if the
@@ -1758,6 +1951,8 @@ function PaymentPage() {
           internalOrderId: created.data.id,
           gatewayOrderId: result.orderId ?? null,
           reason: "PAYMENT_SYNC_PENDING",
+          basketHash: paidBasketHash,
+          finalizedOrderId: created.data.id,
         });
         // Order already finalized server-side: the reload recheck resolves
         // via that order document, so the gateway proof is spent.
@@ -1908,7 +2103,14 @@ function PaymentPage() {
     billingFulfillment === "delivery"
       ? billingStore?.etaMinutes
       : (billingStore?.pickupEtaMinutes ?? billingStore?.prepEtaMinutes);
-  const grandTotal = acceptedServerTotal ?? totals?.grandTotal ?? 0;
+  const grandTotal = displayedBillTotal ?? 0;
+  // Gap between the accepted server total and the itemised rows (which
+  // still price the old lines). Shown as its own breakdown row so the
+  // rows sum to the Grand Total / To Pay figure instead of disagreeing.
+  const acceptedDelta =
+    totals !== null && acceptedServerTotal !== null
+      ? Math.round((acceptedServerTotal - totals.grandTotal) * 100) / 100
+      : 0;
   // Owner decision 2026-11-25 (#1): no tip anywhere — "To Pay" is the server's
   // (or the order document's) total, exactly.
   const finalPayable = grandTotal;
@@ -2121,6 +2323,7 @@ function PaymentPage() {
             <PaymentMethodList
               value={method}
               onChange={(next) => {
+                cashRetirementBlocked.current = false;
                 setMethod(next);
                 // Switching to online IS the remedy for a delivery-cash refusal.
                 // Leaving the old failure in place would keep the panel saying
@@ -2333,6 +2536,13 @@ function PaymentPage() {
                     <SummaryRow label="Store Packing Charges" value={totals.packingFee} />
                   )}
                   <SummaryRow label="Incl. GST (5%)" value={totals.taxes} />
+                  {acceptedDelta !== 0 && (
+                    <SummaryRow
+                      label="Price update"
+                      value={acceptedDelta}
+                      tone={acceptedDelta < 0 ? "success" : undefined}
+                    />
+                  )}
 
                   <div className="mt-3 flex items-center justify-between border-t border-divider pt-3">
                     <Text variant="titleLarge" className="font-extrabold text-text">
@@ -2545,6 +2755,11 @@ function PaymentPage() {
               setStatus("failed");
               return;
             }
+            // Accepted: this server paise is now the single displayed total
+            // (the breakdown shows the delta against the old lines).
+            acceptedServerAmount.current = paise / 100;
+            setAcceptedServerTotal(paise / 100);
+            if (repricePrompt.freshTotals) setTotals(repricePrompt.freshTotals);
             payInFlight.current = true;
             setStatus("waiting");
             void finishCash({ attemptId, acceptedTotalPaise: paise })
@@ -2574,6 +2789,12 @@ function PaymentPage() {
             // re-quoted total and start a fresh create against the new quote
             // (the repository reuses the same internal order id).
             quoteRepricePrompt.current = false;
+            // Only now, on acceptance, does the held fresh bill replace the
+            // old one — so the restarted Pay sees one consistent total.
+            if (repricePrompt.freshTotals) {
+              setTotals(repricePrompt.freshTotals);
+              setTotalsFailed(false);
+            }
             acceptedServerAmount.current = repricePrompt.authoritative;
             // M5: this is the exact server paise the cash re-confirm accepted.
             acceptedCashTotalPaise.current = Math.round(repricePrompt.authoritative * 100);

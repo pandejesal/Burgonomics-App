@@ -1,0 +1,206 @@
+/**
+ * P2 — the "confirming" grace window is anchored on the payment
+ * attempt/open-intent timestamp, not `placedAt`, and terminal
+ * cancelled/failed orders (incl. legacy flat-string status and the one-L
+ * CANCELED alias) read "not_payable", never "paid".
+ */
+import { describe, expect, it } from "vitest";
+import type { Order } from "../models";
+import {
+  PAYMENT_CONFIRMING_WINDOW_MS,
+  PAYMENT_VERIFYING_MARKER_TTL_MS,
+  cancelledOrFailedKind,
+  displayOrderStatus,
+  orderPaymentState,
+} from "./paymentState";
+
+const NOW = Date.parse("2026-12-13T12:00:00.000Z");
+const iso = (msAgo: number) => new Date(NOW - msAgo).toISOString();
+
+function makeOrder(overrides: Record<string, unknown> = {}): Order {
+  const payment = {
+    method: "online",
+    label: "Pay Online",
+    status: "pending",
+    ...((overrides.payment as Record<string, unknown> | undefined) ?? {}),
+  };
+  return {
+    id: "ord_p2",
+    shortCode: "BG-P2",
+    status: { code: "PLACED", label: "Order placed", kind: "upcoming", terminal: false },
+    fulfillment: "takeaway",
+    placedAt: iso(30_000),
+    payment,
+    totals: { grandTotal: 100 },
+    ...overrides,
+  } as unknown as Order;
+}
+
+describe("confirming window anchored on the payment attempt", () => {
+  it("fresh abandoned order (placed <2m ago, no attempt) is unpaid, not confirming", () => {
+    const order = makeOrder({ placedAt: iso(10_000) });
+    expect(orderPaymentState(order, NOW)).toBe("unpaid");
+  });
+
+  it("old order with a fresh verifying attempt is confirming", () => {
+    const order = makeOrder({
+      placedAt: iso(60 * 60_000),
+      paymentAttempt: { status: "verifying", startedAt: NOW - 30_000 },
+    });
+    expect(orderPaymentState(order, NOW)).toBe("confirming");
+  });
+
+  it("a live verifying marker keeps the SERVER's 10-minute window, not the 2-minute copy", () => {
+    const order = makeOrder({
+      placedAt: iso(60 * 60_000),
+      paymentAttempt: {
+        status: "verifying",
+        startedAt: NOW - PAYMENT_CONFIRMING_WINDOW_MS - 60_000,
+      },
+    });
+    expect(orderPaymentState(order, NOW)).toBe("confirming");
+  });
+
+  it("a stale sibling 'failed' status cannot re-arm pay while a verify is live", () => {
+    const order = makeOrder({
+      placedAt: iso(60 * 60_000),
+      payment: { method: "online", label: "Pay Online", status: "failed" },
+      paymentStatus: "failed",
+      paymentAttempt: { status: "verifying", startedAt: NOW - 30_000 },
+    });
+    expect(orderPaymentState(order, NOW)).toBe("confirming");
+  });
+
+  it("a verifying marker older than the server TTL is unpaid again", () => {
+    const order = makeOrder({
+      placedAt: iso(60 * 60_000),
+      paymentAttempt: {
+        status: "verifying",
+        startedAt: NOW - PAYMENT_VERIFYING_MARKER_TTL_MS - 1_000,
+      },
+    });
+    expect(orderPaymentState(order, NOW)).toBe("unpaid");
+  });
+
+  it("reads flat/nested attempt and open-intent timestamps (ISO, epoch s, Firestore)", () => {
+    expect(
+      orderPaymentState(
+        makeOrder({
+          placedAt: iso(3_600_000),
+          payment: { method: "online", label: "Pay Online", status: "pending", lastAttemptAt: iso(5_000) },
+        }),
+        NOW,
+      ),
+    ).toBe("confirming");
+    expect(
+      orderPaymentState(
+        makeOrder({
+          placedAt: iso(3_600_000),
+          openIntentAt: Math.floor((NOW - 5_000) / 1000),
+        }),
+        NOW,
+      ),
+    ).toBe("confirming");
+    expect(
+      orderPaymentState(
+        makeOrder({
+          placedAt: iso(3_600_000),
+          paymentAttempt: {
+            status: "verifying",
+            startedAt: { seconds: Math.floor((NOW - 5_000) / 1000), nanoseconds: 0 },
+          },
+        }),
+        NOW,
+      ),
+    ).toBe("confirming");
+  });
+
+  it("future-skewed attempt still reads confirming, never failed", () => {
+    const order = makeOrder({
+      placedAt: iso(3_600_000),
+      paymentAttempt: { status: "verifying", startedAt: NOW + 60_000 },
+    });
+    expect(orderPaymentState(order, NOW)).toBe("confirming");
+  });
+
+  it("authorized money stays confirming regardless of attempt age", () => {
+    const order = makeOrder({ payment: { status: "authorized" } });
+    expect(orderPaymentState(order, NOW)).toBe("confirming");
+  });
+});
+
+describe("terminal cancelled/failed orders are not_payable, never paid", () => {
+  const cancelledMeta = {
+    code: "CANCELLED",
+    label: "Cancelled",
+    kind: "cancelled",
+    terminal: true,
+  };
+
+  it("cancelled order with pending payment is not_payable; history copy preserved", () => {
+    const order = makeOrder({ status: cancelledMeta });
+    expect(orderPaymentState(order, NOW)).toBe("not_payable");
+    expect(displayOrderStatus(order, NOW)).toEqual(cancelledMeta);
+  });
+
+  it("failed order with pending payment is not_payable", () => {
+    const order = makeOrder({
+      status: { code: "FAILED", label: "Failed", kind: "failed", terminal: true },
+    });
+    expect(orderPaymentState(order, NOW)).toBe("not_payable");
+    expect(displayOrderStatus(order, NOW)?.label).toBe("Failed");
+  });
+
+  it("legacy flat-string status CANCELED is terminal not_payable with honest meta", () => {
+    const order = makeOrder({ status: "CANCELED" });
+    expect(cancelledOrFailedKind(order)).toBe("cancelled");
+    expect(orderPaymentState(order, NOW)).toBe("not_payable");
+    expect(displayOrderStatus(order, NOW)).toEqual({
+      code: "CANCELED",
+      label: "Cancelled",
+      kind: "cancelled",
+      terminal: true,
+    });
+  });
+
+  it("status.code CANCELED with unknown kind is terminal not_payable", () => {
+    const order = makeOrder({
+      status: { code: "CANCELED", label: "Update in progress", kind: "unknown", terminal: false },
+    });
+    expect(orderPaymentState(order, NOW)).toBe("not_payable");
+    expect(displayOrderStatus(order, NOW)?.kind).toBe("cancelled");
+  });
+
+  it("cancelled COD pending is not_payable, not cash", () => {
+    const order = makeOrder({
+      status: cancelledMeta,
+      payment: { method: "cod", status: "cash_pending" },
+    });
+    expect(orderPaymentState(order, NOW)).toBe("not_payable");
+  });
+
+  it("cancelled order WITH a captured/completed marker still reads paid (refund paths)", () => {
+    // Counter-UPI till sale cancelled after completion: money moved, the
+    // refund-copy helpers depend on "paid"; only the marker-less terminal
+    // fallback changed.
+    const order = makeOrder({
+      status: cancelledMeta,
+      payment: { method: "upi", status: "completed" },
+    });
+    expect(orderPaymentState(order, NOW)).toBe("paid");
+  });
+
+  it("completed terminal keeps its historical paid reading; live cash stays cash", () => {
+    expect(
+      orderPaymentState(
+        makeOrder({
+          status: { code: "COMPLETED", label: "Completed", kind: "completed", terminal: true },
+        }),
+        NOW,
+      ),
+    ).toBe("paid");
+    expect(
+      orderPaymentState(makeOrder({ payment: { method: "cod", status: "cash_pending" } }), NOW),
+    ).toBe("cash");
+  });
+});

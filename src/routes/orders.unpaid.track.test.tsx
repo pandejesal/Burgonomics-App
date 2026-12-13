@@ -116,6 +116,7 @@ function serverOrder(
     method?: "online" | "cod";
     placedAt?: string;
     statusCode?: string;
+    paymentAttempt?: { status: string; startedAt: number };
   } = {},
 ): Order {
   return {
@@ -163,6 +164,7 @@ function serverOrder(
       label: overrides.method === "cod" ? "Cash on Delivery" : "Pay Online",
       status: overrides.paymentStatus ?? "pending",
     },
+    ...(overrides.paymentAttempt ? { paymentAttempt: overrides.paymentAttempt } : {}),
     placedAt: overrides.placedAt ?? new Date(Date.now() - 10 * 60_000).toISOString(),
   } as unknown as Order;
 }
@@ -230,7 +232,10 @@ describe("CUS-16 — tracking derives status from the real payment state", () =>
   });
 
   it("the payment race shows confirming, never a failure, right after paying", async () => {
-    fixture.order = serverOrder({ placedAt: new Date().toISOString() });
+    fixture.order = serverOrder({
+      placedAt: new Date().toISOString(),
+      paymentAttempt: { status: "verifying", startedAt: Date.now() },
+    });
     await mount();
 
     const text = container.textContent ?? "";

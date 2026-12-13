@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Tag, X, Sparkles } from "lucide-react";
+import { Tag, X, Sparkles, Loader2 } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { AppButton } from "@/shared/components/common/AppButton";
 import { Text } from "@/shared/components/common/Text";
@@ -60,6 +60,8 @@ export function PromoInput({ applied, onChanged, showBrowseLink = true }: Props)
   const [code, setCode] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const [removing, setRemoving] = React.useState(false);
+  const removingRef = React.useRef(false);
   const revalidatedRef = React.useRef(false);
 
   // Revalidate a rehydrated promo once on mount: the persisted discount is
@@ -71,7 +73,7 @@ export function PromoInput({ applied, onChanged, showBrowseLink = true }: Props)
     let cancelled = false;
     void (async () => {
       const res = await cartRepository.applyPromo({ code: applied.code, offerId: applied.offerId });
-      if (cancelled) return;
+      if (cancelled || removingRef.current) return;
       if (!res.success) {
         // A network/5xx refusal is not proof the coupon died — and neither is a
         // FENCED/SUPERSEDED quote ("PRICING_CALCULATION_ERROR", retryable) from
@@ -118,32 +120,70 @@ export function PromoInput({ applied, onChanged, showBrowseLink = true }: Props)
   };
 
   const remove = async () => {
-    await cartRepository.removePromo();
-    onChanged();
+    // Ref guard blocks a second activation in the same tick, before the
+    // disabled state has re-rendered; `removing` drives the visible feedback.
+    if (removingRef.current) return;
+    removingRef.current = true;
+    setRemoving(true);
+    try {
+      const res = await cartRepository.removePromo();
+      if (res && !res.success) {
+        setError(promoFailureMessage(res.error));
+        return;
+      }
+      setError(null);
+      onChanged();
+    } catch {
+      setError("Couldn't remove coupon. Please try again.");
+    } finally {
+      removingRef.current = false;
+      setRemoving(false);
+    }
   };
 
   if (applied) {
     return (
-      <div className="flex items-center justify-between rounded-[var(--radius-medium)] border border-success/40 bg-success/5 p-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <Tag className="h-4 w-4 shrink-0 text-success" aria-hidden />
-          <div className="min-w-0">
-            <Text variant="titleMedium" className="break-words">
-              {applied.description ?? applied.code}
-            </Text>
-            <Text variant="caption" tone="secondary" className="break-words">
-              {applied.code} · {applied.savingsLabel ?? `−${formatINR(applied.discount)}`}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between rounded-[var(--radius-medium)] border border-success/40 bg-success/5 p-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <Tag className="h-4 w-4 shrink-0 text-success" aria-hidden />
+            <div className="min-w-0">
+              <Text variant="titleMedium" className="break-words">
+                {applied.description ?? applied.code}
+              </Text>
+              <Text variant="caption" tone="secondary" className="break-words">
+                {applied.code} · {applied.savingsLabel ?? `−${formatINR(applied.discount)}`}
+              </Text>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void remove()}
+            disabled={removing}
+            aria-busy={removing || undefined}
+            aria-label="Remove offer"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-text-secondary hover:bg-bg-secondary disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {removing ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+            ) : (
+              <X className="h-4 w-4" aria-hidden />
+            )}
+          </button>
+        </div>
+        {error && (
+          <div className="rounded-[var(--radius-medium)] border border-warning/40 bg-warning/10 px-3 py-2">
+            <Text
+              id={promoErrorId}
+              variant="caption"
+              tone="secondary"
+              className="break-words text-warning-text"
+              role="alert"
+            >
+              {error}
             </Text>
           </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => void remove()}
-          aria-label="Remove offer"
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-text-secondary hover:bg-bg-secondary"
-        >
-          <X className="h-4 w-4" aria-hidden />
-        </button>
+        )}
       </div>
     );
   }

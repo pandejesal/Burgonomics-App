@@ -110,4 +110,43 @@ describe("CartRepository.validateCart — refreshed-state availability", () => {
     // A successful refresh renews the lock.
     expect(useCartStore.getState().isPriceLockExpired()).toBe(false);
   });
+
+  it("treats a non-empty cart with no lock (rehydrated) as expired and refreshes it", async () => {
+    useCartStore.setState({ priceLockExpiresAt: null });
+    expect(useCartStore.getState().isPriceLockExpired()).toBe(true);
+
+    menu.listProducts.mockResolvedValueOnce(page([product("p86", 199, false)]));
+
+    const res = await cartRepository.validateCart();
+
+    expect(menu.listProducts).toHaveBeenCalled();
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.data.valid).toBe(false);
+    expect(res.data.issues[0]?.code).toBe("unavailable");
+  });
+});
+
+describe("isPriceLockExpired", () => {
+  it("is fresh for an empty cart with no lock", () => {
+    useCartStore.getState().reset("store_demo");
+    useCartStore.setState({ priceLockExpiresAt: null });
+    expect(useCartStore.getState().isPriceLockExpired()).toBe(false);
+  });
+
+  it("is expired for a non-empty cart with no lock", () => {
+    useCartStore.setState({ priceLockExpiresAt: null });
+    expect(useCartStore.getState().lines.length).toBeGreaterThan(0);
+    expect(useCartStore.getState().isPriceLockExpired()).toBe(true);
+  });
+
+  it("is fresh for a non-empty cart with a future lock", () => {
+    useCartStore.setState({ priceLockExpiresAt: Date.now() + 60_000 });
+    expect(useCartStore.getState().isPriceLockExpired()).toBe(false);
+  });
+
+  it("is expired for a non-empty cart with a past lock", () => {
+    useCartStore.setState({ priceLockExpiresAt: Date.now() - 60_000 });
+    expect(useCartStore.getState().isPriceLockExpired()).toBe(true);
+  });
 });

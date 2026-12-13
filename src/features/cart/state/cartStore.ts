@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import type { AppliedPromo, CartLine, CartStatus } from "@/features/cart/models";
 import type { Product } from "@/features/menu/models";
-import { onAuthUidChange } from "@/features/auth/utils/scopedPersistence";
+import { currentScopedUid, onAuthUidChange } from "@/features/auth/utils/scopedPersistence";
 
 export const PRICE_LOCK_DURATION_MS = 10 * 60 * 1000; // 10 minutes
 
@@ -29,6 +29,16 @@ interface CartState {
   lines: CartLine[];
   promo: AppliedPromo | null;
   priceLockExpiresAt: number | null;
+  /**
+   * Uid that authored the persisted lines: `null` = guest-authored,
+   * `undefined` = not yet known (no lines authored this session, or a legacy
+   * payload that predates this field). Stamped into the `burg.cart` payload
+   * so rehydrate can fail closed when the authoring account is not the
+   * account now signed in — the live uid listener only sees transitions,
+   * so a cart left by a dead restored session would otherwise sail through
+   * the cold-start trust below into the next person's cart.
+   */
+  authoringUid: string | null | undefined;
 
   // Runtime
   status: CartStatus;
@@ -66,6 +76,42 @@ interface CartState {
 
 const initialStatus = (lines: CartLine[]): CartStatus => (lines.length ? "ready" : "empty");
 
+const AUTHORING_UID_KEYS = ["authoringUid", "ownerUid", "authorUid", "uid"] as const;
+
+/**
+ * Reads the authoring uid from a persisted payload. Returns `undefined` for
+ * an absent or malformed field (legacy payload, tampered copy) and `null`
+ * only for an explicitly guest-authored (`null`) cart — the distinction the
+ * rehydrate gate relies on. Older alias keys are accepted on read; writes
+ * always emit `authoringUid`.
+ */
+function readPersistedAuthoringUid(
+  record: Record<string, unknown>,
+): string | null | undefined {
+  for (const key of AUTHORING_UID_KEYS) {
+    if (!(key in record)) continue;
+    const value = record[key];
+    if (value === null) return null;
+    return typeof value === "string" && value.length > 0 ? value : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * Rehydrate gate: drop the persisted cart when it has no trustworthy author
+ * (legacy/malformed — fail closed), or when a signed author differs from the
+ * current uid (including a dead session restored as guest/`null`). A
+ * guest-authored (`null`) cart carries over to whoever signs in next, which
+ * is the documented guest-cart-preservation behaviour.
+ */
+export function shouldClearRehydratedCart(
+  authoringUid: string | null | undefined,
+  currentUid: string | null,
+): boolean {
+  if (authoringUid === undefined) return true;
+  return authoringUid !== null && authoringUid !== currentUid;
+}
+
 export const useCartStore = create<CartState>()(
   persist(
     (set, get) => ({
@@ -73,6 +119,7 @@ export const useCartStore = create<CartState>()(
       lines: [],
       promo: null,
       priceLockExpiresAt: null,
+      authoringUid: undefined,
 
       status: "empty",
       error: null,
@@ -103,6 +150,9 @@ export const useCartStore = create<CartState>()(
           return {
             lines,
             storeId: line.storeId,
+            // Stamp the author on first authorship; an existing signed author
+            // is never restamped onto a different uid mid-cart.
+            authoringUid: s.authoringUid ?? currentScopedUid(),
             basketEpoch: s.basketEpoch + 1,
             priceLockExpiresAt: Date.now() + PRICE_LOCK_DURATION_MS,
             status: "ready",
@@ -115,6 +165,8 @@ export const useCartStore = create<CartState>()(
           const lines = s.lines.filter((l) => l.lineId !== lineId);
           return {
             lines,
+            // An emptied cart carries no author into the next account.
+            authoringUid: lines.length ? (s.authoringUid ?? currentScopedUid()) : currentScopedUid(),
             basketEpoch: s.basketEpoch + 1,
             status: initialStatus(lines),
             storeId: lines.length ? s.storeId : null,
@@ -147,6 +199,7 @@ export const useCartStore = create<CartState>()(
           lines: [],
           storeId: null,
           promo: null,
+          authoringUid: currentScopedUid(),
           basketEpoch: s.basketEpoch + 1,
           priceLockExpiresAt: null,
           status: "empty",
@@ -164,8 +217,12 @@ export const useCartStore = create<CartState>()(
         }),
 
       isPriceLockExpired: () => {
-        const expires = get().priceLockExpiresAt;
-        if (!expires || get().lines.length === 0) return false;
+        const { priceLockExpiresAt: expires, lines } = get();
+        // Only an empty cart is fresh without a lock. A non-empty cart with
+        // no lock (e.g. rehydrated from storage) is expired, so validateCart
+        // refreshes it against the live menu instead of trusting stale prices.
+        if (lines.length === 0) return false;
+        if (!expires) return true;
         return Date.now() > expires;
       },
 
@@ -304,6 +361,7 @@ export const useCartStore = create<CartState>()(
           lines: [],
           storeId,
           promo: null,
+          authoringUid: currentScopedUid(),
           basketEpoch: s.basketEpoch + 1,
           priceLockExpiresAt: null,
           status: "empty",
@@ -312,7 +370,9 @@ export const useCartStore = create<CartState>()(
     }),
     {
       name: "burg.cart",
-      version: 5,
+      // v6: payloads gain `authoringUid`; pre-v6 payloads have no author and
+      // are cleared fail-closed by `migrate` below.
+      version: 6,
       storage: createJSONStorage(() => {
         if (typeof window !== "undefined" && window.localStorage) return window.localStorage;
         const memoryStorage = new Map<string, string>();
@@ -337,12 +397,48 @@ export const useCartStore = create<CartState>()(
         lines: s.lines,
         promo: s.promo,
         priceLockExpiresAt: s.priceLockExpiresAt,
+        // Fallback stamps carts seeded via setState (which bypass addLine's
+        // stamping) so a written payload always carries an explicit author
+        // instead of looking legacy on the next rehydrate.
+        authoringUid: s.authoringUid ?? currentScopedUid(),
       }),
+      merge: (persistedState, currentState) => {
+        const persisted = (persistedState ?? {}) as Record<string, unknown>;
+        const merged = { ...currentState, ...persisted } as CartState;
+        // The default shallow merge would keep the in-memory author when a
+        // payload omits the field, making a legacy/tampered copy
+        // indistinguishable from a guest-authored (null) cart. Normalize
+        // explicitly so the rehydrate gate can fail closed.
+        merged.authoringUid = readPersistedAuthoringUid(persisted);
+        return merged;
+      },
       onRehydrateStorage: () => (state) => {
-        if (state) state.status = initialStatus(state.lines);
+        if (!state) return;
+        // Same-version payloads never reach `migrate`, so the author gate
+        // runs here too. Clearing via the action (not mutation) makes
+        // persist write the emptied cart back over the stored payload.
+        if (shouldClearRehydratedCart(state.authoringUid, currentScopedUid())) {
+          useCartStore.getState().clear();
+          return;
+        }
+        state.status = initialStatus(state.lines);
       },
       migrate: (persisted, version) => {
         const anyPersisted = (persisted ?? {}) as Record<string, unknown>;
+        // Author gate (see shouldClearRehydratedCart): legacy payloads with
+        // no authoring uid — every pre-v6 `burg.cart` — fail closed, as does
+        // a signed author's cart rehydrated under a different/no uid.
+        const authoringUid = readPersistedAuthoringUid(anyPersisted);
+        const currentUid = currentScopedUid();
+        if (shouldClearRehydratedCart(authoringUid, currentUid)) {
+          return {
+            storeId: null,
+            lines: [],
+            promo: null,
+            priceLockExpiresAt: null,
+            authoringUid: currentUid,
+          } as Partial<CartState>;
+        }
         // Promo is NEVER trusted across reloads: a hand-edited burg.cart
         // promo ({discount: 9999}) used to flow straight into checkout.
         // v<5 entries are scrubbed to null; v5+ entries must still carry a
@@ -380,10 +476,15 @@ export const useCartStore = create<CartState>()(
               typeof anyPersisted.priceLockExpiresAt === "number"
                 ? anyPersisted.priceLockExpiresAt
                 : null,
+            authoringUid,
           } as Partial<CartState>;
         }
         // v4+ shape is otherwise current — but the promo is still scrubbed.
-        return { ...(persisted as object), promo: scrubbedPromo } as Partial<CartState>;
+        return {
+          ...(persisted as object),
+          promo: scrubbedPromo,
+          authoringUid,
+        } as Partial<CartState>;
       },
     },
   ),
@@ -406,14 +507,21 @@ export const useCartStore = create<CartState>()(
  *   - first observation       (cold start, session alive) . keep
  * Clearing writes an empty cart back through persist, so the plaintext
  * `burg.cart` entry is emptied too, not just the in-memory store.
+ *
+ * Cold start is additionally gated at rehydrate by the persisted
+ * `authoringUid` (see `shouldClearRehydratedCart`): this listener only sees
+ * uid *transitions*, so without the author stamp a cart written by account A
+ * whose session died while the app was closed would be trusted by the first
+ * observation above and appear for the next person on the device.
  */
 let lastCartOwnerUid: string | null | undefined = undefined;
 
 onAuthUidChange((uid) => {
   const previous = lastCartOwnerUid;
   lastCartOwnerUid = uid;
-  // Cold start: whatever is persisted belongs to the account that is already
-  // signed in — rehydrating it is the intended behaviour.
+  // Cold start: rehydrate's authoring-uid gate has already dropped a signed
+  // cart whose author differs from the current uid — what reaches here is
+  // guest-authored or this account's own cart, which must survive.
   if (previous === undefined) return;
   // Guest → signed-in: carry-over must keep working.
   if (previous === null) return;

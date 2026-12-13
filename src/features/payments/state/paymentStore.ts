@@ -31,6 +31,10 @@ interface PaymentState {
   gatewayOrderId: string | null;
   reconciliationPending: boolean;
   reconciliationReason: string | null;
+  /** Hash of the basket the guarded payment was taken for. */
+  reconciliationBasketHash: string | null;
+  /** Order already finalized for that basket, when known. */
+  finalizedOrderId: string | null;
 
   setStatus: (s: PaymentStatus) => void;
   setMethod: (m: PaymentMethod) => void;
@@ -44,6 +48,8 @@ interface PaymentState {
     reason: string | null,
     internalId?: string | null,
     gatewayId?: string | null,
+    basketHash?: string | null,
+    finalizedOrderId?: string | null,
   ) => void;
   clearReconciliation: () => void;
   reset: () => void;
@@ -59,6 +65,8 @@ const initial = {
   gatewayOrderId: null,
   reconciliationPending: false,
   reconciliationReason: null,
+  reconciliationBasketHash: null,
+  finalizedOrderId: null,
 };
 
 export const usePaymentStore = create<PaymentState>()((set) => ({
@@ -70,10 +78,14 @@ export const usePaymentStore = create<PaymentState>()((set) => ({
   setFailure: (f) => set({ failure: f }),
   setInternalOrderId: (id) => set({ internalOrderId: id }),
   setGatewayOrderId: (id) => set({ gatewayOrderId: id }),
-  setReconciliation: (pending, reason, internalId, gatewayId) =>
+  setReconciliation: (pending, reason, internalId, gatewayId, basketHash, finalizedOrderId) =>
     set((state) => ({
       reconciliationPending: pending,
       reconciliationReason: pending ? reason : null,
+      reconciliationBasketHash: pending
+        ? (basketHash ?? state.reconciliationBasketHash)
+        : state.reconciliationBasketHash,
+      finalizedOrderId: pending ? (finalizedOrderId ?? state.finalizedOrderId) : state.finalizedOrderId,
       internalOrderId: pending ? (internalId ?? state.internalOrderId) : state.internalOrderId,
       gatewayOrderId: pending ? (gatewayId ?? state.gatewayOrderId) : state.gatewayOrderId,
     })),
@@ -83,6 +95,8 @@ export const usePaymentStore = create<PaymentState>()((set) => ({
     set({
       reconciliationPending: false,
       reconciliationReason: null,
+      reconciliationBasketHash: null,
+      finalizedOrderId: null,
       internalOrderId: null,
       gatewayOrderId: null,
     }),
@@ -93,7 +107,121 @@ export interface PaymentReconciliationRecord {
   internalOrderId: string | null;
   gatewayOrderId: string | null;
   reason: string;
+  /**
+   * Hash of the basket this payment was taken for. Scopes the guard: a
+   * finalized order must not block a genuinely different (new) basket, and
+   * must keep blocking the SAME basket still sitting in the cart.
+   */
+  basketHash?: string | null;
+  /** Finalized paid order id, set once the server order exists. */
+  finalizedOrderId?: string | null;
   createdAt: number;
+}
+
+/** Minimal structural line shape — no cart-store import (keeps this DOM-free). */
+export interface BasketHashLine {
+  productId?: unknown;
+  storeId?: unknown;
+  quantity?: unknown;
+  unitPrice?: unknown;
+  price?: unknown;
+  notes?: unknown;
+  customizations?: unknown;
+  modifiers?: unknown;
+}
+
+function fnvHash(value: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < value.length; i += 1) {
+    h ^= value.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
+function customizationKey(value: unknown): string {
+  if (!value || typeof value !== "object") return String(value ?? "");
+  const record = value as Record<string, unknown>;
+  const ids = ["customizationId", "customization_id", "id", "groupId", "optionId"]
+    .map((key) => record[key])
+    .filter((v) => typeof v === "string" || typeof v === "number")
+    .map(String);
+  return ids.length ? ids.join(":") : fnvHash(JSON.stringify(record));
+}
+
+/**
+ * Deterministic identity of a basket: lines (product, qty, price, notes,
+ * customizations, modifiers), per-line store and the promo code. `lineId`
+ * is deliberately excluded — re-adding the same items is the same basket
+ * for double-charge purposes, and a cleared-then-rebuilt basket is
+ * released via the empty-cart transition, not via a fresh lineId.
+ */
+export function computeBasketHash(
+  lines: readonly BasketHashLine[] | null | undefined,
+  promoCode?: string | null,
+): string {
+  const safeLines = Array.isArray(lines) ? lines : [];
+  return `bh_${fnvHash(
+    JSON.stringify([
+      safeLines.map((line) => [
+        line.storeId ?? null,
+        line.productId ?? null,
+        line.quantity ?? null,
+        line.unitPrice ?? line.price ?? null,
+        line.notes ?? "",
+        Array.isArray(line.customizations)
+          ? line.customizations.map(customizationKey)
+          : customizationKey(line.customizations),
+        Array.isArray(line.modifiers)
+          ? line.modifiers.map((m: unknown) => {
+              const mod = (m ?? {}) as Record<string, unknown>;
+              return `${mod.groupId ?? ""}:${mod.optionId ?? ""}`;
+            })
+          : [],
+      ]),
+      promoCode ?? null,
+    ]),
+  )}`;
+}
+
+/** Same emptiness rule the payment route has always used for the live cart. */
+export function isBasketEmpty(lines: readonly BasketHashLine[] | null | undefined): boolean {
+  if (!Array.isArray(lines)) return true;
+  return !lines.some((line) => line.quantity == null || Number(line.quantity) > 0);
+}
+
+/**
+ * True while a FINALIZED paid-basket guard must keep blocking: the live
+ * basket is exactly the paid one. An empty or changed basket releases it;
+ * a record with no finalized order (unresolved reconciliation) or no hash
+ * (legacy) never auto-releases here — it stays fail-closed.
+ */
+export function isPaidBasketGuardActive(
+  record: PaymentReconciliationRecord | null | undefined,
+  liveBasketHash: string,
+  liveCartEmpty: boolean,
+): boolean {
+  if (!record?.finalizedOrderId || !record.basketHash) return false;
+  return !liveCartEmpty && liveBasketHash === record.basketHash;
+}
+
+/**
+ * Release a finalized paid-basket guard once the cart is cleared or changed
+ * to a different basket. Clears the durable record and the in-memory flag.
+ * Returns true when a guard was released. Never releases an unresolved
+ * (non-finalized) reconciliation record.
+ */
+export function releaseStalePaidBasketGuard(
+  uid: string | null | undefined,
+  liveBasketHash: string,
+  liveCartEmpty: boolean,
+): boolean {
+  const record = loadPaymentReconciliation(uid);
+  if (!record?.finalizedOrderId || !record.basketHash) return false;
+  if (isPaidBasketGuardActive(record, liveBasketHash, liveCartEmpty)) return false;
+  clearPaymentReconciliation(uid);
+  usePaymentStore.getState().clearReconciliation();
+  return true;
 }
 
 function reconKey(uid: string): string {
@@ -124,7 +252,12 @@ export function loadPaymentReconciliation(
     if (!raw) return null;
     const parsed = JSON.parse(raw) as PaymentReconciliationRecord;
     if (!parsed || typeof parsed.reason !== "string") return null;
-    return parsed;
+    return {
+      ...parsed,
+      basketHash: typeof parsed.basketHash === "string" ? parsed.basketHash : null,
+      finalizedOrderId:
+        typeof parsed.finalizedOrderId === "string" ? parsed.finalizedOrderId : null,
+    };
   } catch {
     return null;
   }
@@ -146,7 +279,14 @@ export function hydratePaymentReconciliation(
   if (rec) {
     usePaymentStore
       .getState()
-      .setReconciliation(true, rec.reason, rec.internalOrderId, rec.gatewayOrderId);
+      .setReconciliation(
+        true,
+        rec.reason,
+        rec.internalOrderId,
+        rec.gatewayOrderId,
+        rec.basketHash ?? null,
+        rec.finalizedOrderId ?? null,
+      );
     usePaymentStore.getState().setInternalOrderId(rec.internalOrderId);
     usePaymentStore.getState().setGatewayOrderId(rec.gatewayOrderId);
   } else {

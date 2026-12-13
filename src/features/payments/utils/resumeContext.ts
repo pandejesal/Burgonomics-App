@@ -46,6 +46,10 @@ const ZERO_TOTALS: CartTotals = {
 };
 
 function num(value: unknown, fallback = 0): number {
+  // `Number(null)` and `Number("")` are 0. A stored null means "the document
+  // does not carry this value", not "this value is zero", so it must take the
+  // fallback instead of silently becoming a zero bill.
+  if (value === null || value === undefined || value === "") return fallback;
   const n = typeof value === "number" ? value : Number(value);
   return Number.isFinite(n) ? n : fallback;
 }
@@ -152,6 +156,10 @@ export function totalsFromOrder(order: Order): CartTotals {
  */
 export function resumeContextFromOrder(order: Order | null): ResumePaymentContext | null {
   if (!order) return null;
+  // A document with no readable totals cannot be billed. Returning a context
+  // with a fabricated ₹0.00 bill let the screen request a zero-amount gateway
+  // order; fail closed instead (classifyResumableOrder marks it unpayable).
+  if (!order.totals || typeof order.totals !== "object") return null;
   const fulfillment: Fulfillment =
     order.fulfillment === "takeaway" || order.fulfillment === "dinein"
       ? order.fulfillment

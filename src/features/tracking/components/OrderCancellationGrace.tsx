@@ -79,11 +79,35 @@ export function OrderCancellationGrace({ order, onCancelled }: OrderCancellation
   // A captured online payment changes what this card may promise: the server
   // queues a PENDING refund that staff must approve, so a paid order must
   // never claim an automatic refund. Unpaid / cash orders keep today's copy.
-  const isPaidOnline = orderPaymentState(order) === "paid";
+  // The helper's legacy fallback reads a missing payment block and any
+  // unrecognised status as "paid", so "paid" copy additionally requires an
+  // explicit captured/completed status; anything else stays unresolved and
+  // must never render paid (or free-refund) copy.
+  const paymentState = orderPaymentState(order);
+  const paymentStatus =
+    typeof order.payment?.status === "string" ? order.payment.status.trim().toLowerCase() : "";
+  const paymentMethod =
+    typeof order.payment?.method === "string" ? order.payment.method.trim().toLowerCase() : "";
+  const isCashLikePayment =
+    paymentMethod === "cod" ||
+    paymentMethod === "cash" ||
+    paymentStatus === "cash_pending" ||
+    paymentStatus === "pay_at_store";
+  const hasConfirmedPaidStatus =
+    paymentStatus === "paid" ||
+    paymentStatus === "completed" ||
+    paymentStatus === "captured" ||
+    paymentStatus === "refunded";
+  const isPaidOnline = paymentState === "paid" && hasConfirmedPaidStatus && !isCashLikePayment;
   // A counter-UPI walk-in is paid at the till with no gateway capture. The
   // store returns that money at the counter; never promise a refund to the
   // original method or call this a free cancellation.
   const counterUpiPaid = isPaidCounterUpiOrder(order);
+  const isPaymentUnresolved =
+    !counterUpiPaid &&
+    !isCashLikePayment &&
+    !isPaidOnline &&
+    (paymentState === "confirming" || (paymentState === "paid" && !hasConfirmedPaidStatus));
 
   const handleCancel = useCallback(async () => {
     if (isCancelling) return;
@@ -99,7 +123,9 @@ export function OrderCancellationGrace({ order, onCancelled }: OrderCancellation
           ? COUNTER_UPI_CANCEL_PENDING_COPY
           : isPaidOnline
             ? "Order cancelled. Any payment will be refunded once the store confirms."
-            : "Order cancelled. Any payment is being refunded to the original method.",
+            : isPaymentUnresolved
+              ? "Order cancelled. We're confirming your payment — please don't pay again."
+              : "Order cancelled. Any payment is being refunded to the original method.",
       );
       onCancelled?.();
     } catch {
@@ -107,7 +133,7 @@ export function OrderCancellationGrace({ order, onCancelled }: OrderCancellation
     } finally {
       setIsCancelling(false);
     }
-  }, [isCancelling, isPaidOnline, counterUpiPaid, order.id, onCancelled]);
+  }, [isCancelling, isPaidOnline, isPaymentUnresolved, counterUpiPaid, order.id, onCancelled]);
 
   // 3. Window closed (or kitchen already accepted) → help / support CTAs.
   const showSupport = !showCountdown && (remaining === 0 || supportStatus || !cancellableStatus);
@@ -138,7 +164,9 @@ export function OrderCancellationGrace({ order, onCancelled }: OrderCancellation
         <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
           {counterUpiPaid
             ? "Cancellation is available. Cancel order."
-            : "Free cancellation is open. Cancel order."}
+            : isPaymentUnresolved
+              ? "Cancellation is available. We're confirming your payment — please don't pay again."
+              : "Free cancellation is open. Cancel order."}
         </p>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
@@ -147,7 +175,7 @@ export function OrderCancellationGrace({ order, onCancelled }: OrderCancellation
             </div>
             <div className="min-w-0">
               <span className="block text-sm font-semibold text-text">
-                {isPaidOnline || counterUpiPaid
+                {isPaidOnline || counterUpiPaid || isPaymentUnresolved
                   ? "Cancellation available for "
                   : "Free cancellation for "}
                 <span className="tabular-nums">0:{String(remaining).padStart(2, "0")}</span> more
@@ -157,7 +185,9 @@ export function OrderCancellationGrace({ order, onCancelled }: OrderCancellation
                   ? `Cancel now — ${COUNTER_UPI_RETURN_PENDING_COPY}`
                   : isPaidOnline
                     ? "Cancel now — any payment will be refunded once the store confirms."
-                    : "Cancel now — any payment is refunded to the original method."}
+                    : isPaymentUnresolved
+                      ? "Cancel now — we're confirming your payment with the bank. Please don't pay again."
+                      : "Cancel now — any payment is refunded to the original method."}
               </span>
             </div>
           </div>

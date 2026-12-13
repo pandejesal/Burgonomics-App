@@ -132,8 +132,13 @@ describe("account switch drops the previous account's read caches", () => {
     authState.currentUser = { uid: "cust_b" };
     mockGetDoc.mockRejectedValue(new Error("permission-denied"));
     const result = await ordersService.getTracking("ord_a1");
-    expect(result.success).toBe(true);
-    if (result.success) expect(result.data).toBeNull();
+    // Deliberate: a failed read is a retryable failure, never ok(null) —
+    // ok(null) renders as "Order not found" on the tracking route.
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.code).toBe("ORDER_READ_FAILED");
+      expect(result.error.retryable).toBe(true);
+    }
   });
 });
 

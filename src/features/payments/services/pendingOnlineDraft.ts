@@ -106,12 +106,32 @@ export function readPendingOnlineDraft(): PendingOnlineDraft | null {
     throw new Error("Cannot recover the previous online checkout");
   }
 }
+export function hasOnlineDraftLockSupport(): boolean {
+  return typeof navigator !== "undefined" && typeof navigator.locks?.request === "function";
+}
+
+/**
+ * Explicit recovery path for an unreadable durable record. Reads never
+ * discard it silently (that could abandon a draft the server accepted);
+ * only this deliberate call — e.g. a user's "start fresh" action — clears it.
+ * Returns true only when an unreadable record was actually removed.
+ */
+export function clearUnreadablePendingOnlineDraft(): boolean {
+  try {
+    readPendingOnlineDraft();
+    return false;
+  } catch {
+    clearPendingOnlineDraft();
+    return true;
+  }
+}
+
 export async function claimPendingOnlineDraft(
   uid: string,
   attemptId: string,
   request: OnlineDraftRequest,
 ): Promise<PendingOnlineDraft> {
-  return navigator.locks.request(storageKey(uid), () => {
+  const claim = (): PendingOnlineDraft => {
     if (uid !== currentScopedUid()) throw new Error("Online checkout account changed");
     const prior = readPendingOnlineDraft();
     if (prior) return prior;
@@ -126,7 +146,13 @@ export async function claimPendingOnlineDraft(
     };
     writeRaw(JSON.stringify(record));
     return record;
-  });
+  };
+  // Web Locks serialize the claim across tabs. Where they are unavailable,
+  // the claim is fully synchronous (read + write, no await), so running it
+  // inline is still atomic within this tab and keeps online checkout usable
+  // instead of failing with an opaque TypeError.
+  if (!hasOnlineDraftLockSupport()) return claim();
+  return navigator.locks.request(storageKey(uid), claim);
 }
 export function ownsOnlineDraftAttempt(record: PendingOnlineDraft): boolean {
   return (

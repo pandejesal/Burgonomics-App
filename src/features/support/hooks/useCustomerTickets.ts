@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { toUserMessage } from "@/core/errors/userMessages";
 import { supportService } from "@/features/support/services/supportService";
@@ -43,12 +43,37 @@ export interface CreateTicketParams {
   photos?: string[];
   /** Local files to upload to Storage before the ticket POST. */
   photoFiles?: File[];
+  /**
+   * Explicit caller confirmation to proceed when photo upload fails: the
+   * ticket is then posted with only any pre-existing remote `photos`.
+   * Defaults to false — a failed upload fails the whole submission so the
+   * caller keeps the form (and its files) and can retry or remove them.
+   */
+  submitWithoutPhotos?: boolean;
   branchId?: string;
   /**
    * Store picked in the form when no active store exists. Resolved to its
    * server-owned branchId via checkout-config — never sent as the branchId.
    */
   storeId?: string;
+}
+
+export type CreateTicketFailureCode =
+  | "VALIDATION_FAILED"
+  | "PHOTO_UPLOAD_FAILED"
+  | "BRANCH_UNRESOLVED"
+  | "SUBMIT_FAILED";
+
+export interface CreateTicketError {
+  code: CreateTicketFailureCode;
+  /** Customer-safe copy (never raw server/exception text). */
+  message: string;
+}
+
+export interface CreateTicketResult {
+  success: boolean;
+  ticket?: CustomerTicket;
+  error?: CreateTicketError;
 }
 
 const CATEGORY_LABELS: Record<TicketCategory, string> = {
@@ -157,6 +182,52 @@ function persistTickets(storageKey: string, tickets: CustomerTicket[]) {
   }
 }
 
+export type PhotoResolution =
+  | { ok: true; photoUrls: string[] }
+  | { ok: false; error: CreateTicketError };
+
+/**
+ * Resolve the evidence URLs for a ticket submission. Uploads `photoFiles`
+ * (capped at 3 alongside any pre-existing remote photos) and fails typed
+ * when any chosen file does not come back as an https URL — unless the
+ * caller explicitly confirmed `submitWithoutPhotos`, in which case only
+ * the pre-existing remote URLs are kept. Extracted from the hook so the
+ * decision is unit-testable without rendering it.
+ */
+export async function resolveTicketPhotoUrls(args: {
+  existingPhotos?: string[];
+  photoFiles?: File[];
+  submitWithoutPhotos?: boolean;
+}): Promise<PhotoResolution> {
+  const existing = (args.existingPhotos ?? []).filter(isRemotePhotoUrl).slice(0, 3);
+  const files = (args.photoFiles ?? []).slice(0, 3);
+  if (files.length === 0) return { ok: true, photoUrls: existing };
+
+  const uploadedUrls = await supportService
+    .uploadEvidence(files, `new_${Date.now()}`)
+    .then((upload) => (upload.success ? upload.data.filter(isRemotePhotoUrl) : null))
+    .catch(() => null);
+  const uploadFailed = uploadedUrls === null || uploadedUrls.length < files.length;
+
+  if (!uploadFailed) {
+    return { ok: true, photoUrls: [...existing, ...uploadedUrls].slice(0, 3) };
+  }
+  if (args.submitWithoutPhotos) {
+    // Explicit confirmation: drop only the failed uploads, keep any
+    // pre-existing remote evidence already attached.
+    console.error("[support] photo upload failed; submitting without the new photos.");
+    return { ok: true, photoUrls: existing };
+  }
+  return {
+    ok: false,
+    error: {
+      code: "PHOTO_UPLOAD_FAILED",
+      message:
+        "Photo upload failed — your ticket was not submitted. Your photos are still attached: try again, or remove them to submit without photos.",
+    },
+  };
+}
+
 export function useCustomerTickets() {
   // Server is the source of truth. localStorage is a read-through cache
   // of the last server-confirmed list for offline reads only.
@@ -168,15 +239,46 @@ export function useCustomerTickets() {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // P1 privacy/data-loss fences for refresh (and create):
+  // - generationRef: bumped per refresh; only the latest generation may
+  //   write tickets/listError/loading or persist. A previous account's
+  //   in-flight read must never overwrite the new account's list.
+  // - storageKeyRef: latest rendered key (written during render so an async
+  //   completion always compares against the CURRENT account, never the
+  //   account captured when the request started).
+  // - locallyCreatedRef: id -> local insertion ms for tickets created in
+  //   this hook lifetime, so a refresh whose server snapshot predates the
+  //   creation does not drop the just-created row when its response lands.
+  const generationRef = useRef(0);
+  const storageKeyRef = useRef(storageKey);
+  storageKeyRef.current = storageKey;
+  const locallyCreatedRef = useRef(new Map<string, number>());
+
+  // Invalidate any in-flight refresh on unmount.
+  useEffect(
+    () => () => {
+      generationRef.current += 1;
+    },
+    [],
+  );
+
   // Initial server sync: the Firestore-backed read wins; client-known detail
   // (category, photos, priority) is preserved by id for tickets created here.
   // A failed read surfaces as listError so the UI can offer Retry — it must
   // NEVER look like "you have no tickets".
   const refresh = useCallback(async () => {
+    const capturedKey = storageKey;
+    const generation = ++generationRef.current;
+    const readStartedAt = Date.now();
+    const isCurrent = () =>
+      generationRef.current === generation && storageKeyRef.current === capturedKey;
     setIsLoading(true);
     setListError(null);
     try {
       const res = await supportService.listTickets();
+      // Stale response (superseded refresh or account switch): discard
+      // entirely — no state write, no persist under either key.
+      if (!isCurrent()) return;
       if (!res.success) {
         setListError(res.error.message || "Could not load tickets. Please try again.");
         return;
@@ -219,10 +321,28 @@ export function useCustomerTickets() {
             slaMinutes: cached?.slaMinutes ?? null,
           };
         });
-        persistTickets(storageKey, merged);
-        return merged;
+        const serverIds = new Set(merged.map((t) => t.id));
+        for (const id of serverIds) locallyCreatedRef.current.delete(id);
+        // Retain just-created rows the server snapshot predates (created
+        // locally at/after this read started, so the snapshot legitimately
+        // lacks them); older rows absent from the server list stay dropped
+        // — the server list remains the source of truth for everything else.
+        const retained = prev
+          .filter((t) => {
+            if (serverIds.has(t.id)) return false;
+            const localMs = locallyCreatedRef.current.get(t.id);
+            if (localMs !== undefined && localMs >= readStartedAt) return true;
+            const createdMs = Date.parse(t.createdAt);
+            return Number.isFinite(createdMs) && createdMs >= readStartedAt;
+          })
+          .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+        const next = [...retained, ...merged].slice(0, MAX_CACHED_TICKETS);
+        // Persist only under the still-current account's key.
+        if (storageKeyRef.current === capturedKey) persistTickets(capturedKey, next);
+        return next;
       });
     } catch (err) {
+      if (!isCurrent()) return;
       // A thrown read is still a failure, reported honestly.
       setListError(
         err instanceof Error
@@ -230,7 +350,7 @@ export function useCustomerTickets() {
           : "Could not load tickets. Please try again.",
       );
     } finally {
-      setIsLoading(false);
+      if (isCurrent()) setIsLoading(false);
     }
   }, [storageKey]);
 
@@ -245,31 +365,36 @@ export function useCustomerTickets() {
   }, [storageKey]);
 
   const createTicket = useCallback(
-    async (params: CreateTicketParams): Promise<{ success: boolean; ticket?: CustomerTicket }> => {
+    async (params: CreateTicketParams): Promise<CreateTicketResult> => {
       if (!params.category) {
-        toast.error("Please select an issue category");
-        return { success: false };
+        const message = "Please select an issue category";
+        toast.error(message);
+        return { success: false, error: { code: "VALIDATION_FAILED", message } };
       }
       if (!params.description || params.description.trim().length < 10) {
-        toast.error("Please describe your issue (at least 10 characters)");
-        return { success: false };
+        const message = "Please describe your issue (at least 10 characters)";
+        toast.error(message);
+        return { success: false, error: { code: "VALIDATION_FAILED", message } };
       }
 
       setIsSubmitting(true);
       try {
         // 1. Storage-backed photo evidence — never base64-in-localStorage.
-        // Upload failures fail the evidence step honestly (ticket still
-        // posts without photos rather than inventing URLs).
-        let photoUrls = (params.photos ?? []).filter(isRemotePhotoUrl).slice(0, 3);
-        const files = (params.photoFiles ?? []).slice(0, 3);
-        if (files.length > 0) {
-          const upload = await supportService.uploadEvidence(files, `new_${Date.now()}`);
-          if (upload.success) {
-            photoUrls = [...photoUrls, ...upload.data.filter(isRemotePhotoUrl)].slice(0, 3);
-          } else {
-            toast.error("Photo upload failed — submitting the ticket without photos.");
-          }
+        // A failed (or partial) upload fails the whole submission by
+        // default: the typed PHOTO_UPLOAD_FAILED result leaves the caller's
+        // form and files untouched so the user can retry, remove a photo,
+        // or explicitly resubmit with submitWithoutPhotos. It never posts a
+        // ticket silently missing the evidence the user attached.
+        const photoResolution = await resolveTicketPhotoUrls({
+          existingPhotos: params.photos,
+          photoFiles: params.photoFiles,
+          submitWithoutPhotos: params.submitWithoutPhotos,
+        });
+        if (!photoResolution.ok) {
+          toast.error(photoResolution.error.message);
+          return { success: false, error: photoResolution.error };
         }
+        const photoUrls = photoResolution.photoUrls;
 
         // 2. Server POST is the ticket creation — the LIVE
         // POST /tickets/create backend (no local fabrication). Category and
@@ -327,10 +452,10 @@ export function useCustomerTickets() {
         if (!resolvedBranchId) {
           // The server's createTicketSchema requires branchId (min 1). Sending
           // "" produced an opaque 400; point at the in-form remedy instead.
-          toast.error(
-            "Pick the store this ticket is about, or select an order above, so we can route it to the right team.",
-          );
-          return { success: false };
+          const message =
+            "Pick the store this ticket is about, or select an order above, so we can route it to the right team.";
+          toast.error(message);
+          return { success: false, error: { code: "BRANCH_UNRESOLVED", message } };
         }
         const res = await supportService.submitTicketToLiveBackend({
           customerName: sessionUser?.name || sessionUser?.phone || "Customer",
@@ -349,8 +474,9 @@ export function useCustomerTickets() {
         if (!res.success) {
           // P1-8: raw server messages go to the console, never the toast.
           console.error("[support] ticket submit failed:", res.error);
-          toast.error(toUserMessage(res));
-          return { success: false };
+          const message = toUserMessage(res);
+          toast.error(message);
+          return { success: false, error: { code: "SUBMIT_FAILED", message } };
         }
 
         const server = res.data;
@@ -379,8 +505,16 @@ export function useCustomerTickets() {
           slaMinutes: null,
         };
 
+        locallyCreatedRef.current.set(newTicket.id, Date.now());
         setTickets((prev) => {
-          const next = [newTicket, ...prev].slice(0, MAX_CACHED_TICKETS);
+          // Account switched while submitting: never prepend/persist the
+          // previous user's ticket into the current account's list/cache.
+          // (The ticket still exists server-side under its own account.)
+          if (storageKeyRef.current !== storageKey) return prev;
+          const next = [newTicket, ...prev.filter((t) => t.id !== newTicket.id)].slice(
+            0,
+            MAX_CACHED_TICKETS,
+          );
           persistTickets(storageKey, next);
           return next;
         });
@@ -391,8 +525,9 @@ export function useCustomerTickets() {
         );
         return { success: true, ticket: newTicket };
       } catch {
-        toast.error("Failed to submit support ticket");
-        return { success: false };
+        const message = "Failed to submit support ticket";
+        toast.error(message);
+        return { success: false, error: { code: "SUBMIT_FAILED", message } };
       } finally {
         setIsSubmitting(false);
       }

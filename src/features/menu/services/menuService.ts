@@ -78,8 +78,9 @@ export interface MenuStoreSnapshot {
   /** Ids Firestore reported as removed/changed out of the query — never inferred. */
   removedIds: string[];
   /**
-   * True only for the whole-scoped query below (no page window, no limit).
-   * Page-shaped/partial payloads must leave this false so consumers keep
+   * True only for the whole-scoped query below (no page window, no limit)
+   * backed by the server (`metadata.fromCache !== true`).
+   * Page-shaped/partial/cache-only payloads must leave this false so consumers keep
    * loaded items and their remaining pagination instead of reconciling to a
    * subset.
    */
@@ -101,6 +102,22 @@ function isOfferItem(p: Product): boolean {
   return /(offer|deal|bogo|discount)/i.test(signal);
 }
 
+/**
+ * Modifier delta parser. Returns `null` for anything that is not a finite,
+ * non-negative decimal (missing, unparseable, NaN/Infinity, negative).
+ * `parseFloat(x) || 0` used to turn all of those into a ₹0 free add-on;
+ * callers mark a `null` delta unavailable instead.
+ */
+function toModifierPriceDelta(value: unknown): number | null {
+  const n =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && /^-?\d+(?:\.\d+)?$/.test(value.trim())
+        ? Number(value.trim())
+        : Number.NaN;
+  return Number.isFinite(n) && n >= 0 ? (n === 0 ? 0 : n) : null;
+}
+
 function mapToCustomizationGroups(raw: any[]): CustomizationGroup[] {
   if (!Array.isArray(raw)) return [];
   return raw.map((group) => {
@@ -108,13 +125,18 @@ function mapToCustomizationGroups(raw: any[]): CustomizationGroup[] {
     const max = group.maxSelections ?? group.maxSelect ?? 1;
     const selection = max > 1 ? ("multi" as const) : ("single" as const);
     const required = min > 0;
-    const options: CustomizationOption[] = (group.options || []).map((opt: any) => ({
-      id: opt.id?.toString() || opt.optionId || "",
-      name: opt.name || "",
-      priceDelta: typeof opt.price === "number" ? opt.price : parseFloat(opt.price) || 0,
-      isDefault: Boolean(opt.isDefault),
-      outOfStock: opt.isAvailable === false || opt.outOfStock === true,
-    }));
+    const options: CustomizationOption[] = (group.options || []).map((opt: any) => {
+      const priceDelta = toModifierPriceDelta(opt.price);
+      return {
+        id: opt.id?.toString() || opt.optionId || "",
+        name: opt.name || "",
+        // Fail closed: an unparseable/negative delta is unavailable, never a free add-on.
+        priceDelta: priceDelta ?? 0,
+        isDefault: Boolean(opt.isDefault),
+        outOfStock:
+          priceDelta === null || opt.isAvailable === false || opt.outOfStock === true,
+      };
+    });
     return {
       id: group.id?.toString() || group.addon_group_id || "",
       name: group.name || group.addon_group_name || "Options",
@@ -380,6 +402,20 @@ async function fetchStoreProducts(restId: string | undefined): Promise<Product[]
  */
 const productsCache = new Map<string, { at: number; items: Product[] }>();
 const PRODUCTS_CACHE_TTL_MS = 30_000;
+/**
+ * Invalidation epoch per key (+ a global epoch for clear-all). A cold fetch
+ * captures its epoch before awaiting; if a live 86/price snapshot invalidates
+ * mid-flight, the stale result must NOT repopulate the cache (it would revert
+ * live availability for the remaining TTL). In-flight promises are deduped so
+ * concurrent cold reads share one Firestore scan.
+ */
+const productsCacheGenerations = new Map<string, number>();
+let productsCacheGlobalGeneration = 0;
+const productsInFlight = new Map<string, Promise<Product[]>>();
+
+function productsCacheEpoch(key: string): string {
+  return `${productsCacheGlobalGeneration}:${productsCacheGenerations.get(key) ?? 0}`;
+}
 
 async function fetchStoreProductsCached(restId: string | undefined): Promise<Product[]> {
   // Defense in depth: no verified restId, no read (and nothing cached).
@@ -387,19 +423,37 @@ async function fetchStoreProductsCached(restId: string | undefined): Promise<Pro
   const key = restId;
   const hit = productsCache.get(key);
   if (hit && Date.now() - hit.at < PRODUCTS_CACHE_TTL_MS) return hit.items;
-  // Raw fetch here — calling the cached wrapper would recurse forever.
-  const items = await fetchStoreProducts(restId);
-  productsCache.set(key, { at: Date.now(), items });
-  return items;
+  const inFlight = productsInFlight.get(key);
+  if (inFlight) return inFlight;
+  const epochAtStart = productsCacheEpoch(key);
+  let promise!: Promise<Product[]>;
+  promise = (async () => {
+    try {
+      // Raw fetch here — calling the cached wrapper would recurse forever.
+      const items = await fetchStoreProducts(restId);
+      if (productsCacheEpoch(key) === epochAtStart) {
+        productsCache.set(key, { at: Date.now(), items });
+      }
+      return items;
+    } finally {
+      if (productsInFlight.get(key) === promise) productsInFlight.delete(key);
+    }
+  })();
+  productsInFlight.set(key, promise);
+  return promise;
 }
 
 /** Drop cached product lists (e.g. after a POS menu sync lands). */
 export function invalidateMenuCache(restId?: string): void {
   if (restId) {
+    productsCacheGenerations.set(restId, (productsCacheGenerations.get(restId) ?? 0) + 1);
     productsCache.delete(restId);
+    productsInFlight.delete(restId);
     return;
   }
+  productsCacheGlobalGeneration += 1;
   productsCache.clear();
+  productsInFlight.clear();
 }
 
 function deriveCategories(all: Product[]): MenuCategory[] {
@@ -867,8 +921,12 @@ export const menuService = {
               .map((change) => change.doc.id);
             // The query is `where(restId == …)` with no limit and no page
             // window, so membership in this payload is the store's whole
-            // catalog. That is the ONE place allowed to claim completeness.
-            callback(ok({ products, removedIds, complete: true }));
+            // catalog. That is the ONE place allowed to claim completeness —
+            // except a cache-only snapshot, which may be a stale local subset:
+            // claiming completeness there would prune already-loaded items.
+            callback(
+              ok({ products, removedIds, complete: snap.metadata?.fromCache !== true }),
+            );
           },
           (err) => {
             console.warn("menuService.subscribeStoreProducts snapshot error:", err);

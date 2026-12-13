@@ -584,9 +584,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (!res || !res.success) {
         const message = res?.error?.message ?? "Failed to send verification code.";
         // A failed request must drop the previous challenge on BOTH sides, or a
-        // code issued for the old number stays confirmable.
-        repo().cancelChallenge();
-        if (epoch === challengeEpoch) set({ status: "error", error: message, challenge: null });
+        // code issued for the old number stays confirmable. Gated on the epoch:
+        // a superseded send must not cancel the NEWER challenge.
+        if (epoch === challengeEpoch) {
+          repo().cancelChallenge();
+          set({ status: "error", error: message, challenge: null });
+        }
         return { ok: false, error: message };
       }
 
@@ -681,6 +684,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       // overwrite the newer owner's state.
       if (get().user !== null && get().user?.id !== res.data.user.id) {
         await releasePersistedTokensIfOwned(res.data.accessToken);
+        // confirm() minted a Firebase session for the other identity; it must
+        // not stay signed in at the SDK layer while the UI keeps this user.
+        await discardFencedSession(res.data.sessionRef);
         return { ok: false, error: "Verification was cancelled." };
       }
 

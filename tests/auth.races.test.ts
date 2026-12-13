@@ -250,6 +250,72 @@ describe("auth races: in-flight ownership and epoch fencing", () => {
     expect(service.cancelChallenge).toHaveBeenCalledTimes(1);
   });
 
+  it("does not cancel the newer challenge when a superseded send fails late", async () => {
+    const staleGate = deferred<ReturnType<typeof ok>>();
+    service.requestOtp.mockReturnValueOnce(staleGate.promise);
+
+    const staleRequest = useAuthStore.getState().requestOtp(PHONE_A);
+    useAuthStore.getState().changePhone();
+
+    service.requestOtp.mockResolvedValueOnce(
+      ok({
+        otpToken: `+91${PHONE_B}`,
+        expiresInSec: 300,
+        resendAfterSec: 60,
+        deliveryMethod: "sms" as const,
+      }),
+    );
+    const fresh = await useAuthStore.getState().requestOtp(PHONE_B);
+    expect(fresh.ok).toBe(true);
+    expect(useAuthStore.getState().challenge?.phone).toBe(PHONE_B);
+
+    // The abandoned send fails after the newer challenge is installed; its
+    // failure cleanup must not cancel the newer challenge on either side.
+    service.cancelChallenge.mockClear();
+    staleGate.resolve(fail("AUTH_OTP_REQUEST_FAILED", "Failed to send verification code."));
+    const stale = await staleRequest;
+
+    expect(stale.ok).toBe(false);
+    expect(service.cancelChallenge).not.toHaveBeenCalled();
+    expect(useAuthStore.getState().status).toBe("otp_sent");
+    expect(useAuthStore.getState().challenge?.phone).toBe(PHONE_B);
+  });
+
+  it("discards the minted Firebase session on identity mismatch, not just the tokens", async () => {
+    useAuthStore.setState({
+      status: "authenticated",
+      user: USER_B,
+      accessToken: "access_b",
+      refreshToken: "refresh_b",
+      challenge: challengeFor(PHONE_A),
+      isBootstrapped: true,
+    });
+    service.verifyOtp.mockResolvedValueOnce(
+      ok({
+        accessToken: "access_a_mismatch",
+        refreshToken: "refresh_a_mismatch",
+        user: USER_A,
+        sessionRef: { uid: USER_A.id, refreshToken: "refresh_a_mismatch" },
+      }),
+    );
+
+    const result = await useAuthStore.getState().verifyOtp("123456");
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe("Verification was cancelled.");
+    // The UI keeps USER_B, but the SDK session confirm() minted for USER_A
+    // must be signed out too — token release alone leaves it live.
+    expect(useAuthStore.getState().user?.id).toBe(USER_B.id);
+    expect(service.discardConfirmedSession).toHaveBeenCalledTimes(1);
+    expect(service.discardConfirmedSession).toHaveBeenCalledWith({
+      uid: USER_A.id,
+      refreshToken: "refresh_a_mismatch",
+    });
+    expect(await secureStorage.get(SECURE_KEYS.ACCESS_TOKEN)).toBeNull();
+    expect(profileRefresh).not.toHaveBeenCalled();
+    expect(deviceLink).not.toHaveBeenCalled();
+  });
+
   it("issues one network request for a duplicate requestOtp on the same phone", async () => {
     const gate = deferred<ReturnType<typeof ok>>();
     service.requestOtp.mockReturnValueOnce(gate.promise);

@@ -132,6 +132,9 @@ vi.mock("@/features/payments/state/paymentStore", () => ({
     }),
   },
   loadPaymentReconciliation: () => null,
+  releaseStalePaidBasketGuard: vi.fn(),
+  computeBasketHash: () => "basket_hash_stub",
+  isBasketEmpty: () => true,
 }));
 
 import { PaymentRepository } from "@/features/payments/repositories/PaymentRepository";

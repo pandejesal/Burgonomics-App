@@ -165,3 +165,50 @@ describe("tracking projection never publishes delivery secrets", () => {
     expect(keysIn(tracking.data).has("deliveryOtp")).toBe(false);
   });
 });
+
+describe("getTracking read failures and server payment truth", () => {
+  it("propagates a read failure as a retryable error, not ok(null) ('not found')", async () => {
+    fixture.getDoc.mockRejectedValue(new Error("permission-denied"));
+    const result = await ordersService.getTracking(ORDER_ID);
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.code).toBe("ORDER_READ_FAILED");
+    expect(result.error.retryable).toBe(true);
+  });
+
+  it("still returns ok(null) for a genuinely missing order", async () => {
+    fixture.getDoc.mockResolvedValue({ exists: () => false, id: ORDER_ID, data: () => ({}) });
+    const result = await ordersService.getTracking(ORDER_ID);
+    expect(result).toMatchObject({ success: true, data: null });
+  });
+
+  it("server paymentStatus 'failed' outranks a client-written nested 'paid'", async () => {
+    docFor(
+      rawOrder({
+        userId: fixture.uid,
+        customerId: fixture.uid,
+        paymentStatus: "failed",
+        payment: { method: "online", label: "Paid", status: "paid", transactionId: "pay_x" },
+      }),
+    );
+    const result = await ordersService.getTracking(ORDER_ID);
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data?.order?.payment.status).toBe("failed");
+  });
+
+  it("server paymentStatus 'completed' is not downgraded by a nested 'pending'", async () => {
+    docFor(
+      rawOrder({
+        userId: fixture.uid,
+        customerId: fixture.uid,
+        paymentStatus: "completed",
+        payment: { method: "online", label: "Paid", status: "pending", transactionId: "pay_y" },
+      }),
+    );
+    const result = await ordersService.getTracking(ORDER_ID);
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data?.order?.payment.status).toBe("paid");
+  });
+});

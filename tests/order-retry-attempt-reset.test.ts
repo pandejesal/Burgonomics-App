@@ -180,4 +180,27 @@ describe("server draft retry identity", () => {
     });
     expect(h.retireDraft).not.toHaveBeenCalled();
   });
+
+  it("clears an unreadable pending draft on explicit clear instead of throwing", async () => {
+    const repo = new OrderRepository();
+    expect((await repo.createOnlineDraft()).success).toBe(true);
+    const original = readPendingOnlineDraft();
+    expect(repo.discardUnreadablePendingOnlineOrder()).toBe(false);
+    expect(readPendingOnlineDraft()?.orderId).toBe(original?.orderId);
+
+    const draftKey = () =>
+      Object.keys(localStorage).find((k) => k.includes("pendingOnlineDraft"));
+    const key = draftKey();
+    expect(key).toBeTruthy();
+    localStorage.setItem(key!, "{broken");
+    expect(() => repo.clearPendingOnlineOrder(original?.orderId)).not.toThrow();
+    expect(readPendingOnlineDraft()).toBeNull();
+
+    // The explicit discard path also recovers a fresh corrupt record.
+    expect((await repo.createOnlineDraft()).success).toBe(true);
+    localStorage.setItem(draftKey()!, "{broken");
+    expect(repo.discardUnreadablePendingOnlineOrder()).toBe(true);
+    expect(readPendingOnlineDraft()).toBeNull();
+    expect((await repo.createOnlineDraft()).success).toBe(true);
+  });
 });

@@ -137,6 +137,8 @@ export const USER_SCOPED_CACHE_KEYS = [
   "burgonomics_customer_tickets", // free-text support tickets (phone/address/order detail)
   "burg.pendingOnlineDraft.v1", // online-checkout replay intent (order/store/address ids)
   "burg.notifPrefs.v1", // per-account notification consent (dot-scoped: `.uid`)
+  "burgonomics:payment_reconciliation", // payment reconciliation guard (colon-scoped: `:uid`)
+  "burgonomics:payment_gateway_return", // pending gateway return (colon-scoped: `:uid`)
 ] as const;
 
 /**

@@ -102,6 +102,7 @@ beforeEach(() => {
     ],
     storeId: STORE.id,
     status: "ready",
+    promo: null,
   });
   useStoreSelection.setState({ activeStore: STORE, fulfillment: "takeaway" });
   useAuthStore.setState({
@@ -149,6 +150,98 @@ describe("CUS-09 — one orders/{id} and one Razorpay order per checkout", () =>
     }
     expect(usePaymentStore.getState().internalOrderId).toBe("ord_created_1");
     expect(usePaymentStore.getState().gatewayOrderId).toBe("order_rzp_1");
+  });
+
+  it("never hands back a DISCOUNTED cached gateway order locally — the retry re-authorizes server-side", async () => {
+    // The guard reads the normalized `pricing.discount`; the transport now
+    // carries it, so a discounted order must NOT be served from the one-call
+    // cache. The retry still reuses the same draft + idempotency key.
+    mocks.createOrder.mockResolvedValue({
+      success: true,
+      data: { ...gatewayOrder, pricing: { discount: 40, grandTotal: 26 } },
+    });
+    const repo = new PaymentRepository();
+
+    const first = await repo.createPaymentOrder();
+    expect(first.success).toBe(true);
+    if (first.success) expect(first.data.pricing?.discount).toBe(40);
+    expect(mocks.createOrder).toHaveBeenCalledTimes(1);
+
+    const second = await repo.createPaymentOrder();
+
+    expect(second.success).toBe(true);
+    expect(mocks.createOrder).toHaveBeenCalledTimes(2); // server re-checked the coupon slot
+    expect(mocks.createOnlineDraft).toHaveBeenCalledTimes(1); // same document
+    expect(mocks.createOrder.mock.calls[1][0]).toMatchObject({ orderId: "ord_created_1" });
+    expect(mocks.createOrder.mock.calls[1][0].idempotencyKey).toBe(
+      mocks.createOrder.mock.calls[0][0].idempotencyKey,
+    );
+  });
+
+  it("a reload-equivalent retry (fresh repository) re-derives the SAME idempotency key", async () => {
+    // P1: the key used to live only in the repository instance's memory, so a
+    // reload minted a second payable Razorpay order for the same internal
+    // order. The durable pending draft returns the same id; the key must be
+    // a pure function of (fingerprint, internalOrderId) so a fresh instance
+    // derives the identical key and the server resolves the existing intent.
+    const firstRepo = new PaymentRepository();
+    const first = await firstRepo.createPaymentOrder();
+    expect(first.success).toBe(true);
+    const firstKey = (mocks.createOrder.mock.calls[0][0] as { idempotencyKey: string })
+      .idempotencyKey;
+    expect(firstKey).toMatch(/^chk_[0-9a-f]{32}$/);
+
+    // Reload: repository instance and payment store state are gone; only the
+    // persisted cart/checkout and the durable draft id survive.
+    usePaymentStore.getState().reset();
+    const reloadedRepo = new PaymentRepository();
+    const retry = await reloadedRepo.createPaymentOrder();
+
+    expect(retry.success).toBe(true);
+    expect(mocks.createOrder).toHaveBeenCalledTimes(2);
+    expect(mocks.createOrder.mock.calls[1][0]).toMatchObject({ orderId: "ord_created_1" });
+    expect((mocks.createOrder.mock.calls[1][0] as { idempotencyKey: string }).idempotencyKey).toBe(
+      firstKey,
+    );
+  });
+
+  it("a changed basket after reload derives a NEW idempotency key", async () => {
+    const firstRepo = new PaymentRepository();
+    await firstRepo.createPaymentOrder();
+    const firstKey = (mocks.createOrder.mock.calls[0][0] as { idempotencyKey: string })
+      .idempotencyKey;
+
+    usePaymentStore.getState().reset();
+    useCartStore.setState((state) => ({
+      lines: state.lines.map((line) => ({ ...line, quantity: 2 })),
+    }));
+    const reloadedRepo = new PaymentRepository();
+    const changed = await reloadedRepo.createPaymentOrder();
+
+    expect(changed.success).toBe(true);
+    expect(mocks.createOrder).toHaveBeenCalledTimes(2);
+    expect((mocks.createOrder.mock.calls[1][0] as { idempotencyKey: string }).idempotencyKey).not.toBe(
+      firstKey,
+    );
+  });
+
+  it("a coupon checkout re-authorizes server-side even when the response carried no pricing", async () => {
+    // Legacy builds dropped `pricing` in normalization; the coupon code on
+    // the checkout itself must still defeat the local cache.
+    useCartStore.setState({
+      promo: { offerId: "off_1", code: "SAVE40", discount: 40 } as never,
+    });
+    const repo = new PaymentRepository();
+
+    const first = await repo.createPaymentOrder();
+    expect(first.success).toBe(true);
+    expect(mocks.createOrder).toHaveBeenCalledTimes(1);
+
+    const second = await repo.createPaymentOrder();
+
+    expect(second.success).toBe(true);
+    expect(mocks.createOrder).toHaveBeenCalledTimes(2);
+    expect(mocks.createOnlineDraft).toHaveBeenCalledTimes(1);
   });
 
   it("retries the gateway for the SAME persisted order when the first create call failed", async () => {

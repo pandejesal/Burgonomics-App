@@ -19,6 +19,8 @@ vi.mock("@/core/config/firebase", () => ({
 vi.mock("firebase/firestore", () => ({
   doc: (_db: unknown, path: string, id: string) => ({ path, id }),
   getDoc: (ref: unknown) => fixture.getDoc(ref),
+  // finalizePaidOrder/markPaymentFailed require a guaranteed server read.
+  getDocFromServer: (ref: unknown) => fixture.getDoc(ref),
 }));
 
 import { ordersService } from "./ordersService";

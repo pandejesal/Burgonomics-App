@@ -29,6 +29,86 @@ import type {
   RecommendationItem,
   QuickReorderItem,
 } from "@/features/home/models";
+import { formatINR } from "@/core/utils/format";
+
+/**
+ * Result of the quick-reorder read. `degraded: true` means at least one
+ * underlying orders query failed, so `items: []` + degraded is "couldn't
+ * load" — NOT an honest empty history (`degraded: false` + `items: []`).
+ */
+export interface QuickReorderResult {
+  items: QuickReorderItem[];
+  degraded: boolean;
+}
+
+/**
+ * Normalise any order timestamp shape to ISO, or null when unparseable:
+ * Firestore Timestamp (`toDate()`/`toMillis()`), its serialised
+ * `{seconds,nanoseconds}` / `{_seconds,_nanoseconds}` form, a `Date`, an
+ * epoch number (seconds below 1e12, ms above — ordersStore parity), or a
+ * date string. Never falls back to now(): an unknown date stays null so the
+ * UI cannot dress it up as "just now".
+ */
+function toIsoString(value: unknown): string | null {
+  try {
+    if (typeof value === "string") {
+      const ms = Date.parse(value);
+      return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+    }
+    if (typeof value === "number" && Number.isFinite(value)) {
+      const d = new Date(value < 1e12 ? value * 1000 : value);
+      return Number.isFinite(d.getTime()) ? d.toISOString() : null;
+    }
+    if (value instanceof Date) {
+      return Number.isFinite(value.getTime()) ? value.toISOString() : null;
+    }
+    if (value && typeof value === "object") {
+      const ts = value as {
+        toDate?: unknown;
+        toMillis?: unknown;
+        seconds?: unknown;
+        nanoseconds?: unknown;
+        _seconds?: unknown;
+        _nanoseconds?: unknown;
+      };
+      if (typeof ts.toDate === "function") {
+        const d = (ts.toDate as () => Date).call(ts);
+        if (d instanceof Date && Number.isFinite(d.getTime())) return d.toISOString();
+      }
+      if (typeof ts.toMillis === "function") {
+        const ms = Number((ts.toMillis as () => number).call(ts));
+        if (Number.isFinite(ms)) return new Date(ms).toISOString();
+      }
+      const seconds =
+        typeof ts.seconds === "number"
+          ? ts.seconds
+          : typeof ts._seconds === "number"
+            ? ts._seconds
+            : undefined;
+      if (seconds !== undefined) {
+        const nanos =
+          typeof ts.nanoseconds === "number"
+            ? ts.nanoseconds
+            : typeof ts._nanoseconds === "number"
+              ? ts._nanoseconds
+              : 0;
+        const d = new Date(seconds * 1000 + Math.floor(nanos / 1_000_000));
+        if (Number.isFinite(d.getTime())) return d.toISOString();
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/** Readable order payable total, or null when the doc carries none (never 0). */
+function readTotal(order: any): number | null {
+  for (const candidate of [order?.totals?.grandTotal, order?.total]) {
+    if (typeof candidate === "number" && Number.isFinite(candidate)) return candidate;
+  }
+  return null;
+}
 
 export const firestoreService = {
   async getBanners(): Promise<any[]> {
@@ -97,12 +177,17 @@ export const firestoreService = {
     return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
   },
 
-  async getQuickReorder(userId: string): Promise<any[]> {
+  async getQuickReorder(userId: string): Promise<QuickReorderResult> {
     // Real reorder rail: the customer's most recent orders (either id
-    // shape — customerId new docs, userId legacy), newest first. Empty
-    // history yields [] (honest empty rail), never fabricated orders.
+    // shape — customerId new docs, userId legacy), newest first. Honest
+    // empty history yields { items: [], degraded: false }, never fabricated
+    // orders. A failed query must not masquerade as that empty rail: any
+    // failure flags `degraded` (partial results from the surviving field
+    // query are still returned, labelled as such).
+    if (!userId) return { items: [], degraded: false };
     const seen = new Set<string>();
-    const out: any[] = [];
+    const out: QuickReorderItem[] = [];
+    let degraded = false;
     for (const field of ["customerId", "userId"] as const) {
       if (out.length >= 5) break;
       let snap;
@@ -116,6 +201,7 @@ export const firestoreService = {
           ),
         );
       } catch {
+        degraded = true;
         continue;
       }
       for (const d of snap.docs) {
@@ -128,28 +214,19 @@ export const firestoreService = {
         const extra = items.length > 1 ? ` +${items.length - 1} more` : "";
         const storeName =
           typeof o.store?.name === "string" && o.store.name ? o.store.name : undefined;
-        const total =
-          typeof o.totals?.grandTotal === "number"
-            ? o.totals.grandTotal
-            : typeof o.total === "number"
-              ? o.total
-              : 0;
-        const placed =
-          typeof o.createdAt === "string"
-            ? o.createdAt
-            : typeof o.placedAt === "string"
-              ? o.placedAt
-              : new Date().toISOString();
+        const total = readTotal(o);
+        const placedAt = toIsoString(o.createdAt) ?? toIsoString(o.placedAt);
         out.push({
           id: d.id,
           orderId: d.id,
           title: `${firstName}${extra}`,
           subtitle: storeName ?? "",
           total,
-          placedAt: placed,
+          totalLabel: total === null ? "Total unavailable" : formatINR(total),
+          placedAt,
         });
       }
     }
-    return out;
+    return { items: out, degraded };
   },
 };

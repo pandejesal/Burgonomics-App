@@ -691,6 +691,42 @@ describe("CUS-09 — accepting a reprice continues with the already-created orde
     expect(fixture.createPaymentOrder).toHaveBeenCalledTimes(1);
   });
 
+  it("cancelling keeps the displayed total at the old bill with no price-update row, and next Pay re-prompts", async () => {
+    await raiseRepricePrompt();
+
+    await act(async () => dialogButton("Cancel")!.click());
+    await act(async () => {});
+
+    // Declined ₹26 must not leak into To Pay / Grand Total.
+    expect(fixture.openCheckout).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("30.00");
+    expect(container.textContent).not.toContain("26.00");
+    expect(container.textContent).not.toContain("Price update");
+
+    const payAgain = buttonWithText("Pay Online");
+    expect(payAgain?.disabled).toBe(false);
+    await act(async () => payAgain!.click());
+    await act(async () => {});
+    expect(fixture.createPaymentOrder).toHaveBeenCalledTimes(1);
+    expect(fixture.openCheckout).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Continue with the updated amount?");
+  });
+
+  it("accepting shows the server total everywhere, reconciled by a Price update row", async () => {
+    await raiseRepricePrompt();
+
+    await act(async () => dialogButton("Continue")!.click());
+    await act(async () => {});
+
+    expect(fixture.openCheckout).toHaveBeenCalledTimes(1);
+    // To Pay bar and Grand Total read the accepted ₹26 (single source)…
+    expect(container.textContent).toContain("26.00");
+    // …and the itemised rows reconcile to it via the −₹4.00 delta row
+    // (old bill ₹30 minus the accepted ₹26), instead of disagreeing.
+    expect(container.textContent).toContain("Price update");
+    expect(container.textContent).toContain("- ₹4.00");
+  });
+
   it("a genuine first-attempt persist failure still surfaces PERSIST_FAILED", async () => {
     const message =
       "We couldn't save your order, so the kitchen never received it. " +

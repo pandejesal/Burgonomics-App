@@ -93,7 +93,23 @@ function validatePatch(patch: Partial<AddressInput>): string | null {
 }
 
 let counter = 0;
-const nextId = () => `addr_${Date.now().toString(36)}_${(++counter).toString(36)}`;
+/**
+ * Collision-resistant id: prefer `crypto.randomUUID()` (Date.now+counter ids
+ * collide across reloads/tabs in the same millisecond). The timestamp+counter
+ * fallback keeps older runtimes without Web Crypto working.
+ */
+function nextId(): string {
+  try {
+    const cryptoObject = globalThis.crypto as Crypto | undefined;
+    if (typeof cryptoObject?.randomUUID === "function") {
+      return `addr_${cryptoObject.randomUUID()}`;
+    }
+  } catch {
+    // Fall through to the timestamp/counter id below.
+  }
+  const randomPart = Math.random().toString(36).slice(2, 8);
+  return `addr_${Date.now().toString(36)}_${(++counter).toString(36)}_${randomPart}`;
+}
 
 /**
  * Firestore rejects `undefined` field values (invalid-argument). Optional
@@ -104,25 +120,65 @@ function clean<T extends object>(o: T): T {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 }
 
+/** Outcome of a verified default switch. */
+type DefaultSwitchOutcome = "converged" | "target_missing" | "unconverged";
+
+/** Bounded re-checks so a racing default-switch cannot spin forever. */
+const DEFAULT_SWITCH_MAX_ATTEMPTS = 3;
+
 /**
  * Exactly one address may be the default. Creating/updating one as default
  * used to leave the previous default in place (two defaults, and hydration
- * picked an arbitrary first row). Best-effort sibling clear after the target
- * write; a failure leaves the old row default only until the next save.
+ * picked an arbitrary first row).
+ *
+ * Clearing siblings from a single snapshot could leave ZERO defaults: two
+ * racing switches could each clear the other's target after the other had
+ * committed. Each attempt now puts the sibling clears AND a re-assertion of
+ * the target (`isDefault: true`) into ONE atomic batch — the last batch to
+ * commit leaves its own target as the sole default — then re-reads to verify
+ * convergence before returning. A target that vanished server-side aborts
+ * before any batch commits, so existing defaults are never cleared by a
+ * no-op request (F11).
  */
-async function clearSiblingDefaults(uid: string, keepId: string): Promise<void> {
+async function clearSiblingDefaults(uid: string, keepId: string): Promise<DefaultSwitchOutcome> {
   const { db } = await import("@/core/config/firebase");
   const { collection, getDocs, writeBatch } = await import("firebase/firestore");
-  const snap = await getDocs(collection(db, `users/${uid}/addresses`));
-  const batch = writeBatch(db);
-  let changed = false;
-  snap.forEach((row) => {
-    if (row.id !== keepId && row.data()?.isDefault === true) {
-      batch.update(row.ref, { isDefault: false });
-      changed = true;
+  const colRef = collection(db, `users/${uid}/addresses`);
+
+  for (let attempt = 0; attempt < DEFAULT_SWITCH_MAX_ATTEMPTS; attempt++) {
+    const snap = await getDocs(colRef);
+    const rows = snap.docs.map((row) => ({
+      id: row.id,
+      ref: row.ref,
+      isDefault: row.data()?.isDefault === true,
+    }));
+    const target = rows.find((row) => row.id === keepId);
+    if (!target) return "target_missing";
+    const staleDefaults = rows.filter((row) => row.id !== keepId && row.isDefault);
+    if (target.isDefault && staleDefaults.length === 0) return "converged";
+
+    const batch = writeBatch(db);
+    for (const stale of staleDefaults) {
+      batch.update(stale.ref, { isDefault: false });
     }
-  });
-  if (changed) await batch.commit();
+    // Re-assert the target in the SAME atomic batch: a concurrent switch
+    // that clears this target first can no longer leave zero defaults,
+    // because whichever batch commits last sets its own target true.
+    batch.update(target.ref, { isDefault: true });
+    await batch.commit();
+  }
+
+  // Final verification read after the last attempt's commit.
+  const finalSnap = await getDocs(colRef);
+  const finalRows = finalSnap.docs.map((row) => ({
+    id: row.id,
+    isDefault: row.data()?.isDefault === true,
+  }));
+  if (!finalRows.some((row) => row.id === keepId)) return "target_missing";
+  const converged =
+    finalRows.find((row) => row.id === keepId)?.isDefault === true &&
+    finalRows.every((row) => row.id === keepId || !row.isDefault);
+  return converged ? "converged" : "unconverged";
 }
 
 /**
@@ -132,7 +188,13 @@ async function clearSiblingDefaults(uid: string, keepId: string): Promise<void> 
  */
 async function clearSiblingDefaultsBestEffort(uid: string, keepId: string): Promise<void> {
   try {
-    await clearSiblingDefaults(uid, keepId);
+    const outcome = await clearSiblingDefaults(uid, keepId);
+    if (outcome !== "converged") {
+      console.warn(
+        `Firestore address sibling-default switch did not converge (${outcome}); ` +
+          "create/update already committed, next save will re-verify the default.",
+      );
+    }
   } catch (error) {
     console.warn(
       "Firestore address sibling-default clear failed (create/update already committed):",
@@ -234,28 +296,25 @@ export const addressService = {
 
   async setDefault(id: string): Promise<ApiResult<{ id: string }>> {
     try {
-      const { auth, db } = await import("@/core/config/firebase");
-      const { collection, doc, getDocs, writeBatch } = await import("firebase/firestore");
+      const { auth } = await import("@/core/config/firebase");
       const user = auth.currentUser;
       if (!user) return failWith("AUTH_REQUIRED", SIGN_IN_MSG);
 
-      const colRef = collection(db, `users/${user.uid}/addresses`);
-      const snap = await getDocs(colRef);
-      let found = false;
-      const batch = writeBatch(db);
-      snap.forEach((d) => {
-        if (d.id === id) found = true;
-        batch.update(doc(db, `users/${user.uid}/addresses`, d.id), {
-          isDefault: d.id === id,
-        });
-      });
-      // F11: the requested id is missing server-side (created while signed
-      // out, or already deleted). Committing the batch anyway would clear
-      // every existing default while the new one is never written, so fail
-      // here and leave the server defaults untouched.
-      if (!found) return failWith("NOT_FOUND", NOT_FOUND_MSG);
-
-      await batch.commit();
+      // Verified switch (see clearSiblingDefaults): sibling clears and the
+      // target re-assertion commit atomically, then a re-read confirms
+      // exactly one default — a racing switch cannot leave zero defaults.
+      // F11 is preserved: a target missing server-side returns
+      // "target_missing" before any batch commits, so existing defaults
+      // stay untouched.
+      const outcome = await clearSiblingDefaults(user.uid, id);
+      if (outcome === "target_missing") return failWith("NOT_FOUND", NOT_FOUND_MSG);
+      if (outcome === "unconverged") {
+        return failWith(
+          "WRITE_FAILED",
+          "We couldn't update your default address. Please try again.",
+          true,
+        );
+      }
       return ok({ id });
     } catch (error) {
       return writeFailure(

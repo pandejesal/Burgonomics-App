@@ -51,6 +51,7 @@ import {
   ownsOnlineDraftAttempt,
   type PendingOnlineDraft,
   clearPendingOnlineDraft,
+  clearUnreadablePendingOnlineDraft,
   pendingOnlineDraftId,
   readPendingOnlineDraft,
 } from "@/features/payments/services/pendingOnlineDraft";
@@ -143,6 +144,10 @@ export class OrderRepository {
   async listOrders(query: OrderListQuery = {}): Promise<ApiResult<OrderListResult>> {
     const res = await this.service.listOrders(query);
     if (res.success && res.data.items.length === 0) {
+      // A successful empty page for a search is a legitimate "no matches"
+      // answer from the full server history — never resurrect cached rows
+      // the server just ruled out.
+      if (query.search?.trim()) return res;
       const localOrders = selectAllOrders(useOrdersStore.getState());
       if (localOrders.length > 0) {
         let filtered = localOrders;
@@ -155,12 +160,25 @@ export class OrderRepository {
             return o.status.kind === "completed";
           });
         }
+        const sort = query.sort ?? "recent";
+        filtered = [...filtered].sort((a, b) => {
+          if (sort === "recent") return +new Date(b.placedAt) - +new Date(a.placedAt);
+          if (sort === "oldest") return +new Date(a.placedAt) - +new Date(b.placedAt);
+          if (sort === "amount_high")
+            return (b.totals?.grandTotal ?? 0) - (a.totals?.grandTotal ?? 0);
+          return (a.totals?.grandTotal ?? 0) - (b.totals?.grandTotal ?? 0);
+        });
+        const page = query.page ?? 1;
+        const pageSize = query.pageSize ?? 20;
+        const start = (page - 1) * pageSize;
+        const items = filtered.slice(start, start + pageSize);
         return ok({
-          items: filtered,
-          page: 1,
-          pageSize: query.pageSize ?? 20,
+          items,
+          page,
+          pageSize,
           total: filtered.length,
-          hasMore: false,
+          hasMore: start + items.length < filtered.length,
+          degraded: true,
         });
       }
     }
@@ -860,8 +878,26 @@ export class OrderRepository {
     }
   }
   clearPendingOnlineOrder(orderId?: string): void {
-    if (orderId && readPendingOnlineDraft()?.orderId !== orderId) return;
+    let currentOrderId: string | null = null;
+    try {
+      currentOrderId = orderId ? (readPendingOnlineDraft()?.orderId ?? null) : null;
+    } catch {
+      // Unreadable record: this explicit clear call is the recovery path out
+      // of the dead end. Reads alone never discard it silently.
+      clearUnreadablePendingOnlineDraft();
+      return;
+    }
+    if (orderId && currentOrderId !== orderId) return;
     clearPendingOnlineDraft();
+  }
+
+  /**
+   * Explicit user-action recovery for an unreadable pending online draft:
+   * removes the corrupt record so checkout can start fresh, and never
+   * touches a readable one. Returns true only if a record was discarded.
+   */
+  discardUnreadablePendingOnlineOrder(): boolean {
+    return clearUnreadablePendingOnlineDraft();
   }
 
   /**

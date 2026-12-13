@@ -10,10 +10,9 @@
  *
  * The static scan below pins the invariant going forward: every per-uid
  * (`::uid`, legacy `:uid`, or dot-suffixed `.uid`) localStorage key constructed
- * under `src/features/**` must appear in `USER_SCOPED_CACHE_KEYS`, so a future
- * scoped writer cannot be forgotten. Deliberately out of scope (different
- * conventions, separate lanes):
- * - `sessionStorage` per-uid keys (tab lifetime, e.g. payment reconciliation).
+ * under `src/features/**` — via a `${BASE}` interpolation OR a literal prefix
+ * (`` `burgonomics:payment_reconciliation:${uid}` ``) — must appear in
+ * `USER_SCOPED_CACHE_KEYS`, so a future scoped writer cannot be forgotten.
  */
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -76,7 +75,10 @@ function resolveBase(expr: string, consts: Map<string, string>): string | null {
  * - `scopedStorageKey(BASE, …)` first arguments,
  * - `…StorageKey("literal", …)` call-site literals (generic helpers),
  * - `` `${BASE}:…${uid}` `` / `` `${BASE}::${uid}` `` / `` `${BASE}.${uid}` ``
- *   templates in files that touch localStorage.
+ *   templates in files that touch localStorage,
+ * - literal-prefix templates (`` `literal:${uid}` `` / `` `literal::${uid}` `` /
+ *   `` `literal.${uid}` ``) in files that touch localStorage — the shape the
+ *   `${BASE}` rule cannot see (payment reconciliation / gateway return).
  */
 function discoverScopedBases(files: string[], consts: Map<string, string>): string[] {
   const bases = new Set<string>();
@@ -96,6 +98,12 @@ function discoverScopedBases(files: string[], consts: Map<string, string>): stri
     for (const match of text.matchAll(/\$\{([^}]+)\}(?:::|\.|:)\$\{\s*uid\s*\}/g)) {
       const resolved = resolveBase(match[1], consts);
       if (resolved) bases.add(resolved);
+    }
+    // Literal-prefix shape: `` `literal:${uid}` `` — no `${BASE}` interpolation
+    // for the rule above to resolve. Key-like literals only (no `/` paths,
+    // no spaces) so Firestore paths etc. cannot masquerade as storage keys.
+    for (const match of text.matchAll(/`([^`$\n{}]+?)(?:::|\.|:)\$\{\s*uid\s*\}/g)) {
+      if (/^[A-Za-z0-9_.:-]+$/.test(match[1])) bases.add(match[1]);
     }
   }
   return [...bases].sort();
@@ -129,6 +137,23 @@ describe("scoped cache purge coverage", () => {
     expect(window.localStorage.getItem(mine)).toBeNull();
   });
 
+  it("purges the uid-scoped payment records (literal-prefix `:uid` shape) for the deleted uid only", () => {
+    const bases = ["burgonomics:payment_reconciliation", "burgonomics:payment_gateway_return"];
+    for (const base of bases) {
+      expect(USER_SCOPED_CACHE_KEYS).toContain(base);
+      const mine = `${base}:${UID}`;
+      const other = `${base}:${OTHER_UID}`;
+      window.localStorage.setItem(mine, JSON.stringify({ orderId: "ord_secret" }));
+      window.localStorage.setItem(other, JSON.stringify({ orderId: "ord_other" }));
+
+      const removed = purgeScopedLocalCaches(UID);
+
+      expect(removed).toContain(mine);
+      expect(window.localStorage.getItem(mine)).toBeNull();
+      expect(window.localStorage.getItem(other)).not.toBeNull();
+    }
+  });
+
   it("lists every scoped base key written under src/features/**", () => {
     const files = allSources(FEATURES_DIR);
     const consts = buildConstMap(files);
@@ -137,6 +162,9 @@ describe("scoped cache purge coverage", () => {
     expect(discovered.length).toBeGreaterThan(0);
     // Dot-suffixed writer (`notificationPrefsStorageKey`) must be discovered.
     expect(discovered).toContain("burg.notifPrefs.v1");
+    // Literal-prefix `…:${uid}` writers must be discovered.
+    expect(discovered).toContain("burgonomics:payment_reconciliation");
+    expect(discovered).toContain("burgonomics:payment_gateway_return");
     const missing = discovered.filter(
       (base) => !(USER_SCOPED_CACHE_KEYS as readonly string[]).includes(base),
     );

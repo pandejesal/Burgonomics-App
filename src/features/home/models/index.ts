@@ -45,8 +45,23 @@ export interface QuickReorderItem {
   orderId: string;
   title: string;
   subtitle: string;
-  total: number;
-  placedAt: string;
+  /**
+   * Order total, or null when the order document carried no readable total.
+   * Render "Total unavailable" for null — never ₹0, which would claim the
+   * order was free (a genuine zero total stays `0`).
+   */
+  total: number | null;
+  /**
+   * Ready-made display label for `total` ("₹499.00" or "Total unavailable").
+   * Optional only so legacy/persisted fixtures stay valid; `getQuickReorder`
+   * always populates it.
+   */
+  totalLabel?: string;
+  /**
+   * ISO placement time, or null when the order document carried no parseable
+   * date. Render no time for null — never synthesise "just now" from now().
+   */
+  placedAt: string | null;
 }
 
 export interface HomeBundle {

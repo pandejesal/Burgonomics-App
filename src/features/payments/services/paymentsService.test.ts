@@ -145,6 +145,48 @@ describe("paymentsService.createOrder - structured server refusals survive trans
     }
   });
 
+  it("carries the server pricing breakdown (incl. discount) onto the normalized order", async () => {
+    fetchMock.mockResolvedValueOnce(
+      makeResponse(200, {
+        razorpayOrderId: "order_rzp_discounted",
+        amountPaise: 19900,
+        keyId: "rzp_test",
+        pricing: {
+          foodSubtotal: 250,
+          packagingFee: 15,
+          deliveryFee: 0,
+          discount: 66,
+          loyaltyDiscount: 0,
+          grandTotal: 199,
+          pricingDegraded: false,
+          split: { totalAmountPaise: 19900, brandCommissionPaise: "bad" },
+        },
+      }),
+    );
+    const res = await paymentsService.createOrder(VALID_INPUT);
+    expect(res.success).toBe(true);
+    if (res.success) {
+      expect(res.data.pricing?.discount).toBe(66);
+      expect(res.data.pricing?.grandTotal).toBe(199);
+      // Malformed split values are dropped, never carried as money.
+      expect(res.data.pricing?.split).toEqual({ totalAmountPaise: 19900 });
+    }
+  });
+
+  it("drops a malformed pricing.discount instead of carrying it as a marker", async () => {
+    fetchMock.mockResolvedValueOnce(
+      makeResponse(200, {
+        razorpayOrderId: "order_rzp_bad_pricing",
+        amountPaise: 19900,
+        keyId: "rzp_test",
+        pricing: { discount: "66", grandTotal: 199 },
+      }),
+    );
+    const res = await paymentsService.createOrder(VALID_INPUT);
+    expect(res.success).toBe(true);
+    if (res.success) expect(res.data.pricing?.discount).toBeUndefined();
+  });
+
   it("fails closed when a 200 payment-order response has no payable amount", async () => {
     fetchMock.mockResolvedValueOnce(
       makeResponse(200, { razorpayOrderId: "order_rzp_no_amount", keyId: "rzp_test" }),

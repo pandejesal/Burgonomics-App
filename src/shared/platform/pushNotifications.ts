@@ -463,7 +463,10 @@ export async function requestPushPermissions(): Promise<boolean> {
   if (!isNative()) {
     try {
       if (typeof window === "undefined" || !("Notification" in window)) return false;
-      if (webPushListenerAttached) return !!getCachedDeviceToken();
+      // A sign-out with a failed device unlink clears the cached token but
+      // leaves this listener attached for the page session; only short-circuit
+      // when a token still exists, otherwise fall through to re-mint/register.
+      if (webPushListenerAttached && getCachedDeviceToken()) return true;
       if (Notification.permission === "denied") {
         notifyPushStatus();
         return false;

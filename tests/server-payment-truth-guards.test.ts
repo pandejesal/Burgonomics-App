@@ -1,12 +1,12 @@
-// @vitest-environment jsdom
+﻿// @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-// C02 — server-payment-truth guards (read-only client, zero writes).
+// C02 â€” server-payment-truth guards (read-only client, zero writes).
 //
 // A08 B2/B3: `markPaymentFailed` used to read the memory/`getOrder` cache and
-// merge-write `{payment, updatedAt}` — a write `firestore.rules` denies for
+// merge-write `{payment, updatedAt}` â€” a write `firestore.rules` denies for
 // customers (only `{status,completedAt,updatedAt}` cancel or
-// `{whatsappOptIn,updatedAt}` lanes) — yet the catch arm still flipped the
+// `{whatsappOptIn,updatedAt}` lanes) â€” yet the catch arm still flipped the
 // LOCAL cache to failed. A captured order could render locally as failed and
 // invite re-pay. `finalizePaidOrder` (R24) was amount-blind and derived
 // `paidAt` from the client-writable `paidAt` field.
@@ -14,9 +14,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 // These tests pin the C02 repair hermetically (all Firebase surfaces mocked,
 // no network):
 //
-//   A. `markPaymentFailed` refuses every paid-path observation — completed /
+//   A. `markPaymentFailed` refuses every paid-path observation â€” completed /
 //      captured markers, recorded `capturedAmountPaise`, `awaiting_capture`
-//      parks, CONFIRMED-or-later rank, terminal/settled states — with a typed
+//      parks, CONFIRMED-or-later rank, terminal/settled states â€” with a typed
 //      refusal, ZERO writes and an untouched cache.
 //   B. `markPaymentFailed` rehydrates the cache ONLY from a fresh server
 //      `failed` observation (zero writes); a server-pending doc gets an
@@ -25,7 +25,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 //      read failure, missing doc.
 //   D. `finalizePaidOrder` amount/timestamp sanity: mismatched
 //      pricing-vs-captured fails closed; `paidAt` derives from server
-//      `verifiedAt` only (client `paidAt` alone → undefined).
+//      `verifiedAt` only (client `paidAt` alone â†’ undefined).
 
 const {
   mockSetDoc,
@@ -56,6 +56,7 @@ vi.mock("firebase/firestore", () => ({
   collection: mockCollection,
   doc: mockDoc,
   getDoc: mockGetDoc,
+  getDocFromServer: mockGetDoc,
   getDocs: mockGetDocs,
   query: mockQuery,
   where: mockWhere,
@@ -210,7 +211,7 @@ const currentUid = () => authState.currentUser?.uid ?? "";
 async function expectCacheUntouched(id: string) {
   mockGetDoc.mockRejectedValueOnce(new Error("permission-denied"));
   const after = await ordersService.getOrder(id);
-  // A denied read is a FAILURE, not "this order does not exist" — and it must
+  // A denied read is a FAILURE, not "this order does not exist" â€” and it must
   // never seed the cache with a false record.
   expect(after.success).toBe(false);
   if (after.success) return;
@@ -232,7 +233,7 @@ beforeEach(() => {
 // -- A. paid-path observations refuse the failed downgrade -------------
 
 describe("A. markPaymentFailed refuses paid-path server truth (no write, no cache mutation)", () => {
-  it("completed markers → ORDER_ALREADY_PAID, zero writes, cache untouched", async () => {
+  it("completed markers â†’ ORDER_ALREADY_PAID, zero writes, cache untouched", async () => {
     const uid = currentUid();
     mockGetDoc.mockResolvedValueOnce(snapOf(paidServerDoc("ord_c02_paid", uid)));
 
@@ -246,7 +247,7 @@ describe("A. markPaymentFailed refuses paid-path server truth (no write, no cach
     await expectCacheUntouched("ord_c02_paid");
   });
 
-  it("awaiting_capture park → ORDER_ALREADY_PAID (hold, not failure)", async () => {
+  it("awaiting_capture park â†’ ORDER_ALREADY_PAID (hold, not failure)", async () => {
     const uid = currentUid();
     mockGetDoc.mockResolvedValueOnce(
       snapOf(
@@ -265,7 +266,7 @@ describe("A. markPaymentFailed refuses paid-path server truth (no write, no cach
     await expectCacheUntouched("ord_c02_hold");
   });
 
-  it("recorded capturedAmountPaise with pending markers → ORDER_ALREADY_PAID (money moved)", async () => {
+  it("recorded capturedAmountPaise with pending markers â†’ ORDER_ALREADY_PAID (money moved)", async () => {
     const uid = currentUid();
     mockGetDoc.mockResolvedValueOnce(
       snapOf(
@@ -288,7 +289,7 @@ describe("A. markPaymentFailed refuses paid-path server truth (no write, no cach
     await expectCacheUntouched("ord_c02_captured");
   });
 
-  it("CONFIRMED status without completed markers → ORDER_TERMINAL (paid-path rank, never downgraded)", async () => {
+  it("CONFIRMED status without completed markers â†’ ORDER_TERMINAL (paid-path rank, never downgraded)", async () => {
     const uid = currentUid();
     mockGetDoc.mockResolvedValueOnce(
       snapOf(
@@ -306,7 +307,7 @@ describe("A. markPaymentFailed refuses paid-path server truth (no write, no cach
     await expectCacheUntouched("ord_c02_conf");
   });
 
-  it("settled CANCELLED doc → ORDER_TERMINAL, zero writes", async () => {
+  it("settled CANCELLED doc â†’ ORDER_TERMINAL, zero writes", async () => {
     const uid = currentUid();
     mockGetDoc.mockResolvedValueOnce(
       snapOf(
@@ -343,7 +344,7 @@ describe("B. markPaymentFailed rehydrates server-failed only; pending is an hone
     if (!res.success) return;
     expect(res.data.payment.status).toBe("failed");
     expect(res.data.payment.paidAt).toBeUndefined();
-    // No write of any kind — the observation is read-only.
+    // No write of any kind â€” the observation is read-only.
     expect(mockSetDoc).not.toHaveBeenCalled();
     expect(mockUpdateDoc).not.toHaveBeenCalled();
   });
@@ -362,7 +363,7 @@ describe("B. markPaymentFailed rehydrates server-failed only; pending is an hone
     expect(mockUpdateDoc).not.toHaveBeenCalled();
   });
 
-  it("server-pending doc → PAYMENT_STILL_PENDING (retryable), cache untouched, zero writes", async () => {
+  it("server-pending doc â†’ PAYMENT_STILL_PENDING (retryable), cache untouched, zero writes", async () => {
     const uid = currentUid();
     mockGetDoc.mockResolvedValueOnce(snapOf(pendingServerDoc("ord_c02_pending", uid)));
 
@@ -380,7 +381,7 @@ describe("B. markPaymentFailed rehydrates server-failed only; pending is an hone
 // -- C. scope/auth honesty preserved -----------------------------------
 
 describe("C. markPaymentFailed scope and auth honesty (R03 preserved)", () => {
-  it("uid switch mid-read → AUTH_CHANGED, new session cache empty, zero writes", async () => {
+  it("uid switch mid-read â†’ AUTH_CHANGED, new session cache empty, zero writes", async () => {
     const uid = currentUid();
     mockGetDoc.mockImplementationOnce(async () => {
       authState.currentUser = { uid: `cust_c02_switched_${uid}` };
@@ -400,7 +401,7 @@ describe("C. markPaymentFailed scope and auth honesty (R03 preserved)", () => {
     expect(forNew.error.code).toBe("ORDER_READ_FAILED");
   });
 
-  it("foreign-owner doc → NOT_OWNER without caching it, zero writes", async () => {
+  it("foreign-owner doc â†’ NOT_OWNER without caching it, zero writes", async () => {
     mockGetDoc.mockResolvedValueOnce(
       snapOf(failedServerDoc("ord_c02_foreign", "cust_someone_else")),
     );
@@ -413,7 +414,7 @@ describe("C. markPaymentFailed scope and auth honesty (R03 preserved)", () => {
     await expectCacheUntouched("ord_c02_foreign");
   });
 
-  it("guest session → MISSING_AUTH without even reading", async () => {
+  it("guest session â†’ MISSING_AUTH without even reading", async () => {
     authState.currentUser = null;
 
     const res = await ordersService.markPaymentFailed("ord_c02_guest");
@@ -424,7 +425,7 @@ describe("C. markPaymentFailed scope and auth honesty (R03 preserved)", () => {
     expect(mockSetDoc).not.toHaveBeenCalled();
   });
 
-  it("server read failure → SERVER_READ_FAILED (retryable), no false failure, no write", async () => {
+  it("server read failure â†’ SERVER_READ_FAILED (retryable), no false failure, no write", async () => {
     mockGetDoc.mockRejectedValueOnce(new Error("unavailable"));
 
     const res = await ordersService.markPaymentFailed("ord_c02_readfail");
@@ -436,7 +437,7 @@ describe("C. markPaymentFailed scope and auth honesty (R03 preserved)", () => {
     await expectCacheUntouched("ord_c02_readfail");
   });
 
-  it("missing doc → NOT_FOUND, zero writes", async () => {
+  it("missing doc â†’ NOT_FOUND, zero writes", async () => {
     mockGetDoc.mockResolvedValueOnce(snapOf(null));
 
     const res = await ordersService.markPaymentFailed("ord_c02_ghost");
@@ -446,7 +447,7 @@ describe("C. markPaymentFailed scope and auth honesty (R03 preserved)", () => {
     expect(mockSetDoc).not.toHaveBeenCalled();
   });
 
-  it("blank id → MISSING_CONTEXT without reading or writing", async () => {
+  it("blank id â†’ MISSING_CONTEXT without reading or writing", async () => {
     const res = await ordersService.markPaymentFailed("   ");
     expect(res.success).toBe(false);
     if (res.success) return;
@@ -459,7 +460,7 @@ describe("C. markPaymentFailed scope and auth honesty (R03 preserved)", () => {
 // -- D. finalize amount/timestamp sanity (B3) ---------------------------
 
 describe("D. finalizePaidOrder amount binding and server-only paidAt", () => {
-  it("pricing-vs-captured mismatch → SERVER_DOC_SHAPE_INVALID, cache empty, zero writes", async () => {
+  it("pricing-vs-captured mismatch â†’ SERVER_DOC_SHAPE_INVALID, cache empty, zero writes", async () => {
     const uid = currentUid();
     mockGetDoc.mockResolvedValueOnce(
       snapOf(
@@ -538,7 +539,7 @@ describe("D. finalizePaidOrder amount binding and server-only paidAt", () => {
     if (!noVrf.success) return;
     expect(noVrf.data.payment.paidAt).toBeUndefined();
 
-    // Server verifiedAt present → paidAt equals it exactly.
+    // Server verifiedAt present â†’ paidAt equals it exactly.
     mockGetDoc.mockResolvedValueOnce(snapOf(paidServerDoc("ord_c02_vrf", currentUid())));
     const withVrf = await ordersService.finalizePaidOrder({ confirmedOrderId: "ord_c02_vrf" });
     expect(withVrf.success).toBe(true);
@@ -547,3 +548,4 @@ describe("D. finalizePaidOrder amount binding and server-only paidAt", () => {
     expect(mockSetDoc).not.toHaveBeenCalled();
   });
 });
+

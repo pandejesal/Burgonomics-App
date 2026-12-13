@@ -83,6 +83,20 @@ function CartPage() {
   const [confirmClear, setConfirmClear] = React.useState(false);
   const [checkoutBusy, setCheckoutBusy] = React.useState(false);
   const [fulfillmentOpen, setFulfillmentOpen] = React.useState(false);
+  // Fulfillment is part of a coupon quote (the server prices the offer for the
+  // chosen fulfillment), so a change must re-quote before any amount is shown.
+  // `promoQuoteStale` is the fail-closed state after a retryable re-quote
+  // failure: the coupon stays applied for checkout, but no bill is priced with
+  // its stale discount. The refs mirror the flags synchronously so the
+  // recompute effect in the same commit cannot resurrect stale totals.
+  const [promoRequoting, setPromoRequoting] = React.useState(false);
+  const [promoQuoteStale, setPromoQuoteStale] = React.useState(false);
+  const promoQuoteSeqRef = React.useRef(0);
+  const promoQuotePendingRef = React.useRef(false);
+  const promoQuoteStaleRef = React.useRef(false);
+  const quotedFulfillmentRef = React.useRef(fulfillment);
+  const promoRef = React.useRef(promo);
+  const fulfillmentRef = React.useRef(fulfillment);
   // Owner decision 2026-11-25 (#1): the delivery tip is HIDDEN at launch, so
   // no tip UI exists and no tip is added to any "To Pay" figure. The persisted
   // store field is left at 0 by every writer (checkout zeroes it), and no order
@@ -178,6 +192,9 @@ function CartPage() {
   React.useEffect(() => () => summaryCleanup.current?.(), []);
 
   const recompute = React.useCallback(async () => {
+    // Never price the bill while a fulfillment re-quote is pending or has gone
+    // stale — `calculateTotals` would read the previous fulfillment's discount.
+    if (promoQuotePendingRef.current || promoQuoteStaleRef.current) return;
     setComputing(true);
     const res = await cartRepository.calculateTotals();
     setComputing(false);
@@ -193,6 +210,109 @@ function CartPage() {
     setTotals(null);
   }, []);
 
+  // Re-quote the applied coupon for a NEW fulfillment. `calculateTotals` only
+  // re-prices the stored discount, so without this the delivery coupon stayed
+  // priced for takeaway/dine-in (and vice versa) until checkout. Policy mirrors
+  // `refreshPromoForBasket`: success commits the fresh quote, a definitive
+  // refusal clears the coupon, and a retryable failure keeps it applied but
+  // leaves every amount hidden (`promoQuoteStale`) instead of showing the old
+  // discount as if it still held.
+  const requotePromoForFulfillment = React.useCallback(
+    async (
+      targetFulfillment: typeof fulfillment,
+      promoSnapshot: { code: string; offerId?: string },
+    ) => {
+      const repo = cartRepository as unknown as {
+        applyPromo?: (input: {
+          code?: string;
+          offerId?: string;
+        }) => Promise<ApiResult<{ code: string; offerId?: string; discount: number }>>;
+        removePromo?: () => Promise<unknown>;
+      };
+      const seq = ++promoQuoteSeqRef.current;
+      quotedFulfillmentRef.current = targetFulfillment;
+      promoQuotePendingRef.current = true;
+      promoQuoteStaleRef.current = false;
+      setPromoQuoteStale(false);
+      setPromoRequoting(true);
+      // Drop the bill priced with the previous fulfillment's coupon at once:
+      // the sticky total and breakdown must never keep quoting it.
+      setTotals(null);
+      setTotalsFailed(false);
+      if (typeof repo.applyPromo !== "function") {
+        promoQuotePendingRef.current = false;
+        promoQuoteStaleRef.current = true;
+        setPromoRequoting(false);
+        setPromoQuoteStale(true);
+        return;
+      }
+      let res: Awaited<ReturnType<NonNullable<typeof repo.applyPromo>>>;
+      try {
+        res = await repo.applyPromo.call(cartRepository, {
+          code: promoSnapshot.code,
+          offerId: promoSnapshot.offerId,
+        });
+      } catch (err) {
+        console.error("[cart] coupon re-quote on fulfillment change failed:", err);
+        if (seq !== promoQuoteSeqRef.current) return;
+        promoQuotePendingRef.current = false;
+        promoQuoteStaleRef.current = true;
+        setPromoRequoting(false);
+        setPromoQuoteStale(true);
+        return;
+      }
+      if (seq !== promoQuoteSeqRef.current) return;
+      if (!res.success) {
+        const retryable =
+          res.error.retryable === true || res.error.code === "COUPON_CHECK_UNAVAILABLE";
+        if (!retryable) {
+          let cleared = false;
+          if (typeof repo.removePromo === "function") {
+            try {
+              await repo.removePromo.call(cartRepository);
+              cleared = true;
+            } catch {
+              cleared = false;
+            }
+          }
+          if (seq !== promoQuoteSeqRef.current) return;
+          if (!cleared) {
+            const setState = (
+              useCartStore as unknown as { setState?: (partial: { promo: null }) => void }
+            ).setState;
+            if (typeof setState === "function") {
+              try {
+                setState({ promo: null });
+                cleared = true;
+              } catch {
+                cleared = false;
+              }
+            }
+          }
+          promoQuotePendingRef.current = false;
+          promoQuoteStaleRef.current = !cleared;
+          setPromoRequoting(false);
+          setPromoQuoteStale(!cleared);
+          if (cleared) await recompute();
+          return;
+        }
+        promoQuotePendingRef.current = false;
+        promoQuoteStaleRef.current = true;
+        setPromoRequoting(false);
+        setPromoQuoteStale(true);
+        return;
+      }
+      promoQuotePendingRef.current = false;
+      promoQuoteStaleRef.current = false;
+      setPromoRequoting(false);
+      setPromoQuoteStale(false);
+      // applyPromo has committed the fresh quote; price the bill from it (the
+      // engine-capped `promoDiscount`), never from the pre-change amount.
+      await recompute();
+    },
+    [recompute],
+  );
+
   // Mount-time reprice against the living menu. `revalidateWithProducts`
   // replaces caller-supplied line prices with the catalogue price and flips
   // 86'd lines to unavailable, so nothing downstream ever prices an estimate;
@@ -204,6 +324,8 @@ function CartPage() {
   // every quantity tap (the effect must fire once per mount / retry).
   const linesRef = React.useRef(lines);
   linesRef.current = lines;
+  promoRef.current = promo;
+  fulfillmentRef.current = fulfillment;
   React.useEffect(() => {
     if (!hydrated) return;
     let active = true;
@@ -246,8 +368,24 @@ function CartPage() {
     };
   }, [hydrated, repriceAttempt]);
 
+  // A fulfillment change from anywhere re-quotes the applied coupon first.
+  // Declared before the recompute effect so its synchronous claim
+  // (`quotedFulfillmentRef` + pending ref) is already in place when that
+  // effect runs in the same commit; the sheet handler claims the same refs,
+  // which is what makes this effect a no-op for sheet-driven changes.
   React.useEffect(() => {
     if (!hydrated || !pricesVerified) return;
+    if (quotedFulfillmentRef.current === fulfillment) return;
+    quotedFulfillmentRef.current = fulfillment;
+    const currentPromo = promoRef.current;
+    if (!currentPromo) return;
+    void requotePromoForFulfillment(fulfillment, currentPromo);
+  }, [fulfillment, hydrated, pricesVerified, requotePromoForFulfillment]);
+
+  React.useEffect(() => {
+    if (!hydrated || !pricesVerified) return;
+    if (promoQuotePendingRef.current || promoQuoteStaleRef.current) return;
+    if (promoRef.current && quotedFulfillmentRef.current !== fulfillment) return;
     void recompute();
   }, [hydrated, pricesVerified, lines, fulfillment, promo, recompute]);
 
@@ -376,7 +514,10 @@ function CartPage() {
   // it), and rendering it directly produced a discount larger than the basket
   // with a ₹0 To Pay and inflated savings. `totals.promoDiscount` is clamped to
   // the subtotal by the pricing engine.
-  const discountAmount = Math.max(0, totals?.promoDiscount ?? 0);
+  // Belt-and-braces on top of the engine cap: never display (or subtract) more
+  // than the discounted basket, even if a totals payload arrives uncapped.
+  const discountCap = Math.max(0, subtotal - Math.max(0, totals?.itemDiscount ?? 0));
+  const discountAmount = Math.min(Math.max(0, totals?.promoDiscount ?? 0), discountCap);
   // R8/P2: the cart cannot know the courier fare or the outlet's packaging
   // charge, so it prints neither. Both rows read "Calculated at checkout" and
   // the estimate total omits them. GST is the inclusive share of the
@@ -397,7 +538,26 @@ function CartPage() {
   // Only a total computed from VERIFIED line prices may be presented as
   // payable. Neither a failed re-check nor a failed computation keeps the
   // previous figure on screen.
-  const totalsReady = pricesVerified && !totalsFailed && totals !== null;
+  const totalsReady =
+    pricesVerified &&
+    !totalsFailed &&
+    totals !== null &&
+    !promoRequoting &&
+    !promoQuoteStale;
+
+  // The coupon chip is fed only engine-priced amounts: while a re-quote is
+  // pending/stale (or no verified bill exists) the stored discount and its
+  // savings label — both quoted for the previous fulfillment — are withheld,
+  // and the label is dropped whenever it no longer matches the capped amount.
+  const displayPromo = !promo
+    ? null
+    : totalsReady
+      ? {
+          ...promo,
+          discount: discountAmount,
+          savingsLabel: promo.discount === discountAmount ? promo.savingsLabel : undefined,
+        }
+      : { ...promo, discount: 0, savingsLabel: undefined };
 
   // The checkout CTA stays in the tab order while blocked: a native
   // `disabled` button is unfocusable and the kitchen-closed reason (which
@@ -446,9 +606,11 @@ function CartPage() {
               <p className="type-caption font-semibold text-text-secondary">
                 {!pricesVerified && !repriceFailed
                   ? "Re-checking live menu prices…"
-                  : totalsFailed || repriceFailed
-                    ? "Bill unavailable — checkout is paused"
-                    : "Packaging and delivery fee calculated at checkout"}
+                  : promoRequoting
+                    ? "Re-checking your coupon for this order type…"
+                    : totalsFailed || repriceFailed || promoQuoteStale
+                      ? "Bill unavailable — checkout is paused"
+                      : "Packaging and delivery fee calculated at checkout"}
               </p>
             </div>
             <button
@@ -492,9 +654,15 @@ function CartPage() {
             </p>
             <button
               type="button"
-              onClick={() =>
-                totalsFailed ? void recompute() : setRepriceAttempt((attempt) => attempt + 1)
-              }
+              onClick={() => {
+                if (promoQuoteStale && promoRef.current) {
+                  void requotePromoForFulfillment(fulfillmentRef.current, promoRef.current);
+                } else if (totalsFailed) {
+                  void recompute();
+                } else {
+                  setRepriceAttempt((attempt) => attempt + 1);
+                }
+              }}
               className="min-h-11 shrink-0 rounded-full border border-error/40 px-4 font-semibold text-error hover:bg-error/10"
             >
               {totalsFailed ? "Retry bill" : "Retry price check"}
@@ -529,7 +697,12 @@ function CartPage() {
                     ? "Delivery"
                     : fulfillment === "takeaway"
                       ? "Takeaway"
-                      : "Dine-In"}
+                      : fulfillment === "dinein"
+                        ? "Dine-In"
+                        : // No selection (legacy persisted state). Pricing
+                          // defaults this to delivery, so claiming Dine-In was
+                          // a false order-type label on a money screen.
+                          "Choose order type"}
                 </span>
               </div>
               <p className="type-body break-words font-medium text-text-primary">
@@ -590,7 +763,21 @@ function CartPage() {
           <h2 id="promo-heading" className="type-title-medium text-text-primary">
             Apply Coupon
           </h2>
-          <PromoInput applied={promo} onChanged={() => void recompute()} />
+          <PromoInput
+            applied={displayPromo}
+            onChanged={() => {
+              // A coupon applied/removed here is already quoted for the current
+              // fulfillment by `applyPromo`, so it supersedes any in-flight
+              // fulfillment re-quote and may price the bill immediately.
+              promoQuoteSeqRef.current += 1;
+              promoQuotePendingRef.current = false;
+              promoQuoteStaleRef.current = false;
+              quotedFulfillmentRef.current = fulfillmentRef.current;
+              setPromoRequoting(false);
+              setPromoQuoteStale(false);
+              void recompute();
+            }}
+          />
         </section>
 
         {/* D31–D33: loyalty redemption/earned-balance UI withdrew from the
@@ -616,16 +803,31 @@ function CartPage() {
             fulfillment={fulfillment ?? undefined}
           />
         ) : (
-          <p
+          <div
             role="status"
             className="rounded-[var(--radius-large)] border border-divider bg-bg-secondary p-4 type-caption text-text-secondary"
           >
-            {!pricesVerified && !repriceFailed && !totalsFailed
-              ? "Re-checking live menu prices before showing your bill…"
-              : totalsFailed
-                ? "Your bill couldn't be computed. Retry above to see the breakdown."
-                : "Today's prices couldn't be verified, so no bill is shown until they are."}
-          </p>
+            <p>
+              {promoRequoting
+                ? "Re-checking your coupon for this order type before showing your bill…"
+                : promoQuoteStale
+                  ? "We couldn't re-check your coupon for this order type, so no bill is shown until it passes."
+                  : !pricesVerified && !repriceFailed && !totalsFailed
+                    ? "Re-checking live menu prices before showing your bill…"
+                    : totalsFailed
+                      ? "Your bill couldn't be computed. Retry above to see the breakdown."
+                      : "Today's prices couldn't be verified, so no bill is shown until they are."}
+            </p>
+            {promoQuoteStale && promo ? (
+              <button
+                type="button"
+                onClick={() => void requotePromoForFulfillment(fulfillment, promo)}
+                className="mt-3 min-h-11 rounded-full border border-divider px-4 font-semibold text-text-primary hover:bg-surface"
+              >
+                Retry coupon check
+              </button>
+            ) : null}
+          </div>
         )}
       </div>
 
@@ -645,8 +847,24 @@ function CartPage() {
         store={activeStore}
         value={fulfillment}
         onConfirm={(f) => {
-          setFulfillment(f);
-          setFulfillmentOpen(false);
+          const currentPromo = promoRef.current;
+          if (currentPromo && f !== fulfillment) {
+            // Claim the new fulfillment and drop the old bill synchronously,
+            // before the store update can trigger a recompute priced with the
+            // previous fulfillment's coupon; then re-quote against `f`.
+            quotedFulfillmentRef.current = f;
+            promoQuotePendingRef.current = true;
+            promoQuoteStaleRef.current = false;
+            setPromoRequoting(true);
+            setPromoQuoteStale(false);
+            setTotals(null);
+            setFulfillment(f);
+            setFulfillmentOpen(false);
+            void requotePromoForFulfillment(f, currentPromo);
+          } else {
+            setFulfillment(f);
+            setFulfillmentOpen(false);
+          }
         }}
       />
     </AppShell>

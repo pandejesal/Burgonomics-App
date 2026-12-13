@@ -36,6 +36,7 @@ const fixture = vi.hoisted(() => ({
   cancel: vi.fn(),
   sdkInit: vi.fn(),
   sdkOpen: vi.fn(),
+  authEpoch: 0,
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
@@ -148,6 +149,7 @@ vi.mock("@/features/auth/state/authStore", () => {
     accessToken: "token",
   };
   return {
+    currentIdentityEpoch: () => fixture.authEpoch,
     useAuthStore: Object.assign((select: (s: typeof authState) => unknown) => select(authState), {
       getState: () => authState,
     }),
@@ -343,6 +345,8 @@ function buttonWithText(text: string): HTMLButtonElement | undefined {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  fixture.authEpoch = 0;
+  localStorage.clear();
   usePaymentStore.getState().reset();
   sessionStorage.clear();
   fixture.order = unpaidOrder();
@@ -477,6 +481,44 @@ describe("CUS-16 — an unpaid order is paid from the ORDER, with an empty cart"
       }),
     );
     expect(fixture.createOnlineDraft).not.toHaveBeenCalled();
+  });
+
+  it("session expiry before the callback persists the uid-scoped proof but publishes nothing", async () => {
+    await mount();
+    await act(async () => buttonWithText("Pay Online")!.click());
+    await act(async () => {});
+    const handlers = fixture.sdkOpen.mock.calls[0][0] as {
+      onSuccess: (result: {
+        orderId: string;
+        paymentId: string;
+        signature: string;
+        method: string;
+      }) => void;
+    };
+    // Session expires while the Razorpay modal is open, BEFORE its callback.
+    fixture.authEpoch += 1;
+    await act(async () => {
+      handlers.onSuccess({
+        orderId: "order_resume_gateway_1",
+        paymentId: "pay_resume_1",
+        signature: "sig_resume",
+        method: "upi",
+      });
+    });
+    await act(async () => {});
+
+    // The captured payment's proof is durable under the payer's uid, so a
+    // re-login can reconcile — but the foreign identity drove nothing.
+    const raw = localStorage.getItem("burgonomics:payment_gateway_return:uid_resume");
+    expect(raw).not.toBeNull();
+    expect(JSON.parse(raw!)).toMatchObject({
+      orderId: "order_resume_gateway_1",
+      paymentId: "pay_resume_1",
+      signature: "sig_resume",
+    });
+    expect(fixture.verify).not.toHaveBeenCalled();
+    expect(fixture.finalizePaidOrder).not.toHaveBeenCalled();
+    expect(fixture.navigate).not.toHaveBeenCalled();
   });
 
   it("an already-paid order says so and offers no payment", async () => {

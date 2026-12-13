@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { configureAuthUidSource } from "../src/features/auth/utils/scopedPersistence";
 import {
   claimPendingOnlineDraft,
+  clearUnreadablePendingOnlineDraft,
+  hasOnlineDraftLockSupport,
   minimalOnlineDraftRequest,
   readPendingOnlineDraft,
   sameOnlineDraftContext,
@@ -104,5 +106,39 @@ describe("server online draft retry identity", () => {
     const key = Object.keys(localStorage)[0];
     localStorage.setItem(key, "{broken");
     expect(() => readPendingOnlineDraft()).toThrow(/Cannot recover/);
+  });
+
+  it("completes the claim without Web Locks support", async () => {
+    expect(hasOnlineDraftLockSupport()).toBe(true);
+    Object.defineProperty(navigator, "locks", { configurable: true, value: undefined });
+    expect(hasOnlineDraftLockSupport()).toBe(false);
+    const first = await claimPendingOnlineDraft("cust_a", "attempt_a", request());
+    const second = await claimPendingOnlineDraft(
+      "cust_a",
+      "attempt_new_tab",
+      request({ orderId: "ord_other" }),
+    );
+    expect(second).toEqual(first);
+    expect(readPendingOnlineDraft()?.orderId).toBe("ord_a");
+  });
+
+  it("discards an unreadable record only on the explicit clear path", async () => {
+    await claimPendingOnlineDraft("cust_a", "attempt_a", request());
+    const key = Object.keys(localStorage)[0];
+    // A healthy record is never discarded by this path.
+    expect(clearUnreadablePendingOnlineDraft()).toBe(false);
+    expect(readPendingOnlineDraft()?.orderId).toBe("ord_a");
+
+    localStorage.setItem(key, "{broken");
+    expect(() => readPendingOnlineDraft()).toThrow(/Cannot recover/);
+    // The failed read leaves the record in place — never silently cleared.
+    expect(localStorage.getItem(key)).toBe("{broken");
+
+    expect(clearUnreadablePendingOnlineDraft()).toBe(true);
+    expect(readPendingOnlineDraft()).toBeNull();
+    // Checkout can start fresh after the explicit discard.
+    const fresh = await claimPendingOnlineDraft("cust_a", "attempt_fresh", request());
+    expect(fresh.orderId).toBe("ord_a");
+    expect(clearUnreadablePendingOnlineDraft()).toBe(false);
   });
 });

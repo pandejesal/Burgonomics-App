@@ -1,14 +1,14 @@
-/**
+﻿/**
  * Items 3 & 4 (api-contract-audit).
  *
- * Item 3 — the dead /v1/notifications HTTP patches. The backend Express app
+ * Item 3 ΓÇö the dead /v1/notifications HTTP patches. The backend Express app
  * mounts no /v1 prefix and no mark-read route, so every tap fired a 404 before
  * the Firestore fallback ran. The Firestore writes are now the ONLY path.
  * firestore.rules allows them: users/{uid}/notifications allows `update` by the
  * owner with affectedKeys().hasOnly(['read','readAt','updatedAt'])
- * (customer firestore.rules:348-355) — exactly the fields written below.
+ * (customer firestore.rules:348-355) ΓÇö exactly the fields written below.
  *
- * Item 4 — registerDeviceToken returned ok(null) on every failure, so push
+ * Item 4 ΓÇö registerDeviceToken returned ok(null) on every failure, so push
  * registration could fail forever while looking healthy. It now returns a real
  * failure, still never throws, and callers must not block login/checkout.
  */
@@ -95,7 +95,7 @@ beforeEach(() => {
   });
 });
 
-describe("item 3 — mark-read never dials the dead /v1 routes", () => {
+describe("item 3 ΓÇö mark-read never dials the dead /v1 routes", () => {
   it("markRead writes only the Firestore read receipt", async () => {
     const res = await notificationsService.markRead("notif_1");
 
@@ -126,7 +126,7 @@ describe("item 3 — mark-read never dials the dead /v1 routes", () => {
   });
 });
 
-describe("item 4 — registerDeviceToken reports a real failure", () => {
+describe("item 4 ΓÇö registerDeviceToken reports a real failure", () => {
   it("returns fail() and logs when the server rejects the token", async () => {
     const fetchMock = vi.fn(async () => ({
       ok: false,

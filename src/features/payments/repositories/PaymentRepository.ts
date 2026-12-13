@@ -20,19 +20,26 @@ import { logger } from "@/core/logging/logger";
 import type { CartTotals } from "@/features/cart/models";
 
 /**
- * Cryptographically random id for a replay-safety key. `Math.random()` is
- * predictable and must never mint an idempotency key; if no secure source
- * exists, fail loudly rather than issue a guessable one.
+ * Stable 128-bit FNV-1a hash of the checkout identity, hex-encoded.
+ *
+ * Determinism IS the safety property here: the same identity must yield the
+ * same idempotency key after a reload (a fresh repository instance), so the
+ * server resolves the retry to the intent already minted instead of a second
+ * payable Razorpay order. This is not a secret or an auth token — anyone who
+ * can compute it still needs the server to revalidate the intent binding
+ * (same internal order + cart fingerprint) before anything is reused, which
+ * `razorpay.service.ts` does on every hit.
  */
-function randomId(): string {
-  const webCrypto = globalThis.crypto;
-  if (typeof webCrypto?.randomUUID === "function") return webCrypto.randomUUID();
-  if (typeof webCrypto?.getRandomValues === "function") {
-    const bytes = new Uint8Array(16);
-    webCrypto.getRandomValues(bytes);
-    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+function stableCheckoutHash(identity: string): string {
+  const OFFSET_BASIS_128 = 0x6c62272e07bb014262b821756295c58dn;
+  const PRIME_128 = (1n << 88n) + (1n << 8n) + 0x3bn;
+  const MASK_128 = (1n << 128n) - 1n;
+  let hash = OFFSET_BASIS_128;
+  for (let i = 0; i < identity.length; i += 1) {
+    hash ^= BigInt(identity.charCodeAt(i));
+    hash = (hash * PRIME_128) & MASK_128;
   }
-  throw new Error("Secure randomness is unavailable — refusing to mint a payment idempotency key.");
+  return hash.toString(16).padStart(32, "0");
 }
 import { paymentsService } from "@/features/payments/services/paymentsService";
 import type {
@@ -55,7 +62,13 @@ import { useAddressStore, selectSelectedAddress } from "@/features/addresses";
 
 import { useCheckoutStore } from "@/features/checkout/state/checkoutStore";
 import { orderRepository } from "@/features/orders/repositories/OrderRepository";
-import { usePaymentStore, loadPaymentReconciliation } from "@/features/payments/state/paymentStore";
+import {
+  usePaymentStore,
+  loadPaymentReconciliation,
+  computeBasketHash,
+  isBasketEmpty,
+  releaseStalePaidBasketGuard,
+} from "@/features/payments/state/paymentStore";
 import { toStoreSnapshot, type Order } from "@/features/orders/models";
 import { resumeContextFromOrder } from "@/features/payments/utils/resumeContext";
 import { checkMinimumOrder, minOrderShortfallMessage } from "@/shared/pricing/pricingEngine";
@@ -67,7 +80,7 @@ export class PaymentRepository {
 
   constructor(private readonly service = paymentsService) {}
 
-  private lastFingerprint: string | null = null;
+  private lastIdempotencyIdentity: string | null = null;
   private lastIdempotencyKey: string | null = null;
 
   /**
@@ -95,14 +108,21 @@ export class PaymentRepository {
   } | null = null;
 
   /**
-   * Stable idempotency key per cart contents: retries of the same checkout
-   * reuse the open gateway order instead of minting a second payable order.
+   * Idempotency key DERIVED from the checkout identity (fingerprint +
+   * internal order id; a resumed attempt's identity already carries its
+   * re-quote fields): retries of the same checkout reuse the open gateway
+   * order instead of minting a second payable one — including after a page
+   * reload, where this instance and its cache are gone but the identity is
+   * rebuilt identically from the persisted cart/checkout state and the
+   * durable pending draft id. The in-memory cache below is only a
+   * memoization of that pure derivation, never the source of the key: a
+   * changed basket (fingerprint) or a fresh document (re-quote) changes the
+   * identity and therefore mints a new key.
    */
-  private idempotencyKeyFor(fingerprint: string): string {
-    if (this.lastFingerprint !== fingerprint) {
-      this.lastFingerprint = fingerprint;
-      // Replay-safety key, so it must not come from a predictable PRNG.
-      this.lastIdempotencyKey = `chk_${randomId()}`;
+  private idempotencyKeyFor(identity: string): string {
+    if (this.lastIdempotencyIdentity !== identity) {
+      this.lastIdempotencyIdentity = identity;
+      this.lastIdempotencyKey = `chk_${stableCheckoutHash(identity)}`;
     }
     return this.lastIdempotencyKey as string;
   }
@@ -240,6 +260,17 @@ export class PaymentRepository {
     resumeOrder?: Order;
   }): Promise<ApiResult<PaymentOrder>> {
     const uid = useAuthStore.getState().user?.id ?? null;
+    // A FINALIZED paid-basket guard only blocks while the live cart is still
+    // that paid basket. Cleared/changed cart releases it; a resume stays
+    // fail-closed under the unresolved-record rule below.
+    if (!opts?.resumeOrderId && typeof useCartStore.getState === "function") {
+      const cartNow = useCartStore.getState();
+      releaseStalePaidBasketGuard(
+        uid,
+        computeBasketHash(cartNow.lines, cartNow.promo?.code ?? null),
+        isBasketEmpty(cartNow.lines),
+      );
+    }
     const pendingRecon = loadPaymentReconciliation(uid);
     if (pendingRecon || usePaymentStore.getState().reconciliationPending) {
       return fail(
@@ -370,8 +401,29 @@ export class PaymentRepository {
             address?.lng ?? null,
           ]
         : null;
+    // Resume re-quote identity (P2): a resumed order is re-priced on screen
+    // from the LIVE quote (`resumeDisplayTotals`), but its stored totals and
+    // internal id never change — so without the quote in the identity, a
+    // re-quoted resume re-sent the SAME idempotency key and the server
+    // answered the OLD intent (old amount) before validating the new quote,
+    // while the screen showed the new fare. Binding the resolved quote id +
+    // fee here makes a changed re-quote mint a fresh key (fresh server
+    // attempt on the same document); an unchanged retry keeps the same key.
+    const isResumeAttempt = Boolean(opts?.resumeOrderId?.trim() || resume);
+    const resumedQuoteKey = isResumeAttempt
+      ? [
+          deliveryQuoteId ?? null,
+          sel.fulfillment === "delivery" &&
+          checkout.checkoutFees.status === "ready" &&
+          typeof checkout.checkoutFees.deliveryFee === "number"
+            ? checkout.checkoutFees.deliveryFee
+            : totalsRes.data.deliveryFee,
+          totalsRes.data.grandTotal,
+        ]
+      : null;
     const fingerprint = JSON.stringify([
       opts?.resumeOrderId?.trim() || null,
+      resumedQuoteKey,
       sel.activeStore.id,
       sel.fulfillment,
       contextAddressKey,
@@ -445,14 +497,18 @@ export class PaymentRepository {
     // A DISCOUNTED cached gateway order is never handed back locally: only the
     // server can verify its slot in a transaction, so the retry goes through
     // createPaymentOrder. Non-discounted orders keep the one-call cache.
+    // The discount marker is the NORMALIZED `pricing.discount` the transport
+    // now carries through (it previously dropped `pricing`, so this guard
+    // never fired). A coupon code on the checkout also forces the server
+    // round-trip, so a legacy response without pricing cannot bypass it.
+    const cachedDiscount = recorded?.gatewayOrder?.pricing?.discount ?? 0;
+    const isDiscountedCachedOrder =
+      cachedDiscount > 0 || Boolean(cart.promo?.code?.trim());
     if (
       !opts?.resumeOrderId &&
       recorded?.gatewayOrder &&
       !quoteChanged &&
-      !(
-        ((recorded.gatewayOrder as unknown as { pricing?: { discount?: number } }).pricing
-          ?.discount ?? 0) > 0
-      )
+      !isDiscountedCachedOrder
     ) {
       usePaymentStore.getState().setInternalOrderId(recorded.internalOrderId);
       usePaymentStore
@@ -466,9 +522,10 @@ export class PaymentRepository {
     // gateway order server-side on every retry (coupon slot and storefront).
 
     // The server validates the basket, store and prices from `checkoutSnapshot`;
-    // there is no client-minted checkout token in the contract (the old
-    // `chk_<random>` value was a fabricated security artifact that the backend
-    // never read).
+    // there is no client-minted checkout TOKEN in the contract (the old random
+    // `chk_<random>` checkout token was a fabricated security artifact the
+    // backend never read). The deterministic `idempotencyKey` sent below is a
+    // different field: the server's replay key for this attempt.
 
     // PAYMENTS_CONTRACT_SPEC §3: an internal `orders/{id}` doc MUST exist
     // before the gateway opens, so Razorpay binds to a real, unpaid server
@@ -638,8 +695,12 @@ export class PaymentRepository {
   // server-proven non-capture), never on a failed/unverified one — a failed
   // re-verification keeps the recovery ids for support.
 
-  persistPendingGatewayResult(uid: string | null | undefined, result: PaymentResult): void {
-    persistPendingGatewayResult(uid, result);
+  persistPendingGatewayResult(
+    uid: string | null | undefined,
+    result: PaymentResult,
+    basketHash?: string | null,
+  ): void {
+    persistPendingGatewayResult(uid, result, basketHash);
   }
 
   loadPendingGatewayResult(uid: string | null | undefined): PendingGatewayReturn | null {
@@ -700,6 +761,8 @@ export interface PendingGatewayReturn {
   method: PaymentResult["method"];
   /** Internal `orders/{id}` the gateway order was bound to, when known. */
   internalOrderId: string | null;
+  /** Hash of the basket paid for — scopes the durable guard after reload. */
+  basketHash?: string | null;
   createdAt: number;
 }
 
@@ -712,6 +775,7 @@ function pendingGatewayKey(uid: string): string {
 export function persistPendingGatewayResult(
   uid: string | null | undefined,
   result: PaymentResult,
+  basketHash?: string | null,
 ): void {
   if (!uid || typeof localStorage === "undefined") return;
   if (!result?.orderId || !result?.paymentId || !result?.signature) return;
@@ -722,6 +786,7 @@ export function persistPendingGatewayResult(
       signature: result.signature,
       method: result.method,
       internalOrderId: result.internalOrderId ?? null,
+      basketHash: basketHash ?? null,
       createdAt: Date.now(),
     };
     localStorage.setItem(pendingGatewayKey(uid), JSON.stringify(record));
@@ -755,6 +820,7 @@ export function loadPendingGatewayResult(
       signature: parsed.signature,
       method: (parsed.method ?? "online") as PaymentResult["method"],
       internalOrderId: typeof parsed.internalOrderId === "string" ? parsed.internalOrderId : null,
+      basketHash: typeof parsed.basketHash === "string" ? parsed.basketHash : null,
       createdAt: typeof parsed.createdAt === "number" ? parsed.createdAt : 0,
     };
   } catch {

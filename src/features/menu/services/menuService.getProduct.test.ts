@@ -122,6 +122,40 @@ describe("getProduct(id, storeId) — store binding", () => {
     expect(result.data?.ingredients).toEqual(["potato"]);
   });
 
+  it("marks modifiers with unparseable, missing or negative prices unavailable, never free", async () => {
+    storeDocs.set("store_1", { petpoojaRestId: "rest_1" });
+    productDocs.set("prod_burger", {
+      ...burgerDoc,
+      customizations: [
+        {
+          ...burgerDoc.customizations[0],
+          options: [
+            { id: "ok_zero", name: "Included bun", price: 0 },
+            { id: "ok_decimal", name: "Cheese", price: "40.50" },
+            { id: "bad_text", name: "Mystery", price: "abc" },
+            { id: "bad_missing", name: "No price" },
+            { id: "bad_negative", name: "Negative", price: -5 },
+            { id: "bad_nan", name: "NaN", price: Number.NaN },
+            { id: "bad_inf", name: "Infinity", price: Number.POSITIVE_INFINITY },
+          ],
+        },
+      ],
+    });
+
+    const result = await menuService.getProduct("prod_burger", "store_1");
+
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    const byId = new Map(
+      (result.data?.customizations?.[0].options ?? []).map((option) => [option.id, option]),
+    );
+    expect(byId.get("ok_zero")).toMatchObject({ priceDelta: 0, outOfStock: false });
+    expect(byId.get("ok_decimal")).toMatchObject({ priceDelta: 40.5, outOfStock: false });
+    for (const badId of ["bad_text", "bad_missing", "bad_negative", "bad_nan", "bad_inf"]) {
+      expect(byId.get(badId)?.outOfStock, badId).toBe(true);
+    }
+  });
+
   it("refuses a direct doc owned by a different outlet instead of claiming its inventory", async () => {
     storeDocs.set("store_1", { petpoojaRestId: "rest_1" });
     productDocs.set("prod_burger", { ...burgerDoc, restId: "rest_OTHER" });
@@ -318,6 +352,41 @@ describe("real-time menu snapshots", () => {
     expect(payload.data.products.map((product: { id: string }) => product.id)).toEqual(["p1"]);
     // A modified doc is not a removal — only shortfeed evidence may delete.
     expect(payload.data.removedIds).toEqual(["gone"]);
+    unsubscribe();
+  });
+
+  it("does not claim completeness for a cache-only snapshot", async () => {
+    storeDocs.set("store_cache", { petpoojaRestId: "rest_cache" });
+    let deliver: ((snapshot: unknown) => void) | undefined;
+    firestore.onSnapshot.mockClear();
+    firestore.onSnapshot.mockImplementation(
+      (_query: unknown, onNext: (snapshot: unknown) => void) => {
+        deliver = onNext;
+        return () => {};
+      },
+    );
+
+    const callback = vi.fn();
+    const unsubscribe = menuService.subscribeStoreProducts("store_cache", callback);
+    await vi.waitFor(() => expect(firestore.onSnapshot).toHaveBeenCalledTimes(1), {
+      timeout: 5000,
+    });
+
+    const docs = [
+      productDoc("p1", { name: "A", price: 1, inStock: true, restId: "rest_cache", categoryId: "c" }),
+    ];
+    const deliverSnapshot = (fromCache: boolean) =>
+      deliver!({
+        metadata: { fromCache },
+        forEach: (visit: (doc: unknown) => void) => docs.forEach(visit),
+        docChanges: () => [],
+      });
+
+    deliverSnapshot(true);
+    expect(callback.mock.calls.at(-1)![0].data.complete).toBe(false);
+
+    deliverSnapshot(false);
+    expect(callback.mock.calls.at(-1)![0].data.complete).toBe(true);
     unsubscribe();
   });
 });

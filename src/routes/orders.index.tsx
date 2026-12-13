@@ -72,11 +72,14 @@ function OrderHistoryPage() {
   // the per-effect `cancelled` flag cannot see across these entry points.
   const requestGeneration = React.useRef(0);
   // Generation of the most recently STARTED list/refresh request. A bare
-  // invalidation bump is not a start: if it supersedes the latest started
-  // request and no replacement ever starts (e.g. the filter was typed then
-  // reverted before the debounce fired), that request's finally is the only
-  // place that can clear `loading` — otherwise the skeleton strands forever.
+  // invalidation bump is not a start and does not supersede it by itself —
+  // see isCurrentRequest below (type-then-revert must not discard it).
   const latestStartedGeneration = React.useRef(0);
+  // Set by a bucket click until the filtering effect starts its replacement
+  // request. This preserves the pre-effect invalidation window for bucket
+  // switches (filterRef may still lag one commit), without letting bare
+  // search-input bumps discard a request whose filters still match.
+  const awaitingBucketRequest = React.useRef(false);
   const isMounted = React.useRef(true);
   // Latest filter snapshot for cross-path validity checks (loadMore). Assigned
   // in an effect (not during render) — loadMore fires from post-commit events.
@@ -90,20 +93,45 @@ function OrderHistoryPage() {
       isMounted.current = false;
     };
   }, []);
-  const isCurrentRequest = React.useCallback((gen: number) => {
-    return isMounted.current && gen === requestGeneration.current;
-  }, []);
+  // Page-1 reads are current only while they are the newest STARTED request
+  // and were issued for the filters still committed. A bare invalidation
+  // bump (search typing, pre-effect bucket click) starts no request: if the
+  // input is typed then reverted to the committed search, that bump must not
+  // discard the only in-flight response — doing so cleared `loading` onto
+  // the initial empty rows and falsely rendered the empty state. A newer
+  // started request (or a committed filter change the snapshot no longer
+  // matches) still supersedes it, and superseded responses never touch rows.
+  const isCurrentRequest = React.useCallback(
+    (gen: number, requestedBucket: OrderHistoryBucket, requestedSearch: string) => {
+      return (
+        isMounted.current &&
+        !awaitingBucketRequest.current &&
+        gen === latestStartedGeneration.current &&
+        requestedBucket === filterRef.current.bucket &&
+        requestedSearch === filterRef.current.search
+      );
+    },
+    [],
+  );
 
-  // Clear `loading` when a request finishes and no newer STARTED request is
-  // in flight to clear it. A superseded request whose replacement has already
-  // started (gen !== latestStartedGeneration) must NOT clear — that would
-  // drop the skeleton onto the previous bucket's rows mid-load.
-  const clearLoadingForFinishedRequest = React.useCallback((gen: number) => {
-    if (!isMounted.current) return;
-    if (gen === latestStartedGeneration.current) {
-      setLoading(false);
-    }
-  }, []);
+  // Clear `loading` only for the newest started request whose filters are
+  // still committed. A superseded request must not clear it — that would
+  // drop the skeleton onto the previous bucket's rows mid-load, or onto
+  // empty rows when no replacement will ever start (type-then-revert).
+  const clearLoadingForFinishedRequest = React.useCallback(
+    (gen: number, requestedBucket: OrderHistoryBucket, requestedSearch: string) => {
+      if (!isMounted.current) return;
+      if (
+        !awaitingBucketRequest.current &&
+        gen === latestStartedGeneration.current &&
+        requestedBucket === filterRef.current.bucket &&
+        requestedSearch === filterRef.current.search
+      ) {
+        setLoading(false);
+      }
+    },
+    [],
+  );
 
   const applyListResult = React.useCallback(
     (res: Awaited<ReturnType<typeof orderRepository.listOrders>>, origin: "list" | "refresh") => {
@@ -132,23 +160,24 @@ function OrderHistoryPage() {
     let cancelled = false;
     const gen = ++requestGeneration.current;
     latestStartedGeneration.current = gen;
+    awaitingBucketRequest.current = false;
     setLoading(true);
     setError(null);
     void orderRepository
       .listOrders({ bucket, sort, search, page: 1, pageSize: PAGE_SIZE })
       .then((res) => {
-        if (cancelled || !isCurrentRequest(gen)) return;
+        if (cancelled || !isCurrentRequest(gen, bucket, search)) return;
         applyListResult(res, "list");
       })
       .catch((err) => {
         // A thrown rejection must end the skeleton and offer a retry (P1-8:
         // raw text is dropped to the generic copy), never spin forever.
-        if (cancelled || !isCurrentRequest(gen)) return;
+        if (cancelled || !isCurrentRequest(gen, bucket, search)) return;
         console.error("[orders] list exception:", err);
         setError(toUserMessage(err));
       })
       .finally(() => {
-        clearLoadingForFinishedRequest(gen);
+        clearLoadingForFinishedRequest(gen, bucket, search);
       });
     return () => {
       cancelled = true;
@@ -227,20 +256,21 @@ function OrderHistoryPage() {
   const handleRefresh = React.useCallback(() => {
     const gen = ++requestGeneration.current;
     latestStartedGeneration.current = gen;
+    awaitingBucketRequest.current = false;
     setLoading(true);
     void orderRepository
       .listOrders({ bucket, sort, search, page: 1, pageSize: PAGE_SIZE })
       .then((res) => {
-        if (!isCurrentRequest(gen)) return;
+        if (!isCurrentRequest(gen, bucket, search)) return;
         applyListResult(res, "refresh");
       })
       .catch((err) => {
-        if (!isCurrentRequest(gen)) return;
+        if (!isCurrentRequest(gen, bucket, search)) return;
         console.error("[orders] refresh exception:", err);
         setError(toUserMessage(err));
       })
       .finally(() => {
-        clearLoadingForFinishedRequest(gen);
+        clearLoadingForFinishedRequest(gen, bucket, search);
       });
   }, [bucket, sort, search, applyListResult, isCurrentRequest, clearLoadingForFinishedRequest]);
 
@@ -298,12 +328,10 @@ function OrderHistoryPage() {
               type="text"
               value={searchInput}
               onChange={(e) => {
-                // Invalidate in-flight reads the moment the customer types —
-                // closing the window between setBucket/setSearch commit and
-                // the filtering effect registering its own generation. But a
-                // whitespace-only edit leaves the trimmed (debounced) search
-                // unchanged, so no replacement request will ever start:
-                // bumping here would supersede the in-flight read for nothing.
+                // Invalidate in-flight pagination the moment the customer
+                // types. Page-1 reads use the snapshot guard in
+                // isCurrentRequest, so reverting to the committed search
+                // revives (never discards) the only in-flight response.
                 if (e.target.value.trim() !== search) {
                   requestGeneration.current += 1;
                 }
@@ -327,6 +355,7 @@ function OrderHistoryPage() {
                   // no replacement request — don't bump for a no-op.
                   if (b.id === bucket) return;
                   requestGeneration.current += 1;
+                  awaitingBucketRequest.current = true;
                   setBucket(b.id);
                 }}
                 aria-pressed={bucket === b.id}

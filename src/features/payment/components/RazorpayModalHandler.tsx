@@ -36,20 +36,94 @@ export function RazorpayModalHandler({
 }: RazorpayModalHandlerProps) {
   const outcomeUnknown = !canRetryPayment;
   const headingId = React.useId();
+  const warningId = React.useId();
   const dialogRef = React.useRef<HTMLDivElement>(null);
   const closeButtonRef = React.useRef<HTMLButtonElement>(null);
   const primaryButtonRef = React.useRef<HTMLButtonElement>(null);
   const previouslyFocusedElementRef = React.useRef<HTMLElement | null>(null);
+  // Latest close handler without re-running the trap/scroll-lock effect
+  // (and its focus save/restore) whenever the parent passes a new closure.
+  const onCloseAbandonmentRef = React.useRef(onCloseAbandonment);
+  React.useEffect(() => {
+    onCloseAbandonmentRef.current = onCloseAbandonment;
+  }, [onCloseAbandonment]);
 
   React.useEffect(() => {
     if (!isAbandonmentOpen) return;
+
     const activeElement = document.activeElement;
     previouslyFocusedElementRef.current =
       activeElement instanceof HTMLElement ? activeElement : null;
+
+    // Body scroll lock: background page (incl. the Pay CTA) must not scroll
+    // or be reachable while the modal is open.
+    const previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const getFocusableElements = (): HTMLElement[] =>
+      dialogRef.current
+        ? Array.from(
+            dialogRef.current.querySelectorAll<HTMLElement>(
+              'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+            ),
+          )
+        : [];
+
+    // Document-level trap (capture): works even if focus has already left
+    // the sheet, so Tab can never land on the Pay CTA behind the modal.
+    const handleDocumentKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onCloseAbandonmentRef.current();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      const focusableElements = getFocusableElements();
+      const firstElement = focusableElements[0];
+      const lastElement = focusableElements[focusableElements.length - 1];
+      if (!firstElement || !lastElement) {
+        event.preventDefault();
+        return;
+      }
+      const active = document.activeElement;
+      const focusInside =
+        active instanceof Node && dialog.contains(active);
+      if (!focusInside) {
+        event.preventDefault();
+        (event.shiftKey ? lastElement : firstElement).focus();
+      } else if (event.shiftKey && active === firstElement) {
+        event.preventDefault();
+        lastElement.focus();
+      } else if (!event.shiftKey && active === lastElement) {
+        event.preventDefault();
+        firstElement.focus();
+      }
+    };
+
+    // Pull focus back if it escapes by click/programmatic focus.
+    const handleDocumentFocusIn = (event: FocusEvent) => {
+      const dialog = dialogRef.current;
+      const target = event.target;
+      if (!dialog || !(target instanceof Node) || dialog.contains(target)) {
+        return;
+      }
+      const firstElement = getFocusableElements()[0];
+      (primaryButtonRef.current ?? firstElement ?? closeButtonRef.current)?.focus();
+    };
+
+    document.addEventListener("keydown", handleDocumentKeyDown, true);
+    document.addEventListener("focusin", handleDocumentFocusIn, true);
+
     // Focus entry: primary action (falling back to Close) so keyboard/AT
     // users land inside the modal sheet instead of behind it on the Pay CTA.
     (primaryButtonRef.current ?? closeButtonRef.current)?.focus();
+
     return () => {
+      document.removeEventListener("keydown", handleDocumentKeyDown, true);
+      document.removeEventListener("focusin", handleDocumentFocusIn, true);
+      document.body.style.overflow = previousBodyOverflow;
       const previouslyFocusedElement = previouslyFocusedElementRef.current;
       if (previouslyFocusedElement?.isConnected) {
         previouslyFocusedElement.focus();
@@ -57,23 +131,6 @@ export function RazorpayModalHandler({
       previouslyFocusedElementRef.current = null;
     };
   }, [isAbandonmentOpen]);
-
-  const handleDialogKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Tab" || !dialogRef.current) return;
-    const focusableElements = Array.from(
-      dialogRef.current.querySelectorAll<HTMLElement>("button:not([disabled])"),
-    );
-    const firstElement = focusableElements[0];
-    const lastElement = focusableElements[focusableElements.length - 1];
-    if (!firstElement || !lastElement) return;
-    if (event.shiftKey && document.activeElement === firstElement) {
-      event.preventDefault();
-      lastElement.focus();
-    } else if (!event.shiftKey && document.activeElement === lastElement) {
-      event.preventDefault();
-      firstElement.focus();
-    }
-  };
 
   return (
     <AnimatePresence>
@@ -84,7 +141,7 @@ export function RazorpayModalHandler({
             role="dialog"
             aria-modal="true"
             aria-labelledby={headingId}
-            onKeyDown={handleDialogKeyDown}
+            aria-describedby={warningId}
             initial={{ opacity: 0, y: 100 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 100 }}
@@ -121,7 +178,10 @@ export function RazorpayModalHandler({
             </div>
 
             {outcomeUnknown ? (
-              <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-800 dark:text-amber-300 space-y-1">
+              <div
+                id={warningId}
+                className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-800 dark:text-amber-300 space-y-1"
+              >
                 <p className="font-bold">We don&apos;t know whether this payment completed.</p>
                 <p className="text-[11px] opacity-90">
                   The payment outcome is unknown — your payment may still have completed even though
@@ -131,7 +191,10 @@ export function RazorpayModalHandler({
                 </p>
               </div>
             ) : (
-              <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-800 dark:text-amber-300 space-y-1">
+              <div
+                id={warningId}
+                className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-800 dark:text-amber-300 space-y-1"
+              >
                 <p className="font-bold">Don&apos;t miss out on your fresh hot burgers!</p>
                 <p className="text-[11px] opacity-90">
                   No amount was charged to your account. Your cart items and discounts have been

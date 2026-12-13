@@ -149,7 +149,12 @@ export const useSearchStore = create<SearchState>()(
             // just this first page, and can page beyond it via loadMore().
             total: res.data.total ?? items.length,
             page: res.data.page ?? 1,
-            pageSize: res.data.pageSize ?? items.length ?? DEFAULT_PAGE_SIZE,
+            pageSize:
+              res.data.pageSize && res.data.pageSize > 0
+                ? res.data.pageSize
+                : items.length > 0
+                  ? items.length
+                  : DEFAULT_PAGE_SIZE,
             loadingMore: false,
             recent: [q, ...s.recent.filter((x) => x !== q)].slice(0, MAX_RECENT),
           }));
@@ -181,7 +186,12 @@ export const useSearchStore = create<SearchState>()(
             page: page + 1,
             pageSize: pageSize || DEFAULT_PAGE_SIZE,
           });
-          if (seq !== requestSeq) return; // a newer search owns the screen
+          if (seq !== requestSeq) {
+            // A newer search owns the screen, but this abandoned loadMore
+            // must not leave loadingMore stuck true forever.
+            set({ loadingMore: false });
+            return;
+          }
           if (!res.success) {
             // Keep the loaded results on screen; the button stays available
             // to retry instead of replacing a usable list with an error.
@@ -194,12 +204,20 @@ export const useSearchStore = create<SearchState>()(
               results: [...s.results, ...res.data.items.filter((item) => !seen.has(item.id))],
               total: res.data.total ?? s.total,
               page: res.data.page ?? page + 1,
-              pageSize: res.data.pageSize ?? s.pageSize,
+              pageSize:
+                res.data.pageSize && res.data.pageSize > 0
+                  ? res.data.pageSize
+                  : s.pageSize > 0
+                    ? s.pageSize
+                    : DEFAULT_PAGE_SIZE,
               loadingMore: false,
             };
           });
         } catch {
-          if (seq !== requestSeq) return;
+          if (seq !== requestSeq) {
+            set({ loadingMore: false });
+            return;
+          }
           set({ loadingMore: false });
         }
       },

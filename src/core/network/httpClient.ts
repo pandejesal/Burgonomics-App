@@ -208,13 +208,23 @@ export class HttpClient {
 
       const raw = await fetch(req.url, fetchInit);
 
-      // Parse JSON body (or null for 204 No Content).
-      let data: T;
-      const contentType = raw.headers.get("content-type") ?? "";
-      if (raw.status === 204 || !contentType.includes("application/json")) {
-        data = null as T;
-      } else {
-        data = (await raw.json()) as T;
+      // Status decides retry/mapping, so capture it before parsing and parse
+      // defensively: a 5xx with a non-JSON, empty or malformed body (proxy
+      // HTML labelled JSON, truncated payload) must surface as its HTTP
+      // status — retryable ServerError — not as a parse SyntaxError that
+      // maps to an unretryable NetworkError and loses the status.
+      const contentType = raw.headers?.get?.("content-type") ?? "";
+      let data: T = null as T;
+      if (
+        raw.status !== 204 &&
+        contentType.toLowerCase().includes("application/json") &&
+        typeof raw.json === "function"
+      ) {
+        try {
+          data = (await raw.json()) as T;
+        } catch {
+          data = null as T;
+        }
       }
 
       const response: HttpResponse<T> = {
@@ -239,9 +249,36 @@ export class HttpClient {
   }
 
   private resolveUrl(url: string) {
-    if (/^https?:\/\//i.test(url)) return url;
     const base = this.options.baseUrl.replace(/\/$/, "");
-    return `${base}/${url.replace(/^\//, "")}`;
+    const isAbsolute = /^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(url) || /^[a-z][a-z0-9+.-]*:/i.test(url);
+    if (!isAbsolute) return `${base}/${url.replace(/^\//, "")}`;
+
+    // Request interceptors attach Authorization to every request. Absolute
+    // URLs are code-built, but the Functions API can legitimately live on a
+    // different origin from the customer API (and the Firebase emulator on
+    // http://localhost). The security property enforced here is therefore the
+    // one that matters for a token: never send it over CLEARTEXT to a remote
+    // host. Same-origin, any HTTPS origin, and dev-local HTTP are allowed;
+    // a remote http:// downgrade is refused before any fetch.
+    let target: URL;
+    let baseUrl: URL;
+    try {
+      baseUrl = new URL(this.options.baseUrl);
+      target = new URL(url.startsWith("//") ? `${baseUrl.protocol}${url}` : url);
+    } catch {
+      throw new Error(`Refusing invalid absolute URL: ${url}`);
+    }
+    if (target.origin === baseUrl.origin) {
+      return url.startsWith("//") ? target.toString() : url;
+    }
+    const isLoopbackHost = /^(localhost|127\.0\.0\.1|\[::1\]|10\.0\.2\.2)$/i.test(target.hostname);
+    const devLoopback = !!import.meta.env?.DEV && target.protocol === "http:" && isLoopbackHost;
+    if (target.protocol !== "https:" && !devLoopback) {
+      throw new Error(
+        `Refusing cleartext absolute URL off the configured API origin: ${url} (allowed origin: ${baseUrl.origin})`,
+      );
+    }
+    return url.startsWith("//") ? target.toString() : url;
   }
 }
 

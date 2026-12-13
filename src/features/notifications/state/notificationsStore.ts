@@ -3,6 +3,7 @@ import { persist, createJSONStorage } from "zustand/middleware";
 import {
   scopedNamespacedStorage,
   browserOrMemoryStorage,
+  currentScopedUid,
   onAuthUidChange,
   readScopedPersisted,
 } from "@/features/auth/utils/scopedPersistence";
@@ -45,11 +46,59 @@ export interface AppNotification {
   ctaLabel?: string;
 }
 
+/**
+ * Identity tag for an in-flight read. `epoch` bumps on every actual uid
+ * change (see the `onAuthUidChange` handler below), so a response captured
+ * under A is stale even after an A→B→A round trip returns to the same uid.
+ */
+export interface NotificationsIdentityTag {
+  uid: string | null;
+  epoch: number;
+}
+
+let identityEpoch = 0;
+/** Last uid seen via `onAuthUidChange`; undefined until the first emit. */
+let identityUid: string | null | undefined = undefined;
+
+export function captureNotificationsIdentity(): NotificationsIdentityTag {
+  return { uid: currentScopedUid(), epoch: identityEpoch };
+}
+
+export function isNotificationsIdentityCurrent(tag: NotificationsIdentityTag): boolean {
+  return tag.epoch === identityEpoch && tag.uid === currentScopedUid();
+}
+
+/**
+ * Merge a remote snapshot into the local tray by id: remote rows win on
+ * content, a local `read` flag is never lost to a stale remote `false`,
+ * and local-only rows (e.g. a foreground push not yet in the inbox) are
+ * preserved. Newest first, capped at the tray size `push` enforces.
+ */
+export function mergeNotifications(
+  local: readonly AppNotification[],
+  remote: readonly AppNotification[],
+): AppNotification[] {
+  const localById = new Map(local.map((n) => [n.id, n]));
+  const remoteIds = new Set<string>();
+  const merged: AppNotification[] = [];
+  for (const item of remote) {
+    if (remoteIds.has(item.id)) continue;
+    remoteIds.add(item.id);
+    const localRow = localById.get(item.id);
+    merged.push(localRow ? { ...item, read: item.read || localRow.read } : item);
+  }
+  for (const item of local) {
+    if (!remoteIds.has(item.id)) merged.push(item);
+  }
+  merged.sort((a, b) => b.createdAt - a.createdAt);
+  return merged.slice(0, 50);
+}
+
 interface NotificationsState {
   items: AppNotification[];
   unreadCount: number;
 
-  hydrate: (items: AppNotification[]) => void;
+  hydrate: (items: AppNotification[], identity?: NotificationsIdentityTag) => void;
   push: (n: AppNotification) => void;
   markRead: (id: string) => void;
   markAllRead: () => void;
@@ -65,7 +114,14 @@ export const useNotificationsStore = create<NotificationsState>()(
       items: [],
       unreadCount: 0,
 
-      hydrate: (items) => set({ items, unreadCount: recount(items) }),
+      hydrate: (items, identity) =>
+        set((s) => {
+          // A snapshot tagged for a previous identity must never land in
+          // the current uid's (persisted) tray.
+          if (identity && !isNotificationsIdentityCurrent(identity)) return s;
+          const merged = mergeNotifications(s.items, items);
+          return { items: merged, unreadCount: recount(merged) };
+        }),
       push: (n) =>
         set((s) => {
           // Dedupe by id (double-registered foreground handlers used to
@@ -124,5 +180,10 @@ function readNotificationsScope(uid: string | null): ScopedNotifications {
 }
 
 onAuthUidChange((uid) => {
+  // Bump the epoch on an actual change only: the first emit (lazy-chunk /
+  // boot registration) merely establishes the baseline a capture may
+  // already hold, while A→B (and B→A) must invalidate in-flight reads.
+  if (identityUid !== undefined && uid !== identityUid) identityEpoch += 1;
+  identityUid = uid;
   useNotificationsStore.setState(readNotificationsScope(uid));
 });

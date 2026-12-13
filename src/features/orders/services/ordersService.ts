@@ -154,7 +154,11 @@ function buildTimeline(
   currentCode: OrderStatusCode,
   timestamps: Partial<Record<OrderStatusCode, string>>,
 ): OrderTimelineStep[] {
-  const recipe = TIMELINE_RECIPES[fulfillment];
+  // A malformed/legacy document can carry a fulfillment this build does not
+  // model (the raw doc is cast to Order without validation). `recipe` would be
+  // undefined and the tracking screen would throw instead of rendering an
+  // honest summary.
+  const recipe = TIMELINE_RECIPES[fulfillment] ?? [];
   const normalizedCode = normalizeCodeForFulfillment(fulfillment, currentCode);
   const currentIdx = recipe.findIndex((s) => s.code === normalizedCode);
   return recipe.map((step, idx) => {
@@ -484,11 +488,13 @@ export const ordersService = {
     // Drop any other account's caches BEFORE reading (R03).
     syncCacheScope(startedUser);
 
-    // Fresh server read — the ONLY paid proof this method accepts.
+    // Server read — the ONLY paid proof this method accepts. `getDoc` can be
+    // served from the on-device cache while offline; a cached "paid" (or
+    // stale "failed") document must never decide this claim.
     let data: Record<string, any>;
     try {
-      const { doc, getDoc } = await import("firebase/firestore");
-      const snap = await getDoc(doc(db, "orders", id));
+      const { doc, getDocFromServer } = await import("firebase/firestore");
+      const snap = await getDocFromServer(doc(db, "orders", id));
       if (!snap.exists()) {
         return fail(
           "NOT_FOUND",
@@ -1115,7 +1121,11 @@ export const ordersService = {
     // order would show pre-terminal forever. Best-effort: failures keep memory.
     await this.refreshOrder(id);
     if (!orders.has(id)) {
-      await this.getOrder(id); // load to memory if exists in FS
+      const loaded = await this.getOrder(id); // load to memory if exists in FS
+      // A read failure (network/permission) is NOT "order not found":
+      // propagate it as a retryable error instead of falling through to
+      // ok(null), which the route renders as "Order not found".
+      if (!loaded.success) return loaded;
     }
     const existing = orders.get(id);
     if (!existing) return ok(null);
@@ -1135,17 +1145,28 @@ export const ordersService = {
     const topPayment = normalizePayment(
       (order as Order & { paymentStatus?: unknown }).paymentStatus,
     );
-    // Top-level `paymentStatus` is the server's captured truth. When it (or
-    // the nested block) says completed/captured/paid, a disagreeing sibling
-    // field must never downgrade a paid order to "pending" on screen — the
-    // kitchen/payment surfaces would then claim an unpaid order.
+    // Top-level `paymentStatus` is the server's captured truth and outranks
+    // the client-writable nested `payment.status` literal: a nested "paid"
+    // must never upgrade a server "failed" (or any other non-paid server
+    // marker) to paid on screen, and a server paid marker must not be
+    // downgraded by a disagreeing nested field. Refund stays first (the
+    // safe direction — it never claims paid); unknown server markers read
+    // as "pending", never paid.
     const displayPayment = [nestedPayment, topPayment].includes("refunded")
       ? "refunded"
-      : topPayment === "paid" || nestedPayment === "paid"
+      : topPayment === "paid"
         ? "paid"
-        : topPayment && topPayment !== nestedPayment
-          ? "pending"
-          : order.payment?.status;
+        : topPayment === "failed"
+          ? "failed"
+          : topPayment === "pay_at_store"
+            ? "PAY_AT_STORE"
+            : topPayment === "cash_pending"
+              ? "CASH_PENDING"
+              : topPayment
+                ? "pending"
+                : nestedPayment === "paid"
+                  ? "paid"
+                  : order.payment?.status;
     const etaMinutes = order.estimatedAt
       ? Math.max(0, Math.round((+new Date(order.estimatedAt) - Date.now()) / 60_000))
       : undefined;
@@ -1297,11 +1318,13 @@ export const ordersService = {
     // Drop any other account's caches BEFORE reading (R03).
     syncCacheScope(startedUser);
 
-    // Fresh server read — the ONLY payment proof this method accepts.
+    // Server read — the ONLY payment proof this method accepts. `getDoc` can
+    // be served from the on-device cache while offline; a cached "paid" (or
+    // stale "pending") document must never decide this claim.
     let data: Record<string, any>;
     try {
-      const { doc, getDoc } = await import("firebase/firestore");
-      const snap = await getDoc(doc(db, "orders", cleanId));
+      const { doc, getDocFromServer } = await import("firebase/firestore");
+      const snap = await getDocFromServer(doc(db, "orders", cleanId));
       if (!snap.exists()) {
         return fail(
           "NOT_FOUND",

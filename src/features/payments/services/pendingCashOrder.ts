@@ -301,7 +301,13 @@ function readRaw(key = storageKey()): string | null {
 
 /** Observation only: no legacy-key migration or any other side effect. */
 function peekRaw(key = storageKey()): string | null {
-  return window.localStorage.getItem(key);
+  const current = window.localStorage.getItem(key);
+  if (current !== null) return current;
+  // A confirmed receipt can still live under the retired key after an upgrade.
+  // Reporting "no pending cash order" for it let the route clear a NEW cart as
+  // if a new checkout had succeeded. Read (never migrate/remove) the legacy key.
+  const legacyKey = scopedStorageKey(LEGACY_PENDING_CASH_ORDER_BASE_KEY, currentScopedUid());
+  return window.localStorage.getItem(legacyKey);
 }
 
 function writeRaw(value: string | null, key = storageKey()): void {
@@ -848,7 +854,17 @@ export function markPriceChangedDeclined(attemptId: string, acceptedTotalPaise: 
     JSON.stringify({
       ...record,
       generation,
-      priceChangeDeclined: { attemptId, acceptedTotalPaise, generation },
+      // Bind the proof to THIS stored incarnation. Without uid/orderId/
+      // `proven:"fresh"` the marker can never satisfy isTrustedNoWriteMarker,
+      // so a verified no-write became a permanent CASH_UNCERTAIN lockout.
+      priceChangeDeclined: {
+        uid: record.uid,
+        orderId: record.orderId,
+        proven: "fresh",
+        attemptId,
+        acceptedTotalPaise,
+        generation,
+      },
       updatedAtMs: Date.now(),
     }),
   );

@@ -337,4 +337,164 @@ describe("R8 payment create is bound to the live delivery quote", () => {
     expect(retrySent.idempotencyKey).not.toBe(firstKey);
     expect(usePaymentStore.getState().internalOrderId).toBe("ord_quote_2");
   });
+
+  it("a RESUMED order re-quoted to a new fare mints a fresh idempotency key on the same document", async () => {
+    // The resume bug: stored totals + internal id never change across a
+    // re-quote, so the old fingerprint re-sent the SAME key and the server
+    // answered the old intent (old amount) while the screen showed the new
+    // quote. The quote id/fee must be part of the resume identity.
+    const resumeOrder = {
+      id: "ord_resume_1",
+      fulfillment: "delivery",
+      branchId: "branch_1",
+      store: {
+        id: "demo",
+        name: "Burgonomics DEMO",
+        address: "1 Test Road",
+        area: "A",
+        city: "Surat",
+        phone: "",
+        lat: 23.0225,
+        lng: 72.5714,
+      },
+      items: [
+        {
+          lineId: "l1",
+          productId: "p1",
+          storeId: "demo",
+          name: "Burger",
+          unitPrice: 300,
+          quantity: 1,
+          modifiers: [],
+          availability: "available",
+        },
+      ],
+      totals: {
+        subtotal: 300,
+        itemDiscount: 0,
+        promoDiscount: 0,
+        taxes: 14.29,
+        cgst: 7.15,
+        sgst: 7.14,
+        gstRate: 0.05,
+        deliveryFee: 57,
+        packingFee: 15,
+        grandTotal: 372,
+        currency: "INR",
+      },
+      deliveryAddress: {
+        label: "home",
+        contactName: "Test",
+        contactPhone: "+919106515036",
+        line1: "1 Test Street",
+        city: "Surat",
+        state: "",
+        pincode: "395007",
+        lat: 23.03,
+        lng: 72.58,
+      },
+      promo: null,
+      tipAmount: 0,
+      placedAt: new Date().toISOString(),
+    } as never;
+    const repo = new PaymentRepository();
+
+    const first = await repo.createPaymentOrder({
+      resumeOrderId: "ord_resume_1",
+      resumeOrder,
+      deliveryQuoteId: "q_del_1",
+    });
+    expect(first.success).toBe(true);
+    const firstKey = (mocks.createOrder.mock.calls[0][0] as { idempotencyKey: string })
+      .idempotencyKey;
+    expect(mocks.createOrder.mock.calls[0][0]).toMatchObject({
+      orderId: "ord_resume_1",
+      deliveryQuoteId: "q_del_1",
+    });
+
+    // Re-quote: new quote id + fee (the screen now shows the new fare).
+    useCheckoutStore.setState({
+      checkoutFees: {
+        status: "ready",
+        orderType: "delivery",
+        packagingFee: 15,
+        deliveryFee: 63,
+        deliveryQuoteId: "q_del_2",
+        provider: "borzo",
+        expiresAt: Date.now() + 60_000,
+      },
+    });
+    const second = await repo.createPaymentOrder({
+      resumeOrderId: "ord_resume_1",
+      resumeOrder,
+      deliveryQuoteId: "q_del_2",
+    });
+    expect(second.success).toBe(true);
+    const secondSent = mocks.createOrder.mock.calls[1][0] as {
+      orderId: string;
+      deliveryQuoteId?: string;
+      idempotencyKey: string;
+    };
+    expect(secondSent.orderId).toBe("ord_resume_1"); // same document, no new draft
+    expect(secondSent.deliveryQuoteId).toBe("q_del_2");
+    expect(secondSent.idempotencyKey).not.toBe(firstKey); // fresh attempt, not the old intent
+    expect(mocks.createOnlineDraft).not.toHaveBeenCalled();
+
+    // Unchanged retry at the new quote keeps the new key.
+    const retry = await repo.createPaymentOrder({
+      resumeOrderId: "ord_resume_1",
+      resumeOrder,
+      deliveryQuoteId: "q_del_2",
+    });
+    expect(retry.success).toBe(true);
+    expect(
+      (mocks.createOrder.mock.calls[2][0] as { idempotencyKey: string }).idempotencyKey,
+    ).toBe(secondSent.idempotencyKey);
+  });
+
+  it("after a reload, an unchanged quote re-derives the same key and a changed quote a new one", async () => {
+    // P1 reload path: a fresh repository has no cached key, so the key must be
+    // re-derived from the checkout identity. Same quote + same durable draft
+    // → same key (server resolves the existing intent, no second payable
+    // order); a re-quote retires the draft for a fresh document → new key.
+    const firstRepo = new PaymentRepository();
+    await firstRepo.createPaymentOrder();
+    const firstKey = (mocks.createOrder.mock.calls[0][0] as { idempotencyKey: string })
+      .idempotencyKey;
+
+    usePaymentStore.getState().reset();
+    const reloadedRepo = new PaymentRepository();
+    await reloadedRepo.createPaymentOrder();
+    expect((mocks.createOrder.mock.calls[1][0] as { idempotencyKey: string }).idempotencyKey).toBe(
+      firstKey,
+    );
+    expect(mocks.createOrder.mock.calls[1][0]).toMatchObject({ orderId: "ord_quote_1" });
+
+    useCheckoutStore.setState({
+      checkoutFees: {
+        status: "ready",
+        orderType: "delivery",
+        packagingFee: 15,
+        deliveryFee: 63,
+        deliveryQuoteId: "q_del_2",
+        provider: "borzo",
+        expiresAt: Date.now() + 60_000,
+      },
+    });
+    mocks.createOnlineDraft.mockResolvedValueOnce({
+      success: true,
+      data: { id: "ord_quote_2" },
+    });
+    const reloadedRepo2 = new PaymentRepository();
+    usePaymentStore.getState().reset();
+    await reloadedRepo2.createPaymentOrder();
+    const requoted = mocks.createOrder.mock.calls[2][0] as {
+      orderId: string;
+      deliveryQuoteId?: string;
+      idempotencyKey: string;
+    };
+    expect(requoted.orderId).toBe("ord_quote_2");
+    expect(requoted.deliveryQuoteId).toBe("q_del_2");
+    expect(requoted.idempotencyKey).not.toBe(firstKey);
+  });
 });

@@ -80,6 +80,7 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
         id: "ord_101",
         status: { code: "ORDER_PLACED", label: "Order Placed", kind: "upcoming", terminal: false },
         fulfillment: "delivery",
+        payment: { status: "paid" },
       } as unknown as Order;
 
       const state = getTrackingStateFromOrder(order);
@@ -115,6 +116,7 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
           terminal: false,
         },
         fulfillment: "delivery",
+        payment: { status: "paid" },
       } as unknown as Order;
 
       const state = getTrackingStateFromOrder(order);
@@ -135,6 +137,7 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
           terminal: false,
         },
         fulfillment: "delivery",
+        payment: { status: "paid" },
         delivery: {
           riderName: "Vikram Rathore",
           riderPhone: "+91 98250 88991",
@@ -162,6 +165,7 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
           terminal: false,
         },
         fulfillment: "delivery",
+        payment: { status: "paid" },
       } as unknown as Order;
 
       const state = getTrackingStateFromOrder(order);
@@ -182,6 +186,7 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
           terminal: false,
         },
         fulfillment: "delivery",
+        payment: { status: "paid" },
         delivery: { riderName: "Vikram Rathore" },
       } as unknown as Order;
 
@@ -201,6 +206,7 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
           terminal: false,
         },
         fulfillment: "delivery",
+        payment: { status: "paid" },
       } as unknown as Order;
 
       const dispatched = getTrackingStateFromOrder(order);
@@ -227,6 +233,7 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
           terminal: false,
         },
         fulfillment: "delivery",
+        payment: { status: "paid" },
         deliveryPartner: { name: "Borzo" },
       } as unknown as Order;
 
@@ -241,6 +248,7 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
         id: "ord_104",
         status: { code: "DELIVERED", label: "Delivered", kind: "completed", terminal: true },
         fulfillment: "delivery",
+        payment: { status: "paid" },
       } as unknown as Order;
 
       const state = getTrackingStateFromOrder(order);
@@ -258,6 +266,7 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
         id: "ord_201",
         status: { code: "READY", label: "Ready", kind: "in_progress", terminal: false },
         fulfillment: "takeaway",
+        payment: { status: "paid" },
       } as unknown as Order;
 
       const state = getTrackingStateFromOrder(order);
@@ -273,6 +282,7 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
       const order = {
         id: "ord_301",
         status: { code: "ORDER_PLACED", label: "Placed", kind: "upcoming", terminal: false },
+        payment: { status: "paid" },
       } as unknown as Order;
 
       const state = getTrackingStateFromOrder(order);
@@ -290,6 +300,7 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
           terminal: false,
         },
         fulfillment: "delivery",
+        payment: { status: "paid" },
         store: { id: "s1", name: "Burgonomics CG Road", lat: 23.0131, lng: 72.5085 },
         address: { label: "Home", line1: "5 River Side", lat: 23.0338, lng: 72.5262 },
       } as unknown as Order;
@@ -312,6 +323,7 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
         terminal: false,
       },
       fulfillment: "delivery",
+      payment: { status: "paid" },
       store: { id: "s1", name: "Burgonomics CG Road" },
     } as unknown as Order;
 
@@ -324,6 +336,7 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
         terminal: false,
       },
       fulfillment: "delivery",
+      payment: { status: "paid" },
       store: { id: "s1", name: "Burgonomics CG Road", lat: 23.0131, lng: 72.5085 },
       address: { label: "Home", line1: "5 River Side", lat: 23.0338, lng: 72.5262 },
     } as unknown as Order;
@@ -370,6 +383,7 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
           terminal: false,
         },
         fulfillment: "delivery",
+        payment: { status: "paid" },
         store: { id: "s1", name: "Burgonomics CG Road", lat: 23.0131, lng: 72.5085 },
         address: { label: "Home", line1: "5 River Side", lat: 23.0338, lng: 72.5262 },
       } as unknown as Order;
@@ -402,6 +416,7 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
         id: "ord_404",
         status: { code: "READY", label: "Ready", kind: "in_progress", terminal: false },
         fulfillment: "takeaway",
+        payment: { status: "paid" },
         store: { id: "s1", name: "Burgonomics CG Road", lat: 23.0131, lng: 72.5085 },
       } as unknown as Order;
 
@@ -442,6 +457,7 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
         id: "ord_403",
         status: { code: "READY", label: "Ready", kind: "in_progress", terminal: false },
         fulfillment: "takeaway",
+        payment: { status: "paid" },
         store: { id: "s1", name: "Burgonomics CG Road", lat: 23.0131, lng: 72.5085 },
       } as unknown as Order;
 
@@ -468,6 +484,7 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
           terminal: false,
         },
         fulfillment: "delivery",
+        payment: { status: "paid" },
       } as unknown as Order;
 
       expect(getTrackingStateFromOrder(order).etaMinutes).toBeNull();
@@ -483,6 +500,7 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
           terminal: false,
         },
         fulfillment: "delivery",
+        payment: { status: "paid" },
         estimatedAt: new Date(Date.now() + 30 * 60_000).toISOString(),
       } as unknown as Order;
 
@@ -503,6 +521,7 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
           terminal: false,
         },
         fulfillment: "delivery",
+        payment: { status: "paid" },
       } as unknown as Order;
 
       const html = renderToStaticMarkup(
@@ -522,6 +541,7 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
           terminal: false,
         },
         fulfillment: "delivery",
+        payment: { status: "paid" },
       } as unknown as Order;
 
       const html = renderToStaticMarkup(
@@ -542,6 +562,7 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
           terminal: false,
         },
         fulfillment: "delivery",
+        payment: { status: "paid" },
         delivery: { riderName: "Vikram Rathore", riderPhone: "+91 98250 88991" },
       } as unknown as Order;
 

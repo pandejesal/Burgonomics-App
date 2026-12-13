@@ -10,6 +10,7 @@ import { settingsRepository } from "@/features/settings/repositories/SettingsRep
 import { profileRepository } from "@/features/profile/repositories/ProfileRepository";
 import { purgeScopedLocalCaches } from "@/features/auth/utils/scopedPersistence";
 import { ThemePreferenceControl } from "@/features/settings/components/ThemePreferenceControl";
+import { NotificationSyncNotice } from "@/features/settings/components/NotificationSyncNotice";
 import type { ThemePreference } from "@/features/settings/models";
 import { toast } from "sonner";
 import { APP } from "@/core/constants/app";
@@ -39,6 +40,7 @@ function Body() {
   const [actionError, setActionError] = React.useState<string | null>(null);
   const [reauthNeeded, setReauthNeeded] = React.useState(false);
   const [themeError, setThemeError] = React.useState<string | null>(null);
+  const [consentError, setConsentError] = React.useState<string | null>(null);
 
   const requestDelete = async () => {
     setActionError(null);
@@ -78,29 +80,58 @@ function Body() {
   const changeNotification = async (
     patch: Parameters<typeof settingsRepository.updateNotifications>[0],
   ) => {
-    const res = await settingsRepository.updateNotifications(patch);
-    if (!res.success) {
-      // The store keeps the last server-confirmed value on failure, but the
-      // old code discarded the result entirely: a conflict/offline refusal was
-      // invisible and the toggle silently reverted on the next hydrate.
-      toast.error("Couldn't save that notification preference.", {
-        description: res.error.message,
-      });
+    try {
+      const res = await settingsRepository.updateNotifications(patch);
+      if (!res.success) {
+        // Conflict/pending states are explained (and resolvable) by the
+        // NotificationSyncNotice below; toast only terminal failures here.
+        const status = useNotificationPrefsStore.getState().status;
+        if (status !== "conflict" && status !== "pending") {
+          toast.error?.("Couldn't save that notification preference.", {
+            description: res.error.message,
+          });
+        }
+      }
+    } catch {
+      toast.error?.("Couldn't save that notification preference. Please try again.");
     }
   };
 
+  const revertTheme = (previous: ThemePreference) => {
+    useSettingsStore.getState().update({ theme: previous });
+    setThemeError("Couldn't save your appearance choice. Please try again.");
+  };
+
   const changeTheme = (theme: ThemePreference) => {
+    const previous = useSettingsStore.getState().theme;
     setThemeError(null);
     void settingsRepository
       .update({ theme })
       .then((res) => {
-        if (!res.success) {
-          setThemeError("Couldn't save your appearance choice. Please try again.");
-        }
+        if (!res.success) revertTheme(previous);
       })
-      .catch(() => {
-        setThemeError("Couldn't save your appearance choice. Please try again.");
-      });
+      .catch(() => revertTheme(previous));
+  };
+
+  const changeConsent = async (
+    key: "analyticsOptIn" | "personalizedAdsOptIn",
+    value: boolean,
+  ) => {
+    // Capture the last confirmed value before the repository optimistically
+    // applies the patch; restore it (and surface the failure) if the save
+    // is refused, instead of leaving the switch showing an unsaved choice.
+    const previous = useSettingsStore.getState()[key];
+    setConsentError(null);
+    try {
+      const res = await settingsRepository.update({ [key]: value });
+      if (!res.success) {
+        useSettingsStore.getState().update({ [key]: previous });
+        setConsentError("Couldn't save that choice. Your previous choice is unchanged — please try again.");
+      }
+    } catch {
+      useSettingsStore.getState().update({ [key]: previous });
+      setConsentError("Couldn't save that choice. Your previous choice is unchanged — please try again.");
+    }
   };
 
   return (
@@ -179,6 +210,19 @@ function Body() {
               onChange={(v) => void changeNotification({ announcements: v })}
             />
           </div>
+          <NotificationSyncNotice
+            status={notificationPrefs.status}
+            errorCode={notificationPrefs.errorCode}
+            canAdoptServer={
+              notificationPrefs.conflict?.currentPrefs != null &&
+              notificationPrefs.conflict?.currentVersion != null
+            }
+            pushUnavailable={false}
+            pushUnavailableMessage={null}
+            usingDefaults={notificationPrefs.usingDefaults}
+            onRetry={() => void notificationPrefs.retrySync()}
+            onAdoptServer={() => notificationPrefs.adoptServerVersion()}
+          />
         </section>
 
         {/* Privacy */}
@@ -199,15 +243,23 @@ function Body() {
               label="Product analytics"
               description="Saved on this device only; no analytics data is currently collected or shared."
               value={settings.analyticsOptIn}
-              onChange={(v) => void settingsRepository.update({ analyticsOptIn: v })}
+              onChange={(v) => void changeConsent("analyticsOptIn", v)}
             />
             <ToggleRow
               label="Personalised recommendations"
               description="Saved on this device only; no personalisation data is currently collected or shared."
               value={settings.personalizedAdsOptIn}
-              onChange={(v) => void settingsRepository.update({ personalizedAdsOptIn: v })}
+              onChange={(v) => void changeConsent("personalizedAdsOptIn", v)}
             />
           </div>
+          {consentError && (
+            <p
+              role="alert"
+              className="rounded-[var(--radius-medium)] border border-error/30 bg-error/5 px-3 py-2 type-caption font-medium text-error"
+            >
+              {consentError}
+            </p>
+          )}
         </section>
 
         {/* Danger zone */}

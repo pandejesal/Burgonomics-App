@@ -11,14 +11,17 @@
  * pay" either.
  */
 import type { Order } from "@/features/orders/models";
-import { orderPaymentState } from "@/features/orders/utils/paymentState";
+import {
+  cancelledOrFailedKind,
+  orderPaymentState,
+} from "@/features/orders/utils/paymentState";
 
 export type ResumableOrderState =
   /** No readable document for this id under this account. */
   | { kind: "missing" }
   /** Settled: the server already recorded the payment. */
   | { kind: "paid" }
-  /** Cancelled/failed/expired: nothing may be paid against it. */
+  /** Cancelled/failed/expired/held: nothing may be paid against it. */
   | { kind: "blocked"; reason: "expired" | "cancelled" | "failed" | "review" }
   /** A cash / pay-at-store order, which is not an online payment. */
   | { kind: "cash" }
@@ -37,26 +40,28 @@ function cancellationReason(order: Order): string {
 export function classifyResumableOrder(order: Order | null): ResumableOrderState {
   if (!order) return { kind: "missing" };
 
-  const code = String(order.status?.code ?? "")
+  // Legacy shapes included: a FLAT STRING `status` ("CANCELED"/"FAILED")
+  // has no `.code`, and the one-L alias resolves to kind "unknown" — both
+  // are terminal and must never be payable. `cancelledOrFailedKind` reads
+  // every shape; the explicit code read below keeps REFUNDED blocked too.
+  const rawStatus = (order as Order & Record<string, unknown>).status;
+  const code = (
+    typeof rawStatus === "string"
+      ? rawStatus
+      : typeof (rawStatus as { code?: unknown } | undefined)?.code === "string"
+        ? ((rawStatus as { code: string }).code as string)
+        : ""
+  )
     .trim()
     .toUpperCase();
-
-  // Terminal first: `orderPaymentState` maps cancelled/failed orders to "paid"
-  // so that history screens keep their own terminal copy — which would tell
-  // this screen the opposite of the truth.
-  if (order.status?.kind === "cancelled" || code === "CANCELLED" || code === "REFUNDED") {
-    return {
-      kind: "blocked",
-      reason: cancellationReason(order) === PAYMENT_NOT_COMPLETED_REASON ? "expired" : "cancelled",
-    };
-  }
-  if (order.status?.kind === "failed" || code === "FAILED") {
-    return { kind: "blocked", reason: "failed" };
-  }
+  const terminalKind = cancelledOrFailedKind(order);
 
   // A captured payment parked for review must never be offered for payment
-  // again: the money may already be with us. The marker is server-written and
-  // survives while support reconciles.
+  // again: the money may already be with us. This check deliberately runs
+  // BEFORE the cancellation branch — a cancelled order whose late capture was
+  // parked still has money attached, and the customer must be told not to pay
+  // again rather than "this order was cancelled". The marker is server-written
+  // and survives while support reconciles.
   const reconciliation = (order as Order & { reconciliation?: { state?: unknown } })
     .reconciliation;
   const reconState =
@@ -65,12 +70,42 @@ export function classifyResumableOrder(order: Order | null): ResumableOrderState
     return { kind: "blocked", reason: "review" };
   }
 
+  // Terminal next, BEFORE the payment state: a cancelled order carrying a
+  // captured/completed marker still reads "paid" from `orderPaymentState`
+  // (the refund/history truth), which would tell this screen "settled —
+  // nothing to do" instead of "this order is dead". Terminal wins here.
+  if (terminalKind === "cancelled" || code === "REFUNDED") {
+    return {
+      kind: "blocked",
+      reason: cancellationReason(order) === PAYMENT_NOT_COMPLETED_REASON ? "expired" : "cancelled",
+    };
+  }
+  if (terminalKind === "failed") {
+    return { kind: "blocked", reason: "failed" };
+  }
+
   const state = orderPaymentState(order);
+  // Explicit not-payable signal (generic terminal codes the alias reads
+  // above do not name): fail closed, never payable.
+  if (state === "not_payable") {
+    return {
+      kind: "blocked",
+      reason: terminalKind === "cancelled" ? "cancelled" : "failed",
+    };
+  }
   if (state === "paid") return { kind: "paid" };
   if (state === "cash") return { kind: "cash" };
-  // "unpaid" and "confirming" are both payable: the window exists only to stop
-  // a customer who just paid from being told the payment failed, and this
-  // screen is reached by an explicit "Complete payment" tap.
+  // Authorized / awaiting-capture money is already held by the gateway and can
+  // still capture later, so this screen must not mint a second payment for it.
+  // Treat it like a payment under review: "do not pay again".
+  if (state === "confirming") return { kind: "blocked", reason: "review" };
+  // A document with no readable totals cannot be billed. Never present it as
+  // payable: the payment screen would display a fabricated ₹0 bill and ask the
+  // gateway for a zero-amount order.
+  if (!order.totals || typeof order.totals !== "object") {
+    return { kind: "blocked", reason: "failed" };
+  }
+  // "unpaid" is the only state that may be paid from this screen.
   return { kind: "payable" };
 }
 

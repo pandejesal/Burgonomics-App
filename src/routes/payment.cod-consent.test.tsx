@@ -422,6 +422,56 @@ describe("COD — refreshed total needs explicit acceptance", () => {
       expect.objectContaining({ params: { orderId: "free" } }),
     );
   });
+  it("cancelling the cash reprice keeps the old bill, and the next Pay re-prompts instead of submitting it", async () => {
+    fixture.calculateTotals
+      .mockResolvedValueOnce(totals(199))
+      .mockResolvedValue(totals(249));
+
+    await mountCashPayment();
+    await act(async () => buttonWithText("Place Order")!.click());
+    await act(async () => {});
+    expect(container.querySelector("[data-testid='reprice-dialog']")).toBeTruthy();
+    expect(fixture.createCashOrder).not.toHaveBeenCalled();
+
+    await act(async () => buttonWithText("Cancel")!.click());
+    await act(async () => {});
+
+    // The declined ₹249 bill must not be on screen: the old ₹199 bill stays.
+    expect(container.querySelector("[data-testid='reprice-dialog']")).toBeNull();
+    expect(container.textContent).toContain("199");
+    expect(container.textContent).not.toContain("249");
+
+    // Next Pay re-offers the same prompt — it must not skip acceptance and
+    // submit the declined total.
+    await act(async () => buttonWithText("Place Order")!.click());
+    await act(async () => {});
+    expect(fixture.createCashOrder).not.toHaveBeenCalled();
+    expect(container.querySelector("[data-testid='reprice-dialog']")).toBeTruthy();
+
+    await act(async () => buttonWithText("Continue")!.click());
+    await act(async () => {});
+    expect(fixture.createCashOrder).toHaveBeenCalledTimes(1);
+  });
+
+  it("accepting the cash reprice applies the fresh bill so the rows and Grand Total agree", async () => {
+    fixture.calculateTotals
+      .mockResolvedValueOnce(totals(199))
+      .mockResolvedValue(totals(249));
+
+    await mountCashPayment();
+    await act(async () => buttonWithText("Place Order")!.click());
+    await act(async () => {});
+    await act(async () => buttonWithText("Continue")!.click());
+    await act(async () => {});
+
+    expect(fixture.createCashOrder).toHaveBeenCalledTimes(1);
+    expect(container.querySelector("[data-testid='reprice-dialog']")).toBeNull();
+    // Fresh breakdown applied on acceptance: subtotal/Grand Total/To Pay are
+    // all ₹249 and no separate adjustment row is needed.
+    expect(container.textContent).toContain("249");
+    expect(container.textContent).not.toContain("Price update");
+  });
+
   it("submits a fee-free cash bill when it starts at zero", async () => {
     fixture.calculateTotals.mockResolvedValue(totals(0));
     await mountCashPayment();

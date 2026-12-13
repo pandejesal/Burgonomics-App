@@ -58,21 +58,21 @@ afterEach(() => {
 });
 
 /**
- * A client whose base URL is the loopback server. `HttpClient` refuses cleartext
- * outside dev, and `VITE` dev is not on here, so the URL is absolute HTTPS-shaped
- * and only the transport call is pointed at the loopback origin — the header
- * merge and the Fetch call are the product's own.
+ * A client whose configured base IS the loopback server (dev-loopback http is
+ * allowed same-origin). Absolute URLs must stay on the configured base origin,
+ * so the wire capture uses relative paths resolved against it — the header
+ * merge and the Fetch call are still the product's own.
  */
 function loopbackClient() {
   const client = new HttpClient({
-    baseUrl: "https://api.staging.invalid",
+    baseUrl: origin,
     timeoutMs: 5000,
     retry: { attempts: 1, backoffMs: 0 },
   });
   const post = client.post.bind(client);
   return {
     post: (path: string, body: unknown, init?: { headers?: Record<string, string> }) =>
-      post(`${origin}${path}`, body, init),
+      post(path, body, init),
   };
 }
 

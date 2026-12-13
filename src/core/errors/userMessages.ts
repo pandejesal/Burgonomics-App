@@ -19,7 +19,9 @@ import { messages as appErrorMessages } from "./AppError";
 export const GENERIC_ERROR_MESSAGE = "Something went wrong. Please try again.";
 
 /** Friendly copy per service error code. Codes not listed here fall back. */
-const CODE_MESSAGES: Record<string, string> = {
+// Null-prototype map: codes like "constructor"/"toString" must miss, not
+// resolve to a function via Object.prototype.
+const CODE_MESSAGES: Record<string, string> = Object.assign(Object.create(null), {
   // auth / session
   AUTH_REQUIRED: "Please sign in to continue.",
   UNAUTHORIZED: "Please sign in again to continue.",
@@ -87,7 +89,7 @@ const CODE_MESSAGES: Record<string, string> = {
   INVALID_ADDRESS: "Please check the address fields and try again.",
   INVALID_PROFILE: "Please check your details and try again.",
   NOT_IMPLEMENTED: "This isn't available yet.",
-};
+});
 
 type ErrorLike = {
   code?: unknown;
@@ -107,7 +109,9 @@ const asCode = (v: unknown): string | undefined =>
  */
 export function userMessageFor(code?: string): string {
   if (!code) return GENERIC_ERROR_MESSAGE;
-  return CODE_MESSAGES[code] ?? GENERIC_ERROR_MESSAGE;
+  return Object.hasOwn(CODE_MESSAGES, code)
+    ? (CODE_MESSAGES[code] ?? GENERIC_ERROR_MESSAGE)
+    : GENERIC_ERROR_MESSAGE;
 }
 
 /** A Firebase Auth code embedded in raw SDK text: `Firebase: Error (auth/…).` */
@@ -199,7 +203,7 @@ export function toUserMessage(error: unknown): string {
 
     // AppError: { kind, message } — reuse the curated kind messages.
     const kind = asCode(error.kind);
-    if (kind && kind in appErrorMessages) {
+    if (kind && Object.hasOwn(appErrorMessages, kind)) {
       return appErrorMessages[kind as keyof typeof appErrorMessages];
     }
   }

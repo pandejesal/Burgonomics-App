@@ -120,6 +120,9 @@ function Page() {
     if (res.success) {
       setOpenTicket(false);
     }
+    // Returned so the form can keep its state (and photos) on a typed
+    // PHOTO_UPLOAD_FAILED and offer an explicit submit-without-photos path.
+    return res;
   };
 
   return (

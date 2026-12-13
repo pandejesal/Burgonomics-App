@@ -12,6 +12,7 @@
 import { delay, fail, ok, type ApiResult } from "@/core/network/http";
 import type {
   PaymentOrder,
+  PaymentOrderPricing,
   PaymentResult,
   PaymentVerification,
   PaymentStatus,
@@ -213,6 +214,55 @@ async function backendPost<T>(path: string, body: unknown): Promise<T> {
   return (payload && typeof payload === "object" ? payload : {}) as unknown as T;
 }
 
+const PRICING_NUMBER_KEYS = [
+  "foodSubtotal",
+  "packagingFee",
+  "deliveryFee",
+  "gst",
+  "cgst",
+  "sgst",
+  "discount",
+  "loyaltyDiscount",
+  "grandTotal",
+  "freeDeliveryThresholdPaise",
+] as const;
+
+const PRICING_BOOLEAN_KEYS = ["pricingDegraded", "freeDeliveryApplied"] as const;
+
+/**
+ * Carry the server pricing breakdown onto the normalized order. The server
+ * echoes `pricing` on both fresh and reused intents; dropping it here left
+ * the repository's "never hand back a discounted gateway order" guard reading
+ * `undefined` forever. Only finite numbers/booleans survive, so a malformed
+ * field can never masquerade as a discount (or hide one behind NaN).
+ */
+function normalizePricing(raw: Record<string, unknown>): PaymentOrderPricing | undefined {
+  const source =
+    raw.pricing && typeof raw.pricing === "object" && !Array.isArray(raw.pricing)
+      ? (raw.pricing as Record<string, unknown>)
+      : typeof raw.discount === "number" && Number.isFinite(raw.discount)
+        ? { discount: raw.discount }
+        : null;
+  if (!source) return undefined;
+  const pricing: PaymentOrderPricing = {};
+  for (const key of PRICING_NUMBER_KEYS) {
+    const value = source[key];
+    if (typeof value === "number" && Number.isFinite(value)) pricing[key] = value;
+  }
+  for (const key of PRICING_BOOLEAN_KEYS) {
+    if (typeof source[key] === "boolean") pricing[key] = source[key];
+  }
+  const split = source.split;
+  if (split && typeof split === "object" && !Array.isArray(split)) {
+    const cleanSplit: Record<string, number> = {};
+    for (const [key, value] of Object.entries(split)) {
+      if (typeof value === "number" && Number.isFinite(value)) cleanSplit[key] = value;
+    }
+    if (Object.keys(cleanSplit).length > 0) pricing.split = cleanSplit;
+  }
+  return Object.keys(pricing).length > 0 ? pricing : undefined;
+}
+
 export const paymentsService = {
   async createOrder(input: CreateOrderInput): Promise<ApiResult<PaymentOrder>> {
     // Fail closed: a gateway order is always bound to exactly one storefront —
@@ -268,6 +318,7 @@ export const paymentsService = {
         currency: "INR",
         receipt: typeof raw.receipt === "string" ? raw.receipt : input.receipt,
         meta: (raw.meta as Record<string, unknown> | undefined) ?? undefined,
+        pricing: normalizePricing(raw),
       };
       if (!order.orderId) {
         return fail("GATEWAY_ERROR", "The payment gateway returned no order id.", true);
