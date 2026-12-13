@@ -218,15 +218,17 @@ export class OrderRepository {
     const checkout = useCheckoutStore.getState();
     const address = selectSelectedAddress(useAddressStore.getState());
     if (!sel.activeStore || !sel.fulfillment || cart.lines.length === 0) return null;
-    // The branch MUST match the request hash: createCashOrder/createOnlineDraft
-    // hash `request.branchId` from the quoted fees, and `basketHashOf` folds it
-    // into the digest. Omitting it here made the live hash differ from every
-    // branch-bound attempt, so an ambiguous POST could never replay its own
-    // order and refused with CASH_UNCERTAIN.
-    const basketBranchId = branchIdForQuotedFees(checkout.checkoutFees, sel.activeStore.id);
+    // No branchId here — on purpose, matching `basketHashOf` (see its doc):
+    // a bound READY quote would contribute its branch, but with no bound
+    // quote `createCashOrderLocked` resolves the branch asynchronously from
+    // checkout-config, which this synchronous live hash cannot reproduce.
+    // Including the branch only when bound made the live hash permanently
+    // differ from the stored hash (resolved branch) for the same basket, so
+    // an ambiguous POST could never replay its own order and dead-ended in
+    // CASH_UNCERTAIN. `basketHashOf` now excludes the branch on both sides;
+    // the stored replay request still carries it on the wire.
     return basketHashOf({
       storeId: sel.activeStore.id,
-      ...(basketBranchId ? { branchId: basketBranchId } : {}),
       orderType: sel.fulfillment,
       items: cart.lines.map((line) => ({
         productId: line.productId,
@@ -264,7 +266,9 @@ export class OrderRepository {
       const record = peekPendingCashOrder(Date.now(), this.currentBasketHash() ?? undefined);
       if (!record) return null;
       const live = this.currentBasketHash();
-      return { record, matchesBasket: live !== null && record.basketHash === live };
+      // Via `cashAttemptMatchesBasket`, not raw equality: a legacy stored
+      // hash (pre branch-exclusion digest) must still match its own basket.
+      return { record, matchesBasket: cashAttemptMatchesBasket(record, live) };
     } catch {
       return null;
     }

@@ -182,7 +182,20 @@ export function cashAttemptMatchesBasket(
   record: PendingCashOrder,
   liveBasketHash: string | null | undefined,
 ): boolean {
-  return liveBasketHash != null && record.basketHash === liveBasketHash;
+  if (liveBasketHash == null) return false;
+  if (record.basketHash === liveBasketHash) return true;
+  // Legacy records persisted before `branchId` was excluded from the digest
+  // may carry an old-style stored hash. Recomputing from the stored replay
+  // request (which still carries `branchId` on the wire, just not in the
+  // digest) recognises those attempts, so a digest-format change can never
+  // lock out an outcome-unknown attempt that still belongs to this basket.
+  const request = record.request;
+  if (!request || !Array.isArray(request.items)) return false;
+  try {
+    return basketHashOf(request) === liveBasketHash;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -216,9 +229,24 @@ function hashOf(value: string): string {
  * Basket identity for a cash attempt: WHAT is being ordered and where it is
  * going. Money is deliberately excluded — an accepted server total must not
  * look like a new basket, and a price change must not orphan the attempt.
+ *
+ * `branchId` is deliberately excluded too, on BOTH sides (live and stored):
+ * a branch is not part of the basket the customer built — it is a
+ * server/config-derived binding of `storeId` (already hashed above), taken
+ * from a bound READY quote when one exists and otherwise resolved
+ * asynchronously from checkout-config at claim time. The live hash is
+ * synchronous and cannot reproduce that async fallback, so folding the
+ * branch in when bound but omitting it when no READY quote is bound made
+ * the stored hash (checkout-config-resolved branch) permanently differ
+ * from the live hash (no branch) for the SAME basket — an ambiguous POST
+ * could then never replay its own order and dead-ended in CASH_UNCERTAIN.
+ * Excluding it here keeps the two derivations identical by construction.
+ * The outbound replay is unaffected: `minimalReplayRequest` still persists
+ * and resends the stored `branchId` verbatim.
  */
 export function basketHashOf(request: {
   storeId?: string;
+  /** Accepted for caller compatibility; deliberately NOT part of the digest. */
   branchId?: string;
   orderType: string;
   items: ReadonlyArray<{
@@ -240,7 +268,6 @@ export function basketHashOf(request: {
   return hashOf(
     JSON.stringify([
       request.storeId ?? null,
-      request.branchId ?? null,
       request.orderType,
       request.items.map((item) => [
         item.productId,
@@ -514,7 +541,7 @@ export function claimPendingCashOrderUnlocked(
   // mismatches. Anything unconfirmed left for another basket is unknown
   // evidence: never claim it for this request, and never overwrite it with a
   // new order id (the old POST may still have reached the server).
-  if (!existing.confirmed && existing.basketHash !== requestBasketHash)
+  if (!existing.confirmed && !cashAttemptMatchesBasket(existing, requestBasketHash))
     throw new Error("Previous cash checkout belongs to a different basket");
   return existing;
 }

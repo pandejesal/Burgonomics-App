@@ -108,10 +108,14 @@ const customerMessage = () => ({
   readBy: [CUSTOMER_UID],
 });
 
-const dmDoc = (creatorUid: string, peerUid: string) => ({
+const dmDoc = (creatorUid: string, peerUid: string, selfName: string) => ({
   type: "direct",
   participantIds: [creatorUid, peerUid],
-  participantNames: ["A", "B"],
+  // CREATE identity mask: participantNames is a MAP keyed by participant
+  // id, and the creator's own entry must be their own stored/fallback name
+  // ("Staff Member" for STAFF_UID, which has no stored name; "Customer"
+  // for CUSTOMER_UID, which has no profile at all).
+  participantNames: { [creatorUid]: selfName, [peerUid]: "Customer" },
   lastMessageText: "",
   lastMessageSender: "System",
   lastMessageAt: null,
@@ -139,7 +143,7 @@ describe("suspended staff lose chat participant access (privilegedChatParticipan
     );
     await assertSucceeds(addDoc(collection(db, "chats", THREAD_ID, "messages"), staffMessage()));
     await assertSucceeds(
-      setDoc(doc(db, "chats", `dm_${STAFF_UID}_${PEER_UID}`), dmDoc(STAFF_UID, PEER_UID)),
+      setDoc(doc(db, "chats", `dm_${STAFF_UID}_${PEER_UID}`), dmDoc(STAFF_UID, PEER_UID, "Staff Member")),
     );
   });
 
@@ -173,7 +177,7 @@ describe("suspended staff lose chat participant access (privilegedChatParticipan
   it("SUSPENDED staff participant is DENIED DM create", async () => {
     await suspendStaff();
     await assertFails(
-      setDoc(doc(staffDb(), "chats", `dm_${STAFF_UID}_${PEER_UID}`), dmDoc(STAFF_UID, PEER_UID)),
+      setDoc(doc(staffDb(), "chats", `dm_${STAFF_UID}_${PEER_UID}`), dmDoc(STAFF_UID, PEER_UID, "Staff Member")),
     );
   });
 
@@ -191,7 +195,7 @@ describe("suspended staff lose chat participant access (privilegedChatParticipan
     );
     await assertSucceeds(addDoc(collection(db, "chats", THREAD_ID, "messages"), customerMessage()));
     await assertSucceeds(
-      setDoc(doc(db, "chats", `dm_${CUSTOMER_UID}_${PEER_UID}`), dmDoc(CUSTOMER_UID, PEER_UID)),
+      setDoc(doc(db, "chats", `dm_${CUSTOMER_UID}_${PEER_UID}`), dmDoc(CUSTOMER_UID, PEER_UID, "Customer")),
     );
   });
 });

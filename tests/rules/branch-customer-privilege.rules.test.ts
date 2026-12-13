@@ -81,9 +81,9 @@ describe("branch gate, customer ledger and ticket history privileges", () => {
       const db = context.firestore();
       await Promise.all([
         // F06: authorization is fail-closed on `users/{uid}.active`.
-        // The token carries `branchIds` because `ownsBranch` reads it; without
-        // the list the helper raises on `in`, which the emulator reports as an
-        // evaluation error (fail-closed, but it would mask the ALLOWED cases).
+        // ownsBranch is registry-only: this row's branchIds (and the legacy
+        // singular branchId) are the scope authority. The token's branchIds
+        // claim is never consulted for scope.
         setDoc(doc(db, "admins", STAFF_UID), {
           role: "branch_owner",
           branchId: GATE_IDS[0],

@@ -395,6 +395,23 @@ describe("Firestore Security Rules — CRM Hierarchy & RBAC", () => {
     await assertFails(getDoc(doc(demotedDb, "orders", "order_501")));
   });
 
+  it("13d. [BRANCH-SCOPE-REGISTRY-ONLY] stale token branchIds neither grants nor revokes branch scope", async () => {
+    // ownsBranch scope comes solely from admins/{uid} (branchIds list, or
+    // the legacy singular branchId on that row). branch_owner_2's registry
+    // row scopes branch_02 only, so a live token still listing branch_01
+    // must NOT unlock the branch_01 order...
+    const staleGrantDb = testEnv
+      .authenticatedContext("branch_owner_2", { role: "branch_owner", branchIds: ["branch_01"] })
+      .firestore();
+    await assertFails(getDoc(doc(staleGrantDb, "orders", "order_501")));
+    // ...and branch_owner_1 reads branch_01 via the registry even though
+    // its token lists only branch_02.
+    const registryScopeDb = testEnv
+      .authenticatedContext("branch_owner_1", { role: "branch_owner", branchIds: ["branch_02"] })
+      .firestore();
+    await assertSucceeds(getDoc(doc(registryScopeDb, "orders", "order_501")));
+  });
+
   it("14. [BRANCH-MUTATE-TOTALS-DENY] Branch Owner cannot tamper with order totals or pricing", async () => {
     const branch1Db = testEnv.authenticatedContext("branch_owner_1").firestore();
     await assertFails(
@@ -885,6 +902,93 @@ describe("Firestore Security Rules — CRM Hierarchy & RBAC", () => {
       setDoc(doc(brandDb, "chats", "dm_brand_owner_1_victim_999"), {
         type: "direct_dm",
         participantIds: ["brand_owner_1", "dm_peer_1", "victim_999"],
+      }),
+    );
+  });
+
+  it("44c. [CHATS-CREATE-IDENTITY-ALLOW] DM create with a well-formed identity payload is admitted", async () => {
+    const creatorDb = testEnv.authenticatedContext("dm_creator_1").firestore();
+    // dm_creator_1 has no stored profile, so its own name is the exact
+    // customer fallback; 'System' is the getOrCreate* seed sender.
+    await assertSucceeds(
+      setDoc(doc(creatorDb, "chats", "dm_dm_creator_1_dm_peer_9"), {
+        type: "direct_dm",
+        title: "Customer & Peer",
+        participantIds: ["dm_creator_1", "dm_peer_9"],
+        participantNames: { dm_creator_1: "Customer", dm_peer_9: "Peer" },
+        lastMessageText: "",
+        lastMessageSender: "System",
+        lastMessageAt: new Date(),
+        updatedAt: new Date(),
+      }),
+    );
+    await assertSucceeds(
+      setDoc(doc(creatorDb, "chats", "dm_dm_creator_1_dm_peer_8"), {
+        type: "direct_dm",
+        title: "Customer & Peer",
+        participantIds: ["dm_creator_1", "dm_peer_8"],
+        participantNames: { dm_creator_1: "Customer", dm_peer_8: "Peer" },
+        lastMessageText: "hi",
+        lastMessageSender: "Customer",
+        lastMessageAt: new Date(),
+        updatedAt: new Date(),
+      }),
+    );
+  });
+
+  it("44d. [CHATS-CREATE-IDENTITY-DENY] a participant cannot forge an official room or impersonate staff at create", async () => {
+    const creatorDb = testEnv.authenticatedContext("dm_creator_1").firestore();
+    const docFor = (peer: string, extra: Record<string, unknown>) =>
+      setDoc(doc(creatorDb, "chats", `dm_dm_creator_1_${peer}`), {
+        type: "direct_dm",
+        title: "Customer & Peer",
+        participantIds: ["dm_creator_1", peer],
+        participantNames: { dm_creator_1: "Customer", [peer]: "Peer" },
+        lastMessageText: "",
+        lastMessageSender: "System",
+        lastMessageAt: new Date(),
+        updatedAt: new Date(),
+        ...extra,
+      });
+    // Sender impersonation: only 'System' or the caller's own name.
+    await assertFails(docFor("dm_peer_7", { lastMessageSender: "Burgonomics Support" }));
+    // Official-looking room: brand-support title, and a channel type on a DM.
+    await assertFails(docFor("dm_peer_6", { title: "Burgonomics Support" }));
+    await assertFails(docFor("dm_peer_5", { type: "branch_channel" }));
+    // participantNames: caller entry forged, peer entry forged, extra key.
+    await assertFails(
+      docFor("dm_peer_4", {
+        participantNames: { dm_creator_1: "Burgonomics Support", dm_peer_4: "Peer" },
+      }),
+    );
+    await assertFails(
+      docFor("dm_peer_3", {
+        participantNames: { dm_creator_1: "Customer", dm_peer_3: "Burgonomics Support" },
+      }),
+    );
+    await assertFails(
+      docFor("dm_peer_2", {
+        participantNames: { dm_creator_1: "Customer", dm_peer_2: "Peer", victim_999: "Victim" },
+      }),
+    );
+    // Reply-metadata field types.
+    await assertFails(docFor("dm_peer_1", { lastMessageText: 42 }));
+    await assertFails(docFor("dm_peer_0", { lastMessageAt: 42 }));
+  });
+
+  it("44e. [CHATS-BRAND-UPDATE-MASK] the brand update arm carries the participant field mask", async () => {
+    const brandDb = testEnv.authenticatedContext("brand_owner_1").firestore();
+    const thread = doc(brandDb, "chats", "branch_01_brand_owner_1");
+    await assertFails(updateDoc(thread, { participantIds: ["brand_owner_1", "victim_999"] }));
+    await assertFails(updateDoc(thread, { title: "Hijacked" }));
+    await assertFails(updateDoc(thread, { participantNames: { brand_owner_1: "Hijacked" } }));
+    // Reply metadata with the brand owner's own stored name still passes.
+    await assertSucceeds(
+      updateDoc(thread, {
+        lastMessageText: "Acknowledged",
+        lastMessageSender: "Yash Brand Owner",
+        lastMessageAt: new Date(),
+        updatedAt: new Date(),
       }),
     );
   });

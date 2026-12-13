@@ -34,6 +34,7 @@ vi.mock("@/features/cart/repositories/CartRepository", () => ({
 import {
   PENDING_CASH_ORDER_BASE_KEY,
   PENDING_CASH_ORDER_TTL_MS,
+  basketHashOf,
   beginCashSubmit,
   clearPendingCashOrder,
   completeCashSubmit,
@@ -253,6 +254,80 @@ describe("abandoned attempt never orders the old basket (A6-c11 item 1)", () => 
     expect(cash.createCashOrderOnServer).toHaveBeenCalledTimes(1);
     const posted = cash.createCashOrderOnServer.mock.calls[0][0] as { orderId: string };
     expect(posted.orderId).toBe("ord_abandoned");
+  });
+});
+
+/**
+ * Unbound quote + checkout-config-resolved branch: `createCashOrderLocked`
+ * resolves the branch from checkout-config when no READY quote bound this
+ * store, so the stored hash carried that branch while the synchronous live
+ * hash omitted it — the same basket could never match (CASH_UNCERTAIN lockout).
+ */
+describe("unbound quote + checkout-config-resolved branch", () => {
+  const basket = {
+    storeId: "s1",
+    orderType: "takeaway" as const,
+    items: [{ productId: "p1", quantity: 1 }],
+  };
+
+  it("hashes the same basket identically with and without a resolved branch", () => {
+    expect(basketHashOf({ ...basket, branchId: "branch_cfg" })).toBe(basketHashOf(basket));
+    expect(basketHashOf({ ...basket, branchId: "branch_cfg" })).not.toBe(
+      basketHashOf({ ...basket, storeId: "s2" }),
+    );
+  });
+
+  it("replays a SENT attempt instead of CASH_UNCERTAIN when no READY quote binds this store", async () => {
+    liveCart("p1", 1);
+    // A READY quote bound to ANOTHER store: `branchIdForQuotedFees(.., "s1")`
+    // is undefined, so claim-time falls back to checkout-config resolution.
+    useCheckoutStore.setState({
+      checkoutFees: {
+        status: "ready",
+        orderType: "takeaway",
+        packagingFee: 15,
+        deliveryFee: 0,
+        deliveryQuoteId: null,
+        provider: null,
+        expiresAt: null,
+        storeId: "other_store",
+        branchId: "branch_other",
+      },
+    });
+    // The stored attempt as claimed under that fallback: resolved branch set.
+    savePendingCashOrder("attempt_cfg", "ord_cfg", {
+      ...OLD_BASKET,
+      orderId: "ord_cfg",
+      branchId: "branch_cfg",
+      expectedTotalPaise: 11_900,
+    } as never);
+    // …and it was actually sent, so a basket mismatch means CASH_UNCERTAIN.
+    expect(
+      beginCashSubmit({
+        uid: "cust_ttl",
+        attemptId: "attempt_cfg",
+        orderId: "ord_cfg",
+        expectedTotalPaise: 11_900,
+        sessionNonce: "nonce_cfg",
+      }),
+    ).not.toBeNull();
+    service.getOrder.mockImplementation(async (id: string) =>
+      ok({ id, status: { code: "PLACED", label: "Placed", kind: "upcoming", terminal: false } }),
+    );
+
+    const repo = new OrderRepository(service as never);
+    expect(repo.pendingCashAttempt()?.matchesBasket).toBe(true);
+
+    const result = await repo.createCashOrder();
+    expect(result.success).toBe(true);
+    expect(cash.createCashOrderOnServer).toHaveBeenCalledTimes(1);
+    const posted = cash.createCashOrderOnServer.mock.calls[0][0] as {
+      orderId: string;
+      branchId?: string;
+    };
+    // Same order replayed (no second order), still carrying the stored branch.
+    expect(posted.orderId).toBe("ord_cfg");
+    expect(posted.branchId).toBe("branch_cfg");
   });
 });
 
