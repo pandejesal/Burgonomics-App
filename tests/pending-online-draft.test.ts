@@ -108,18 +108,15 @@ describe("server online draft retry identity", () => {
     expect(() => readPendingOnlineDraft()).toThrow(/Cannot recover/);
   });
 
-  it("completes the claim without Web Locks support", async () => {
+  it("refuses to claim without Web Locks support (no unlocked double-charge window)", async () => {
     expect(hasOnlineDraftLockSupport()).toBe(true);
     Object.defineProperty(navigator, "locks", { configurable: true, value: undefined });
     expect(hasOnlineDraftLockSupport()).toBe(false);
-    const first = await claimPendingOnlineDraft("cust_a", "attempt_a", request());
-    const second = await claimPendingOnlineDraft(
-      "cust_a",
-      "attempt_new_tab",
-      request({ orderId: "ord_other" }),
-    );
-    expect(second).toEqual(first);
-    expect(readPendingOnlineDraft()?.orderId).toBe("ord_a");
+    await expect(
+      claimPendingOnlineDraft("cust_a", "attempt_a", request()),
+    ).rejects.toMatchObject({ code: "ONLINE_DRAFT_LOCK_UNAVAILABLE" });
+    // Fail-closed: nothing is written, so two tabs cannot mint two orders.
+    expect(readPendingOnlineDraft()).toBeNull();
   });
 
   it("discards an unreadable record only on the explicit clear path", async () => {

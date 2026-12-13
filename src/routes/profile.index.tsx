@@ -19,7 +19,6 @@ import { AppShell } from "@/shared/layouts/AppShell";
 import { useAuthStore, selectIsAuthenticated } from "@/features/auth/state/authStore";
 import { useProfileStore, computeCompletion } from "@/features/profile/state/profileStore";
 import { profileRepository } from "@/features/profile/repositories/ProfileRepository";
-import { favoritesRepository } from "@/features/favorites/repositories/FavoritesRepository";
 import { useNotificationsStore } from "@/features/notifications/state/notificationsStore";
 import { ProfileHeader } from "@/features/profile/components/ProfileHeader";
 import {
@@ -62,7 +61,10 @@ function Page() {
     // Clear profile store cache
     useProfileStore.getState().clear();
     profileRepository.clearCache();
-    favoritesRepository.clear();
+    // Favorites are intentionally not cleared here: logout() has already
+    // re-scoped them to the guest scope, so clearing would erase the
+    // guest rows (memory + localStorage) that re-scoping just restored.
+    // The signed-in scope stays intact for the returning account.
     // Cart, store selection, fulfillment method and addresses are preserved
     void navigate({ to: "/home", replace: true });
   };

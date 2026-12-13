@@ -138,6 +138,11 @@ export const useAddressStore = create<AddressState>()(
           key: (index: number) => Array.from(memoryStorage.keys())[index] ?? null,
         } as Storage);
       }),
+      // Cold-start: auto-hydration reads the persist key before auth
+      // restore, when uid is still null — i.e. the GUEST scope — so a
+      // signed-in session briefly saw the previous device user's rows.
+      // Hydration is driven manually below, once bootstrap completes.
+      skipHydration: true,
       partialize: (s) => ({ addresses: s.addresses, selectedId: s.selectedId }),
     },
   ),
@@ -151,6 +156,9 @@ export const useAddressStore = create<AddressState>()(
 // makes the write-back echo identical content.
 let lastAddressUid: string | null | undefined = undefined;
 useAuthStore.subscribe((s) => {
+  // Pre-bootstrap uid is unknown (null), not "guest": hydrating now would
+  // read the guest scope for a session auth is about to restore as signed-in.
+  if (!s.isBootstrapped) return;
   const uid = s.user?.id ?? null;
   if (uid === lastAddressUid) return;
   lastAddressUid = uid;
@@ -185,11 +193,12 @@ function readScope(uid: string | null): ScopedAddresses {
   }
 }
 
-// Lazy-chunk case: this module can load after login already completed (e.g.
-// direct navigation to /profile/addresses), so no uid *change* ever fires
-// the subscriber above — set the current scope directly (same poisoning-safe
-// path: no empty write-back happens first).
-if (useAuthStore.getState().user?.id) {
+// Lazy-chunk case: this module can load after bootstrap already completed
+// (e.g. direct navigation to /profile/addresses), so no uid *change* ever
+// fires the subscriber above — set the current scope directly (same
+// poisoning-safe path: no empty write-back happens first). Pre-bootstrap
+// loads stay empty; the subscriber hydrates when bootstrap lands.
+if (useAuthStore.getState().isBootstrapped) {
   lastAddressUid = useAuthStore.getState().user?.id ?? null;
   useAddressStore.setState(readScope(lastAddressUid));
 }

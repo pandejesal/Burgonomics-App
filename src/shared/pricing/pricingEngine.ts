@@ -46,8 +46,16 @@ export type StorePricingConfig = Partial<PricingConfig>;
  * says "Calculated at checkout" instead of estimating.
  */
 export const DELIVERY_MIN_ORDER_AMOUNT = 149;
-/** Free delivery at or above this gross food subtotal (Rs.300). */
+/**
+ * Free delivery at or above this gross food subtotal. Paise is the single
+ * source (the parity pin in `shared/tests/pricing-parity.test.mjs` reads this
+ * literal form); the rupee value below is derived, never a second literal,
+ * so the two cannot drift. Wiring the shared package in would break that
+ * pin, which asserts that dead module is not imported — do not import it here.
+ */
 export const FREE_DELIVERY_THRESHOLD_PAISE = 30_000;
+/** Rupee form of the threshold above (₹300), derived from the paise source. */
+export const FREE_DELIVERY_THRESHOLD_RUPEES = FREE_DELIVERY_THRESHOLD_PAISE / 100;
 
 /** Customer-facing copy for a sub-minimum delivery basket. */
 export const DELIVERY_MIN_ORDER_MESSAGE = `Minimum order value for delivery is ₹${DELIVERY_MIN_ORDER_AMOUNT}.`;

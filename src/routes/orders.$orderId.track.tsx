@@ -107,7 +107,14 @@ function TrackOrderPage() {
             ["paid", "completed", "captured"].includes(value),
           );
           const isRefunded = normalizedStatuses.includes("refunded");
-          const mergedPaymentStatus = serverPaid && !isRefunded ? "paid" : snapshotPayment?.status;
+          // Refunded outranks every other marker, including a stale snapshot
+          // "paid": otherwise the merged order reads as paid again (stepper
+          // refund copy, delivery-code eligibility) for money already returned.
+          const mergedPaymentStatus = isRefunded
+            ? "refunded"
+            : serverPaid
+              ? "paid"
+              : snapshotPayment?.status;
           return {
             ...loadedOrder,
             ...(snapshotOrder ?? {}),
@@ -285,7 +292,7 @@ function TrackOrderPage() {
           </button>
         }
       >
-        <div className="mx-auto max-w-[540px] space-y-5 px-4 pb-16 pt-4 select-none">
+        <div className="mx-auto max-w-[540px] space-y-5 px-4 pb-16 pt-4">
           {/* Live-update health: a failing poll used to render nowhere, so the
               page silently showed stale stages. A paused state keeps the last
               known truth visible without inventing a status update. */}
@@ -486,15 +493,23 @@ function UnpaidOrderCard({
 
   const handleCancel = async () => {
     setBusy(true);
-    const res = await ordersService.cancelOrder(order.id);
-    setBusy(false);
-    if (res.success && res.data) {
-      useOrdersStore.getState().upsert(res.data);
-      onOrderCancelled?.(res.data);
-      toast.success("Order cancelled.");
-    } else {
-      const message = !res.success ? res.error.message : undefined;
-      toast.error(message || "We couldn't cancel this order. Please try again.");
+    try {
+      const res = await ordersService.cancelOrder(order.id);
+      if (res.success && res.data) {
+        useOrdersStore.getState().upsert(res.data);
+        onOrderCancelled?.(res.data);
+        toast.success("Order cancelled.");
+      } else {
+        const message = !res.success ? res.error.message : undefined;
+        toast.error(message || "We couldn't cancel this order. Please try again.");
+      }
+    } catch (err) {
+      // A thrown transport error must still release the button and surface an
+      // honest failure; otherwise it stays "Cancelling…" forever.
+      console.error("[track] unpaid order cancel failed:", err);
+      toast.error("We couldn't cancel this order. Please try again.");
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -589,8 +604,11 @@ export function CancellationGraceCard({ order, onOrderCancelled }: CancellationG
   const placedAtMs = new Date(placedAtIso).getTime();
   // A missing / unparsable placement timestamp must never grant an
   // unverifiable grace window — it lands in the call-the-store branch.
+  // Clock skew (placedAt in the future) clamps to the full 60s: an unclamped
+  // negative elapsed promised e.g. "90s remaining" past the server's window,
+  // with aria-valuenow above its max and a >100% progress bar.
   const elapsed = Number.isFinite(placedAtMs)
-    ? Math.floor((Date.now() - placedAtMs) / 1000)
+    ? Math.max(0, Math.floor((Date.now() - placedAtMs) / 1000))
     : Number.MAX_SAFE_INTEGER;
   const remainingSec = Math.max(0, 60 - elapsed);
 

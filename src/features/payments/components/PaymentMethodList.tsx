@@ -36,20 +36,24 @@ export function PaymentMethodList({ value, onChange, disabled, cashEligibility }
 
   // Force cash only once offline is OBSERVED and the tender is actually
   // offered. Delivery cash is never a fallback, offline or online.
+  // While `disabled` (the route's busy/processing state) the selection is
+  // frozen: an offline flip or eligibility change mid-payment must not
+  // change the tender being processed. Both corrections re-run — and apply —
+  // as soon as `disabled` lifts.
   React.useEffect(() => {
-    if (observedOffline && cashAllowed && value === "online") {
+    if (!disabled && observedOffline && cashAllowed && value === "online") {
       onChange("cash");
       toast.warning("Offline Mode Active", {
         description: "Payment switched to counter cash. Pay when you collect your order.",
       });
     }
-  }, [observedOffline, cashAllowed, value, onChange]);
+  }, [disabled, observedOffline, cashAllowed, value, onChange]);
 
   // A restored/stale cash choice must never stay selected on a mode that no
   // longer offers cash. The route applies the same correction at its boundary.
   React.useEffect(() => {
-    if (value === "cash" && !cashAllowed) onChange("online");
-  }, [value, cashAllowed, onChange]);
+    if (!disabled && value === "cash" && !cashAllowed) onChange("online");
+  }, [disabled, value, cashAllowed, onChange]);
 
   const options = [
     {
@@ -89,10 +93,16 @@ export function PaymentMethodList({ value, onChange, disabled, cashEligibility }
   const onlineReasonId = "payment-option-online-reason";
 
   const selectOption = (id: "online" | "cash") => {
+    if (disabled) return;
     if (id === "online" && onlineBlocked) {
-      toast.error("Offline Mode", {
-        description: "Please connect to the internet to use online payments.",
-      });
+      // Unconfirmed is not offline: never claim the customer is offline
+      // before the plugin has answered (same rule as the option copy).
+      toast.error(
+        observedOffline ? "Offline Mode" : "Checking connection",
+        observedOffline
+          ? { description: "Please connect to the internet to use online payments." }
+          : { description: "Still checking your connection. Please try again in a moment." },
+      );
       return;
     }
     onChange(id);

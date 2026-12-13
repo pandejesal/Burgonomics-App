@@ -196,9 +196,16 @@ export const supportService = {
    * Kept as a thin delegation so existing callers keep working; it never
    * returns an empty success on failure.
    */
-  async listTickets(): Promise<ApiResult<TicketReadRow[]>> {
-    const uid = auth.currentUser?.uid ?? "";
-    return fetchMyTickets(uid);
+  async listTickets(expectedUid?: string): Promise<ApiResult<TicketReadRow[]>> {
+    const firebaseUid = auth.currentUser?.uid ?? "";
+    // Bind the read to the account the caller rendered for: during an
+    // account switch the auth store can be ahead of Firebase Auth, and
+    // querying with the previous uid would persist their tickets under
+    // the new account's cache key. Fail closed (retryable) instead.
+    if (expectedUid !== undefined && expectedUid !== firebaseUid) {
+      return fail("TICKETS_LOAD_FAILED", "Sign in to see your support tickets.", true);
+    }
+    return fetchMyTickets(firebaseUid);
   },
 
   /**
@@ -212,14 +219,25 @@ export const supportService = {
 
   /**
    * Upload photo evidence to Firebase Storage and return download URLs.
-   * Never resolves to base64 data-URLs. Fails closed when Storage is
-   * unavailable so the ticket POST carries `photoUrls: []` honestly.
+   * Never resolves to base64 data-URLs. Gated before any Storage call:
+   * signed-in only, images <= 5MB, at most 3 — so direct callers cannot
+   * bypass the form/hook checks or stash non-image payloads as evidence.
    */
   async uploadEvidence(files: File[], ticketRef: string): Promise<ApiResult<string[]>> {
     if (files.length === 0) return ok([]);
+    const uid = auth.currentUser?.uid ?? "";
+    if (
+      !uid ||
+      files.length > 3 ||
+      files.some(
+        (f) =>
+          typeof f.type !== "string" || !f.type.startsWith("image/") || f.size > 5 * 1024 * 1024,
+      )
+    ) {
+      return fail("EVIDENCE_UPLOAD_FAILED", "Photo upload failed. Please try again.", false);
+    }
     try {
       const { getStorage, ref, uploadBytes, getDownloadURL } = await import("firebase/storage");
-      const uid = auth.currentUser?.uid ?? "anonymous";
       const safeRef = ticketRef.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48) || "pending";
       const storage = getStorage();
       const urls: string[] = [];
@@ -232,9 +250,9 @@ export const supportService = {
         urls.push(await getDownloadURL(snap.ref));
       }
       return ok(urls);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Photo upload failed. Please try again.";
-      return fail("EVIDENCE_UPLOAD_FAILED", message, true);
+    } catch {
+      // Generic copy only: SDK errors can embed the uid/storage path (PII).
+      return fail("EVIDENCE_UPLOAD_FAILED", "Photo upload failed. Please try again.", true);
     }
   },
 
@@ -276,10 +294,10 @@ export const supportService = {
         }),
       });
       if (!res.ok) {
-        const text = await res.text().catch(() => "");
+        // Status only: the response body may echo submitted comment PII.
         return fail(
           "FEEDBACK_SUBMIT_FAILED",
-          `Feedback was not recorded (HTTP ${res.status})${text ? `: ${text.slice(0, 200)}` : ""}`,
+          `Feedback was not recorded (HTTP ${res.status}).`,
           res.status >= 500,
         );
       }
@@ -305,9 +323,8 @@ export const supportService = {
           false,
         );
       }
-      const message =
-        err instanceof Error ? err.message : "Could not send feedback. Please try again.";
-      return fail("FEEDBACK_SUBMIT_FAILED", message, true);
+      // Generic copy only: thrown errors may embed request/response PII.
+      return fail("FEEDBACK_SUBMIT_FAILED", "Could not send feedback. Please try again.", true);
     }
   },
 
@@ -341,10 +358,10 @@ export const supportService = {
         }),
       });
       if (!res.ok) {
-        const text = await res.text().catch(() => "");
+        // Status only: the response body may echo submitted phone/description PII.
         return fail(
           "TICKET_SUBMIT_FAILED",
-          `Ticket service refused the request (HTTP ${res.status}): ${text}`,
+          `Ticket service refused the request (HTTP ${res.status}).`,
         );
       }
       const data = (await res.json()) as {
@@ -371,9 +388,8 @@ export const supportService = {
           false,
         );
       }
-      const message =
-        err instanceof Error ? err.message : "Could not reach support. Please try again.";
-      return fail("TICKET_SUBMIT_FAILED", message, true);
+      // Generic copy only: thrown errors may embed request/response PII.
+      return fail("TICKET_SUBMIT_FAILED", "Could not reach support. Please try again.", true);
     }
   },
 };

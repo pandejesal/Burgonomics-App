@@ -513,12 +513,13 @@ describe("checkout — pre-verify reconciliation proof", () => {
     await click;
     await act(async () => {});
 
-    // The catch path removes the payer's pre-verify proof instead of leaving
-    // it lingering in the new session, and writes nothing for the new uid.
-    expect(localStorage.getItem(RECON_KEY)).toBeNull();
-    expect(loadPaymentReconciliation(UID)).toBeNull();
+    // The catch path KEEPS the payer's pre-verify proof when the identity
+    // changed: the payment may already be captured, so re-login as the payer
+    // must reconcile instead of the proof being deleted and PAY re-armed.
+    // Nothing is written for the new uid, and no completion side effects run.
+    expect(localStorage.getItem(RECON_KEY)).not.toBeNull();
+    expect(loadPaymentReconciliation(UID)).not.toBeNull();
     expect(loadPaymentReconciliation(OTHER_UID)).toBeNull();
-    expect(usePaymentStore.getState().reconciliationPending).toBe(false);
     expect(fixture.finalizePaidOrder).not.toHaveBeenCalled();
     expect(fixture.cart.clear).not.toHaveBeenCalled();
     expect(fixture.navigate).not.toHaveBeenCalled();

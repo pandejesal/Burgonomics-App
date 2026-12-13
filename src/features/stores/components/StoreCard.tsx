@@ -125,17 +125,27 @@ export function StoreCard({
           : "Open now"
         : "Closed";
 
+  // Distance is unknown unless finite and non-negative: undefined, NaN,
+  // Infinity (invalid coords) and negatives must never render "— away" or
+  // "-2.0 km" (formatDistance alone maps non-finite values to "—").
+  const usableDistanceKm =
+    typeof store.distanceKm === "number" &&
+    Number.isFinite(store.distanceKm) &&
+    store.distanceKm >= 0
+      ? store.distanceKm
+      : undefined;
+
   const label = `${store.name}${store.area ? `, ${store.area}` : ""}. ${openLabel}. ${
     onlineUnavailable ? "Online ordering unavailable. " : ""
   }${store.prepEtaMinutes != null ? `Prep time about ${store.prepEtaMinutes} minutes. ` : ""}${
     store.etaMinutes != null ? `Delivery ETA ${store.etaMinutes} minutes. ` : ""
-  }${formatDistance(store.distanceKm)} away.`;
+  }${usableDistanceKm !== undefined ? `${formatDistance(usableDistanceKm)} away.` : "Distance unknown."}`;
 
   // Determine if store should be disabled for delivery or far away takeaway/dinein
   const isDeliveryDisabled = outOfArea && fulfillment === "delivery";
   const isPickupTooFar =
-    store.distanceKm != null &&
-    store.distanceKm > MAX_PICKUP_DISTANCE_KM &&
+    usableDistanceKm !== undefined &&
+    usableDistanceKm > MAX_PICKUP_DISTANCE_KM &&
     (fulfillment === "takeaway" || fulfillment === "dinein");
   const isSelectionDisabled = isDeliveryDisabled || isPickupTooFar || availabilityBlocked;
 
@@ -148,7 +158,7 @@ export function StoreCard({
   const explainTooFar = () => {
     void HapticService.impact("medium");
     toast.error(
-      `${store.name} is ${Math.round(store.distanceKm!)} km away. Takeaway and Dine-In are restricted to nearby branches (< ${MAX_PICKUP_DISTANCE_KM} km).`,
+      `${store.name} is ${Math.round(usableDistanceKm!)} km away. Takeaway and Dine-In are restricted to nearby branches (< ${MAX_PICKUP_DISTANCE_KM} km).`,
     );
   };
 
@@ -290,8 +300,8 @@ export function StoreCard({
                 {outOfArea && (
                   <AppBadge tone="error" className="text-[10px] px-1.5 py-0 shrink-0 font-semibold">
                     Outside delivery area
-                    {store.distanceKm !== undefined
-                      ? ` · ${formatDistance(store.distanceKm)} away`
+                    {usableDistanceKm !== undefined
+                      ? ` · ${formatDistance(usableDistanceKm)} away`
                       : ""}
                   </AppBadge>
                 )}
@@ -333,11 +343,11 @@ export function StoreCard({
                     <Check className="h-3 w-3" /> Selected
                   </span>
                 )}
-                {store.distanceKm !== undefined && (
+                {usableDistanceKm !== undefined && (
                   <>
                     <span>·</span>
                     <span className="font-semibold text-accent whitespace-nowrap">
-                      {formatDistance(store.distanceKm)}
+                      {formatDistance(usableDistanceKm)}
                     </span>
                   </>
                 )}
@@ -461,9 +471,9 @@ export function StoreCard({
               </p>
               <p className="mt-0.5 text-xs text-text-secondary">
                 {store.deliveryRadiusKm != null
-                  ? `Radius: ${store.deliveryRadiusKm.toFixed(1)} km${store.distanceKm ? ` (${formatDistance(store.distanceKm)} away)` : ""}`
-                  : store.distanceKm
-                    ? `${formatDistance(store.distanceKm)} away`
+                  ? `Radius: ${store.deliveryRadiusKm.toFixed(1)} km${usableDistanceKm !== undefined ? ` (${formatDistance(usableDistanceKm)} away)` : ""}`
+                  : usableDistanceKm !== undefined
+                    ? `${formatDistance(usableDistanceKm)} away`
                     : "Delivery zone not listed"}
               </p>
             </div>

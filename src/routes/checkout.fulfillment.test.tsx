@@ -2221,8 +2221,11 @@ describe("checkout — online completion ownership", () => {
     await click;
     await act(async () => {});
 
+    // The durable payer proof is KEPT on an identity change: the payment may
+    // already be captured, so re-login as the payer must reconcile. The NEW
+    // in-memory identity is not pending — only the payer's durable record is.
     expect(usePaymentStore.getState().reconciliationPending).toBe(false);
-    expect(reconKeys()).toHaveLength(0);
+    expect(reconKeys()).toHaveLength(1);
     expect(usePaymentStore.getState().failure).toBeNull();
     expect(fixture.toast.info).not.toHaveBeenCalled();
     expect(fixture.cart.clear).not.toHaveBeenCalled();

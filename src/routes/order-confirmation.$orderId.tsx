@@ -89,13 +89,20 @@ function OrderConfirmationPage() {
   const cancelUnpaid = async () => {
     if (!order) return;
     setCancellingUnpaid(true);
-    const res = await orderRepository.cancelOrder(order.id);
-    setCancellingUnpaid(false);
-    if (res.success && res.data) {
-      setOrder(res.data);
-      toast.success("Order cancelled.");
-    } else {
+    try {
+      const res = await orderRepository.cancelOrder(order.id);
+      if (res.success && res.data) {
+        setOrder(res.data);
+        toast.success("Order cancelled.");
+      } else {
+        toast.error("We couldn't cancel this order. Please try again.");
+      }
+    } catch {
+      // A thrown transport error must not strand the button in its busy
+      // (disabled) state — surface the same honest failure instead.
       toast.error("We couldn't cancel this order. Please try again.");
+    } finally {
+      setCancellingUnpaid(false);
     }
   };
   // Sync the toggle once the order document arrives (cache-miss deep
@@ -366,15 +373,22 @@ function OrderConfirmationPage() {
     const next = !whatsappOptIn;
     void HapticService.selection();
     setWaBusy(true);
-    const res = await orderRepository.setWhatsappOptIn(order.id, next);
-    setWaBusy(false);
-    if (!res.success) {
+    try {
+      const res = await orderRepository.setWhatsappOptIn(order.id, next);
+      if (!res.success) {
+        toast.error("Could not save your WhatsApp preference. Please try again.");
+        return;
+      }
+      setWhatsappOptIn(next);
+      setOrder((prev) => (prev ? { ...prev, whatsappOptIn: next } : prev));
+      toast.success(next ? "WhatsApp tracking updates enabled!" : "WhatsApp updates turned off");
+    } catch {
+      // A thrown transport error must not strand the switch disabled or
+      // assert a preference the server never stored.
       toast.error("Could not save your WhatsApp preference. Please try again.");
-      return;
+    } finally {
+      setWaBusy(false);
     }
-    setWhatsappOptIn(next);
-    setOrder((prev) => (prev ? { ...prev, whatsappOptIn: next } : prev));
-    toast.success(next ? "WhatsApp tracking updates enabled!" : "WhatsApp updates turned off");
   };
 
   const shareOrder = async () => {
@@ -652,7 +666,13 @@ function MetaRow({
 function ConfirmationSkeleton() {
   return (
     <AppShell title="Order Confirmed" showTabs={false} showTopBar={false}>
-      <div className="mx-auto max-w-[560px] space-y-4 px-6 py-10">
+      <div
+        role="status"
+        aria-busy="true"
+        aria-label="Loading your order"
+        className="mx-auto max-w-[560px] space-y-4 px-6 py-10"
+      >
+        <span className="sr-only">Loading your order…</span>
         <Skeleton className="mx-auto h-28 w-28 rounded-full" />
         <Skeleton className="mx-auto h-6 w-48 rounded-xl" />
         <Skeleton className="h-32 w-full rounded-2xl" />

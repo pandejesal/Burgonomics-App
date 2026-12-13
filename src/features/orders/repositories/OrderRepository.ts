@@ -379,12 +379,26 @@ export class OrderRepository {
         }
       }
       if (prior) {
+        // `readPendingCashOrder` is scoped to the CURRENT account, which may
+        // have changed while the lock was being granted. An implicit replay
+        // must belong to the account that started this call — the explicit
+        // `attemptId` branch above already enforced this; enforce it for
+        // every replay so one account's in-flight submit can never replay
+        // another account's durable attempt.
+        if (prior.uid !== uid) {
+          return fail("ATTEMPT_CHANGED", "Please review your current checkout.");
+        }
         if (opts.zeroDueOnly && !prior.request.zeroDueOnly) {
           return fail("ATTEMPT_CHANGED", "Finish your previous cash checkout first.");
         }
-        // Captured AFTER preflight/totals awaits, against the live stores that
-        // produced this exact outbound request.
-        setCashSubmissionScope(captureCompletionScope());
+        // Stamp the completion scope ONLY when this attempt still belongs to
+        // the live basket. A confirmed (or explicitly replayed) attempt for a
+        // DIFFERENT basket must hydrate without authorising the caller to
+        // clear/navigate away the new cart: capturing the live scope here
+        // would make that new basket look like the submitted one.
+        if (cashAttemptMatchesBasket(prior, liveBasketHash)) {
+          setCashSubmissionScope(captureCompletionScope());
+        }
         return this.submitCashAttempt(prior, opts.acceptedTotalPaise);
       }
       const online = readPendingOnlineDraft();
@@ -411,6 +425,11 @@ export class OrderRepository {
     if (cart.lines.length === 0) {
       return fail("CART_EMPTY", "Your cart is empty.", false);
     }
+    // Bind the completion scope to the snapshot that builds the request,
+    // BEFORE any await. A scope captured after the totals/branch awaits
+    // would describe a basket edited in the meantime and authorise clearing
+    // a cart this order was never built from.
+    const submissionScope = captureCompletionScope();
     const totalsRes = await cartRepository.calculateTotals();
     if (!totalsRes.success) return totalsRes;
     const minCheck = checkMinimumOrder(
@@ -514,7 +533,13 @@ export class OrderRepository {
     if (opts.zeroDueOnly && !saved.request.zeroDueOnly) {
       return fail("ATTEMPT_CHANGED", "Finish your previous cash checkout first.");
     }
-    setCashSubmissionScope(captureCompletionScope());
+    // Same rule as the replay path: stamp the (snapshot-bound) scope only
+    // while the attempt still matches the LIVE basket. An inherited
+    // confirmed attempt for another basket, or a cart changed during the
+    // awaits above, must not clear the basket now on screen.
+    if (cashAttemptMatchesBasket(saved, this.currentBasketHash())) {
+      setCashSubmissionScope(submissionScope);
+    }
     return this.submitCashAttempt(saved);
   }
 

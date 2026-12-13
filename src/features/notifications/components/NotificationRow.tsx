@@ -71,7 +71,7 @@ export function NotificationRow({ notification, onRead, onRemove }: Props) {
       {onRemove && (
         <button
           type="button"
-          aria-label="Delete notification"
+          aria-label={`Delete notification: ${notification.title || "notification"}`}
           onClick={(e) => {
             e.stopPropagation();
             onRemove();

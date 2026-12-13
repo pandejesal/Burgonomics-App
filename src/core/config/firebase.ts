@@ -90,8 +90,12 @@ const db = initializeFirestore(app, firestoreSettings);
 export { app, auth, db };
 
 let appCheckInstance: import("firebase/app-check").AppCheck | null = null;
-let appCheckInitStarted = false;
+let appCheckInitPromise: Promise<boolean> | null = null;
 let nativeAppCheckReady = false;
+
+function isAppCheckReady(): boolean {
+  return nativeAppCheckReady || appCheckInstance !== null;
+}
 
 /**
  * Initializes Firebase App Check on every platform. Web uses reCAPTCHA v3
@@ -102,9 +106,8 @@ let nativeAppCheckReady = false;
  * initialized, or when the native plugin is missing (graceful null tokens —
  * server runs monitor mode until enforced). Safe to call at boot.
  */
-export async function initAppCheck(): Promise<void> {
-  if (appCheckInitStarted || typeof window === "undefined") return;
-  appCheckInitStarted = true;
+async function attemptInitAppCheck(): Promise<boolean> {
+  if (typeof window === "undefined") return false;
   try {
     const { Capacitor } = await import("@capacitor/core");
     if (Capacitor.isNativePlatform()) {
@@ -117,10 +120,10 @@ export async function initAppCheck(): Promise<void> {
         // Native plugin not synced/registered — tokens stay null until the
         // next `npx cap sync` + console enrollment. Never throws at boot.
       }
-      return;
+      return nativeAppCheckReady;
     }
     const siteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY as string | undefined;
-    if (!siteKey) return;
+    if (!siteKey) return false;
     const { initializeAppCheck, ReCaptchaV3Provider } = await import("firebase/app-check");
     if (import.meta.env.DEV && window.location.hostname === "localhost") {
       (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN = true;
@@ -129,13 +132,51 @@ export async function initAppCheck(): Promise<void> {
       provider: new ReCaptchaV3Provider(siteKey),
       isTokenAutoRefreshEnabled: true,
     });
+    return true;
   } catch {
     // Attestation unavailable — server runs monitor mode until enforced.
+    return false;
   }
+}
+
+/**
+ * Memoized init: concurrent and repeat callers share one attempt while it is
+ * in flight (and after it succeeds). A failed attempt clears itself so the
+ * next caller retries instead of being poisoned by a transient import
+ * failure forever.
+ */
+function startAppCheckInit(): Promise<boolean> {
+  const initPromise = attemptInitAppCheck();
+  appCheckInitPromise = initPromise;
+  void initPromise.then((ready) => {
+    if (!ready && appCheckInitPromise === initPromise) {
+      appCheckInitPromise = null;
+    }
+  });
+  return initPromise;
+}
+
+export function initAppCheck(): Promise<void> {
+  return (appCheckInitPromise ?? startAppCheckInit()).then(() => undefined);
+}
+
+/**
+ * Awaits the memoized init (starting it when boot has not), with exactly one
+ * retry when the first attempt failed — a token request that races boot init
+ * or follows a transient import failure must not return null permanently.
+ */
+async function ensureAppCheckReady(): Promise<boolean> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (isAppCheckReady()) return true;
+    const ready = await (appCheckInitPromise ?? startAppCheckInit());
+    if (ready || isAppCheckReady()) return true;
+  }
+  return isAppCheckReady();
 }
 
 /** Current App Check token for the X-Firebase-AppCheck header, or null when uninitialized. */
 export async function getAppCheckToken(): Promise<string | null> {
+  if (!(await ensureAppCheckReady())) return null;
   if (nativeAppCheckReady) {
     try {
       const { FirebaseAppCheck } = await import("@capacitor-firebase/app-check");

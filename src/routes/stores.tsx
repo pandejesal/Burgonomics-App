@@ -297,7 +297,20 @@ function StoreSelectionPage() {
     let cancelled = false;
     setSearching(true);
     const t = setTimeout(async () => {
-      const result = normalizeSearchResult(await searchStores(q));
+      let result: NormalizedSearchResult;
+      try {
+        result = normalizeSearchResult(await searchStores(q));
+      } catch (err) {
+        // A rejected lookup (offline) is a search failure, not an endless
+        // "Searching…" — surface it like a resolved error result.
+        if (cancelled) return;
+        setSearchResults(null);
+        setSearchError(
+          err instanceof Error && err.message ? err.message : "Search failed. Please try again.",
+        );
+        setSearching(false);
+        return;
+      }
       if (cancelled) return;
       if (result.status === "error") {
         setSearchResults(null);
@@ -455,13 +468,25 @@ function StoreSelectionPage() {
       browseAll && !userCoords ? stores : selectVisibleStores(stores, userCoords, fulfillment),
     [stores, userCoords, fulfillment, browseAll],
   );
+  // Same browse-all bypass as visibleAll: with no position the customer
+  // explicitly chose to browse every outlet, so recents/search must not be
+  // radius-filtered to a false empty (selectVisibleStores fails closed
+  // without coords). With a position, the radius policy applies as before.
   const visibleRecents = useMemo(
-    () => selectVisibleStores(recentStores, userCoords, fulfillment),
-    [recentStores, userCoords, fulfillment],
+    () =>
+      browseAll && !userCoords
+        ? recentStores
+        : selectVisibleStores(recentStores, userCoords, fulfillment),
+    [recentStores, userCoords, fulfillment, browseAll],
   );
   const visibleSearch = useMemo(
-    () => (searchResults ? selectVisibleStores(searchResults, userCoords, fulfillment) : null),
-    [searchResults, userCoords, fulfillment],
+    () =>
+      !searchResults
+        ? null
+        : browseAll && !userCoords
+          ? searchResults
+          : selectVisibleStores(searchResults, userCoords, fulfillment),
+    [searchResults, userCoords, fulfillment, browseAll],
   );
 
   const listStores = useMemo(() => {

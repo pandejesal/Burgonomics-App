@@ -16,6 +16,7 @@
  */
 import { includedGst } from "@/shared/pricing/pricingEngine";
 import type { Order } from "../models";
+import { cancelledOrFailedKind } from "./paymentState";
 
 export type ReceiptMoneySource =
   "capture" | "cash_collected" | "counter_upi" | "cash_due" | "cancelled" | "unverified" | "legacy";
@@ -144,11 +145,14 @@ function verifiedItemPrices(order: Order, foodPaise: number | null): VerifiedIte
 
 function isCancelled(order: Order): boolean {
   const raw = order as unknown as Record<string, any>;
+  // Every wire shape `paymentState` reads: typed meta, the legacy flat
+  // string, and the one-L `CANCELED` alias — an exact-code read here left
+  // those printing an "Order Total" for a cancelled order.
   return (
-    raw?.status?.code === "CANCELLED" ||
-    raw?.status?.kind === "cancelled" ||
-    raw?.cancellationStatus === "CANCELLED" ||
-    raw?.cancelledAt != null
+    cancelledOrFailedKind(order) === "cancelled" ||
+    raw?.cancellationStatus === "CANCELLED"
+    // `cancelledAt` alone is NOT order cancellation: rider-booking cancels
+    // write it on live, rebookable orders, which must still print their total.
   );
 }
 
@@ -205,10 +209,12 @@ export function resolveReceiptMoney(order: Order): ReceiptMoney {
   const isCash = raw?.paymentChannel === "cash" || payment.method === "cod";
   const evidence = serverEvidence(order);
 
-  const captured = integerPaise(
-    payment.capturedAmountPaise ?? raw?.["payment.capturedAmountPaise"],
-    false,
-  );
+  // Webhooks also write the capture top-level; the server-stamp match below
+  // still gates any Paid claim, so accepting that shape cannot forge one.
+  const captured =
+    integerPaise(payment.capturedAmountPaise, false) ??
+    integerPaise(raw?.["payment.capturedAmountPaise"], false) ??
+    integerPaise(raw?.capturedAmountPaise, false);
   const collected = integerPaise(raw?.cashCollectedPaise ?? payment.cashCollectedPaise, false);
   const counterUpiCollected = integerPaise(
     raw?.counterUpiCollectedPaise ?? payment.counterUpiCollectedPaise,

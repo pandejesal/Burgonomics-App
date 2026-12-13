@@ -54,6 +54,10 @@ function OrderHistoryPage() {
   const [hasMore, setHasMore] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [loadingMore, setLoadingMore] = React.useState(false);
+  // Polite announcement for screen-reader users when a page appends: the
+  // Load More button changes/vanishes on success, so without this the
+  // newly loaded orders arrive silently.
+  const [loadMoreAnnouncement, setLoadMoreAnnouncement] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   // A6-c11 item 4: the server read failed but cached rows are shown. This is a
   // NOTICE, not the error state — the list above it is still usable.
@@ -139,6 +143,7 @@ function OrderHistoryPage() {
         setOrders(res.data.items);
         setHasMore(res.data.hasMore);
         setPage(1);
+        setLoadMoreAnnouncement("");
         setError(null);
         // A degraded answer is cache-served: keep the rows, say "couldn't
         // refresh" quietly, and never blank the list.
@@ -233,9 +238,23 @@ function OrderHistoryPage() {
           setHasMore(false);
           return;
         }
-        setOrders((prev) => [...prev, ...res.data.items]);
+        // Offset pagination can overlap pages when orders change between
+        // requests (a new order lands, one leaves the bucket): appending
+        // blindly would render the same order twice under duplicate keys.
+        const seenIds = new Set(orders.map((order) => order.id));
+        const freshItems = res.data.items.filter((item) => {
+          if (seenIds.has(item.id)) return false;
+          seenIds.add(item.id);
+          return true;
+        });
+        setOrders([...orders, ...freshItems]);
         setHasMore(res.data.hasMore);
         setPage(requestedPage);
+        setLoadMoreAnnouncement(
+          freshItems.length > 0
+            ? `${freshItems.length} more order${freshItems.length === 1 ? "" : "s"} loaded.`
+            : "",
+        );
       } else {
         console.error("[orders] load more failed:", res.error);
         toast.error("Couldn't load older feasts", { description: toUserMessage(res) });
@@ -251,7 +270,7 @@ function OrderHistoryPage() {
     } finally {
       if (isMounted.current) setLoadingMore(false);
     }
-  }, [loadingMore, hasMore, bucket, search, page, sort]);
+  }, [loadingMore, hasMore, bucket, search, page, sort, orders]);
 
   const handleRefresh = React.useCallback(() => {
     const gen = ++requestGeneration.current;
@@ -378,12 +397,17 @@ function OrderHistoryPage() {
               <Skeleton className="h-44 w-full rounded-3xl" />
             </div>
           ) : error ? (
-            <EmptyState
-              title="Failed to load orders"
-              description={error}
-              actionLabel="Try Again"
-              onAction={handleRefresh}
-            />
+            // role="alert": EmptyState renders role="status" (polite), so a
+            // load failure would sit silently until the user happens to
+            // navigate to it. An error must interrupt assertively.
+            <div role="alert">
+              <EmptyState
+                title="Failed to load orders"
+                description={error}
+                actionLabel="Try Again"
+                onAction={handleRefresh}
+              />
+            </div>
           ) : orders.length === 0 ? (
             <div className="space-y-4 rounded-3xl border border-dashed border-divider bg-surface p-8 text-center">
               <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full border border-primary/25 bg-primary/10 text-primary-text">
@@ -410,19 +434,41 @@ function OrderHistoryPage() {
                 </p>
               </div>
 
-              <Link
-                to="/menu"
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-md transition-colors hover:bg-primary-hover active:scale-95"
-              >
-                <span>Browse the menu</span>
-                <ArrowRight className="h-4 w-4" aria-hidden />
-              </Link>
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                {/* Search-no-results recovery: "Browse the menu" alone leaves
+                    the dead filter applied on return, so the list stays
+                    empty. Clearing both the input and the committed search
+                    (not just waiting out the debounce) reloads unfiltered. */}
+                {search.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchInput("");
+                      setSearch("");
+                    }}
+                    className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-2xl border border-divider bg-surface px-5 py-2.5 text-sm font-semibold text-text transition-colors hover:bg-bg-secondary"
+                  >
+                    Clear search
+                  </button>
+                )}
+                <Link
+                  to="/menu"
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-md transition-colors hover:bg-primary-hover active:scale-95"
+                >
+                  <span>Browse the menu</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden />
+                </Link>
+              </div>
             </div>
           ) : (
             <div className="space-y-4 pt-1">
               {orders.map((order) => (
                 <OrderHistoryCard key={order.id} order={order} />
               ))}
+
+              <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+                {loadMoreAnnouncement}
+              </span>
 
               {hasMore && (
                 <div className="pt-2 text-center">

@@ -70,7 +70,10 @@ import {
   releaseStalePaidBasketGuard,
 } from "@/features/payments/state/paymentStore";
 import { toStoreSnapshot, type Order } from "@/features/orders/models";
-import { resumeContextFromOrder } from "@/features/payments/utils/resumeContext";
+import {
+  resumeContextFromOrder,
+  resumeDisplayTotals,
+} from "@/features/payments/utils/resumeContext";
 import { checkMinimumOrder, minOrderShortfallMessage } from "@/shared/pricing/pricingEngine";
 import { outletConfigService } from "@/features/stores/services/outletConfigService";
 import { branchIdForQuotedFees } from "@/features/checkout/state/checkoutFeesTypes";
@@ -310,13 +313,25 @@ export class PaymentRepository {
     // that exact quote. Resolved ONCE here — before any reuse decision — so the
     // cached gateway order and the create call can never disagree about which
     // quote they belong to. Off-delivery there is no quote id at all.
-    const deliveryQuoteId =
-      sel.fulfillment === "delivery"
-        ? (opts?.deliveryQuoteId ??
-          (checkout.checkoutFees.status === "ready"
-            ? (checkout.checkoutFees.deliveryQuoteId ?? undefined)
-            : undefined))
+    // Single quote source: the ready quote in the checkout store is the one
+    // `calculateTotals` priced this attempt from. A caller-supplied id captured
+    // earlier can be stale by the time this runs (fees refresh between the
+    // caller's read and this read), which would bind an amount priced from one
+    // quote to a different quote id. The ready quote therefore wins; the
+    // caller argument is only a fallback when the store holds no ready quote.
+    const readyQuoteId =
+      checkout.checkoutFees.status === "ready"
+        ? (checkout.checkoutFees.deliveryQuoteId ?? undefined)
         : undefined;
+    const deliveryQuoteId =
+      sel.fulfillment === "delivery" ? (readyQuoteId ?? opts?.deliveryQuoteId) : undefined;
+    // Amount source: a resumed attempt is priced from its order document, but
+    // the screen displays (and the server will charge) the LIVE ready-quote
+    // fees — `resumeDisplayTotals` applies exactly that substitution. Sending
+    // the stored totals instead bound the old fare to the new quote.
+    const effectiveTotals = resume
+      ? resumeDisplayTotals(resume.totals, checkout.checkoutFees, sel.fulfillment)
+      : totalsRes.data;
     // D31–D33: loyalty redemption is not offered to customers any more. The
     // transport pins 0 unconditionally — an explicit caller argument, a legacy
     // persisted value, or a deep link without the cart cannot redeem points.
@@ -339,7 +354,7 @@ export class PaymentRepository {
         quantity: l.quantity,
         customizations: l.customizations,
       })),
-      totals: totalsRes.data,
+      totals: effectiveTotals,
       promo: cart.promo,
       address: address
         ? {
@@ -417,13 +432,20 @@ export class PaymentRepository {
           checkout.checkoutFees.status === "ready" &&
           typeof checkout.checkoutFees.deliveryFee === "number"
             ? checkout.checkoutFees.deliveryFee
-            : totalsRes.data.deliveryFee,
-          totalsRes.data.grandTotal,
+            : effectiveTotals.deliveryFee,
+          effectiveTotals.grandTotal,
         ]
       : null;
     const fingerprint = JSON.stringify([
       opts?.resumeOrderId?.trim() || null,
       resumedQuoteKey,
+      // D1 for EVERY attempt, not just resumes: the quote is part of checkout
+      // identity. The same-instance `recorded.deliveryQuoteId` check cannot
+      // see a re-quote after a reload (no recorded checkout) or when the
+      // document id is reused, and the idempotency key is derived from this
+      // fingerprint — excluding the quote would re-derive the OLD key and the
+      // server would answer the old intent before validating the new quote.
+      sel.fulfillment === "delivery" ? (deliveryQuoteId ?? null) : null,
       sel.activeStore.id,
       sel.fulfillment,
       contextAddressKey,
@@ -585,7 +607,7 @@ export class PaymentRepository {
     usePaymentStore.getState().setInternalOrderId(internalOrderId);
 
     const orderRes = await this.service.createOrder({
-      amount: totalsRes.data.grandTotal,
+      amount: effectiveTotals.grandTotal,
       currency: "INR",
       receipt: `rcpt_${Date.now()}`,
       storeId: sel.activeStore.id,

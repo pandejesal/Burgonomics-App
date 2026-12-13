@@ -15,9 +15,15 @@ interface LiveOrderMapProps {
   customerAddressText?: string;
 }
 
-/** Real coordinates only — missing / non-finite values fail closed. */
+/** Real coordinates only — missing / non-finite / out-of-range values fail closed. */
 function hasCoords(c: { lat: number; lng: number } | null): c is { lat: number; lng: number } {
-  return c != null && Number.isFinite(c.lat) && Number.isFinite(c.lng);
+  return (
+    c != null &&
+    Number.isFinite(c.lat) &&
+    Number.isFinite(c.lng) &&
+    Math.abs(c.lat) <= 90 &&
+    Math.abs(c.lng) <= 180
+  );
 }
 
 // Custom Green Pin for Store
@@ -130,6 +136,7 @@ export function LiveOrderMap({
     trackingUrl,
     isReconnecting,
     awaitingCourier,
+    isDelivered,
   } = tracking;
 
   const [isClient, setIsClient] = useState(false);
@@ -142,7 +149,16 @@ export function LiveOrderMap({
   const hasRouteCoords = hasCoords(storeLocation) && hasCoords(dropLocation);
   const hasCourierDetails = Boolean(riderName || riderPhone || riderVehicleNumber);
   const courierUnconfirmed = currentStage === 3 && !isTakeawayOrDineIn && !hasCourierDetails;
-  const hasRiderGps = riderLocation != null && hasCoords(riderLocation) && !isTakeawayOrDineIn;
+  // A pin earns the word "live" only in transit: stage 3, courier actually
+  // dispatched — never while packed awaiting a courier, and never after
+  // handover, whatever coordinates a stale state still carries.
+  const hasRiderGps =
+    riderLocation != null &&
+    hasCoords(riderLocation) &&
+    !isTakeawayOrDineIn &&
+    currentStage === 3 &&
+    !awaitingCourier &&
+    !isDelivered;
 
   // Memoized geometry: recomputed only when the underlying location data
   // changes (storeLocation / dropLocation / riderLocation / fulfillment /

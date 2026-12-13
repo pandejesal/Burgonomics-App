@@ -118,6 +118,8 @@ describe("the notification tray reads and deletes real inbox documents (C11)", (
         body: "Your rider is on the way",
         createdAt: 1_700_000_000_000,
         read: false,
+        // Derived from the doc's purpose+targetId (server never writes one).
+        deeplink: "/orders/ord_9/track",
       },
       {
         id: "notif_1",

@@ -52,13 +52,45 @@ function failWith(code: AddressServiceErrorCode, message: string, retryable = fa
  * write failure → `WRITE_FAILED`, retryable. The raw error never leaves
  * this function.
  */
+/**
+ * Last segment of a Firestore error code. Real SDK errors carry the
+ * service-prefixed form (`firestore/not-found`); comparing the raw string
+ * against bare `not-found` silently missed every genuine NOT_FOUND and
+ * misreported it as a retryable WRITE_FAILED.
+ */
+function firestoreErrorCode(error: unknown): string | null {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (typeof code !== "string") return null;
+  return code.split("/").pop()?.toLowerCase() ?? null;
+}
+
 function writeFailure(error: unknown, op: string, message: string): ApiFailure {
   console.warn(`Firestore address ${op} error:`, error);
-  const code = (error as { code?: unknown } | null)?.code;
-  if (code === "not-found" || code === "NOT_FOUND") {
+  const code = firestoreErrorCode(error);
+  if (code === "not-found" || code === "not_found") {
     return failWith("NOT_FOUND", NOT_FOUND_MSG);
   }
+  if (code === "unauthenticated") {
+    return failWith("AUTH_REQUIRED", SIGN_IN_MSG);
+  }
   return failWith("WRITE_FAILED", message, true);
+}
+
+/**
+ * Current user after Firebase Auth has restored any persisted session.
+ * Mutations need the same guard `list()` already had: on a cold load a
+ * signed-in customer's save/delete raced auth restore, read a null
+ * currentUser, and failed AUTH_REQUIRED even though the session was about
+ * to land. Older test doubles without the promise skip the wait.
+ */
+async function currentUserAfterAuthReady(auth: {
+  currentUser: { uid: string } | null;
+  authStateReady?: () => Promise<void>;
+}): Promise<{ uid: string } | null> {
+  if (typeof auth.authStateReady === "function") {
+    await auth.authStateReady().catch(() => undefined);
+  }
+  return auth.currentUser;
 }
 
 /**
@@ -165,7 +197,17 @@ async function clearSiblingDefaults(uid: string, keepId: string): Promise<Defaul
     // that clears this target first can no longer leave zero defaults,
     // because whichever batch commits last sets its own target true.
     batch.update(target.ref, { isDefault: true });
-    await batch.commit();
+    try {
+      await batch.commit();
+    } catch (error) {
+      if (firestoreErrorCode(error) !== "not-found") throw error;
+      // A row read above was deleted before the commit landed. The batch is
+      // atomic, so nothing committed — re-read on the next attempt and
+      // decide on fresh truth: `target_missing` if the target is gone, or
+      // a retry without the vanished sibling instead of failing a switch
+      // that can still converge.
+      continue;
+    }
   }
 
   // Final verification read after the last attempt's commit.
@@ -212,10 +254,7 @@ export const addressService = {
       // restored the user, which made a signed-in customer's saved addresses
       // look empty ("no saved address" at checkout). Wait for the first state
       // (guarded: older test doubles do not implement the promise).
-      if (typeof auth.authStateReady === "function") {
-        await auth.authStateReady().catch(() => undefined);
-      }
-      const user = auth.currentUser;
+      const user = await currentUserAfterAuthReady(auth);
       if (!user) return failWith("AUTH_REQUIRED", "Please sign in to view your saved addresses.");
 
       const snap = await getDocs(collection(db, `users/${user.uid}/addresses`));
@@ -236,7 +275,7 @@ export const addressService = {
     try {
       const { auth, db } = await import("@/core/config/firebase");
       const { doc, setDoc } = await import("firebase/firestore");
-      const user = auth.currentUser;
+      const user = await currentUserAfterAuthReady(auth);
       // Fail closed when signed out: a skipped remote write that still
       // reports success makes the repository commit a local-only row the
       // server never sees (and that is dropped at sign-in anyway).
@@ -262,7 +301,7 @@ export const addressService = {
     try {
       const { auth, db } = await import("@/core/config/firebase");
       const { doc, updateDoc, deleteField } = await import("firebase/firestore");
-      const user = auth.currentUser;
+      const user = await currentUserAfterAuthReady(auth);
       if (!user) return failWith("AUTH_REQUIRED", SIGN_IN_MSG);
 
       const deletion = deleteField();
@@ -284,7 +323,7 @@ export const addressService = {
     try {
       const { auth, db } = await import("@/core/config/firebase");
       const { doc, deleteDoc } = await import("firebase/firestore");
-      const user = auth.currentUser;
+      const user = await currentUserAfterAuthReady(auth);
       if (!user) return failWith("AUTH_REQUIRED", SIGN_IN_MSG);
 
       await deleteDoc(doc(db, `users/${user.uid}/addresses`, id));
@@ -297,7 +336,7 @@ export const addressService = {
   async setDefault(id: string): Promise<ApiResult<{ id: string }>> {
     try {
       const { auth } = await import("@/core/config/firebase");
-      const user = auth.currentUser;
+      const user = await currentUserAfterAuthReady(auth);
       if (!user) return failWith("AUTH_REQUIRED", SIGN_IN_MSG);
 
       // Verified switch (see clearSiblingDefaults): sibling clears and the

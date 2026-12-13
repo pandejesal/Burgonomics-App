@@ -11,15 +11,74 @@
  * - Error: on 401, force-refreshes the Firebase token once and retries.
  */
 import { auth } from "@/core/config/firebase";
+import { appConfig } from "@/core/config";
+import { defaultFunctionsBase } from "@/core/config/functionsBase";
 import { httpClient } from "./httpClient";
 
 let wired = false;
+
+/**
+ * Origins the Firebase ID token may be sent to: the configured API origin
+ * (relative requests resolve there) and the Cloud Functions origin
+ * (absolute requests built from `defaultFunctionsBase()`), plus the dev
+ * loopback emulator. `HttpClient.resolveUrl` deliberately allows ANY https
+ * absolute URL (Functions legitimately lives off-origin), so the token —
+ * not the transport — carries the origin policy: attaching it
+ * unconditionally leaked a valid ID token to whatever absolute URL a
+ * caller (or a future refactor) passed.
+ */
+function allowedApiOrigins(): Set<string> {
+  const origins = new Set<string>();
+  let functionsBase: string | undefined;
+  try {
+    functionsBase = defaultFunctionsBase();
+  } catch {
+    functionsBase = undefined; // unconfigured build: base origin only
+  }
+  for (const base of [appConfig.api.baseUrl, functionsBase]) {
+    if (!base) continue;
+    try {
+      origins.add(new URL(base).origin);
+    } catch {
+      /* an unparseable configured base names no origin to trust */
+    }
+  }
+  return origins;
+}
+
+function isAllowedApiUrl(url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    try {
+      parsed = new URL(url, appConfig.api.baseUrl);
+    } catch {
+      return false;
+    }
+  }
+  if (allowedApiOrigins().has(parsed.origin)) return true;
+  // Dev-only loopback emulator (parity with HttpClient's cleartext policy).
+  return (
+    !!import.meta.env?.DEV &&
+    parsed.protocol === "http:" &&
+    /^(localhost|127\.0\.0\.1|\[::1\]|10\.0\.2\.2)$/i.test(parsed.hostname)
+  );
+}
 
 export function setupHttpAuth(): void {
   if (wired) return;
   wired = true;
 
   httpClient.useRequest(async (req) => {
+    if (!isAllowedApiUrl(req.url)) {
+      // Off-origin: attach nothing, and strip any caller-supplied credential
+      // so a token can never leave the configured API origins.
+      const headers = Object.fromEntries(
+        Object.entries(req.headers).filter(([name]) => name.toLowerCase() !== "authorization"),
+      );
+      return { ...req, headers };
+    }
     try {
       const token = await auth.currentUser?.getIdToken();
       if (token) {
@@ -33,6 +92,9 @@ export function setupHttpAuth(): void {
 
   httpClient.useError(async (err, req) => {
     if (!err || (err as { status?: unknown }).status !== 401) throw err;
+    // A 401 from off-origin must not trigger a token-refresh retry that
+    // would attach the refreshed credential to that origin.
+    if (!isAllowedApiUrl(req.url)) throw err;
     if ((req.meta as Record<string, unknown> | undefined)?.__authRetried) throw err;
     const user = auth.currentUser;
     if (!user) throw err;

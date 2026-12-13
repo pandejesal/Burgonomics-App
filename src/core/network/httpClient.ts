@@ -41,6 +41,20 @@ export interface HttpClientOptions {
 /** HTTP methods that are safe to retry on transient failure. */
 const IDEMPOTENT_METHODS = new Set(["GET", "PUT", "DELETE"]);
 
+/** Single loopback definition shared by the constructor and `resolveUrl`. */
+function isLoopbackHostname(hostname: string): boolean {
+  return /^(localhost|127\.0\.0\.1|\[::1\]|::1|10\.0\.2\.2)$/i.test(hostname);
+}
+
+function isDevLoopbackHttpUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" && isLoopbackHostname(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
 export class HttpClient {
   private readonly registry: InterceptorRegistry = createRegistry();
   private readonly options: Required<HttpClientOptions>;
@@ -62,7 +76,7 @@ export class HttpClient {
     }
     // Cleartext API transport must be a conscious choice, never a typo'd env:
     // allow http only for local dev loopback.
-    const isDevLoopback = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//i.test(`${baseUrl}/`);
+    const isDevLoopback = isDevLoopbackHttpUrl(baseUrl);
     if (
       !baseUrl.startsWith("https://") &&
       !(import.meta.env?.DEV && isDevLoopback) &&
@@ -136,7 +150,7 @@ export class HttpClient {
     for (const i of this.registry.request) req = await i(req);
 
     const retryConfig = req.retry ?? this.options.retry;
-    const maxAttempts = IDEMPOTENT_METHODS.has(req.method) ? retryConfig.attempts : 1;
+    const maxAttempts = IDEMPOTENT_METHODS.has(req.method) ? Math.max(1, retryConfig.attempts) : 1;
 
     let lastError: unknown;
 
@@ -151,11 +165,22 @@ export class HttpClient {
       } catch (err) {
         lastError = err;
 
+        // A caller-aborted request is cancelled, not failed: never run error
+        // interceptors (no token-refresh round-trip) and never retry it.
+        // Surface the AbortError itself instead of a TimeoutError that
+        // implies the server was merely slow.
+        if (req.signal?.aborted) throw err;
+
         // Let error interceptors attempt recovery (e.g. token refresh → retry).
         for (const i of this.registry.error) {
           try {
             return (await i(err, req)) as HttpResponse<T>;
-          } catch {
+          } catch (recoveryError) {
+            // An interceptor that fails with a NEW error (e.g. the auth
+            // refresh retry answering 500 after the original 401) must not
+            // be masked by the stale original: adopt it as the terminal
+            // error so mapping/retry below reflect the recovery outcome.
+            if (recoveryError !== err) lastError = recoveryError;
             /* interceptor could not recover — continue to next or rethrow */
           }
         }
@@ -214,12 +239,16 @@ export class HttpClient {
       // status — retryable ServerError — not as a parse SyntaxError that
       // maps to an unretryable NetworkError and loses the status.
       const contentType = raw.headers?.get?.("content-type") ?? "";
+      const mediaType = contentType.toLowerCase().split(";")[0]?.trim() ?? "";
+      // Structured/tree JSON media types (`application/problem+json`) carry the
+      // same body shape as `application/json`; gating on the exact string
+      // silently dropped their error codes into `data: null`.
+      const isJsonBody =
+        mediaType === "application/json" ||
+        mediaType === "text/json" ||
+        mediaType.endsWith("+json");
       let data: T = null as T;
-      if (
-        raw.status !== 204 &&
-        contentType.toLowerCase().includes("application/json") &&
-        typeof raw.json === "function"
-      ) {
+      if (raw.status !== 204 && isJsonBody && typeof raw.json === "function") {
         try {
           data = (await raw.json()) as T;
         } catch {
@@ -271,8 +300,7 @@ export class HttpClient {
     if (target.origin === baseUrl.origin) {
       return url.startsWith("//") ? target.toString() : url;
     }
-    const isLoopbackHost = /^(localhost|127\.0\.0\.1|\[::1\]|10\.0\.2\.2)$/i.test(target.hostname);
-    const devLoopback = !!import.meta.env?.DEV && target.protocol === "http:" && isLoopbackHost;
+    const devLoopback = !!import.meta.env?.DEV && isDevLoopbackHttpUrl(target.toString());
     if (target.protocol !== "https:" && !devLoopback) {
       throw new Error(
         `Refusing cleartext absolute URL off the configured API origin: ${url} (allowed origin: ${baseUrl.origin})`,
@@ -292,10 +320,12 @@ function isTransientError(err: unknown): boolean {
   if (err instanceof Error && err.name === "AbortError") return true;
   // Server errors (5xx) — excluding 503 (maintenance) which maps to
   // MaintenanceError (retryable: false). Retrying a maintenance window
-  // wastes backoff time without improving the outcome.
+  // wastes backoff time without improving the outcome. 408 (request
+  // timeout) and 429 (rate limited) are transient by definition: a later
+  // attempt after backoff can succeed, unlike other 4xx refusals.
   if (err && typeof err === "object" && "status" in err) {
     const status = Number((err as { status: unknown }).status);
-    return status >= 500 && status !== 503;
+    return status === 408 || status === 429 || (status >= 500 && status !== 503);
   }
   return false;
 }
@@ -337,15 +367,24 @@ function attachTransportMeta(mapped: Error, err: unknown): Error {
 
 function mapTransportErrorInner(err: unknown): Error {
   if (err instanceof Error && err.name === "AbortError") return new TimeoutError();
-  if (typeof navigator !== "undefined" && navigator.onLine === false) return new OfflineError();
+  // A status-bearing error means the server ANSWERED: map by status before
+  // the `navigator.onLine` heuristic can reclassify it. onLine is known to
+  // lie (VPN/LAN quirks report false while responses still arrive), and an
+  // answered 404/409 must never surface as OFFLINE.
   if (err && typeof err === "object" && "status" in err) {
     const status = Number((err as { status: unknown }).status);
     if (status === 401) return new AuthenticationError();
     if (status === 403) return new SessionExpiredError();
     if (status === 404) return new NotFoundError();
+    if (status === 408) return new TimeoutError();
     if (status === 503) return new MaintenanceError();
     if (status >= 500) return new ServerError(status);
+    // Unmapped 4xx keeps its previous fallthrough shape (status/code are
+    // attached by attachTransportMeta) but skips the offline heuristic.
+    if (err instanceof Error) return new NetworkError(err.message, err);
+    return new UnknownError();
   }
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return new OfflineError();
   if (
     err instanceof TypeError ||
     (err instanceof Error && err.message?.includes("Failed to fetch"))

@@ -416,11 +416,7 @@ export function readPendingCashOrder(
       }
       return record;
     }
-    const createdMs = typeof record.createdAtMs === "number" ? record.createdAtMs : 0;
-    const expired =
-      typeof nowMs === "number" && Number.isFinite(nowMs) && createdMs > 0
-        ? nowMs >= createdMs + PENDING_CASH_ORDER_TTL_MS
-        : false;
+    const expired = isPendingCashOrderExpired(record, nowMs);
     const basketChanged = basketHash !== undefined && record.basketHash !== basketHash;
     // Only an EXPLICITLY never-sent record may be pruned; absent/legacy status
     // is unknown evidence and must survive.
@@ -432,6 +428,30 @@ export function readPendingCashOrder(
   } catch {
     throw new Error("Cannot recover the previous cash attempt");
   }
+}
+
+function validStampMs(value: unknown, nowMs: number): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null;
+  // A stamp more than a TTL ahead of the reader's clock cannot prove this
+  // attempt is fresh; treat it as no trustworthy age evidence at all.
+  if (value > nowMs + PENDING_CASH_ORDER_TTL_MS) return null;
+  return value;
+}
+
+/**
+ * Age of an attempt from its trustworthy stamps only: `createdAtMs` first,
+ * then `updatedAtMs`. A record with NO trustworthy stamp reports expired —
+ * callers still gate any prune/report-absent on `sent === false`, so a
+ * legacy record with unknown send state is never retired by this alone.
+ * Previously only a positive numeric `createdAtMs` counted, so an explicitly
+ * never-sent record with a missing/corrupt/far-future stamp never expired.
+ */
+function isPendingCashOrderExpired(record: PendingCashOrder, nowMs: number): boolean {
+  if (typeof nowMs !== "number" || !Number.isFinite(nowMs)) return false;
+  const stamp =
+    validStampMs(record.createdAtMs, nowMs) ?? validStampMs(record.updatedAtMs, nowMs);
+  if (stamp === null) return true;
+  return nowMs >= stamp + PENDING_CASH_ORDER_TTL_MS;
 }
 
 /** Persist the MINIMAL exact request BEFORE it goes on the wire. */
@@ -494,8 +514,7 @@ export function peekPendingCashOrder(
         return null;
       return record;
     }
-    const createdMs = typeof record.createdAtMs === "number" ? record.createdAtMs : 0;
-    const expired = createdMs > 0 && nowMs >= createdMs + PENDING_CASH_ORDER_TTL_MS;
+    const expired = isPendingCashOrderExpired(record, nowMs);
     const basketChanged = basketHash !== undefined && record.basketHash !== basketHash;
     return expired || basketChanged ? (record.sent === false ? null : record) : record;
   } catch {
@@ -924,6 +943,18 @@ export function peekConfirmedCashOrderId(): string | null {
 /** Clear after a completed hydration or a VERIFIED no-write refusal. */
 export function clearPendingCashOrder(): void {
   writeRaw(null);
+  // `peek`/`read` may still have surfaced a receipt under the retired key.
+  // Deleting only the current key reports a clear that did not happen, so the
+  // stale receipt would block/replay forever. Remove both.
+  try {
+    const legacyKey = scopedStorageKey(
+      LEGACY_PENDING_CASH_ORDER_BASE_KEY,
+      currentScopedUid(),
+    );
+    window.localStorage.removeItem(legacyKey);
+  } catch {
+    // storage unavailable: the in-memory guard still applies for this tab
+  }
 }
 
 /**

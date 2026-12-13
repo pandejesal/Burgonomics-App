@@ -6,6 +6,10 @@ import {
   type AppNotification,
 } from "@/features/notifications/state/notificationsStore";
 import {
+  NOTIFICATION_CENTRE_PATH,
+  resolveInboxTarget,
+} from "@/features/notifications/utils/notificationRouting";
+import {
   NOTIFICATION_PREFERENCE_DEFAULTS,
   type NotificationPreferences,
 } from "@/features/settings/models";
@@ -368,7 +372,19 @@ export const notificationsService = {
           createdAt:
             typeof createdAt === "number" ? createdAt : (createdAt?.toMillis?.() ?? Date.now()),
           read: data.read === true,
-          ...(typeof data.deeplink === "string" ? { deeplink: data.deeplink } : {}),
+          // The server inbox doc carries purpose+targetId and NEVER a
+          // deeplink, so copying `data.deeplink` made every order/support
+          // row a dead tap (the tray navigates only via a stored deeplink).
+          // Derive it the same way push-tap resolution does; rows with no
+          // concrete target keep any legacy deeplink they already carry.
+          ...(() => {
+            const derived = resolveInboxTarget(
+              typeof data.purpose === "string" ? data.purpose : null,
+              typeof data.targetId === "string" ? data.targetId : null,
+            );
+            if (derived !== NOTIFICATION_CENTRE_PATH) return { deeplink: derived };
+            return typeof data.deeplink === "string" ? { deeplink: data.deeplink } : {};
+          })(),
           ...(typeof data.ctaLabel === "string" ? { ctaLabel: data.ctaLabel } : {}),
         } satisfies AppNotification;
       });
@@ -649,6 +665,18 @@ export const notificationsService = {
   ): Promise<DeviceUnlinkOutcome> {
     const token = tokenOverride ?? getCachedDeviceToken();
     if (!token) return "ok";
+
+    // Never send an unlink under another account's JWT: if the session has
+    // already switched to a different uid, the server's ownership gate
+    // rejects the detach as "foreign" yet still answers 200 — reporting
+    // "ok" here would lose the pending-retry and leave the token bound to
+    // the account that logged out. Fail so the caller keeps the retry
+    // entry for a same-uid replay.
+    const authUid = auth.currentUser?.uid;
+    if (userId && authUid && authUid !== userId) {
+      logger.warn("notifications.unregisterTokenUidMismatch");
+      return "failed";
+    }
 
     try {
       const idToken = await getIdToken();

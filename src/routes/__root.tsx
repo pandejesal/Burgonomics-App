@@ -191,11 +191,22 @@ function RootComponent() {
       .catch(() => {
         // Non-fatal: the HTTP layer still refuses unauthorised calls.
       });
-    void useAuthStore.getState().bootstrap();
-    void useCartStore.persist.rehydrate();
+    // The cart's authoring-uid gate needs the REAL session, not the temporary
+    // null uid before async bootstrap. Rehydrating it first wiped a signed-in
+    // user's persisted cart on every cold start; hydrate it once auth settles.
+    void (async () => {
+      try {
+        await useAuthStore.getState().bootstrap();
+      } finally {
+        void useCartStore.persist.rehydrate();
+        // Checkout drafts carry the same identity problem: hydrating before
+        // auth settles adopts the guest legacy draft over the account's own
+        // scoped draft on the first auth emit.
+        void useCheckoutStore.persist.rehydrate();
+      }
+    })();
     void useStoreSelection.persist.rehydrate();
     void useAddressStore.persist.rehydrate();
-    void useCheckoutStore.persist.rehydrate();
     void useOrdersStore.persist.rehydrate();
     void useProfileStore.persist.rehydrate();
     void useFavoritesStore.persist.rehydrate();

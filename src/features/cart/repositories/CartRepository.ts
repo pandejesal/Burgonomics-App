@@ -36,9 +36,7 @@ import {
   resolvePricingConfig,
 } from "@/shared/pricing/pricingEngine";
 import { useCheckoutStore } from "@/features/checkout/state/checkoutStore";
-
-/** Default used when the user hasn't chosen a fulfillment method yet. */
-const DEFAULT_FULFILLMENT: Fulfillment = "delivery";
+import { isCheckoutFeesExpired } from "@/features/checkout/state/checkoutFeesTypes";
 
 export interface AddItemInput {
   storeId: string;
@@ -65,10 +63,16 @@ export class CartRepository {
    */
   private promoQuoteSeq = 0;
 
-  /** Identity of the basket a quote was priced against (lines + store + epoch). */
+  /**
+   * Identity of the basket a quote was priced against (lines + store + epoch
+   * + fulfillment). Fulfillment must be in the fingerprint: a promo is quoted
+   * for a delivery/takeaway context, and switching fulfillment does not bump
+   * `basketEpoch` — without it, a quote that resolves after the switch would
+   * commit a discount priced for the wrong context.
+   */
   private basketFingerprint(): string {
     const s = useCartStore.getState();
-    return `${s.storeId ?? ""}|${s.basketEpoch ?? 0}|${s.lines
+    return `${this.getFulfillment()}|${s.storeId ?? ""}|${s.basketEpoch ?? 0}|${s.lines
       .map((l) => `${l.lineId}:${l.productId}:${l.quantity}:${l.unitPrice}`)
       .join(",")}`;
   }
@@ -84,8 +88,14 @@ export class CartRepository {
   getStoreId(): string | null {
     return useCartStore.getState().storeId;
   }
-  getFulfillment(): Fulfillment {
-    return useStoreSelection.getState().fulfillment ?? DEFAULT_FULFILLMENT;
+  /**
+   * `null` when no fulfillment has been chosen (store selected without a
+   * supported mode, selection cleared). Callers must fail closed on null
+   * instead of silently pricing/quoting the cart as delivery: that applied
+   * the delivery minimum and delivery-context promos to takeaway baskets.
+   */
+  getFulfillment(): Fulfillment | null {
+    return useStoreSelection.getState().fulfillment ?? null;
   }
   getPromo(): AppliedPromo | null {
     return useCartStore.getState().promo;
@@ -175,8 +185,21 @@ export class CartRepository {
     return ok(undefined);
   }
 
-  setFulfillment(f: Fulfillment): void {
+  /**
+   * Switch fulfillment AND re-quote any applied promo for the new context.
+   * The basket fingerprint already fences in-flight quotes, but a promo
+   * committed earlier still carries the old context's discount until
+   * something re-quotes it — totals would keep showing it under the new
+   * fulfillment's fees. Mirrors refreshPromoForBasket policy: a definitive
+   * refusal clears the coupon, a retryable failure keeps it (validateCart
+   * rechecks and blocks checkout in that case).
+   */
+  async setFulfillment(f: Fulfillment): Promise<void> {
+    const previous = this.getFulfillment();
     useStoreSelection.getState().setFulfillment(f);
+    if (previous === f) return;
+    this.promoQuoteSeq += 1;
+    await this.refreshPromoForBasket();
   }
 
   // -- Calculations ----------------------------------------------------
@@ -195,18 +218,30 @@ export class CartRepository {
    * bill. The app-level schedule IS the published price list, so the bill no
    * longer depends on optional per-doc data being present.
    */
-  private pricingConfigFor(fulfillment: Fulfillment = this.getFulfillment()) {
+  private pricingConfigFor(fulfillment: Fulfillment) {
     const store = useStoreSelection.getState().activeStore;
     const fees = useCheckoutStore.getState().checkoutFees;
-    const quote = fees.status === "ready" ? fees : null;
+    // A ready quote is only this basket's quote when it was priced for the
+    // SAME fulfillment, the SAME store, and has not expired. The fees state
+    // otherwise survives fulfillment/store switches (nothing resets it), so
+    // the old code charged takeaway baskets the packaging figure quoted for
+    // a delivery order — and kept showing expired courier fares in totals.
+    const quoteStoreId = useCartStore.getState().storeId ?? store?.id ?? null;
+    const quote =
+      fees.status === "ready" &&
+      fees.orderType === asPricingFulfillment(fulfillment) &&
+      !isCheckoutFeesExpired(fees) &&
+      (!fees.storeId || fees.storeId === quoteStoreId)
+        ? fees
+        : null;
     // Delivery fee: server quote only (R8). No quote ⇒ 0, never a static fare;
     // checkout refuses to take payment until the quote is ready.
     const deliveryQuoteFee =
       quote && asPricingFulfillment(fulfillment) === "delivery" ? quote.deliveryFee : null;
-    // Packaging: the server figure whenever it has answered (ready or — for an
-    // unavailable address — its unserviceable response), else a cart estimate.
-    const packagingFee =
-      fees.status === "ready" || fees.status === "unserviceable" ? fees.packagingFee : null;
+    // Packaging: the matching ready quote's figure, or the unserviceable
+    // response's figure (that state carries no context to match against),
+    // else 0 ("Calculated at checkout").
+    const packagingFee = quote ? quote.packagingFee : fees.status === "unserviceable" ? fees.packagingFee : null;
     return resolvePricingConfig({
       fulfillment,
       deliveryQuoteFee,
@@ -217,13 +252,24 @@ export class CartRepository {
 
   async calculateTotals(): Promise<ApiResult<CartTotals>> {
     const s = useCartStore.getState();
+    const fulfillment = this.getFulfillment();
+    if (!fulfillment) {
+      return {
+        success: false,
+        error: {
+          code: "FULFILLMENT_REQUIRED",
+          message: "Choose delivery, takeaway or dine-in before we price your cart.",
+          retryable: true,
+        },
+      };
+    }
 
     try {
       const totals = calculateTotals({
         lines: s.lines,
-        fulfillment: this.getFulfillment(),
+        fulfillment,
         promo: s.promo,
-        pricingConfig: this.pricingConfigFor(),
+        pricingConfig: this.pricingConfigFor(fulfillment),
       });
       return ok(totals);
     } catch (err: unknown) {
@@ -257,13 +303,26 @@ export class CartRepository {
     const quoteFingerprint = this.basketFingerprint();
     const isStaleQuote = () =>
       quoteSeq !== this.promoQuoteSeq || quoteFingerprint !== this.basketFingerprint();
+    const fulfillment = this.getFulfillment();
+    if (!fulfillment) {
+      // No context to quote against: never send the server a guessed
+      // "delivery" fulfillment for a basket that may be takeaway/dine-in.
+      return {
+        success: false,
+        error: {
+          code: "FULFILLMENT_REQUIRED",
+          message: "Choose delivery, takeaway or dine-in before applying a coupon.",
+          retryable: true,
+        },
+      };
+    }
 
     try {
       const payload = typeof codeOrInput === "string" ? { code: codeOrInput } : codeOrInput;
       const res = await offerRepository.apply({
         ...payload,
         storeId: s.storeId ?? undefined,
-        fulfillment: this.getFulfillment(),
+        fulfillment,
         // The server prices these from the catalogue; the local subtotal is
         // kept only for callers that still read it, and is never trusted.
         lines: s.lines.map((line) => ({
@@ -415,7 +474,14 @@ export class CartRepository {
     // (`deliveryMinimum.ts`), and this is the copy the customer sees first.
     if (s.lines.length > 0) {
       const fulfillment = this.getFulfillment();
-      if (fulfillment === "delivery") {
+      if (!fulfillment) {
+        // No chosen context: block checkout instead of defaulting to delivery
+        // (which also wrongly applied the delivery minimum below).
+        issues.push({
+          code: "other",
+          message: "Choose delivery, takeaway or dine-in to continue.",
+        });
+      } else if (fulfillment === "delivery") {
         const totalsRes = await this.calculateTotals();
         if (totalsRes.success) {
           const check = checkMinimumOrder(
@@ -435,7 +501,15 @@ export class CartRepository {
     // stale burg.cart promo is dropped and reported — checkout never sees
     // a discount the offers backend wouldn't grant right now.
     const promo = useCartStore.getState().promo;
-    if (promo) {
+    // Only re-quote when the basket itself is otherwise valid. Against an
+    // already-invalid basket (unavailable line, below minimum) the server's
+    // refusal proves nothing about the coupon — it may be refusing the ITEM,
+    // not the code — yet the definitive-refusal branch below would clear a
+    // good coupon and replace the real issues with a coupon message. Skip:
+    // checkout is blocked by `issues` regardless, and fixing the basket
+    // (remove/add) re-quotes the promo through refreshPromoForBasket.
+    const promoFulfillment = this.getFulfillment();
+    if (promo && issues.length === 0 && promoFulfillment) {
       // The SERVER prices the cart, so it needs the lines — not the local
       // subtotal. Sending only a subtotal made every recheck fail
       // `CART_EMPTY`, which wiped a perfectly good coupon and halted checkout.
@@ -450,7 +524,7 @@ export class CartRepository {
         code: promo.code,
         offerId: promo.offerId,
         storeId: current.storeId ?? undefined,
-        fulfillment: this.getFulfillment(),
+        fulfillment: promoFulfillment,
         lines: current.lines.map((line) => ({
           productId: String(line.productId),
           quantity: line.quantity,
@@ -522,6 +596,14 @@ export class CartRepository {
   > {
     const s = useCartStore.getState();
     if (s.lines.length === 0) return ok({ revalidated: false, messages: [] });
+    // Fence the fetch: the catalogue is requested for THIS basket/store, but
+    // `revalidateWithProducts` judges whatever basket exists when the answer
+    // lands. If the customer switched store or edited the basket mid-flight,
+    // applying the old menu would reprice the new basket from the wrong
+    // catalogue (or falsely 86 its lines) and renew the price lock for a
+    // basket that was never verified — fail-open. Bail as unverified instead;
+    // validateCart then fails closed and the next attempt re-fetches.
+    const fingerprint = this.basketFingerprint();
 
     try {
       const { menuRepository } = await import("@/features/menu/repositories/MenuRepository");
@@ -536,6 +618,12 @@ export class CartRepository {
         1000,
       );
       if (productsRes.success) {
+        if (this.basketFingerprint() !== fingerprint) {
+          return ok({
+            revalidated: false,
+            messages: ["Could not reverify menu prices - showing last known prices."],
+          });
+        }
         const res = s.revalidateWithProducts(productsRes.data.items);
         // Revalidation may have repriced lines, which changes the subtotal
         // the applied promo was quoted against. Re-quote it (refreshPromo

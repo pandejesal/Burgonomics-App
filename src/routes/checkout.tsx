@@ -372,6 +372,12 @@ function CheckoutPage() {
   const ownsGuard = (submission: CompletionScope | null) => activeSubmission.current === submission;
   const releaseGuard = (submission: CompletionScope | null) => {
     if (!ownsGuard(submission)) return false;
+    // Retire ownership with the spinner: a released submission must not pass
+    // ownsGuard ever again, or a late gateway callback (onFailure after a
+    // finalized onSuccess, a duplicate onSuccess) could still publish into
+    // the settled state. Callers that must check ownership after releasing
+    // capture the boolean BEFORE calling this.
+    activeSubmission.current = null;
     setBusy(false);
     placeOrderInFlight.current = false;
     return true;
@@ -671,6 +677,10 @@ function CheckoutPage() {
     legacyNotesPending ||
     onlineOrderingUnavailable ||
     !fulfillmentSupported ||
+    // Address-load failure: classifyAddressLoad ranks "error" above a stale
+    // cached list, so a failed read must block PAY even when a cached
+    // selected address (and a quote priced against it) is still on screen.
+    (isDelivery && addressLoadState === "error") ||
     (isAuthenticated && !quoteView.payEnabled);
   const placeOrderBlockReason =
     terminalOrderId !== null
@@ -683,7 +693,9 @@ function CheckoutPage() {
           ? "This outlet isn't taking online orders yet."
           : !isAuthenticated
             ? "Sign in to continue"
-            : !quoteView.payEnabled
+            : isDelivery && addressLoadState === "error"
+              ? (addressLoad.error ?? ADDRESS_LOAD_FAILED_COPY)
+              : !quoteView.payEnabled
               ? (quoteView.message ?? "Getting delivery price")
               : reconciliationPending
                 ? "We are confirming your payment — please do not pay again"
@@ -710,9 +722,14 @@ function CheckoutPage() {
     // R5-B2: this re-quote belongs to the submission that earned the refusal.
     // A cart/note/outlet/session change while it was pending must not publish
     // a price the customer never saw or re-enter payment on newer state.
-    if (!submittedScope || !ownsGuard(submittedScope) || !isCompletionScopeValid(submittedScope))
+    if (!submittedScope || !ownsGuard(submittedScope) || !isCompletionScopeValid(submittedScope)) {
+      // Retire our own guard (no-op when a newer submission owns it) so busy
+      // can never stick on this terminal exit.
+      if (submittedScope) releaseGuard(submittedScope);
       return;
+    }
     if (next.status !== "ready" || !recomputed.success) {
+      releaseGuard(submittedScope);
       const message =
         next.status === "unserviceable"
           ? "Delivery isn't available to this address"
@@ -728,9 +745,14 @@ function CheckoutPage() {
     acceptedServerAmount.current = null;
     setAcceptedServerTotal(null);
     if (displayed !== null && recomputed.data.grandTotal !== displayed) {
+      releaseGuard(submittedScope);
       setRepricePrompt({ displayed, authoritative: recomputed.data.grandTotal });
       return;
     }
+    // Release BEFORE re-entering: the fresh submission must be able to bind
+    // the guard, and the refusal's submission retires here rather than at
+    // the call site so ownership survives the re-quote awaits above.
+    releaseGuard(submittedScope);
     void handlePlaceOrderRef.current();
   }
 
@@ -868,6 +890,7 @@ function CheckoutPage() {
     // Only a fresh submission owns the mark captured below.
     let confirmedRecovery = false;
     let recoveringZeroDue: boolean;
+    let recoveringBasketMatches = false;
     try {
       // Keep the WHOLE observation. A confirmed receipt for an older basket is
       // proof of a DIFFERENT order: navigate to that exact id and touch nothing
@@ -914,12 +937,23 @@ function CheckoutPage() {
         return;
       }
       recoveringZeroDue = cashPending?.request.zeroDueOnly === true;
+      recoveringBasketMatches = pendingAttempt?.matchesBasket === true;
       if (paymentMethod !== "cash" && ((cashPending && !cashPending.request.zeroDueOnly) || cash)) {
         setValidationError("Finish your previous checkout before changing payment method.");
         return;
       }
     } catch {
       setValidationError("We couldn't check your previous checkout. Please try again.");
+      return;
+    }
+
+    // Deferred calls (auth retry, reprice Continue, quote recovery) bypass
+    // the button's blocked state, so re-check here: a failed address read
+    // must never pay against a stale cached address.
+    if (isDelivery && addressLoadState === "error") {
+      const message = addressLoad.error ?? ADDRESS_LOAD_FAILED_COPY;
+      setValidationError(message);
+      toast.error(message);
       return;
     }
 
@@ -1211,15 +1245,30 @@ function CheckoutPage() {
           toast.error("Order already placed", { description: message });
           return;
         }
-        // A recovered older receipt is shown, but never cleans a newer cart.
-        if (!recoveringZeroDue) {
-          toast.success("No payment due", {
-            description: "Your discount covered the full bill.",
-          });
-          AudioService.playSuccess();
-          void HapticService.notification("success");
+        // A recovered older receipt never cleans a DIFFERENT (newer) cart:
+        // the replayed attempt belongs to that older basket. But when the
+        // pending attempt matched the live basket at observation AND this
+        // submission's scope is still valid, the basket on screen IS the
+        // ordered basket — leaving it payable would re-offer an order that
+        // already exists (mirrors the cash path, which clears the same
+        // basket and only spares the note draft for a confirmed recovery).
+        const recoveringBasketUnchanged =
+          recoveringZeroDue &&
+          recoveringBasketMatches &&
+          !!submittedScope &&
+          isCompletionScopeValid(submittedScope);
+        if (!recoveringZeroDue || recoveringBasketUnchanged) {
+          if (!recoveringZeroDue) {
+            toast.success("No payment due", {
+              description: "Your discount covered the full bill.",
+            });
+            AudioService.playSuccess();
+            void HapticService.notification("success");
+          }
           void cartRepository.clear();
-          useCheckoutStore.getState().clearNotesAfterCompletedOrder(notesDraftMark);
+          if (!confirmedRecovery) {
+            useCheckoutStore.getState().clearNotesAfterCompletedOrder(notesDraftMark);
+          }
         }
         void navigate({
           to: "/orders/$orderId/track",
@@ -1252,6 +1301,23 @@ function CheckoutPage() {
       setPaymentStatus("preparing");
       setPaymentFailure(null);
       const quoteForPayment = useCheckoutStore.getState().checkoutFees;
+      // Quote expiry mid-submit: the tap-time check ran before the
+      // validateCart await, so the quote may have died since. Never send an
+      // expired deliveryQuoteId to the server — route through the same
+      // re-quote recovery as a server refusal instead.
+      if (
+        isDelivery &&
+        !deliveryQuoteView({
+          state: quoteForPayment,
+          fulfillment,
+          hasAddress:
+            Number.isFinite(selectedAddress?.lat) && Number.isFinite(selectedAddress?.lng),
+        }).payEnabled
+      ) {
+        setPaymentStatus("idle");
+        await recoverFromQuoteRefusal(submittedScope);
+        return;
+      }
       const orderRes = await paymentRepository.createPaymentOrder({
         loyaltyPointsToRedeem: 0,
         // R8/R6: the server binds the charge to this courier quote.
@@ -1274,7 +1340,8 @@ function CheckoutPage() {
         // price through the existing dialog before retrying. No gateway has
         // opened, so nothing can have been charged.
         if (isDelivery && isDeliveryQuoteRefusal(orderRes.error.code)) {
-          releaseGuard(submittedScope);
+          // No release here: recoverFromQuoteRefusal still owns the guard
+          // across its re-quote awaits and releases at its own exits.
           setPaymentStatus("idle");
           setPaymentFailure(null);
           await recoverFromQuoteRefusal(submittedScope);
@@ -1294,7 +1361,7 @@ function CheckoutPage() {
         if (orderRes.error.code === "PAYMENT_RECONCILIATION_PENDING") {
           // "Do not pay again" must also DISABLE Pay. The old code only showed
           // the toast, so the button stayed armed on the same screen.
-          usePaymentStore.getState().setReconciliation(true, message);
+          usePaymentStore.getState().setReconciliation(true, "PAYMENT_SYNC_PENDING");
         }
         setValidationError(message);
         if (orderRes.error.code === STORE_NOT_LINKED) setOrderingUnavailable(true);
@@ -1336,6 +1403,10 @@ function CheckoutPage() {
       await razorpayAdapter.openCheckout(
         {
           onSuccess: async (result: PaymentResult) => {
+            // A callback arriving after this submission released its guard
+            // (finalized, failed, or cancelled) owns nothing: ignore it
+            // BEFORE persisting proof or verifying a second time.
+            if (!ownsGuard(submittedScope)) return;
             // Basket paid for, hashed at gateway return so the durable
             // records below are scoped to it (mirrors payment.tsx).
             const paidCart =
@@ -1525,11 +1596,14 @@ function CheckoutPage() {
                 transactionId: result.paymentId,
               });
 
+              // Capture ownership BEFORE release retires it (releaseGuard
+              // clears activeSubmission), then apply the same checks.
+              const ownedBeforeRelease = ownsGuard(submittedScope);
               releaseGuard(submittedScope);
               // R5-B3/R5-B4: a superseded attempt owns neither publication nor
               // the guard; account identity gates money-time writes and full
               // scope gates local cleanup/navigation/reconciliation clearing.
-              if (!ownsGuard(submittedScope) || !isSameAccountIdentity(submittedScope)) return;
+              if (!ownedBeforeRelease || !isSameAccountIdentity(submittedScope)) return;
               // Paid-but-no-order is NOT success: money moved, no order record.
               // Never clear the cart or navigate to tracking here — surface the
               // failure with the gateway payment id for support recovery.
@@ -1617,10 +1691,11 @@ function CheckoutPage() {
               // Money may have moved, so a same-account basket/note edit still
               // reconciles; a changed account/lifetime writes nothing.
               if (!isSameAccountIdentity(submittedScope)) {
-                // Remove the pre-verify proof too: it was written for the payer
-                // before the account changed, and must not linger in the new
-                // session.
-                if (submittedScope?.uid) clearPaymentReconciliation(submittedScope.uid);
+                // Keep the uid-scoped pre-verify proof: money may already have
+                // moved, so deleting it would re-arm PAY for a possibly
+                // captured payment. It stays under the PAYER's uid (invisible
+                // to this session) so re-login as the payer reconciles it —
+                // mirrors payment.tsx, whose catch publishes nothing here.
                 return;
               }
               // Post-gateway unknown exception (verify/finalize threw after
@@ -1668,6 +1743,60 @@ function CheckoutPage() {
           },
           onCancel: () => {
             if (!ownsGuard(submittedScope)) return;
+            // A modal dismissal proves nothing about capture: the success
+            // callback (or its capture) may have been lost. Persist a durable
+            // uid-scoped do-not-pay record SYNCHRONOUSLY, before releasing
+            // the guard, so a reload / re-entry cannot start a second gateway
+            // order for this basket while the outcome is unknown — mirrors
+            // payment.tsx. Only a server-proven non-capture may clear it.
+            if (submittedScope?.uid && isCompletionScopeValid(submittedScope)) {
+              const dismissalUid = submittedScope.uid;
+              const store = usePaymentStore.getState();
+              const dismissalInternalId = store.internalOrderId ?? null;
+              const dismissalGatewayId =
+                store.gatewayOrderId ??
+                orderRes.data.razorpayOrderId ??
+                orderRes.data.orderId ??
+                null;
+              const dismissalCart =
+                typeof useCartStore.getState === "function"
+                  ? useCartStore.getState()
+                  : { lines, promo };
+              const dismissalBasketHash = computeBasketHash(
+                dismissalCart.lines,
+                dismissalCart.promo?.code ?? null,
+              );
+              try {
+                persistPaymentReconciliation(dismissalUid, {
+                  internalOrderId: dismissalInternalId,
+                  gatewayOrderId: dismissalGatewayId,
+                  reason: "PAYMENT_SYNC_PENDING",
+                  basketHash: dismissalBasketHash,
+                });
+              } catch {
+                // Storage unavailable: the in-memory guard below still blocks
+                // PAY for this session; the server remains the authority.
+              }
+              store.setReconciliation(
+                true,
+                "PAYMENT_SYNC_PENDING",
+                dismissalInternalId,
+                dismissalGatewayId,
+                dismissalBasketHash,
+              );
+              releaseGuard(submittedScope);
+              setPaymentStatus("waiting");
+              const copy = describePaymentRecovery("PAYMENT_SYNC_PENDING");
+              setPaymentFailure({
+                code: "PAYMENT_SYNC_PENDING",
+                message: copy.body,
+                retryable: false,
+              });
+              toast.info(copy.title, {
+                description: `${copy.body} Do not pay again.`,
+              });
+              return;
+            }
             releaseGuard(submittedScope);
             if (!isCompletionScopeValid(submittedScope)) return;
             setPaymentStatus("cancelled");
@@ -2009,13 +2138,35 @@ function CheckoutPage() {
                 </div>
               </div>
             ) : (
-              <AddressSelector
-                addresses={addresses}
-                selectedAddress={selectedAddress}
-                activeStore={activeStore}
-                onSelectAddress={(addr) => selectAddress(addr.id)}
-                onSwitchToTakeaway={() => setFulfillment("takeaway")}
-              />
+              <>
+                {/* A failed read with a stale cached list: the selector stays,
+                    but the failure is shown (with reload) instead of being
+                    silently swallowed behind it — PAY is blocked above. */}
+                {addressLoadState === "error" && (
+                  <div
+                    role="alert"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-large)] border border-warning/40 bg-warning/10 p-4"
+                  >
+                    <p className="type-body-medium font-semibold text-warning-text">
+                      {addressLoad.error ?? ADDRESS_LOAD_FAILED_COPY}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setAddressReload((value) => value + 1)}
+                      className="inline-flex min-h-11 shrink-0 cursor-pointer items-center rounded-full bg-warning/20 px-4 type-button-sm text-warning-text transition-colors hover:bg-warning/30"
+                    >
+                      Try again
+                    </button>
+                  </div>
+                )}
+                <AddressSelector
+                  addresses={addresses}
+                  selectedAddress={selectedAddress}
+                  activeStore={activeStore}
+                  onSelectAddress={(addr) => selectAddress(addr.id)}
+                  onSwitchToTakeaway={() => setFulfillment("takeaway")}
+                />
+              </>
             )}
             <div className="pt-2 border-t border-divider">
               <div className="flex flex-wrap items-start gap-2.5 rounded-[var(--radius-medium)] border border-primary/30 bg-primary/5 p-3">

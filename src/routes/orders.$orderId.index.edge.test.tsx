@@ -1,0 +1,189 @@
+/** @vitest-environment jsdom */
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import * as React from "react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+
+(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+const reorderState = vi.hoisted(() => ({ isReordering: false, reorder: vi.fn() }));
+
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+vi.mock("@/core/config/firebase", () => ({
+  app: {},
+  auth: {},
+  db: {},
+  isFirebaseConfigured: true,
+  firestoreSettings: { ignoreUndefinedProperties: true },
+  FirebaseConfigMissingKeysError: class extends Error {},
+  initAppCheck: async () => {},
+  getAppCheckToken: async () => null,
+}));
+
+vi.mock("@tanstack/react-router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@tanstack/react-router")>();
+  return {
+    ...actual,
+    useNavigate: () => vi.fn(),
+    Link: ({ to, children, ...rest }: any) => (
+      <a href={String(to)} {...rest}>
+        {children}
+      </a>
+    ),
+    createFileRoute: (path: string) => (opts: any) => ({
+      ...opts,
+      options: opts,
+      useParams: () => ({ orderId: "ord_edge_1" }),
+      useSearch: () => ({}),
+      useNavigate: () => vi.fn(),
+      _$path: path,
+    }),
+  };
+});
+
+vi.mock("@/features/auth/components/ProtectedRoute", () => ({
+  ProtectedRoute: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+
+vi.mock("@/shared/layouts/AppShell", () => ({
+  AppShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+
+vi.mock("@/features/orders/repositories/OrderRepository", () => ({
+  orderRepository: {
+    getOrder: vi.fn(),
+    getTracking: vi.fn(),
+    buildShareMessage: vi.fn(),
+    buildTrackUrl: vi.fn(() => "https://example.test/track/ord_edge_1"),
+    getOrderForReceipt: vi.fn(async () => null),
+    cancelOrder: vi.fn(),
+  },
+}));
+
+vi.mock("@/features/orders/hooks/useReorderItems", () => ({
+  useReorderItems: () => ({
+    reorder: reorderState.reorder,
+    isReordering: reorderState.isReordering,
+    outOfStockModal: { isOpen: false, unavailableItems: [] },
+    confirmReorderRemaining: vi.fn(),
+    dismissOutOfStockModal: vi.fn(),
+    pendingConfirmation: null,
+    confirmPendingReorder: vi.fn(),
+    cancelPendingReorder: vi.fn(),
+  }),
+}));
+
+import { orderRepository } from "@/features/orders/repositories/OrderRepository";
+import { Route } from "./orders.$orderId.index";
+import type { Order } from "@/features/orders";
+
+const buildOrder = (overrides: Record<string, unknown> = {}) =>
+  ({
+    id: "ord_edge_1",
+    shortCode: "BG-EDGE1",
+    status: { code: "PLACED", label: "Order placed", kind: "upcoming", terminal: false },
+    fulfillment: "delivery",
+    store: { id: "s1", name: "Burgonomics CG Road", address: "Ahmedabad" },
+    items: [{ id: "p1", lineId: "l1", name: "Smashed Burger", quantity: 1, unitPrice: 299, customizations: [] }],
+    totals: { subtotal: 299, taxes: 0, deliveryFee: 0, grandTotal: 299 },
+    payment: { method: "online", label: "Paid Online", status: "paid" },
+    placedAt: new Date().toISOString(),
+    ...overrides,
+  }) as unknown as Order;
+
+const Page = (Route as unknown as { options: { component: React.ComponentType } }).options.component;
+
+async function mount() {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(<Page />);
+  });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  return {
+    container,
+    unmount: async () => {
+      await act(async () => root.unmount());
+      container.remove();
+    },
+  };
+}
+
+function reorderButton(container: HTMLElement): HTMLButtonElement {
+  const btn = [...container.querySelectorAll("button")].find((b) =>
+    b.textContent?.includes("Reorder"),
+  );
+  if (!btn) throw new Error("Reorder button not found");
+  return btn as HTMLButtonElement;
+}
+
+describe("OrderDetailsPage — missing items & reorder busy state", () => {
+  beforeEach(() => {
+    reorderState.isReordering = false;
+    reorderState.reorder.mockReset();
+    reorderState.reorder.mockResolvedValue({ success: true, addedCount: 1, outOfStockItems: [] });
+    vi.mocked(orderRepository.getOrder).mockReset();
+    vi.mocked(orderRepository.getTracking).mockReset();
+    vi.mocked(orderRepository.getTracking).mockResolvedValue({
+      success: true,
+      data: {
+        orderId: "ord_edge_1",
+        status: { code: "PLACED", label: "Order placed", kind: "upcoming", terminal: false },
+        steps: [],
+        refreshedAt: new Date().toISOString(),
+      },
+    } as any);
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([undefined, []])(
+    "renders an honest empty-items state and disables Reorder when items is %s",
+    async (items) => {
+      vi.mocked(orderRepository.getOrder).mockResolvedValue({
+        success: true,
+        data: buildOrder({ items }),
+      } as any);
+      const { container, unmount } = await mount();
+      expect(container.textContent).toContain("BG-EDGE1");
+      expect(container.textContent).toContain("No item details are available for this order.");
+      expect(reorderButton(container).disabled).toBe(true);
+      await unmount();
+    },
+  );
+
+  it("disables Reorder and exposes busy state while a reorder is in flight", async () => {
+    reorderState.isReordering = true;
+    vi.mocked(orderRepository.getOrder).mockResolvedValue({
+      success: true,
+      data: buildOrder(),
+    } as any);
+    const { container, unmount } = await mount();
+    expect(container.textContent).toContain("Smashed Burger");
+    const btn = reorderButton(container);
+    expect(btn.disabled).toBe(true);
+    expect(btn.getAttribute("aria-busy")).toBe("true");
+    await act(async () => {
+      btn.click();
+    });
+    expect(reorderState.reorder).not.toHaveBeenCalled();
+    await unmount();
+  });
+
+  it("leaves Reorder enabled for a normal order when idle", async () => {
+    vi.mocked(orderRepository.getOrder).mockResolvedValue({
+      success: true,
+      data: buildOrder(),
+    } as any);
+    const { container, unmount } = await mount();
+    expect(container.textContent).toContain("Smashed Burger");
+    expect(reorderButton(container).disabled).toBe(false);
+    await unmount();
+  });
+});

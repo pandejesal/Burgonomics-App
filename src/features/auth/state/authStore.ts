@@ -441,6 +441,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             };
             if (stale()) return;
             await persistSession(liveUser, live.accessToken, live.refreshToken);
+            // Re-check after the storage await: a logout/login that landed
+            // during the write must win. Release only the tokens this pass wrote.
+            if (stale()) {
+              await releasePersistedTokensIfOwned(live.accessToken);
+              return;
+            }
             useProfileStore.getState().hydrateFromAuth(liveUser);
             profileRepository.refresh().catch((e: unknown) =>
               logger.warn("auth.profile_refresh_failed", {
@@ -474,7 +480,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             ? (parsed as AuthUser)
             : null;
         if (!user) {
+          if (stale()) return;
           await clearPersistedSession();
+          if (stale()) return;
           set({ status: "guest", isBootstrapped: true });
           return;
         }
@@ -484,7 +492,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         // Firebase session for the SAME uid before trusting anything stored.
         const fbUid = await (sessionProbe ?? getFirebaseSessionUid)();
         if (!fbUid || fbUid !== user.id) {
+          if (stale()) return;
           await clearPersistedSession();
+          if (stale()) return;
           set({ status: "guest", isBootstrapped: true });
           return;
         }
@@ -512,6 +522,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         // Try to refresh silently.
         const refreshed = await repo().refresh(refreshToken);
         if (refreshed.success) {
+          // Never overwrite a newer login's persisted tokens with this stale refresh.
+          if (stale()) return;
           await persistSession(user, refreshed.data.accessToken, refreshed.data.refreshToken);
           // Re-check after the storage await: release only this attempt's tokens.
           if (stale()) {
@@ -535,7 +547,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             isBootstrapped: true,
           });
         } else {
+          if (stale()) return;
           await clearPersistedSession();
+          if (stale()) return;
           set({
             status: "session_expired",
             user: null,
@@ -545,7 +559,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           });
         }
       } catch {
-        set({ status: "guest", isBootstrapped: true });
+        if (!stale()) set({ status: "guest", isBootstrapped: true });
       }
     })();
 
@@ -664,10 +678,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       } catch (err) {
         // A device that cannot store the session must not present as signed in
         // AND must not leave a live Firebase session that no store owns.
-        await clearPersistedSession().catch(() => undefined);
-        await discardFencedSession(res.data.sessionRef);
         const message = "We could not save your session on this device. Please try again.";
         logger.warn("auth.session_persist_failed", { message: messageOf(err, message) });
+        // Epoch moved during the write: a newer attempt owns state/storage now.
+        // Release only this attempt's tokens — an unconditional clear queued
+        // behind the newer persist would delete the new login, and setting
+        // otp_sent would clobber its authenticated status.
+        if (epoch !== challengeEpoch) {
+          await releasePersistedTokensIfOwned(res.data.accessToken);
+          await discardFencedSession(res.data.sessionRef);
+          return { ok: false, error: "Verification was cancelled." };
+        }
+        await clearPersistedSession().catch(() => undefined);
+        await discardFencedSession(res.data.sessionRef);
         set({ status: "otp_sent", error: message });
         return { ok: false, error: message };
       }

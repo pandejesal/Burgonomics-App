@@ -159,18 +159,29 @@ export async function buildCheckoutFeesHeaders(
 }
 
 function finiteFee(value: unknown): number | null {
+  // `Number("") === 0`: an empty string is a missing fee, never a free one.
+  if (typeof value === "string" && value.trim() === "") return null;
   const n = typeof value === "string" ? Number(value) : typeof value === "number" ? value : NaN;
   if (!Number.isFinite(n) || n < 0) return null;
   return Math.round(n * 100) / 100;
 }
 
-/** Epoch-ms expiry from a number (ms or seconds), ISO string or Timestamp. */
+/** Epoch expiry (ms or seconds) → epoch ms. Non-positive epochs are dead quotes. */
+function epochMs(value: number): number | null {
+  if (!Number.isFinite(value) || value <= 0) return null;
+  return value < 1e12 ? Math.round(value * 1000) : Math.round(value);
+}
+
+/** Epoch-ms expiry from a number/numeric-string (ms or seconds), ISO string or Timestamp. */
 export function parseExpiresAt(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value < 1e12 ? Math.round(value * 1000) : Math.round(value);
-  }
+  if (typeof value === "number") return epochMs(value);
   if (typeof value === "string") {
-    const t = Date.parse(value);
+    const trimmed = value.trim();
+    if (trimmed === "") return null;
+    // Numeric strings carry the same sec/ms ambiguity as numbers; fees accept
+    // string numbers, so an epoch string must not sink an otherwise live quote.
+    if (/^-?\d+(\.\d+)?$/.test(trimmed)) return epochMs(Number(trimmed));
+    const t = Date.parse(trimmed);
     return Number.isFinite(t) ? t : null;
   }
   if (value && typeof value === "object") {
@@ -184,7 +195,8 @@ export function parseExpiresAt(value: unknown): number | null {
       if (Number.isFinite(ms)) return ms;
     }
     const seconds = o._seconds ?? o.seconds;
-    if (typeof seconds === "number" && Number.isFinite(seconds)) return Math.round(seconds * 1000);
+    if (typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0)
+      return Math.round(seconds * 1000);
   }
   return null;
 }
@@ -203,9 +215,17 @@ export function parseCashOnDelivery(raw: unknown): CashOnDeliveryQuote {
   const cap = block.maxOrderValuePaise;
   // Fail closed on a malformed cap: `null` means "no ceiling stated", while a
   // number/string that cannot be a positive integer becomes 0 (deny every
-  // bill), never the unlimited default.
+  // bill), never the unlimited default. A numeric STRING is the same cap the
+  // fee parser accepts for money fields ("25000" paise), so it parses; "",
+  // "lots", floats and absent values do not.
+  const capNumber =
+    typeof cap === "number"
+      ? cap
+      : typeof cap === "string" && cap.trim() !== ""
+        ? Number(cap.trim())
+        : NaN;
   const maxOrderValuePaise =
-    cap === null ? null : typeof cap === "number" && Number.isSafeInteger(cap) && cap > 0 ? cap : 0;
+    cap === null ? null : Number.isSafeInteger(capNumber) && capNumber > 0 ? capNumber : 0;
   return { enabled, maxOrderValuePaise };
 }
 

@@ -517,7 +517,8 @@ describe("M5 — raw gateway failure text never reaches the customer", () => {
  */
 describe("CUS-07 — a failing preflight never wedges the Pay button", () => {
   it("releases the re-entry guard when validateForPayment rejects, so the customer can retry", async () => {
-    const preflightLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { logger } = await import("@/core/logging/logger");
+    const preflightLog = vi.spyOn(logger, "error").mockImplementation(() => {});
     fixture.cart.calculateTotals.mockResolvedValue(okTotals(199));
     // A genuine rejection (not a typed ApiResult failure): repository/store
     // read threw. This is the documented wedge window.

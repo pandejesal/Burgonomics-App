@@ -7,6 +7,7 @@ import { AppShell } from "@/shared/layouts/AppShell";
 import { EmptyState } from "@/shared/components/feedback/EmptyState";
 import { FailureState } from "@/shared/components/feedback/FailureState";
 import { PetpoojaSyncPlaceholder } from "@/shared/components/feedback/PetpoojaSyncPlaceholder";
+import { KitchenClosedBanner } from "@/shared/components/feedback/KitchenClosedBanner";
 
 import { useStoreSelection } from "@/features/stores/state/storeStore";
 import { useAuthStore } from "@/features/auth/state/authStore";
@@ -111,6 +112,15 @@ function HomePage() {
     loadedStoreId === store.id && loadedUserId === scopedUserId && bundle !== null;
   const isLoading = status === "loading" || (status !== "error" && !hasScopedResult);
   const isRefreshing = status === "refreshing";
+  // homeStore marks a bundle "ready" when featuredOffers/recommendations are
+  // present, but Home renders neither — a bundle with none of the sections
+  // below is a blank shell, so treat it as empty rather than painting nothing.
+  const hasVisibleHomeContent =
+    bundle !== null &&
+    (bundle.banners.length > 0 ||
+      bundle.categories.length > 0 ||
+      bundle.bestSellers.length > 0 ||
+      bundle.popularCombos.length > 0);
 
   const handleRefresh = async () => {
     if (!store) return;
@@ -125,6 +135,10 @@ function HomePage() {
         <h1 className="sr-only">Burgonomics Home</h1>
         {/* Full-bleed Header — single fulfillment switch inside (Delivery / Takeaway / Dine-In) */}
         <BrandHeader />
+
+        {/* Closed outlet: browsing stays available (as on Menu), but Home must
+            say ordering is closed instead of presenting live promos silently. */}
+        <KitchenClosedBanner className="mx-4 mt-3" />
 
         {/* Category entrances live in the two-column grid below; the pill strip
             duplicated them on Home and is intentionally removed. */}
@@ -154,7 +168,7 @@ function HomePage() {
           <div className="mt-4">
             <HomeSkeleton />
           </div>
-        ) : status === "empty" || !hasScopedResult || !bundle ? (
+        ) : status === "empty" || !hasScopedResult || !bundle || !hasVisibleHomeContent ? (
           <div className="mt-4 px-4">
             <PetpoojaSyncPlaceholder storeId={store.id} onRetry={handleRefresh} />
           </div>

@@ -75,7 +75,7 @@ export function cancelledOrFailedKind(
   }
   const meta = statusRaw as OrderStatusMeta | undefined;
   const kind = normalizeStatus(meta?.kind);
-  if (kind === "cancelled") return "cancelled";
+  if (kind === "cancelled" || kind === "canceled") return "cancelled";
   if (kind === "failed") return "failed";
   const code = typeof meta?.code === "string" ? meta.code.trim().toUpperCase() : "";
   if (CANCELLED_CODES.has(code)) return "cancelled";
@@ -83,12 +83,26 @@ export function cancelledOrFailedKind(
   return null;
 }
 
+const COMPLETED_TERMINAL_CODES = new Set([
+  "COMPLETED",
+  "DELIVERED",
+  "PICKED_UP",
+  // A refunded order's money moved and came back: like a `refunded` payment
+  // status it reads "paid" here (resumeOrder still blocks its code outright).
+  "REFUNDED",
+]);
+
 function isCompletedTerminal(order: Order | null): boolean {
   const status = order?.status as OrderStatusMeta | string | undefined;
-  if (!status || typeof status === "string") return false;
-  if (status.kind === "completed") return true;
+  if (!status) return false;
+  // Legacy flat-string shapes carry the terminal code directly; they reached
+  // the same settled truth as the meta object and must never read unpaid.
+  if (typeof status === "string") {
+    return COMPLETED_TERMINAL_CODES.has(status.trim().toUpperCase());
+  }
+  if (normalizeStatus(status.kind) === "completed") return true;
   const code = typeof status.code === "string" ? status.code.trim().toUpperCase() : "";
-  return code === "COMPLETED" || code === "DELIVERED" || code === "PICKED_UP";
+  return COMPLETED_TERMINAL_CODES.has(code);
 }
 
 /** Epoch ms / epoch s / ISO string / Firestore {seconds} shapes → ms, else null. */
@@ -285,18 +299,20 @@ export function orderPaymentState(
   // stamps this before touching the gateway, so a `failed` label left by an
   // earlier attempt must not re-arm the pay CTA while money may be moving.
   if (hasLiveVerifyingMarker(raw, now)) return "confirming";
+  // Anchor on the payment attempt, not placement: with no fresh attempt
+  // there is nothing in flight to confirm (a just-placed abandoned order
+  // is simply unpaid/payable), and a fresh attempt on an old order is
+  // confirming however long ago it was placed. Clock skew (attempt in
+  // the future) reads as inside the window, never as failure. A fresh
+  // anchor also outranks a STALE sibling "failed" label from an earlier
+  // attempt: the 2-minute window exists exactly for the confirm lag.
+  const anchor = paymentAttemptAnchorMs(raw, payment);
+  if (anchor !== null && now - anchor < PAYMENT_CONFIRMING_WINDOW_MS) {
+    return "confirming";
+  }
   if (statuses.some((status) => status === "failed")) return "unpaid";
 
   if (statuses.some((status) => status === "pending")) {
-    // Anchor on the payment attempt, not placement: with no fresh attempt
-    // there is nothing in flight to confirm (a just-placed abandoned order
-    // is simply unpaid/payable), and a fresh attempt on an old order is
-    // confirming however long ago it was placed. Clock skew (attempt in
-    // the future) reads as inside the window, never as failure.
-    const anchor = paymentAttemptAnchorMs(raw, payment);
-    if (anchor !== null && now - anchor < PAYMENT_CONFIRMING_WINDOW_MS) {
-      return "confirming";
-    }
     return "unpaid";
   }
 
@@ -368,6 +384,29 @@ export function displayOrderStatus(
       };
     }
     return order.status;
+  }
+  // Paid/cash flat-string terminal shapes carry no meta to hand back;
+  // synthesise the honest completed meta instead of leaking the raw string
+  // where consumers read `.label`/`.kind`. (`isCompletedTerminal` only sees
+  // meta objects, so the flat string is classified here explicitly.)
+  const rawTerminalStatus = (order as unknown as { status?: unknown }).status;
+  if (typeof rawTerminalStatus === "string") {
+    const code = rawTerminalStatus.trim().toUpperCase();
+    const flatCompleted = new Set(["COMPLETED", "DELIVERED", "PICKED_UP", "REFUNDED"]);
+    if (flatCompleted.has(code)) {
+      const labels: Record<string, string> = {
+        COMPLETED: "Completed",
+        DELIVERED: "Delivered",
+        PICKED_UP: "Picked up",
+        REFUNDED: "Refunded",
+      };
+      return {
+        code,
+        label: labels[code] ?? code,
+        kind: "completed",
+        terminal: true,
+      };
+    }
   }
   return order.status;
 }

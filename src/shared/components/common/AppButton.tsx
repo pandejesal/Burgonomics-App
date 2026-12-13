@@ -114,11 +114,16 @@ export const AppButton = React.forwardRef<HTMLButtonElement, AppButtonProps>(
           disabled={isDisabled}
           onClick={handleClick}
           className={cn(
-            "inline-flex items-center justify-center gap-2 rounded-full font-semibold relative overflow-hidden touch-manipulation select-none cursor-pointer active:scale-[0.98]",
-            "transition-all duration-200 ease-out",
+            "inline-flex items-center justify-center gap-2 rounded-full font-semibold relative overflow-hidden touch-manipulation select-none cursor-pointer",
+            // Reduced-motion users get no press scale or animated transition:
+            // the scale terms below are gated on !hasReducedMotion, and the
+            // unconditional scale that used to live here animated anyway.
+            hasReducedMotion ? "transition-none" : "transition-all duration-200 ease-out",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
             "disabled:opacity-40 disabled:pointer-events-none",
-            !isDisabled && !hasReducedMotion && !ios && "active:scale-95",
+            !isDisabled &&
+              !hasReducedMotion &&
+              (ios ? "active:scale-[0.98]" : "active:scale-95"),
             variants[variant],
             sizes[size],
             fullWidth && "w-full",
@@ -132,7 +137,10 @@ export const AppButton = React.forwardRef<HTMLButtonElement, AppButtonProps>(
         >
           {loading ? (
             <>
-              <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
+              <Loader2
+                className={cn("h-5 w-5", !hasReducedMotion && "animate-spin")}
+                aria-hidden
+              />
               {/* Visually-hidden label: the spinner alone is an unnamed
                   button to AT. Keeps name-from-content for node children. */}
               <span className="sr-only">{children}</span>

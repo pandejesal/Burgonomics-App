@@ -131,8 +131,13 @@ function OrderDetailsPage() {
     cancelPendingReorder,
   } = useReorderItems();
 
+  // Legacy/partial server docs may carry no items array; ReviewItemsList
+  // dereferences lines.map(), so normalise before it ever sees the value.
+  const orderItems = order && Array.isArray(order.items) ? order.items : [];
+  const hasItems = orderItems.length > 0;
+
   const reorder = async () => {
-    if (order) {
+    if (order && hasItems && !isReordering) {
       await triggerReorder(order);
     }
   };
@@ -358,7 +363,13 @@ function OrderDetailsPage() {
             <Text variant="titleLarge" className="mb-3">
               Items
             </Text>
-            <ReviewItemsList lines={order.items} />
+            {hasItems ? (
+              <ReviewItemsList lines={orderItems} />
+            ) : (
+              <Text variant="bodyMedium" tone="secondary">
+                No item details are available for this order.
+              </Text>
+            )}
             {order.notes && (
               <div className="mt-3 rounded-[var(--radius-medium)] bg-bg-secondary p-3">
                 <Text variant="caption" tone="secondary">
@@ -419,6 +430,9 @@ function OrderDetailsPage() {
             <AppButton
               variant="primary"
               iconLeft={<RotateCcw className="h-4 w-4" aria-hidden />}
+              disabled={!hasItems}
+              loading={isReordering}
+              loadingLabel="Reordering…"
               onClick={() => void reorder()}
             >
               Reorder

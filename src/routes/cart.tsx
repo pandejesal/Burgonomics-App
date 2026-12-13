@@ -418,7 +418,8 @@ function CartPage() {
         <div className="mx-auto max-w-[520px] px-4 py-12 space-y-8">
           <div className="space-y-4 text-center">
             <div className="mx-auto flex h-24 w-24 items-center justify-center">
-              <BrandMascot size={88} float />
+              {/* Decorative beside the heading: empty alt keeps AT from announcing the brand name as content. */}
+              <BrandMascot size={88} float alt="" />
             </div>
             <div className="space-y-1">
               <h2 className="text-xl font-semibold text-text">Your burger box is empty</h2>
@@ -729,7 +730,7 @@ function CartPage() {
         <section aria-labelledby="items-heading" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 id="items-heading" className="type-title-medium text-text-primary">
-              Items in Box ({itemCount})
+              {itemCount === 1 ? "Item" : "Items"} in Box ({itemCount})
             </h2>
             {computing && <span className="type-caption text-text-secondary">Recalculating…</span>}
           </div>

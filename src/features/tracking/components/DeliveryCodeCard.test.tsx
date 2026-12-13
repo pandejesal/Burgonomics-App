@@ -164,7 +164,6 @@ describe("delivery handover code in component memory only", () => {
     { fulfillment: "dinein" },
     { payment: { status: "pending" } },
     { payment: { status: "refunded" } },
-    { payment: { status: "CASH_PENDING" } },
     { payment: { status: "completed" } },
     { status: { code: "DELIVERED", terminal: true } },
     { status: { code: "CANCELLED", terminal: false } },

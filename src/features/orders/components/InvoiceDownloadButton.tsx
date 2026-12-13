@@ -26,6 +26,7 @@ export function InvoiceDownloadButton({
   refreshBeforePrint,
 }: InvoiceDownloadButtonProps) {
   const [isGenerating, setIsGenerating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   // Loop: order/store/item strings are interpolated into raw HTML below.
   // Escape them (merchant data is trusted, but invoices get saved/shared).
@@ -38,58 +39,63 @@ export function InvoiceDownloadButton({
 
   const handleDownloadInvoice = async () => {
     setIsGenerating(true);
+    setError(null);
 
-    // Open synchronously, inside the user gesture: a popup opened after an
-    // awaited network read is routinely blocked by browsers.
-    const invoiceWindow = window.open("", "_blank");
-    if (!invoiceWindow) {
-      setIsGenerating(false);
-      return;
-    }
-
-    let currentOrder = order;
-    let refreshFailed = false;
-    if (refreshBeforePrint) {
-      try {
-        const fresh = await refreshBeforePrint(order);
-        if (fresh) currentOrder = fresh;
-        else refreshFailed = true;
-      } catch {
-        refreshFailed = true;
+    let invoiceWindow: Window | null = null;
+    try {
+      // Open synchronously, inside the user gesture: a popup opened after an
+      // awaited network read is routinely blocked by browsers.
+      invoiceWindow = window.open("", "_blank");
+      if (!invoiceWindow) {
+        setError(
+          "Receipt blocked by your browser popup blocker. Allow popups for this site, then try again.",
+        );
+        return;
       }
-    }
 
-    const shortOrder = currentOrder.shortCode || currentOrder.id.slice(-6).toUpperCase();
-    const dateFormatted = new Date(currentOrder.placedAt || Date.now()).toLocaleString("en-IN", {
-      dateStyle: "medium",
-      timeStyle: "short",
-    });
+      let currentOrder = order;
+      let refreshFailed = false;
+      if (refreshBeforePrint) {
+        try {
+          const fresh = await refreshBeforePrint(order);
+          if (fresh) currentOrder = fresh;
+          else refreshFailed = true;
+        } catch {
+          refreshFailed = true;
+        }
+      }
 
-    // M8: money comes from integer paise stamped by the server and a matching
-    // pricing breakdown — never a stale cart total or an uncollected tip.
-    let money = resolveReceiptMoney(currentOrder);
-    if (refreshFailed && money.source !== "cancelled") {
-      // A failed fresh read cannot prove the current payment state. Withhold
-      // every money claim, including "due", instead of printing cache fiction.
-      // Cancellation is terminal and carries no claim, so it is kept as-is.
-      money = {
-        source: "unverified",
-        totalLabel: "Payment status unconfirmed",
-        total: null,
-        rows: [],
-        itemPrices: [],
-      };
-    }
+      const shortOrder = currentOrder.shortCode || currentOrder.id.slice(-6).toUpperCase();
+      const dateFormatted = new Date(currentOrder.placedAt || Date.now()).toLocaleString("en-IN", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      });
 
-    // Guarded: a corrupt/partial order doc without items must render an
-    // empty table, never throw (?.map guards map, but .join on undefined
-    // throws and leaves isGenerating stuck with a blank tab).
-    // Repricing can leave unit prices stale: only print the Rate/Amount
-    // columns when they still reconcile to the server's food subtotal.
-    const itemsHtml = (currentOrder.items ?? [])
-      .map((item, index) => {
-        const price = money.itemPrices[index];
-        return `
+      // M8: money comes from integer paise stamped by the server and a matching
+      // pricing breakdown — never a stale cart total or an uncollected tip.
+      let money = resolveReceiptMoney(currentOrder);
+      if (refreshFailed && money.source !== "cancelled") {
+        // A failed fresh read cannot prove the current payment state. Withhold
+        // every money claim, including "due", instead of printing cache fiction.
+        // Cancellation is terminal and carries no claim, so it is kept as-is.
+        money = {
+          source: "unverified",
+          totalLabel: "Payment status unconfirmed",
+          total: null,
+          rows: [],
+          itemPrices: [],
+        };
+      }
+
+      // Guarded: a corrupt/partial order doc without items must render an
+      // empty table, never throw (?.map guards map, but .join on undefined
+      // throws and leaves isGenerating stuck with a blank tab).
+      // Repricing can leave unit prices stale: only print the Rate/Amount
+      // columns when they still reconcile to the server's food subtotal.
+      const itemsHtml = (currentOrder.items ?? [])
+        .map((item, index) => {
+          const price = money.itemPrices[index];
+          return `
         <tr>
           <td style="padding: 8px 4px; border-bottom: 1px solid #e5e5e5;">${esc(item.name)}</td>
           <td style="padding: 8px 4px; border-bottom: 1px solid #e5e5e5; text-align: center;">${item.quantity}</td>
@@ -101,21 +107,21 @@ export function InvoiceDownloadButton({
           }
         </tr>
       `;
-      })
-      .join("");
+        })
+        .join("");
 
-    const rowsHtml = money.rows
-      .map(
-        (row) => `
+      const rowsHtml = money.rows
+        .map(
+          (row) => `
           <div class="totals-row">
             <span>${esc(row.label)}</span>
             <span>${formatINR(row.amount)}</span>
           </div>
         `,
-      )
-      .join("");
+        )
+        .join("");
 
-    const invoiceContent = `
+      const invoiceContent = `
       <!DOCTYPE html>
       <html>
       <head>
@@ -202,39 +208,61 @@ export function InvoiceDownloadButton({
       </html>
     `;
 
-    invoiceWindow.document.open();
-    invoiceWindow.document.write(invoiceContent);
-    invoiceWindow.document.close();
-
-    setTimeout(() => {
-      setIsGenerating(false);
-    }, 600);
+      invoiceWindow.document.open();
+      invoiceWindow.document.write(invoiceContent);
+      invoiceWindow.document.close();
+    } catch {
+      // Never leave a blank tab or a permanently disabled button behind.
+      try {
+        invoiceWindow?.close();
+      } catch {
+        // Closing the failed popup is best-effort; the error below is the signal.
+      }
+      setError("Could not prepare your receipt. Please try again.");
+    } finally {
+      setTimeout(() => {
+        setIsGenerating(false);
+      }, 600);
+    }
   };
+
+  const errorNotice = error ? (
+    <span role="alert" className="type-caption font-medium text-error">
+      {error}
+    </span>
+  ) : null;
 
   if (variant === "icon") {
     return (
-      <button
-        type="button"
-        onClick={handleDownloadInvoice}
-        disabled={isGenerating}
-        title="Download order receipt"
-        className={`grid h-11 w-11 place-items-center rounded-xl border border-divider bg-surface text-text transition-colors hover:bg-bg-secondary cursor-pointer disabled:opacity-50 ${className}`}
-      >
-        <Download className="h-4 w-4 text-primary-text" aria-hidden />
-      </button>
+      <>
+        <button
+          type="button"
+          onClick={handleDownloadInvoice}
+          disabled={isGenerating}
+          title="Download order receipt"
+          aria-label="Download order receipt"
+          className={`grid h-11 w-11 place-items-center rounded-xl border border-divider bg-surface text-text transition-colors hover:bg-bg-secondary cursor-pointer disabled:opacity-50 ${className}`}
+        >
+          <Download className="h-4 w-4 text-primary-text" aria-hidden />
+        </button>
+        {errorNotice}
+      </>
     );
   }
 
   return (
-    <button
-      type="button"
-      onClick={handleDownloadInvoice}
-      disabled={isGenerating}
-      className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-divider bg-surface px-4 py-2 text-sm font-semibold text-text transition-colors hover:bg-bg-secondary cursor-pointer disabled:opacity-50 ${className}`}
-    >
-      <FileText className="h-3.5 w-3.5 text-primary-text" aria-hidden />
-      <span>{isGenerating ? "Preparing Invoice..." : "Download Invoice"}</span>
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={handleDownloadInvoice}
+        disabled={isGenerating}
+        className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-divider bg-surface px-4 py-2 text-sm font-semibold text-text transition-colors hover:bg-bg-secondary cursor-pointer disabled:opacity-50 ${className}`}
+      >
+        <FileText className="h-3.5 w-3.5 text-primary-text" aria-hidden />
+        <span>{isGenerating ? "Preparing Invoice..." : "Download Invoice"}</span>
+      </button>
+      {errorNotice}
+    </>
   );
 }
 

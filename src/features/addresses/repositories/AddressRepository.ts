@@ -270,7 +270,15 @@ export class AddressRepository {
     }
     if (!res.success) return res;
     const changed = sessionChangedAfter(startedUid);
-    if (changed) return changed;
+    if (changed) {
+      // The delete committed for the OLD account, but the session switched
+      // before the local mirror. Tombstone the id for that account so its
+      // next hydrate() filters the row instead of resurrecting it from the
+      // persisted scope via localOnly preservation — the new account's
+      // store stays untouched either way.
+      markDeleted(startedUid, id);
+      return changed;
+    }
 
     // Deleting the default leaves the server with no default. Capture the row
     // the store would promote, delete locally, then mirror that promotion so

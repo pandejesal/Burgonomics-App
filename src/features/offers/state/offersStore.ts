@@ -30,7 +30,9 @@ function keyOf(input: { storeId?: string; fulfillment?: Fulfillment }) {
   return `${input.storeId ?? "_"}::${input.fulfillment ?? "_"}`;
 }
 
-export const useOffersStore = create<OffersState>((set, get) => ({
+export const useOffersStore = create<OffersState>((set, get) => {
+  let loadSequence = 0;
+  return {
   status: "idle",
   offers: [],
   fetchedAt: null,
@@ -53,7 +55,9 @@ export const useOffersStore = create<OffersState>((set, get) => ({
       status: s.status === "ready" ? "refreshing" : "loading",
       error: null,
     });
+    const sequence = ++loadSequence;
     const res = await offerRepository.list(input);
+    if (sequence !== loadSequence) return;
     if (!res.success) {
       set({ status: "error", error: res.error.message });
       return;
@@ -69,6 +73,7 @@ export const useOffersStore = create<OffersState>((set, get) => ({
   },
 
   reset() {
+    loadSequence += 1;
     set({
       status: "idle",
       offers: [],
@@ -77,4 +82,5 @@ export const useOffersStore = create<OffersState>((set, get) => ({
       contextKey: null,
     });
   },
-}));
+  };
+});

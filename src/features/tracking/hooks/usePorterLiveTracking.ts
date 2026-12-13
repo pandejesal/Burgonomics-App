@@ -48,7 +48,10 @@ export interface PorterTrackingState {
  * so the UI can hide the map instead of pointing at an invented location.
  */
 function toCoords(lat: unknown, lng: unknown): GeoCoordinates | null {
+  // Finite is not enough: lat 999 / lng 999 would pin the map to a place that
+  // cannot exist. Real coordinates only, within their valid ranges.
   if (!Number.isFinite(lat as number) || !Number.isFinite(lng as number)) return null;
+  if (Math.abs(lat as number) > 90 || Math.abs(lng as number) > 180) return null;
   return { lat: lat as number, lng: lng as number };
 }
 
@@ -81,7 +84,13 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
     if (typeof outletRef === "string" && outletRef) {
       try {
         const matched = useStoreSelection.getState().stores.find((s) => s.id === outletRef);
-        if (matched && Number.isFinite(matched.lat) && Number.isFinite(matched.lng)) {
+        if (
+          matched &&
+          Number.isFinite(matched.lat) &&
+          Number.isFinite(matched.lng) &&
+          Math.abs(matched.lat) <= 90 &&
+          Math.abs(matched.lng) <= 180
+        ) {
           storeLocation = { lat: matched.lat, lng: matched.lng };
         }
       } catch {
@@ -176,6 +185,33 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
     };
   }
 
+  // REFUNDED/REFUNDING are terminal for tracking: neither kitchen nor courier
+  // is still progressing. Without this branch they fell through to the
+  // stage-1 "awaiting kitchen confirmation" state, promising preparation
+  // that had already ended in a refund. Exact codes only — a partial refund
+  // can coexist with a live order and must keep progressing.
+  if (statusCode === "REFUNDED" || statusCode === "REFUNDING") {
+    const refunded = statusCode === "REFUNDED";
+    return {
+      currentStage: 1,
+      stageName: refunded ? "Order Refunded" : "Refund in Progress",
+      stageDescription: refunded
+        ? "This order was refunded. The money has been returned to you."
+        : "Your refund is being processed. This order is no longer in progress.",
+      awaitingCourier: false,
+      etaMinutes: null,
+      storeLocation,
+      dropLocation,
+      riderLocation: null,
+      partnerName,
+      isTakeawayOrDineIn: isTakeaway,
+      isDelivered: false,
+      isCancelled: true,
+      isReconnecting: false,
+      paymentState,
+    };
+  }
+
   // CUS-16: a pending online order has no kitchen stage. Show the real payment
   // state and, while the gateway/webhook is still landing, "confirming" —
   // never "payment failed" for someone who just paid.
@@ -201,7 +237,22 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
     };
   }
 
-  if (
+  // Terminal completion outranks every in-progress substring: a coarse code
+  // can still read OUT_FOR_DELIVERY (or DELIVERY_COMPLETED) after handover,
+  // and the server kind is the authority the order model promises. Checking
+  // DELIVER/COMPLETE last used to park such orders at stage 3 forever.
+  const isCompletedStatus =
+    statusKind === "completed" ||
+    statusCode === "DELIVERED" ||
+    statusCode === "PICKED_UP" ||
+    statusCode === "COMPLETED" ||
+    statusCode.endsWith("_COMPLETED") ||
+    statusCode.endsWith("_DELIVERED");
+  if (isCompletedStatus) {
+    stage = 4;
+    stageName = isTakeaway ? "Collected at Counter" : "Delivered at Doorstep";
+    stageDescription = "Your order was handed over. Thanks for ordering.";
+  } else if (
     statusCode.includes("PREPAR") ||
     statusCode.includes("KITCHEN") ||
     statusCode.includes("BAK")
@@ -239,14 +290,6 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
         ? `Your food is packed warm. Show order reference #${orderReference} at the counter.`
         : "Your food is packed warm. Show this screen's order reference at the counter."
       : "Ready at outlet; courier not dispatched.";
-  } else if (
-    statusCode.includes("DELIVER") ||
-    statusCode.includes("COMPLETE") ||
-    statusCode.includes("PICKED_UP")
-  ) {
-    stage = 4;
-    stageName = isTakeaway ? "Collected at Counter" : "Delivered at Doorstep";
-    stageDescription = "Your order was handed over. Thanks for ordering.";
   }
 
   // Rider coordinates — only when the backend actually provides live GPS.
@@ -255,6 +298,10 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
   const rawRiderLoc = (order as any)?.delivery?.riderLocation;
   const riderLocation: GeoCoordinates | null =
     stage === 3 &&
+    // READY_FOR_PICKUP shares stage 3 but no courier has collected the order
+    // yet — a pre-assigned rider's coordinates must not render as a live pin
+    // next to "courier not dispatched" copy.
+    !awaitingCourier &&
     !isTakeaway &&
     rawRiderLoc?.lat != null &&
     rawRiderLoc?.lng != null &&
@@ -297,6 +344,14 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
 
 export function usePorterLiveTracking(order: Order | null) {
   const [isReconnecting, setIsReconnecting] = useState(false);
+  // ETA (and the payment-confirming window) are clock-derived: without a tick
+  // the memo below froze etaMinutes at its first-render value until the order
+  // document happened to change again. 30s is finer than the minute display.
+  const [nowTick, setNowTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setNowTick((t) => t + 1), 30_000);
+    return () => clearInterval(id);
+  }, []);
   // The outlet-registry fallback inside getTrackingStateFromOrder reads
   // useStoreSelection.getState().stores — tracking its identity lets a
   // transient null (registry not loaded yet) recompute into real coords.
@@ -318,7 +373,7 @@ export function usePorterLiveTracking(order: Order | null) {
   const trackingState = useMemo(() => {
     const s = getTrackingStateFromOrder(order);
     return { ...s, isReconnecting };
-  }, [order, isReconnecting, stores]);
+  }, [order, isReconnecting, stores, nowTick]);
 
   return trackingState;
 }

@@ -155,7 +155,11 @@ function deferred<T = void>() {
  * actual mid-flight identity change — not a firebase-config stand-in.
  */
 function signInAs(uid: string | null, phone = "+91123456789") {
-  useAuthStore.setState({ user: uid ? { id: uid, phone } : null });
+  // Hydration is deferred until auth settles; tests model a settled session.
+  useAuthStore.setState({
+    user: uid ? { id: uid, phone } : null,
+    isBootstrapped: true,
+  });
 }
 
 /** Write a scope's persisted payload directly (pre-seed before sign-in). */

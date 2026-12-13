@@ -24,6 +24,14 @@ export const Route = createFileRoute("/profile/addresses")({
   component: Page,
 });
 
+/** Identifies an address in an action's accessible name so repeated
+ * Edit/Delete/Set-default buttons are distinguishable by assistive tech. */
+function describeAddress(address: Address): string {
+  const heading = address.customLabel?.trim() || address.label;
+  const parts = [heading, address.line1?.trim(), address.city?.trim(), address.pincode?.trim()].filter(Boolean);
+  return parts.length ? parts.join(", ") : "saved address";
+}
+
 function Page() {
   return (
     <ProtectedRoute>
@@ -47,6 +55,21 @@ function Body() {
   // state; a failed read shows its own persistent alert instead.
   const [seeding, setSeeding] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
+  // Guards against double-clicks firing duplicate mutations while the first
+  // request is still in flight. The ref blocks re-entry synchronously, before
+  // React re-renders with the disabled state.
+  const [busyAddressId, setBusyAddressId] = React.useState<string | null>(null);
+  const busyAddressIdRef = React.useRef<string | null>(null);
+  const beginAddressAction = (id: string) => {
+    if (busyAddressIdRef.current !== null) return false;
+    busyAddressIdRef.current = id;
+    setBusyAddressId(id);
+    return true;
+  };
+  const endAddressAction = () => {
+    busyAddressIdRef.current = null;
+    setBusyAddressId(null);
+  };
 
   React.useEffect(() => {
     let active = true;
@@ -102,28 +125,43 @@ function Body() {
   }, []);
 
   const handleDelete = async () => {
-    if (!pendingDelete) return;
+    if (!pendingDelete || !beginAddressAction(pendingDelete.id)) return;
     setActionError(null);
-    const res = await addressRepository.remove(pendingDelete.id);
-    setPendingDelete(null);
-    if (res.success) {
-      setActionError(null);
-      toast.success("Address removed");
-    } else {
-      setActionError(res.error.message);
-      toast.error(res.error.message);
+    try {
+      const res = await addressRepository.remove(pendingDelete.id);
+      if (res.success) {
+        toast.success("Address removed");
+      } else {
+        setActionError(res.error.message);
+        toast.error(res.error.message);
+      }
+    } catch {
+      const message = "We couldn't delete your address. Please try again.";
+      setActionError(message);
+      toast.error(message);
+    } finally {
+      setPendingDelete(null);
+      endAddressAction();
     }
   };
 
   const handleSetDefault = async (id: string) => {
+    if (!beginAddressAction(id)) return;
     setActionError(null);
-    const res = await addressRepository.setDefault(id);
-    if (res.success) {
-      setActionError(null);
-      toast.success("Default address updated");
-    } else {
-      setActionError(res.error.message);
-      toast.error(res.error.message);
+    try {
+      const res = await addressRepository.setDefault(id);
+      if (res.success) {
+        toast.success("Default address updated");
+      } else {
+        setActionError(res.error.message);
+        toast.error(res.error.message);
+      }
+    } catch {
+      const message = "We couldn't update your default address. Please try again.";
+      setActionError(message);
+      toast.error(message);
+    } finally {
+      endAddressAction();
     }
   };
 
@@ -198,8 +236,10 @@ function Body() {
                         {!a.isDefault && (
                           <button
                             type="button"
+                            disabled={busyAddressId !== null}
+                            aria-label={`Set default: ${describeAddress(a)}`}
                             onClick={() => void handleSetDefault(a.id)}
-                            className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2.5 type-label-large text-primary-text transition-colors hover:bg-primary/10 cursor-pointer"
+                            className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2.5 type-label-large text-primary-text transition-colors hover:bg-primary/10 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
                           >
                             <Star className="h-3.5 w-3.5" aria-hidden />
                             <span>Set default</span>
@@ -207,16 +247,20 @@ function Body() {
                         )}
                         <button
                           type="button"
+                          disabled={busyAddressId !== null}
+                          aria-label={`Edit: ${describeAddress(a)}`}
                           onClick={() => handleEditAddress(a)}
-                          className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2.5 type-label-large text-text-secondary transition-colors hover:bg-bg-secondary hover:text-text cursor-pointer"
+                          className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2.5 type-label-large text-text-secondary transition-colors hover:bg-bg-secondary hover:text-text cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           <Pencil className="h-3.5 w-3.5" aria-hidden />
                           <span>Edit</span>
                         </button>
                         <button
                           type="button"
+                          disabled={busyAddressId !== null}
+                          aria-label={`Delete: ${describeAddress(a)}`}
                           onClick={() => setPendingDelete(a)}
-                          className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2.5 type-label-large text-text-secondary transition-colors hover:bg-error/10 hover:text-error cursor-pointer"
+                          className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2.5 type-label-large text-text-secondary transition-colors hover:bg-error/10 hover:text-error cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           <Trash2 className="h-3.5 w-3.5" aria-hidden />
                           <span>Delete</span>

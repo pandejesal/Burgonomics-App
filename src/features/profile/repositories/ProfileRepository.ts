@@ -10,7 +10,7 @@
  *   - `requestAccountDeletion()` → POST /v1/profile/deletion
  */
 import type { ApiResult } from "@/core/network/http";
-import { ok } from "@/core/network/http";
+import { fail, ok } from "@/core/network/http";
 import { profileService } from "@/features/profile/services/profileService";
 import { useProfileStore } from "@/features/profile/state/profileStore";
 import type { ProfileInput, UserProfile } from "@/features/profile/models";
@@ -29,7 +29,12 @@ export class ProfileRepository {
   async refresh(): Promise<ApiResult<UserProfile | null>> {
     useProfileStore.getState().setStatus("refreshing");
     const res = await profileService.me();
-    if (res.success && res.data) {
+    // Identity fence: this read is fire-and-forget from auth bootstrap, so it
+    // can resolve after a logout+login. Applying A's profile over B's store
+    // (or onto a signed-out store) would leak A's details; only the account
+    // that is CURRENTLY hydrated may accept the patch.
+    const current = useProfileStore.getState().profile;
+    if (res.success && res.data && current && res.data.id === current.id) {
       useProfileStore.getState().applyPatch(res.data);
     }
     useProfileStore.getState().setStatus("idle");
@@ -37,6 +42,13 @@ export class ProfileRepository {
   }
 
   async update(patch: ProfileInput): Promise<ApiResult<UserProfile>> {
+    // Identity fence (mirrors refresh()): capture the account this write
+    // belongs to BEFORE awaiting, so a logout+login during the write can
+    // never have A's patch applied to B's profile.
+    const profileIdAtStart = useProfileStore.getState().profile?.id ?? null;
+    if (!profileIdAtStart) {
+      return fail("NO_PROFILE", "No profile is loaded for the current account.");
+    }
     useProfileStore.getState().setUpdating(true);
     const res = await profileService.update(patch);
     if (!res.success) {
@@ -44,9 +56,20 @@ export class ProfileRepository {
       useProfileStore.getState().setError(res.error.message);
       return res;
     }
+    const current = useProfileStore.getState().profile;
+    if (!current || current.id !== profileIdAtStart) {
+      useProfileStore.getState().setUpdating(false);
+      return fail(
+        "NO_PROFILE",
+        "The signed-in account changed while the profile update was in progress.",
+      );
+    }
     useProfileStore.getState().applyPatch(res.data);
     useProfileStore.getState().setUpdating(false);
-    const next = useProfileStore.getState().profile!;
+    const next = useProfileStore.getState().profile;
+    if (!next) {
+      return fail("NO_PROFILE", "No profile is loaded for the current account.");
+    }
     return ok(next);
   }
 

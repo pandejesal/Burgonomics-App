@@ -59,11 +59,17 @@ async function freshStore() {
     import("../src/features/addresses/state/addressStore"),
     import("../src/features/auth/state/authStore"),
   ]);
+  // A completed bootstrap with no session: pre-bootstrap hydration is
+  // deliberately deferred, so the guest scope is only read once auth settles.
+  useAuthStore.setState({ user: null, isBootstrapped: true });
   return { useAddressStore, useAuthStore };
 }
 
 function signIn(useAuthStore: any, uid: string | null) {
-  useAuthStore.setState({ user: uid ? { id: uid, phone: "+919000000000" } : null });
+  useAuthStore.setState({
+    user: uid ? { id: uid, phone: "+919000000000" } : null,
+    isBootstrapped: true,
+  });
 }
 
 describe("address scoping never inherits the guest key (A6-c11 item 7)", () => {

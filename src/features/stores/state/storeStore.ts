@@ -109,6 +109,15 @@ export function storeSupportsFulfillment(
  */
 let directoryGeneration = 0;
 
+/**
+ * Search request generation (module-scoped, never persisted). Same
+ * single-winner rule as the directory read: a slow stale search must not
+ * republish the global `error` after a newer search already settled it.
+ * The stale caller still receives its own result — only the shared-state
+ * side effect is fenced (callers already guard their own rendering).
+ */
+let searchGeneration = 0;
+
 /** Top-5 by straight-line distance from the rows already in memory. */
 function rankNearest(stores: Store[], coords: Coords | null): Store[] {
   if (!coords) {
@@ -148,7 +157,10 @@ export const useStoreSelection = create<StoreState>()(
 
       setActiveStore: (s) => {
         if (!s) {
-          set({ activeStore: null, fulfillmentStatus: "none", isHydrated: true });
+          // Clearing the store must clear the mode with it (mirrors
+          // clearActiveStore): a leftover persisted fulfillment would
+          // resurrect a mode for a store that no longer exists.
+          set({ activeStore: null, fulfillment: null, fulfillmentStatus: "none", isHydrated: true });
           return;
         }
         // Defensive check: prevent selecting out-of-area stores for delivery mode.
@@ -174,8 +186,11 @@ export const useStoreSelection = create<StoreState>()(
         set({
           activeStore: s,
           recentStores: recents,
-          fulfillment: stillSupported ? currentF : null,
-          fulfillmentStatus: stillSupported ? (currentF ? "selected" : "none") : "unsupported",
+          fulfillment: currentF && stillSupported ? currentF : null,
+          // No mode chosen yet is "none", not "unsupported": unsupported means
+          // a chosen mode the store cannot serve (storeSupportsFulfillment
+          // returns false for a null mode too, which used to mislabel here).
+          fulfillmentStatus: !currentF ? "none" : stillSupported ? "selected" : "unsupported",
           // Selecting a store means persistence already happened (this set()
           // is itself persisted by the middleware). Boot-time hydration is
           // handled by RootComponent's rehydrate() on mount; flipping this
@@ -212,22 +227,37 @@ export const useStoreSelection = create<StoreState>()(
         const generation = ++directoryGeneration;
         const where = coords ?? get().coords;
         set({ status: "loading", error: null, coords: where ?? null });
-        const res = await storeRepository.list(where ?? undefined);
-        if (generation !== directoryGeneration) return;
-        if (!res.success) {
-          // A real failure stays a failure: the screen renders its error state
-          // and never an empty "no stores" catalogue.
-          set({ status: "error", error: res.error.message });
-          return;
+        try {
+          const res = await storeRepository.list(where ?? undefined);
+          if (generation !== directoryGeneration) return;
+          if (!res.success) {
+            // A real failure stays a failure: the screen renders its error state
+            // and never an empty "no stores" catalogue.
+            set({ status: "error", error: res.error.message });
+            return;
+          }
+          set({
+            status: "ready",
+            stores: res.data,
+            // `nearby` is a slice of the SAME read — no second directory query.
+            // Ranked from the position CURRENT at publish time: a GPS fix can
+            // land while the read is still in flight.
+            nearby: rankNearest(res.data, get().coords),
+          });
+        } catch (err) {
+          // A thrown read must still land somewhere honest: without this the
+          // status stranded on "loading" forever (and `void loadStores()`
+          // callers got an unhandled rejection). The generation fence applies
+          // here too — a stale throw never overwrites a newer list.
+          if (generation !== directoryGeneration) return;
+          set({
+            status: "error",
+            error:
+              err instanceof Error && err.message
+                ? err.message
+                : "The store directory could not be loaded.",
+          });
         }
-        set({
-          status: "ready",
-          stores: res.data,
-          // `nearby` is a slice of the SAME read — no second directory query.
-          // Ranked from the position CURRENT at publish time: a GPS fix can
-          // land while the read is still in flight.
-          nearby: rankNearest(res.data, get().coords),
-        });
       },
 
       async loadNearby(coords) {
@@ -243,18 +273,30 @@ export const useStoreSelection = create<StoreState>()(
       },
 
       async searchStores(query) {
-        const res = await storeRepository.search(query, get().coords ?? undefined);
-        if (!res.success) {
-          set({ error: res.error.message });
-          return { status: "error", error: res.error.message };
+        const generation = ++searchGeneration;
+        const isNewest = () => generation === searchGeneration;
+        try {
+          const res = await storeRepository.search(query, get().coords ?? undefined);
+          if (!res.success) {
+            if (isNewest()) set({ error: res.error.message });
+            return { status: "error", error: res.error.message };
+          }
+          // A successful lookup supersedes any earlier failure. Without this,
+          // the stale global error kept the loaded directory hidden behind
+          // the error state even after recovery. Fenced: a stale success must
+          // not clear an error a newer search just published.
+          if (isNewest()) set({ error: null });
+          return res.data.length > 0
+            ? { status: "ok", stores: res.data }
+            : { status: "empty", stores: [] };
+        } catch (err) {
+          // Same contract as a resolved failure: callers branch on
+          // `result.status`, and the newest search publishes the global error.
+          const message =
+            err instanceof Error && err.message ? err.message : "Store search failed.";
+          if (isNewest()) set({ error: message });
+          return { status: "error", error: message };
         }
-        // A successful lookup supersedes any earlier failure. Without this,
-        // the stale global error kept the loaded directory hidden behind
-        // the error state even after recovery.
-        set({ error: null });
-        return res.data.length > 0
-          ? { status: "ok", stores: res.data }
-          : { status: "empty", stores: [] };
       },
 
       addSearchTerm: (term) => {

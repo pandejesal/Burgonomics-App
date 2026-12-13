@@ -20,6 +20,7 @@ import { AppButton } from "@/shared/components/common/AppButton";
 import { Text } from "@/shared/components/common/Text";
 import {
   describePaymentRecovery,
+  isRecoveryReason,
   type RecoveryReason,
 } from "@/features/payments/utils/paymentRecovery";
 
@@ -40,15 +41,25 @@ export function PaymentRecoveryPanel({
   onContactSupport,
   onCheckOrders,
 }: PaymentRecoveryPanelProps) {
-  const content = describePaymentRecovery(reason);
-  const reference = paymentId || orderId || undefined;
+  // A runtime reason outside the known set (corrupt persisted state, a server
+  // code reaching this surface after reload) must never crash the checkout:
+  // fall back to the conservative sync-pending copy, as the order-marker
+  // mapping does. Whitespace-only ids are treated as absent so a blank
+  // payment id cannot block the surviving order reference (post-reload).
+  const effectiveReason: RecoveryReason = isRecoveryReason(reason)
+    ? reason
+    : "PAYMENT_SYNC_PENDING";
+  const content = describePaymentRecovery(effectiveReason);
+  const trimmedPaymentId = paymentId?.trim() || undefined;
+  const trimmedOrderId = orderId?.trim() || undefined;
+  const reference = trimmedPaymentId ?? trimmedOrderId;
   return (
     <section
       role="status"
       aria-live="polite"
       aria-label={content.title}
       className="rounded-xl border border-warning/40 bg-warning/10 p-4 shadow-sm"
-      data-recovery-reason={reason}
+      data-recovery-reason={effectiveReason}
     >
       <div className="flex items-start gap-3">
         <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden />
@@ -61,7 +72,7 @@ export function PaymentRecoveryPanel({
           </Text>
           {reference ? (
             <Text variant="caption" className="mt-2 block">
-              {paymentId ? "Payment ID " : "Order reference "}
+              {trimmedPaymentId ? "Payment ID " : "Order reference "}
               <span className="font-mono font-bold text-text-primary">{reference}</span>
             </Text>
           ) : null}

@@ -154,7 +154,13 @@ export const useCartStore = create<CartState>()(
             // is never restamped onto a different uid mid-cart.
             authoringUid: s.authoringUid ?? currentScopedUid(),
             basketEpoch: s.basketEpoch + 1,
-            priceLockExpiresAt: Date.now() + PRICE_LOCK_DURATION_MS,
+            // A merge keeps the EXISTING line's unit price (the incoming one
+            // is discarded), and nothing revalidated that price — extending
+            // the lock here would lock in a stale price for another 10
+            // minutes. Only a genuinely new line earns a fresh lock; a merge
+            // into an expired/unset lock stays expired so checkout re-prices.
+            priceLockExpiresAt:
+              existingIdx >= 0 ? s.priceLockExpiresAt : Date.now() + PRICE_LOCK_DURATION_MS,
             status: "ready",
             error: null,
           };
@@ -183,12 +189,18 @@ export const useCartStore = create<CartState>()(
         const validQuantity = Math.min(99, Math.max(1, Math.floor(quantity)));
         set((s) => ({
           basketEpoch: s.basketEpoch + 1,
+          // Stamp authorship like add/remove do: a cart seeded via setState
+          // (author still undefined) must not keep an unknown author in
+          // memory while the persisted payload claims the current uid.
+          authoringUid: s.authoringUid ?? currentScopedUid(),
           lines: s.lines.map((l) => (l.lineId === lineId ? { ...l, quantity: validQuantity } : l)),
         }));
       },
 
       updateNotes: (lineId, notes) =>
         set((s) => ({
+          // Same authorship stamp as every other mutation (see updateQuantity).
+          authoringUid: s.authoringUid ?? currentScopedUid(),
           lines: s.lines.map((l) =>
             l.lineId === lineId ? { ...l, notes: notes || undefined } : l,
           ),
@@ -211,10 +223,14 @@ export const useCartStore = create<CartState>()(
       setError: (message) => set({ error: message }),
       setSyncPending: (v) => set({ syncPending: v }),
 
+      // An empty cart has no prices to lock: never mint a lock for one, or
+      // the first line added later could inherit a lock stamped before its
+      // price existed (addLine overwrites it for new lines, but a merged or
+      // setState-seeded line would otherwise trust the stale timestamp).
       renewPriceLock: () =>
-        set({
-          priceLockExpiresAt: Date.now() + PRICE_LOCK_DURATION_MS,
-        }),
+        set((s) =>
+          s.lines.length ? { priceLockExpiresAt: Date.now() + PRICE_LOCK_DURATION_MS } : {},
+        ),
 
       isPriceLockExpired: () => {
         const { priceLockExpiresAt: expires, lines } = get();
@@ -231,6 +247,16 @@ export const useCartStore = create<CartState>()(
         const productMap = new Map(products.map((p) => [p.id, p]));
         const scopeLineIds = scope?.lineIds ? new Set(scope.lineIds) : undefined;
         const scopeProductIds = scope?.productIds ? new Set(scope.productIds) : undefined;
+        // The lock is ONE timestamp for the whole cart, so it may only be
+        // renewed when this read verified EVERY line. A scoped read (reorder)
+        // that leaves other lines untouched must not extend their lock —
+        // doing so masked an expired lock on unverified lines and let
+        // validateCart skip the full re-check those lines still owed.
+        const coversAllLines =
+          scope === undefined ||
+          s.lines.every(
+            (line) => scopeLineIds?.has(line.lineId) || scopeProductIds?.has(line.productId),
+          );
         const messages: string[] = [];
         let changed = false;
 
@@ -338,6 +364,7 @@ export const useCartStore = create<CartState>()(
           return line;
         });
 
+        const renewLock = coversAllLines && s.lines.length > 0;
         if (changed) {
           set({
             lines: updatedLines,
@@ -345,9 +372,9 @@ export const useCartStore = create<CartState>()(
             // is stale and must be re-quoted (CartRepository does this right
             // after calling us) rather than committed by a racing quote.
             basketEpoch: s.basketEpoch + 1,
-            priceLockExpiresAt: Date.now() + PRICE_LOCK_DURATION_MS,
+            ...(renewLock ? { priceLockExpiresAt: Date.now() + PRICE_LOCK_DURATION_MS } : {}),
           });
-        } else {
+        } else if (renewLock) {
           set({
             priceLockExpiresAt: Date.now() + PRICE_LOCK_DURATION_MS,
           });

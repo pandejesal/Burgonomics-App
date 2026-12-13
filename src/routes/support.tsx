@@ -83,6 +83,22 @@ function Page() {
   // `?orderId=` (MT-08) also opens the drawer, preselected to that order.
   const [openTicket, setOpenTicket] = React.useState(!!paymentPrefill || !!search.orderId);
   const [openFeedback, setOpenFeedback] = React.useState(false);
+  // Arriving on /support already mounted (e.g. a notification deep link while
+  // this page is open) must still open the drawer: the useState initializer
+  // above only sees the search params present at first mount. Re-open only
+  // when the deep-link target actually changes, so closing the drawer does
+  // not make it bounce straight back on the next render.
+  const deepLinkKey = paymentPrefill
+    ? `pay:${paymentPrefill.paymentId}`
+    : search.orderId
+      ? `order:${search.orderId}`
+      : null;
+  const handledDeepLinkRef = React.useRef(deepLinkKey);
+  React.useEffect(() => {
+    if (deepLinkKey === handledDeepLinkRef.current) return;
+    handledDeepLinkRef.current = deepLinkKey;
+    if (deepLinkKey) setOpenTicket(true);
+  }, [deepLinkKey]);
 
   const { tickets, createTicket, isSubmitting, listError, refresh } = useCustomerTickets();
   // NOTE: never subscribe with selectAllOrders here — it derives a fresh
@@ -105,14 +121,16 @@ function Page() {
   );
 
   const filteredFaqs: FaqItem[] = React.useMemo(() => {
-    const q = faqQuery.trim().toLowerCase();
-    if (!q) return faqs;
-    return faqs.filter(
-      (f) =>
-        f.question.toLowerCase().includes(q) ||
-        f.answer.toLowerCase().includes(q) ||
-        (f.category ?? "").toLowerCase().includes(q),
-    );
+    // Every whitespace-separated term must appear somewhere in the item
+    // (AND across fields), so "gst refunds" matches an item whose question
+    // mentions GST and whose answer mentions refunds. A whole-phrase
+    // substring test found nothing for that natural multi-word query.
+    const terms = faqQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (terms.length === 0) return faqs;
+    return faqs.filter((f) => {
+      const haystack = `${f.question} ${f.answer} ${f.category ?? ""}`.toLowerCase();
+      return terms.every((term) => haystack.includes(term));
+    });
   }, [faqs, faqQuery]);
 
   const handleTicketSubmit = async (payload: any) => {
@@ -169,6 +187,10 @@ function Page() {
             />
           ) : (
             <TicketListAccordion
+              // initialOpenId is only honoured on mount, so a ticketId deep
+              // link arriving while this page is mounted needs a remount
+              // (same pattern as the ticket form's key below).
+              key={search.ticketId ?? "tickets"}
               tickets={tickets}
               initialOpenId={search.ticketId}
               onOpenNewTicket={() => setOpenTicket(true)}
@@ -404,10 +426,17 @@ function ChannelRow({
 
 function FaqAccordion({ item }: { item: FaqItem }) {
   const [open, setOpen] = React.useState(false);
+  // APG disclosure pattern: aria-expanded alone doesn't tell AT (or keyboard
+  // users tabbing into the panel) which region this button controls.
+  const uid = React.useId().replace(/:/g, "");
+  const buttonId = `faq-${uid}-button`;
+  const panelId = `faq-${uid}-panel`;
   return (
     <div>
       <button
         type="button"
+        id={buttonId}
+        aria-controls={panelId}
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         className="flex min-h-11 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-bg-secondary"
@@ -427,7 +456,7 @@ function FaqAccordion({ item }: { item: FaqItem }) {
         />
       </button>
       {open && (
-        <div className="px-4 pb-4">
+        <div id={panelId} role="region" aria-labelledby={buttonId} className="px-4 pb-4">
           <p className="text-sm leading-relaxed text-text-secondary">{item.answer}</p>
         </div>
       )}
@@ -458,23 +487,32 @@ function FeedbackForm({ onSubmitted }: { onSubmitted: () => void }) {
       return;
     }
     setBusy(true);
-    const res = await supportRepository.submitFeedback({
-      rating,
-      comment: comment.trim() || undefined,
-      suggestion: suggestion.trim() || undefined,
-    });
-    setBusy(false);
-    if (!res.success) {
-      // P1-13: `submitFeedback` fails with raw exception text in the message.
-      console.error("[support] feedback submit failed:", res.error);
-      setError(toUserMessage(res));
-      return;
+    try {
+      const res = await supportRepository.submitFeedback({
+        rating,
+        comment: comment.trim() || undefined,
+        suggestion: suggestion.trim() || undefined,
+      });
+      if (!res.success) {
+        // P1-13: `submitFeedback` fails with raw exception text in the message.
+        console.error("[support] feedback submit failed:", res.error);
+        setError(toUserMessage(res));
+        return;
+      }
+      toast.success("Thanks for the feedback!");
+      setRating(0);
+      setComment("");
+      setSuggestion("");
+      onSubmitted();
+    } catch (err) {
+      // A thrown (not envelope-returned) failure must still surface inline and
+      // release the submit button — otherwise busy sticks true forever and the
+      // sheet is a dead end with an unhandled rejection.
+      console.error("[support] feedback submit failed:", err);
+      setError(toUserMessage(err));
+    } finally {
+      setBusy(false);
     }
-    toast.success("Thanks for the feedback!");
-    setRating(0);
-    setComment("");
-    setSuggestion("");
-    onSubmitted();
   };
 
   return (

@@ -134,19 +134,28 @@ function normalizeCodeForFulfillment(
   fulfillment: Fulfillment,
   code: OrderStatusCode,
 ): OrderStatusCode {
+  // Wire codes arrive upper-cased from the server writers; normalize anyway so
+  // a legacy lower-case code still lands on its recipe step.
+  const upper = (typeof code === "string" ? code.trim().toUpperCase() : code) as OrderStatusCode;
+  // CONFIRMED is the state the server's payment-confirm writes (and the first
+  // post-placement kitchen state), but no recipe carries it as a step: without
+  // this map the timeline lookup misses every step and tracking renders the
+  // whole journey as "future" for an order the store already accepted. The
+  // first recipe step (PLACED, titled "Order confirmed") is that state.
+  if (upper === "CONFIRMED") return "PLACED";
   if (fulfillment === "dinein") {
-    if (code === "READY_FOR_PICKUP") return "READY_TO_SERVE";
-    if (code === "DELIVERED" || code === "PICKED_UP") return "COMPLETED";
+    if (upper === "READY_FOR_PICKUP") return "READY_TO_SERVE";
+    if (upper === "DELIVERED" || upper === "PICKED_UP") return "COMPLETED";
   }
   if (fulfillment === "takeaway") {
-    if (code === "READY_TO_SERVE") return "READY_FOR_PICKUP";
-    if (code === "DELIVERED" || code === "COMPLETED") return "PICKED_UP";
+    if (upper === "READY_TO_SERVE") return "READY_FOR_PICKUP";
+    if (upper === "DELIVERED" || upper === "COMPLETED") return "PICKED_UP";
   }
   if (fulfillment === "delivery") {
-    if (code === "READY_TO_SERVE") return "READY_FOR_PICKUP";
-    if (code === "PICKED_UP" || code === "COMPLETED") return "DELIVERED";
+    if (upper === "READY_TO_SERVE") return "READY_FOR_PICKUP";
+    if (upper === "PICKED_UP" || upper === "COMPLETED") return "DELIVERED";
   }
-  return code;
+  return upper;
 }
 
 function buildTimeline(
@@ -363,6 +372,41 @@ function orderFromFirestore(id: string | undefined, data: Record<string, any>): 
     "";
   const placedAt = asIso(data.placedAt) ?? asIso(data.createdAt);
 
+  // Status shape normalization (read-time, no write): legacy documents carry
+  // a FLAT STRING `status` ("PREPARING") and some meta objects only a `code`.
+  // Passed through raw, a string status has no `.kind`/`.code` — listOrders
+  // quarantines the order out of history and tracking reads `status.code` off
+  // a string (every step "future"). Synthesize the catalog meta instead;
+  // a complete server meta object is preserved verbatim (custom labels win).
+  let statusMeta: OrderStatusMeta | undefined;
+  const rawStatus: unknown = data.status;
+  if (typeof rawStatus === "string" && rawStatus.trim()) {
+    statusMeta = resolveStatus(rawStatus.trim().toUpperCase() as OrderStatusCode);
+  } else if (
+    rawStatus !== null &&
+    typeof rawStatus === "object" &&
+    !Array.isArray(rawStatus) &&
+    typeof (rawStatus as { code?: unknown }).code === "string" &&
+    ((rawStatus as { code: string }).code as string).trim()
+  ) {
+    const rawMeta = rawStatus as {
+      code: string;
+      label?: unknown;
+      kind?: unknown;
+      terminal?: unknown;
+    };
+    const base = resolveStatus(rawMeta.code.trim().toUpperCase() as OrderStatusCode);
+    statusMeta = {
+      code: rawMeta.code,
+      label: typeof rawMeta.label === "string" && rawMeta.label ? rawMeta.label : base.label,
+      kind:
+        typeof rawMeta.kind === "string" && rawMeta.kind
+          ? (rawMeta.kind as OrderStatusMeta["kind"])
+          : base.kind,
+      terminal: typeof rawMeta.terminal === "boolean" ? rawMeta.terminal : base.terminal,
+    };
+  }
+
   // F8 — legacy server-created cash docs carry the backend money names. These
   // are READ-TIME aliases only: no write, no migration, no invented money. A
   // canonical doc (online path or the fixed cash writer) passes through as-is.
@@ -395,6 +439,7 @@ function orderFromFirestore(id: string | undefined, data: Record<string, any>): 
     ...(rawTotals !== undefined ? { totals } : {}),
     ...(data.items !== undefined ? { items } : {}),
     id: resolvedId,
+    ...(statusMeta ? { status: statusMeta } : {}),
     ...(placedAt ? { placedAt } : {}),
   } as Order;
 }
@@ -417,6 +462,10 @@ function seedProgression(id: string, order: Order, server?: Record<string, unkno
   const placedMs = placedAt ? +new Date(placedAt) : 0;
   if (code && code !== "PLACED" && changedAt && (!placedMs || +new Date(changedAt) >= placedMs)) {
     times[code] = changedAt;
+    // The timeline reads timestamps by RECIPE code, which is the normalized
+    // form (CONFIRMED→PLACED, DELIVERED→COMPLETED for dine-in, …). Stamping
+    // only the raw code left the actually-rendered step blank.
+    times[normalizeCodeForFulfillment(order.fulfillment, code)] = changedAt;
   }
   progression.set(id, times);
 }
@@ -1130,8 +1179,21 @@ export const ordersService = {
     const existing = orders.get(id);
     if (!existing) return ok(null);
     const order = existing;
+    // A cached legacy/malformed doc can carry a null/missing (or flat-string)
+    // status. Dereferencing `.code`/`.terminal` would throw on a tracking
+    // deep link; fall back to the honest unknown meta instead.
+    const cachedStatus: unknown = (order as { status?: unknown }).status;
+    const statusMeta: OrderStatusMeta =
+      cachedStatus !== null &&
+      typeof cachedStatus === "object" &&
+      typeof (cachedStatus as { code?: unknown }).code === "string" &&
+      ((cachedStatus as { code: string }).code as string).trim()
+        ? order.status
+        : typeof cachedStatus === "string" && cachedStatus.trim()
+          ? resolveStatus(cachedStatus.trim().toUpperCase() as OrderStatusCode)
+          : resolveStatus("UNKNOWN" as OrderStatusCode);
     const times = progression.get(id) ?? {};
-    const steps = buildTimeline(order.fulfillment, order.status.code, times);
+    const steps = buildTimeline(order.fulfillment, statusMeta.code, times);
     // Tracking already refreshes on the live subscription/poll. Publish only
     // explicit eligibility fields so payment/refund/consumption changes reach
     // the route even when the stage stays unchanged. Never spread the raw doc:
@@ -1172,7 +1234,7 @@ export const ordersService = {
       : undefined;
     return ok({
       orderId: id,
-      status: order.status,
+      status: statusMeta,
       order: {
         id,
         fulfillment: order.fulfillment,
@@ -1207,7 +1269,7 @@ export const ordersService = {
         cancellationStatus: (order as any).cancellationStatus ?? null,
       },
       steps,
-      etaMinutes: order.status.terminal ? 0 : etaMinutes,
+      etaMinutes: statusMeta.terminal ? 0 : etaMinutes,
       deliveryPartner: order.deliveryPartner,
       tableNumber: order.tableNumber,
       refreshedAt: new Date().toISOString(),

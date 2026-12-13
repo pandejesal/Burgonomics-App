@@ -34,10 +34,12 @@ import { Route as OrderConfirmationOrderIdRouteImport } from './routes/order-con
 import { Route as OrdersIndexRouteImport } from './routes/orders.index'
 import { Route as ProfileIndexRouteImport } from './routes/profile.index'
 import { Route as ProfileAddressesRouteImport } from './routes/profile.addresses'
+import { Route as ProfileCouponsRouteImport } from './routes/profile.coupons'
 import { Route as ProfileEditRouteImport } from './routes/profile.edit'
 import { Route as ProfileFavoritesRouteImport } from './routes/profile.favorites'
 import { Route as ProfileNotificationsRouteImport } from './routes/profile.notifications'
 import { Route as ProfileSettingsRouteImport } from './routes/profile.settings'
+import { Route as RateOrderOrderIdRouteImport } from './routes/rate-order.$orderId'
 import { Route as MenuProductProductIdRouteImport } from './routes/menu.product.$productId'
 import { Route as OrdersOrderIdIndexRouteImport } from './routes/orders.$orderId.index'
 import { Route as OrdersOrderIdTrackRouteImport } from './routes/orders.$orderId.track'
@@ -168,6 +170,11 @@ const ProfileAddressesRoute = ProfileAddressesRouteImport.update({
   path: '/profile/addresses',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProfileCouponsRoute = ProfileCouponsRouteImport.update({
+  id: '/profile/coupons',
+  path: '/profile/coupons',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProfileEditRoute = ProfileEditRouteImport.update({
   id: '/profile/edit',
   path: '/profile/edit',
@@ -186,6 +193,11 @@ const ProfileNotificationsRoute = ProfileNotificationsRouteImport.update({
 const ProfileSettingsRoute = ProfileSettingsRouteImport.update({
   id: '/profile/settings',
   path: '/profile/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RateOrderOrderIdRoute = RateOrderOrderIdRouteImport.update({
+  id: '/rate-order/$orderId',
+  path: '/rate-order/$orderId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MenuProductProductIdRoute = MenuProductProductIdRouteImport.update({
@@ -227,10 +239,12 @@ export interface FileRoutesByFullPath {
   '/auth/otp': typeof AuthOtpRoute
   '/order-confirmation/$orderId': typeof OrderConfirmationOrderIdRoute
   '/profile/addresses': typeof ProfileAddressesRoute
+  '/profile/coupons': typeof ProfileCouponsRoute
   '/profile/edit': typeof ProfileEditRoute
   '/profile/favorites': typeof ProfileFavoritesRoute
   '/profile/notifications': typeof ProfileNotificationsRoute
   '/profile/settings': typeof ProfileSettingsRoute
+  '/rate-order/$orderId': typeof RateOrderOrderIdRoute
   '/menu/': typeof MenuIndexRoute
   '/orders/': typeof OrdersIndexRoute
   '/profile/': typeof ProfileIndexRoute
@@ -261,10 +275,12 @@ export interface FileRoutesByTo {
   '/auth/otp': typeof AuthOtpRoute
   '/order-confirmation/$orderId': typeof OrderConfirmationOrderIdRoute
   '/profile/addresses': typeof ProfileAddressesRoute
+  '/profile/coupons': typeof ProfileCouponsRoute
   '/profile/edit': typeof ProfileEditRoute
   '/profile/favorites': typeof ProfileFavoritesRoute
   '/profile/notifications': typeof ProfileNotificationsRoute
   '/profile/settings': typeof ProfileSettingsRoute
+  '/rate-order/$orderId': typeof RateOrderOrderIdRoute
   '/menu': typeof MenuIndexRoute
   '/orders': typeof OrdersIndexRoute
   '/profile': typeof ProfileIndexRoute
@@ -296,10 +312,12 @@ export interface FileRoutesById {
   '/auth/otp': typeof AuthOtpRoute
   '/order-confirmation/$orderId': typeof OrderConfirmationOrderIdRoute
   '/profile/addresses': typeof ProfileAddressesRoute
+  '/profile/coupons': typeof ProfileCouponsRoute
   '/profile/edit': typeof ProfileEditRoute
   '/profile/favorites': typeof ProfileFavoritesRoute
   '/profile/notifications': typeof ProfileNotificationsRoute
   '/profile/settings': typeof ProfileSettingsRoute
+  '/rate-order/$orderId': typeof RateOrderOrderIdRoute
   '/menu/': typeof MenuIndexRoute
   '/orders/': typeof OrdersIndexRoute
   '/profile/': typeof ProfileIndexRoute
@@ -332,10 +350,12 @@ export interface FileRouteTypes {
     | '/auth/otp'
     | '/order-confirmation/$orderId'
     | '/profile/addresses'
+    | '/profile/coupons'
     | '/profile/edit'
     | '/profile/favorites'
     | '/profile/notifications'
     | '/profile/settings'
+    | '/rate-order/$orderId'
     | '/menu/'
     | '/orders/'
     | '/profile/'
@@ -366,10 +386,12 @@ export interface FileRouteTypes {
     | '/auth/otp'
     | '/order-confirmation/$orderId'
     | '/profile/addresses'
+    | '/profile/coupons'
     | '/profile/edit'
     | '/profile/favorites'
     | '/profile/notifications'
     | '/profile/settings'
+    | '/rate-order/$orderId'
     | '/menu'
     | '/orders'
     | '/profile'
@@ -400,10 +422,12 @@ export interface FileRouteTypes {
     | '/auth/otp'
     | '/order-confirmation/$orderId'
     | '/profile/addresses'
+    | '/profile/coupons'
     | '/profile/edit'
     | '/profile/favorites'
     | '/profile/notifications'
     | '/profile/settings'
+    | '/rate-order/$orderId'
     | '/menu/'
     | '/orders/'
     | '/profile/'
@@ -435,10 +459,12 @@ export interface RootRouteChildren {
   AuthOtpRoute: typeof AuthOtpRoute
   OrderConfirmationOrderIdRoute: typeof OrderConfirmationOrderIdRoute
   ProfileAddressesRoute: typeof ProfileAddressesRoute
+  ProfileCouponsRoute: typeof ProfileCouponsRoute
   ProfileEditRoute: typeof ProfileEditRoute
   ProfileFavoritesRoute: typeof ProfileFavoritesRoute
   ProfileNotificationsRoute: typeof ProfileNotificationsRoute
   ProfileSettingsRoute: typeof ProfileSettingsRoute
+  RateOrderOrderIdRoute: typeof RateOrderOrderIdRoute
   MenuIndexRoute: typeof MenuIndexRoute
   OrdersIndexRoute: typeof OrdersIndexRoute
   ProfileIndexRoute: typeof ProfileIndexRoute
@@ -624,6 +650,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProfileAddressesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/profile/coupons': {
+      id: '/profile/coupons'
+      path: '/profile/coupons'
+      fullPath: '/profile/coupons'
+      preLoaderRoute: typeof ProfileCouponsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/profile/edit': {
       id: '/profile/edit'
       path: '/profile/edit'
@@ -650,6 +683,13 @@ declare module '@tanstack/react-router' {
       path: '/profile/settings'
       fullPath: '/profile/settings'
       preLoaderRoute: typeof ProfileSettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/rate-order/$orderId': {
+      id: '/rate-order/$orderId'
+      path: '/rate-order/$orderId'
+      fullPath: '/rate-order/$orderId'
+      preLoaderRoute: typeof RateOrderOrderIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/menu/product/$productId': {
@@ -699,10 +739,12 @@ const rootRouteChildren: RootRouteChildren = {
   AuthOtpRoute: AuthOtpRoute,
   OrderConfirmationOrderIdRoute: OrderConfirmationOrderIdRoute,
   ProfileAddressesRoute: ProfileAddressesRoute,
+  ProfileCouponsRoute: ProfileCouponsRoute,
   ProfileEditRoute: ProfileEditRoute,
   ProfileFavoritesRoute: ProfileFavoritesRoute,
   ProfileNotificationsRoute: ProfileNotificationsRoute,
   ProfileSettingsRoute: ProfileSettingsRoute,
+  RateOrderOrderIdRoute: RateOrderOrderIdRoute,
   MenuIndexRoute: MenuIndexRoute,
   OrdersIndexRoute: OrdersIndexRoute,
   ProfileIndexRoute: ProfileIndexRoute,

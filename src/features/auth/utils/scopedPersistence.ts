@@ -97,20 +97,77 @@ export function scopedNamespacedStorage(
   options: ScopedStorageOptions = {},
 ): Storage {
   const scopedKey = (key: string) => scopedStorageKey(key, currentScopedUid());
+  // Fencing for enumeration: a signed-in scope owns exactly its rows in
+  // every suffix form writers have used (`::uid`, `:uid`, `.uid`, `;uid`);
+  // matching only `::uid` leaked the dot/colon/semicolon rows of other
+  // accounts into this scope's clear/enumeration. The guest scope owns
+  // rows no writer scoped. The pending-purge marker is device-level
+  // bookkeeping, never part of a guest clear/enumeration.
+  const isCurrentScopeKey = (rawKey: string, uid: string | null): boolean => {
+    if (rawKey === PENDING_PURGE_STORAGE_KEY) return false;
+    if (uid) {
+      return (
+        rawKey.endsWith(`::${uid}`) ||
+        rawKey.endsWith(`:${uid}`) ||
+        rawKey.endsWith(`.${uid}`) ||
+        rawKey.endsWith(`;${uid}`)
+      );
+    }
+    if (rawKey.includes("::")) return false;
+    if (/[:;][^:;]+$/.test(rawKey)) return false;
+    return !isDotScopedKey(rawKey);
+  };
+  const currentScopeKeys = (uid: string | null): string[] => {
+    const keys: string[] = [];
+    try {
+      for (let i = 0; i < base.length; i++) {
+        const rawKey = base.key(i);
+        if (rawKey !== null && isCurrentScopeKey(rawKey, uid)) keys.push(rawKey);
+      }
+    } catch {
+      // Unreadable base storage: report the keys collected so far rather
+      // than leaking another scope's rows to compensate.
+    }
+    return keys;
+  };
   return {
     getItem: (key: string) => {
       const scoped = scopedKey(key);
       const hit = base.getItem(scoped);
       if (hit !== null || scoped === key || !options.legacyFallbackRead) return hit;
-      return base.getItem(key);
+      const legacy = base.getItem(key);
+      if (legacy !== null) {
+        // One-time guest→login handoff (mirrors pendingCashOrder's legacy
+        // migration): consume the legacy row once handed to this scope, or
+        // the same guest-entered value is re-handed to every later
+        // signed-in account — and back to guest — on this device. Callers
+        // write the handed-off value back under the scoped key.
+        try {
+          base.removeItem(key);
+        } catch {
+          // Best-effort consume; the scoped write-back supersedes the row.
+        }
+      }
+      return legacy;
     },
     setItem: (key: string, value: string) => base.setItem(scopedKey(key), value),
     removeItem: (key: string) => base.removeItem(scopedKey(key)),
-    clear: () => base.clear(),
-    get length() {
-      return base.length;
+    // Scoped clear: wipe ONLY the current uid's rows. Delegating to
+    // base.clear() destroyed every other account's scopes and unrelated
+    // device keys (device token, consent) through this wrapper.
+    clear: () => {
+      for (const rawKey of currentScopeKeys(currentScopedUid())) {
+        try {
+          base.removeItem(rawKey);
+        } catch {
+          // Best-effort per key; one frozen row must not strand the rest.
+        }
+      }
     },
-    key: (index: number) => base.key(index),
+    get length() {
+      return currentScopeKeys(currentScopedUid()).length;
+    },
+    key: (index: number) => currentScopeKeys(currentScopedUid())[index] ?? null,
   };
 }
 
@@ -140,6 +197,22 @@ export const USER_SCOPED_CACHE_KEYS = [
   "burgonomics:payment_reconciliation", // payment reconciliation guard (colon-scoped: `:uid`)
   "burgonomics:payment_gateway_return", // pending gateway return (colon-scoped: `:uid`)
 ] as const;
+
+/**
+ * Dot-suffix scoping is ambiguous generically — most bases contain dots
+ * (`burg.demo` is a guest row, `burg.demo.<uid>` is not). A dot row is
+ * treated as signed-in when its prefix is a registered scoped base
+ * (`burg.notifPrefs.v1.<uid>`, `burgonomics_customer_tickets.<uid>`), or
+ * when it carries a segment beyond an already-dotted base
+ * (`burg.demo.<uid>`). One-dot guest rows (`burg.demo`, `burg.cart`)
+ * stay guest-owned.
+ */
+function isDotScopedKey(rawKey: string): boolean {
+  for (const base of USER_SCOPED_CACHE_KEYS) {
+    if (rawKey.startsWith(`${base}.`) && rawKey.length > base.length + 1) return true;
+  }
+  return /\.[^.:;]+\.[^.:;]+$/.test(rawKey);
+}
 
 /**
  * Pending-purge marker: written BEFORE any erasure purge runs, cleared only
@@ -221,7 +294,12 @@ export function clearPendingPurge(uids?: readonly string[]): void {
 }
 
 function scopedKeyForms(baseKey: string, uid: string): string[] {
-  return [scopedStorageKey(baseKey, uid), `${baseKey}:${uid}`, `${baseKey}.${uid}`];
+  return [
+    scopedStorageKey(baseKey, uid),
+    `${baseKey}:${uid}`,
+    `${baseKey}.${uid}`,
+    `${baseKey};${uid}`,
+  ];
 }
 
 function removeScopedKeys(uid: string, baseKeys: readonly string[]): string[] {
@@ -346,13 +424,28 @@ export function readScopedPersisted<T>(
 ): T {
   if (typeof window === "undefined") return empty;
   try {
-    const raw =
-      window.localStorage.getItem(scopedStorageKey(baseKey, uid)) ??
-      (legacyFallbackRead && uid ? window.localStorage.getItem(baseKey) : null);
+    let raw = window.localStorage.getItem(scopedStorageKey(baseKey, uid));
+    let fromLegacy = false;
+    if (raw === null && legacyFallbackRead && uid) {
+      raw = window.localStorage.getItem(baseKey);
+      fromLegacy = raw !== null;
+    }
     if (!raw) return empty;
     const parsed = JSON.parse(raw) as { state?: Record<string, unknown> };
     if (!parsed?.state || typeof parsed.state !== "object") return empty;
-    return parse(parsed.state);
+    const result = parse(parsed.state);
+    // Consume-on-handoff only AFTER a successful parse (see
+    // scopedNamespacedStorage.getItem): removing first turned a corrupt
+    // legacy payload into data loss. The caller's setState write-back
+    // lands the value under `::uid`.
+    if (fromLegacy) {
+      try {
+        window.localStorage.removeItem(baseKey);
+      } catch {
+        // Best-effort consume; the scoped write-back supersedes the row.
+      }
+    }
+    return result;
   } catch {
     return empty;
   }

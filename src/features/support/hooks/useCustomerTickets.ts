@@ -4,6 +4,7 @@ import { toUserMessage } from "@/core/errors/userMessages";
 import { supportService } from "@/features/support/services/supportService";
 import { outletConfigService } from "@/features/stores/services/outletConfigService";
 import { useAuthStore } from "@/features/auth/state/authStore";
+import type { TicketReadRow } from "@/features/support/services/ticketReads";
 
 export type TicketCategory =
   "LATE_DELIVERY" | "MISSING_ITEM" | "FOOD_QUALITY" | "WRONG_ORDER" | "PAYMENT_ISSUE" | "OTHER";
@@ -155,7 +156,11 @@ export function sanitizeCachedTickets(parsed: unknown): CustomerTicket[] {
     .slice(0, MAX_CACHED_TICKETS);
 }
 
-function readCachedTickets(storageKey: string): CustomerTicket[] {
+export function readCachedTickets(storageKey: string): CustomerTicket[] {
+  // The pre-scoping global key must never render under any session: on a
+  // shared device it holds whichever user was active before uid scoping
+  // landed, so reading it after sign-out (or as a guest) leaks their tickets.
+  if (storageKey === LEGACY_TICKETS_KEY) return [];
   try {
     const stored = localStorage.getItem(storageKey);
     // No seed: fresh installs start with []. The cache holds only
@@ -175,6 +180,9 @@ function readCachedTickets(storageKey: string): CustomerTicket[] {
 }
 
 function persistTickets(storageKey: string, tickets: CustomerTicket[]) {
+  // Never write the global legacy key (see readCachedTickets): a guest or
+  // pre-scoping session must not recreate a cross-user readable cache.
+  if (storageKey === LEGACY_TICKETS_KEY) return;
   try {
     localStorage.setItem(storageKey, JSON.stringify(tickets.slice(0, MAX_CACHED_TICKETS)));
   } catch (e) {
@@ -200,13 +208,25 @@ export async function resolveTicketPhotoUrls(args: {
   submitWithoutPhotos?: boolean;
 }): Promise<PhotoResolution> {
   const existing = (args.existingPhotos ?? []).filter(isRemotePhotoUrl).slice(0, 3);
-  const files = (args.photoFiles ?? []).slice(0, 3);
+  const files = args.photoFiles ?? [];
   if (files.length === 0) return { ok: true, photoUrls: existing };
 
-  const uploadedUrls = await supportService
-    .uploadEvidence(files, `new_${Date.now()}`)
-    .then((upload) => (upload.success ? upload.data.filter(isRemotePhotoUrl) : null))
-    .catch(() => null);
+  // Photo gate (mirrors the form + Storage rules, enforced here so direct
+  // callers cannot bypass it): images only, <= 5MB each, and never more
+  // files than the slots remaining alongside pre-existing photos — excess
+  // uploads beyond the cap were previously dropped silently by slice(0, 3).
+  const gateFailed =
+    files.length > 3 - existing.length ||
+    files.some(
+      (f) =>
+        typeof f.type !== "string" || !f.type.startsWith("image/") || f.size > 5 * 1024 * 1024,
+    );
+  const uploadedUrls = gateFailed
+    ? null
+    : await supportService
+        .uploadEvidence(files, `new_${Date.now()}`)
+        .then((upload) => (upload.success ? upload.data.filter(isRemotePhotoUrl) : null))
+        .catch(() => null);
   const uploadFailed = uploadedUrls === null || uploadedUrls.length < files.length;
 
   if (!uploadFailed) {
@@ -226,6 +246,70 @@ export async function resolveTicketPhotoUrls(args: {
         "Photo upload failed — your ticket was not submitted. Your photos are still attached: try again, or remove them to submit without photos.",
     },
   };
+}
+
+/**
+ * Merge a fresh server snapshot over the previously rendered list. The
+ * server is the source of truth for every field its read carries
+ * (category, timestamps, priority, attachments, manager response, SLA):
+ * cached values only fill fields the read does not provide
+ * (orderShortCode, escalationLevel), never override or resurrect server
+ * values the server no longer returns. Rows absent from the snapshot are
+ * retained only when created locally in this hook lifetime at/after the
+ * read started — a merely future-dated cache entry must not survive every
+ * refresh. Pure (the locally-created map is read, not mutated); exported
+ * for tests.
+ */
+export function mergeServerTickets(
+  prev: readonly CustomerTicket[],
+  rows: readonly TicketReadRow[],
+  locallyCreated: ReadonlyMap<string, number>,
+  readStartedAt: number,
+): CustomerTicket[] {
+  const prevById = new Map(prev.map((t) => [t.id, t]));
+  const merged: CustomerTicket[] = rows.map((row) => {
+    const cached = prevById.get(row.id);
+    const status: TicketStatus =
+      row.status === "RESOLVED"
+        ? "RESOLVED"
+        : row.status === "IN_PROGRESS"
+          ? "IN_PROGRESS"
+          : row.status === "ESCALATED"
+            ? "ESCALATED"
+            : "OPEN";
+    const serverCategory = categoryFromBackend(row.category);
+    const rowCreatedMs = Date.parse(row.createdAt);
+    return {
+      id: row.id,
+      ticketNumber: row.ticketNumber || cached?.ticketNumber || row.id.toUpperCase(),
+      orderId: row.orderId ?? cached?.orderId,
+      orderShortCode: cached?.orderShortCode,
+      category: serverCategory,
+      categoryLabel: CATEGORY_LABELS[serverCategory],
+      description: row.description || cached?.description || row.subject,
+      photos: row.attachments.filter(isRemotePhotoUrl).slice(0, 3),
+      status,
+      priority: row.priority === "urgent" ? "urgent" : "normal",
+      escalationLevel: cached?.escalationLevel ?? 1,
+      branchId: row.branchId ?? cached?.branchId,
+      managerResponse: row.managerResponse,
+      createdAt:
+        Number.isFinite(rowCreatedMs) && rowCreatedMs > 0
+          ? row.createdAt
+          : (cached?.createdAt ?? row.createdAt),
+      resolvedAt: status === "RESOLVED" ? (row.resolvedAt ?? cached?.resolvedAt) : undefined,
+      slaMinutes: null,
+    };
+  });
+  const serverIds = new Set(merged.map((t) => t.id));
+  const retained = prev
+    .filter((t) => {
+      if (serverIds.has(t.id)) return false;
+      const localMs = locallyCreated.get(t.id);
+      return localMs !== undefined && localMs >= readStartedAt;
+    })
+    .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+  return [...retained, ...merged].slice(0, MAX_CACHED_TICKETS);
 }
 
 export function useCustomerTickets() {
@@ -275,7 +359,7 @@ export function useCustomerTickets() {
     setIsLoading(true);
     setListError(null);
     try {
-      const res = await supportService.listTickets();
+      const res = await supportService.listTickets(uid ?? "");
       // Stale response (superseded refresh or account switch): discard
       // entirely — no state write, no persist under either key.
       if (!isCurrent()) return;
@@ -284,61 +368,14 @@ export function useCustomerTickets() {
         return;
       }
       setTickets((prev) => {
-        const prevById = new Map(prev.map((t) => [t.id, t]));
-        const merged: CustomerTicket[] = res.data.map((row) => {
-          const cached = prevById.get(row.id);
-          const status: TicketStatus =
-            row.status === "RESOLVED"
-              ? "RESOLVED"
-              : row.status === "IN_PROGRESS"
-                ? "IN_PROGRESS"
-                : row.status === "ESCALATED"
-                  ? "ESCALATED"
-                  : "OPEN";
-          const createdAt = cached?.createdAt ?? row.createdAt;
-          return {
-            id: row.id,
-            ticketNumber: row.ticketNumber || cached?.ticketNumber || row.id.toUpperCase(),
-            orderId: row.orderId ?? cached?.orderId,
-            orderShortCode: cached?.orderShortCode,
-            category: cached?.category ?? categoryFromBackend(row.category),
-            categoryLabel:
-              cached?.categoryLabel ?? CATEGORY_LABELS[categoryFromBackend(row.category)],
-            description: row.description || cached?.description || row.subject,
-            // Server attachments are authoritative; keep cached ones only when
-            // the read did not carry any (older tickets).
-            photos:
-              row.attachments.length > 0
-                ? row.attachments.filter(isRemotePhotoUrl).slice(0, 3)
-                : (cached?.photos ?? []),
-            status,
-            priority: row.priority === "urgent" ? "urgent" : (cached?.priority ?? "normal"),
-            escalationLevel: cached?.escalationLevel ?? 1,
-            branchId: row.branchId ?? cached?.branchId,
-            managerResponse: row.managerResponse ?? cached?.managerResponse,
-            createdAt,
-            resolvedAt: status === "RESOLVED" ? (row.resolvedAt ?? cached?.resolvedAt) : undefined,
-            slaMinutes: cached?.slaMinutes ?? null,
-          };
-        });
-        const serverIds = new Set(merged.map((t) => t.id));
-        for (const id of serverIds) locallyCreatedRef.current.delete(id);
-        // Retain just-created rows the server snapshot predates (created
-        // locally at/after this read started, so the snapshot legitimately
-        // lacks them); older rows absent from the server list stay dropped
-        // — the server list remains the source of truth for everything else.
-        const retained = prev
-          .filter((t) => {
-            if (serverIds.has(t.id)) return false;
-            const localMs = locallyCreatedRef.current.get(t.id);
-            if (localMs !== undefined && localMs >= readStartedAt) return true;
-            const createdMs = Date.parse(t.createdAt);
-            return Number.isFinite(createdMs) && createdMs >= readStartedAt;
-          })
-          .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
-        const next = [...retained, ...merged].slice(0, MAX_CACHED_TICKETS);
-        // Persist only under the still-current account's key.
-        if (storageKeyRef.current === capturedKey) persistTickets(capturedKey, next);
+        // Re-check generation/account inside the updater: React may run it
+        // after an account switch landed between the await check above and
+        // this render, and the stale account's rows must never be applied
+        // (or persisted) under the new account.
+        if (!isCurrent()) return prev;
+        const next = mergeServerTickets(prev, res.data, locallyCreatedRef.current, readStartedAt);
+        for (const row of res.data) locallyCreatedRef.current.delete(row.id);
+        persistTickets(capturedKey, next);
         return next;
       });
     } catch (err) {
@@ -472,8 +509,9 @@ export function useCustomerTickets() {
           attachments: photoUrls,
         });
         if (!res.success) {
-          // P1-8: raw server messages go to the console, never the toast.
-          console.error("[support] ticket submit failed:", res.error);
+          // P1-8: log only the failure code — server messages may echo
+          // submitted PII (phone/description); never the toast, never logs.
+          console.error("[support] ticket submit failed:", res.error.code);
           const message = toUserMessage(res);
           toast.error(message);
           return { success: false, error: { code: "SUBMIT_FAILED", message } };

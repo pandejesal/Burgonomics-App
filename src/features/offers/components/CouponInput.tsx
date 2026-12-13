@@ -18,6 +18,7 @@ interface Props {
  */
 export function CouponInput({ onSubmit, busy = false, error, success, onClearMessage }: Props) {
   const [code, setCode] = React.useState("");
+  const couponErrorId = `coupon-code-error-${React.useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,6 +39,8 @@ export function CouponInput({ onSubmit, busy = false, error, success, onClearMes
           }}
           placeholder="Enter coupon code"
           aria-label="Coupon code"
+          aria-invalid={!!error}
+          aria-describedby={error ? couponErrorId : undefined}
           autoCapitalize="characters"
           autoCorrect="off"
           spellCheck={false}
@@ -68,7 +71,7 @@ export function CouponInput({ onSubmit, busy = false, error, success, onClearMes
         </AppButton>
       </label>
       {error && (
-        <Text variant="caption" tone="error" role="alert">
+        <Text variant="caption" tone="error" role="alert" id={couponErrorId}>
           {error}
         </Text>
       )}

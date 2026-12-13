@@ -544,7 +544,9 @@ function SearchPage() {
                 </section>
               )}
 
-              {hydrated && recent.length === 0 && query.trim().length < 2 && (
+              {/* Gated on `store` like the results below: without an outlet
+                  the "Choose an outlet first" state is the only empty state. */}
+              {hydrated && store && recent.length === 0 && query.trim().length < 2 && (
                 <EmptyState
                   title="Search the 100% Pure Veg Menu"
                   description="Find smash burgers, sides, shakes, combos, and specialty items."
@@ -562,7 +564,16 @@ function SearchPage() {
             />
           )}
 
-          {store && status === "loading" && <MenuSkeleton rows={4} />}
+          {/* MenuSkeleton is aria-hidden, so announce the search itself or
+              screen-reader users hear nothing while results load. */}
+          {store && status === "loading" && (
+            <div aria-busy="true">
+              <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+                Searching the menu…
+              </span>
+              <MenuSkeleton rows={4} />
+            </div>
+          )}
 
           {store && status === "error" && (
             <FailureState title="Search failed" message={error} onRetry={() => handleSubmit()} />
@@ -620,7 +631,8 @@ function SearchPage() {
             </div>
           )}
 
-          {status === "ready" &&
+          {store &&
+            status === "ready" &&
             results.length > 0 &&
             filteredResults.length === 0 &&
             !hasServerMore && (

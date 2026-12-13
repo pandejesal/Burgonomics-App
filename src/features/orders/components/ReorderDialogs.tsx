@@ -2,6 +2,7 @@ import * as React from "react";
 import { AlertCircle, ArrowRight, RotateCcw } from "lucide-react";
 
 import { formatINR } from "@/core/utils/format";
+import { useDialogA11y } from "@/features/menu/utils/dialogA11y";
 import type { ReorderConfirmation, ReorderOutOfStockState } from "../hooks/useReorderItems";
 
 interface ReorderDialogsProps {
@@ -36,17 +37,42 @@ export function ReorderDialogs({
   onCancel,
   busy = false,
 }: ReorderDialogsProps) {
-  if (!outOfStockModal.isOpen && !pendingConfirmation) return null;
+  const outOfStockRef = React.useRef<HTMLDivElement>(null);
+  const confirmationRef = React.useRef<HTMLDivElement>(null);
+  const showOutOfStock = outOfStockModal.isOpen && !pendingConfirmation;
+  const showConfirmation = pendingConfirmation !== null;
+
+  // Real modal behaviour (focus entry, Tab trap, Escape, focus restore,
+  // scroll lock) via the shared helper — `aria-modal` alone let Tab walk
+  // into the page behind the dialog. Escape respects `busy` like the buttons.
+  useDialogA11y({
+    open: showOutOfStock,
+    onClose: () => {
+      if (!busy) onDismissOutOfStock();
+    },
+    containerRef: outOfStockRef,
+  });
+  useDialogA11y({
+    open: showConfirmation,
+    onClose: () => {
+      if (!busy) onCancel();
+    },
+    containerRef: confirmationRef,
+  });
+
+  if (!showOutOfStock && !showConfirmation) return null;
 
   return (
     <>
       {outOfStockModal.isOpen && !pendingConfirmation && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <div
+            ref={outOfStockRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="reorder-unavailable-title"
-            className="w-full max-w-sm space-y-4 rounded-3xl border border-divider bg-surface p-5 shadow-2xl"
+            tabIndex={-1}
+            className="w-full max-w-sm space-y-4 rounded-3xl border border-divider bg-surface p-5 shadow-2xl outline-none"
           >
             <div className="flex items-center gap-2 text-base font-semibold text-text">
               <AlertCircle className="h-5 w-5 shrink-0 text-warning" aria-hidden />
@@ -88,10 +114,12 @@ export function ReorderDialogs({
       {pendingConfirmation && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <div
+            ref={confirmationRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="reorder-confirm-title"
-            className="w-full max-w-sm space-y-4 rounded-3xl border border-divider bg-surface p-5 shadow-2xl"
+            tabIndex={-1}
+            className="w-full max-w-sm space-y-4 rounded-3xl border border-divider bg-surface p-5 shadow-2xl outline-none"
           >
             <h2 id="reorder-confirm-title" className="text-base font-semibold text-text">
               {pendingConfirmation.replacesCart

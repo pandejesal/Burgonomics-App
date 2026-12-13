@@ -14,11 +14,19 @@ import { GENERIC_ERROR_MESSAGE, toUserMessage } from "../src/core/errors/userMes
 const OFFERS_PATH = resolve(process.cwd(), "src/routes/offers.tsx");
 const offersSource = readFileSync(OFFERS_PATH, "utf8");
 const mapperStart = offersSource.indexOf("const CURATED_PROMO_CODES");
-const mapperEnd = offersSource.indexOf("function OffersPage()", mapperStart);
-if (mapperStart < 0 || mapperEnd < 0) {
+const constsEnd = offersSource.indexOf("function OffersFilteredEmpty", mapperStart);
+const mapperFnStart = offersSource.indexOf("function promoFailureMessage", mapperStart);
+const mapperFnEnd = offersSource.indexOf("function OffersPage", mapperFnStart);
+if (mapperStart < 0 || constsEnd < 0 || mapperFnStart < 0 || mapperFnEnd < 0) {
   throw new Error("Could not locate the /offers promo failure mapper");
 }
-const mapperSource = offersSource.slice(mapperStart, mapperEnd);
+// The route now also exports a JSX empty-state component between the constants
+// and the mapper; slice only the plain-TS pieces so `new Function` stays valid.
+const mapperSource = (
+  offersSource.slice(mapperStart, constsEnd) +
+  "\n" +
+  offersSource.slice(mapperFnStart, mapperFnEnd)
+).replace(/\bexport\s+(?=(?:const|function|type|interface)\b)/g, "");
 const compiled = transformSync(mapperSource, { loader: "ts" });
 
 const promoFailureMessage = new Function(

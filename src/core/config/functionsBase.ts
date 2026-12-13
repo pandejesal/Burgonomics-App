@@ -50,14 +50,47 @@ export class FunctionsBaseNotConfiguredError extends Error {
   }
 }
 
+const stripTrailingSlashes = (value: string): string => value.replace(/\/+$/, "");
+
+/**
+ * Trimmed absolute http(s) URL from an env var, or null when unset/blank.
+ * Blank counts as unset (CI exports empty vars; a whitespace-only value used
+ * to be truthy and returned as a garbage base). A non-blank value that is not
+ * an absolute http(s) URL is a configuration error — fail closed rather than
+ * returning a base no request can use. All trailing slashes are stripped (the
+ * old single-slash strip left `//` before `/payments`).
+ */
+function configuredFunctionsUrl(raw: string | undefined): string | null {
+  const value = (raw ?? "").trim();
+  if (!value) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new FunctionsBaseNotConfiguredError();
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new FunctionsBaseNotConfiguredError();
+  }
+  return stripTrailingSlashes(value);
+}
+
+/** Firebase project ids are letters, digits, and hyphens (no path/host chars). */
+const FIREBASE_PROJECT_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/i;
+
 export function defaultFunctionsBase(): string {
   const env = import.meta.env as Record<string, string | undefined>;
-  const proxy = env.VITE_PETPOOJA_PROXY_URL;
-  if (proxy) return proxy.replace(/\/$/, "");
-  const explicit = env.VITE_FUNCTIONS_API_URL;
-  if (explicit) return explicit.replace(/\/$/, "");
-  const projectId = env.VITE_FIREBASE_PROJECT_ID;
-  if (projectId) return `https://asia-south1-${projectId}.cloudfunctions.net/api`;
+  const proxy = configuredFunctionsUrl(env.VITE_PETPOOJA_PROXY_URL);
+  if (proxy) return proxy;
+  const explicit = configuredFunctionsUrl(env.VITE_FUNCTIONS_API_URL);
+  if (explicit) return explicit;
+  const projectId = (env.VITE_FIREBASE_PROJECT_ID ?? "").trim();
+  if (projectId) {
+    if (!FIREBASE_PROJECT_ID_PATTERN.test(projectId)) {
+      throw new FunctionsBaseNotConfiguredError();
+    }
+    return `https://asia-south1-${projectId}.cloudfunctions.net/api`;
+  }
   throw new FunctionsBaseNotConfiguredError();
 }
 
@@ -82,7 +115,9 @@ export function defaultPaymentsBase(): string {
 export function functionsApiRoot(configuredPaymentsBase = ""): string {
   const configured = configuredPaymentsBase.trim().replace(/\/+$/, "");
   if (!configured) return defaultFunctionsBase();
-  return configured.endsWith(PAYMENTS_SEGMENT)
-    ? configured.slice(0, -PAYMENTS_SEGMENT.length).replace(/\/+$/, "")
-    : configured;
+  if (!configured.endsWith(PAYMENTS_SEGMENT)) return configured;
+  const root = configured.slice(0, -PAYMENTS_SEGMENT.length).replace(/\/+$/, "");
+  // "/payments" alone strips to an empty root — fall back to the canonical
+  // base (which fails closed when nothing is configured) instead of "".
+  return root || defaultFunctionsBase();
 }

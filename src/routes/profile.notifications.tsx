@@ -55,7 +55,11 @@ function Body() {
   const unread = useNotificationsStore((s) => s.unreadCount);
   const [filter, setFilter] = React.useState<Filter>("all");
   const [loadError, setLoadError] = React.useState<string | null>(null);
-  const [isRefreshing, setIsRefreshing] = React.useState(false);
+  // Starts true: the mount effect always loads the inbox, so an empty tray
+  // before that resolves means "not loaded yet", never "no notifications".
+  const [isRefreshing, setIsRefreshing] = React.useState(true);
+  const [isMarkingAllRead, setIsMarkingAllRead] = React.useState(false);
+  const markingAllReadRef = React.useRef(false);
   const resolvedRef = React.useRef<string | null>(null);
 
   // Load the persisted Firestore inbox on mount. `refresh()` hydrates the
@@ -98,6 +102,21 @@ function Body() {
     };
   }, [ref, navigate]);
 
+  const handleMarkAllRead = React.useCallback(async () => {
+    if (markingAllReadRef.current) return;
+    markingAllReadRef.current = true;
+    setIsMarkingAllRead(true);
+    try {
+      const res = await notificationRepository.markAllRead();
+      if (!res.success) setLoadError(res.error.message);
+    } catch {
+      setLoadError("Could not mark your notifications as read.");
+    } finally {
+      markingAllReadRef.current = false;
+      setIsMarkingAllRead(false);
+    }
+  }, []);
+
   const visible = React.useMemo(
     () => (filter === "all" ? items : items.filter((n) => n.category === filter)),
     [items, filter],
@@ -113,8 +132,11 @@ function Body() {
         unread > 0 ? (
           <button
             type="button"
-            onClick={() => void notificationRepository.markAllRead()}
-            className="inline-flex items-center gap-1 type-label-large text-primary"
+            disabled={isMarkingAllRead}
+            aria-busy={isMarkingAllRead}
+            aria-label={`Mark all ${unread} notifications as read`}
+            onClick={() => void handleMarkAllRead()}
+            className="inline-flex min-h-11 items-center gap-1 px-2 type-label-large text-primary disabled:opacity-60"
           >
             <CheckCheck className="h-4 w-4" aria-hidden />
             Mark all
@@ -171,7 +193,11 @@ function Body() {
           </div>
         )}
 
-        {visible.length === 0 && !loadError ? (
+        {visible.length === 0 && isRefreshing && !loadError ? (
+          <p role="status" className="px-4 py-8 text-center type-body-medium text-text-secondary">
+            Loading notifications…
+          </p>
+        ) : visible.length === 0 && !loadError ? (
           <EmptyState
             icon={<BellOff className="h-8 w-8" aria-hidden />}
             title="No notifications"

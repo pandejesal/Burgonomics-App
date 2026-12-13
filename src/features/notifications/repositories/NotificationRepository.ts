@@ -3,14 +3,13 @@
  * center. State lives in `useNotificationsStore`; persistence resolves
  * through `notificationsService` with a runtime guard:
  *
- * Landed contract in this tree (MOP-S2):
- *   markRead()/markAllRead() → PATCH /v1/notifications/:id/read (brief
- *     contract) FIRST; when that route is absent at runtime the service
- *     degrades to a direct Firestore `users/{uid}/notifications` write
- *     (firestore.rules:90-93), and when Firestore is unreachable it still
- *     resolves ok so the local badge clears (queued/degraded path).
- *   list()/remove()/registerDeviceToken() → unchanged stubs/Firestore
- *     paths owned by their own batches.
+ * Current contract:
+ *   markRead()/markAllRead() forward to `notificationsService` (HTTP first,
+ *     direct `users/{uid}/notifications` fallback). A failure is returned as a
+ *     failure — never reported as a successful local badge clear; the UI keeps
+ *     the row(s) unread so a retry is honest.
+ *   list()/remove()/registerDeviceToken() are owned by their own paths.
+ *   The store merge is identity-fenced: a stale account's response is dropped.
  *
  * Native/Web app-badge clearing is best-effort and guarded — a missing
  * Badging API degrades silently, never throws into the read path.
@@ -24,6 +23,31 @@ import {
   useNotificationsStore,
   type AppNotification,
 } from "@/features/notifications/state/notificationsStore";
+
+/**
+ * Same identity guard as `refresh()`, for the mutating calls: the service
+ * captures uid A at call time and its write may succeed for A, but if the
+ * account switched to B while it was in flight, applying the local mutation
+ * here would corrupt B's tray — `markAllRead` would mark B's rows read and
+ * the merge's monotonic read-flag would then keep them read forever. The
+ * server write for A already landed either way; dropping the local apply
+ * (and reporting AUTH_CHANGED) is the only correct outcome under B.
+ */
+async function runForCurrentIdentity<T>(
+  op: () => Promise<ApiResult<T>>,
+): Promise<ApiResult<T>> {
+  const identity = captureNotificationsIdentity();
+  const res = await op();
+  if (!res.success) return res;
+  if (!isNotificationsIdentityCurrent(identity)) {
+    return fail(
+      "AUTH_CHANGED",
+      "Your session changed before your notifications could update. Reopen notifications after signing in.",
+      false,
+    );
+  }
+  return res;
+}
 
 export class NotificationRepository {
   readonly name = "NotificationRepository";
@@ -56,7 +80,7 @@ export class NotificationRepository {
   }
 
   async markRead(id: string): Promise<ApiResult<void>> {
-    const res = await notificationsService.markRead(id);
+    const res = await runForCurrentIdentity(() => notificationsService.markRead(id));
     if (!res.success) return res;
     useNotificationsStore.getState().markRead(id);
     clearAppBadgeIfEmpty();
@@ -64,7 +88,7 @@ export class NotificationRepository {
   }
 
   async markAllRead(): Promise<ApiResult<void>> {
-    const res = await notificationsService.markAllRead();
+    const res = await runForCurrentIdentity(() => notificationsService.markAllRead());
     if (!res.success) return res;
     useNotificationsStore.getState().markAllRead();
     clearAppBadgeIfEmpty();
@@ -72,7 +96,7 @@ export class NotificationRepository {
   }
 
   async remove(id: string): Promise<ApiResult<void>> {
-    const res = await notificationsService.remove(id);
+    const res = await runForCurrentIdentity(() => notificationsService.remove(id));
     if (!res.success) return res;
     useNotificationsStore.getState().remove(id);
     return ok(undefined);

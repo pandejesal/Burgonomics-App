@@ -11,10 +11,33 @@ interface TextFieldProps extends React.InputHTMLAttributes<HTMLInputElement> {
 }
 
 export const TextField = React.forwardRef<HTMLInputElement, TextFieldProps>(
-  ({ label, helper, error, success, iconLeft, iconRight, id, className, ...rest }, ref) => {
+  (
+    {
+      label,
+      helper,
+      error,
+      success,
+      iconLeft,
+      iconRight,
+      id,
+      className,
+      "aria-describedby": ariaDescribedBy,
+      "aria-invalid": ariaInvalid,
+      ...rest
+    },
+    ref,
+  ) => {
     const generatedId = React.useId();
     const inputId = id ?? generatedId;
     const helperId = `${inputId}-helper`;
+    // Merge, never replace: a caller-supplied describedby (e.g. an external
+    // hint/instruction node) must survive alongside the helper/error text.
+    // Previously {...rest} was spread after aria-describedby, silently
+    // dropping the error association whenever a caller passed one.
+    const describedBy =
+      [ariaDescribedBy, helper || error ? helperId : undefined]
+        .filter(Boolean)
+        .join(" ") || undefined;
     const state = error ? "error" : success ? "success" : "default";
     const borderColor = {
       default: "border-divider focus-within:border-primary",
@@ -43,18 +66,22 @@ export const TextField = React.forwardRef<HTMLInputElement, TextFieldProps>(
           <input
             ref={ref}
             id={inputId}
-            aria-invalid={!!error || undefined}
-            aria-describedby={helper || error ? helperId : undefined}
             className={cn(
               "flex-1 bg-transparent outline-none type-body-large text-text-primary placeholder:text-text-placeholder min-w-0 font-medium h-full py-4",
             )}
             {...rest}
+            aria-describedby={describedBy}
+            aria-invalid={error ? true : ariaInvalid}
           />
           {iconRight}
         </div>
         {(helper || error) && (
           <span
             id={helperId}
+            // role="alert" so an error that appears while the field keeps
+            // focus (blur/submit validation) is actually announced — a
+            // describedby change alone is not reliably spoken.
+            role={error ? "alert" : undefined}
             className={cn("type-caption", error ? "text-error" : "text-text-secondary")}
           >
             {error ?? helper}

@@ -129,16 +129,10 @@ export function CreateTicketForm({
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
-    if (photoFiles.length + files.length > 3) {
-      toast.error("You can upload a maximum of 3 photos");
-      // Reset so the same selection can be re-picked (browsers suppress
-      // `change` for an unchanged value) instead of trapping the input.
-      e.target.value = "";
-      return;
-    }
-
+    // Validate first: invalid files must not count toward the 3-photo
+    // limit, or a batch like [valid, valid, notes.txt] would be rejected
+    // wholesale with a misleading over-limit toast.
     const accepted: File[] = [];
-    const newPreviews: string[] = [];
     for (const file of Array.from(files)) {
       if (file.size > 5 * 1024 * 1024) {
         toast.error(`File ${file.name} exceeds 5MB limit`);
@@ -149,9 +143,19 @@ export function CreateTicketForm({
         continue;
       }
       accepted.push(file);
-      newPreviews.push(URL.createObjectURL(file));
     }
+
+    if (photoFiles.length + accepted.length > 3) {
+      toast.error("You can upload a maximum of 3 photos");
+      // Reset so the same selection can be re-picked (browsers suppress
+      // `change` for an unchanged value) instead of trapping the input.
+      // No object URLs were created yet, so nothing leaks on rejection.
+      e.target.value = "";
+      return;
+    }
+
     if (accepted.length > 0) {
+      const newPreviews = accepted.map((file) => URL.createObjectURL(file));
       setPhotoUploadFailed(false);
       setPhotoFiles((prev) => [...prev, ...accepted].slice(0, 3));
       setPreviews((prev) => [...prev, ...newPreviews].slice(0, 3));
@@ -379,15 +383,22 @@ export function CreateTicketForm({
           ))}
 
           {photoFiles.length < 3 && (
-            <label className="flex h-16 w-16 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-divider bg-bg-secondary text-text-secondary transition-colors hover:bg-surface hover:text-text">
+            <label
+              htmlFor="support-ticket-photos"
+              className="flex h-16 w-16 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-divider bg-bg-secondary text-text-secondary transition-colors hover:bg-surface hover:text-text focus-within:border-primary"
+            >
               <Camera className="mb-0.5 h-5 w-5" aria-hidden />
               <span className="text-sm font-medium">Add photo</span>
+              {/* sr-only (not `hidden`/display:none) keeps the input
+                  keyboard-focusable; the wrapping label shows focus. */}
               <input
+                id="support-ticket-photos"
                 type="file"
                 accept="image/*"
                 multiple
+                aria-label="Add photo"
                 onChange={handleFileChange}
-                className="hidden"
+                className="sr-only"
               />
             </label>
           )}

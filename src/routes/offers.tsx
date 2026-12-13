@@ -127,6 +127,70 @@ const CURATED_PROMO_CODES = new Set([
   "OFFER_ERROR",
 ]);
 
+/** Expired by server status or a past `expiresAt`; invalid dates are not expired (server stays authority). */
+export function isExpiredOffer(offer: Offer, nowMs: number = Date.now()): boolean {
+  if (offer.status === "expired") return true;
+  if (!offer.expiresAt) return false;
+  const ts = Date.parse(offer.expiresAt);
+  return !Number.isNaN(ts) && ts <= nowMs;
+}
+
+export type OfferSection = { key: string; title: string; items: Offer[] };
+
+/** Groups live (non-expired) offers in SECTION_ORDER, claiming each id once. */
+export function buildOfferSections(offers: Offer[], nowMs: number = Date.now()): OfferSection[] {
+  const live = offers.filter((o) => !isExpiredOffer(o, nowMs));
+  const claimed = new Set<string>();
+  const result: OfferSection[] = [];
+  for (const s of SECTION_ORDER) {
+    const items = live.filter((o) => !claimed.has(o.id) && s.match(o));
+    if (items.length === 0) continue;
+    items.forEach((o) => claimed.add(o.id));
+    result.push({ key: s.key, title: s.title, items });
+  }
+  const rest = live.filter((o) => !claimed.has(o.id));
+  if (rest.length > 0) result.push({ key: "other", title: "Other offers", items: rest });
+  return result;
+}
+
+export function selectVisibleSections(sections: OfferSection[], activeFilter: string): OfferSection[] {
+  return activeFilter === "all" ? sections : sections.filter((s) => s.key === activeFilter);
+}
+
+/**
+ * A stored filter can outlive its section (refresh/expiry removes the
+ * section and its chip). Falling back to "all" keeps exactly one chip
+ * pressed (`aria-pressed`) instead of stranding the user on a filter
+ * no control represents.
+ */
+export function resolveActiveFilter(sections: OfferSection[], activeFilter: string): string {
+  if (activeFilter === "all") return "all";
+  return sections.some((s) => s.key === activeFilter) ? activeFilter : "all";
+}
+
+/** Empty state for a stale filter (or when every offer has expired): never a blank list. */
+export function OffersFilteredEmpty({ onShowAll }: { onShowAll?: () => void }) {
+  return (
+    <div
+      role="status"
+      className="space-y-3 rounded-[var(--radius-medium)] border border-divider bg-bg-secondary p-4 text-center"
+    >
+      <Text variant="bodyMedium" tone="secondary">
+        No offers to show right now.
+      </Text>
+      {onShowAll && (
+        <button
+          type="button"
+          onClick={onShowAll}
+          className="min-h-11 rounded-full border border-divider bg-surface px-4 py-2 type-label-large font-semibold text-primary-text hover:text-primary"
+        >
+          Show all offers
+        </button>
+      )}
+    </div>
+  );
+}
+
 function promoFailureMessage(res: ApiFailure): string {
   if (CURATED_PROMO_CODES.has(res.error.code)) return res.error.message;
   console.error("[offers] promo apply failed:", res.error);
@@ -145,12 +209,24 @@ function OffersPage() {
   const error = useOffersStore((s) => s.error);
   const load = useOffersStore((s) => s.load);
 
+  // Expiry is time-based: without a ticking clock, an offer that expires
+  // while this page stays open remains applyable until the next fetch.
+  const [nowMs, setNowMs] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
   // The signature 1+1 banner is an offer like any other: it may only appear
   // when the repository is actually serving that coupon. Rendering it
   // unconditionally promised a free burger the cart might refuse.
   const bogoOffer = React.useMemo(
-    () => offers.find((offer) => (offer.code ?? "").toUpperCase() === "BURGERBOGO"),
-    [offers],
+    () =>
+      offers.find(
+        (offer) =>
+          (offer.code ?? "").toUpperCase() === "BURGERBOGO" && !isExpiredOffer(offer, nowMs),
+      ),
+    [offers, nowMs],
   );
 
   const promo = useCartStore((s) => s.promo);
@@ -239,23 +315,13 @@ function OffersPage() {
     }
   };
 
-  const sections = React.useMemo(() => {
-    const claimed = new Set<string>();
-    const result: Array<{ key: string; title: string; items: Offer[] }> = [];
-    for (const s of SECTION_ORDER) {
-      const items = offers.filter((o) => !claimed.has(o.id) && s.match(o));
-      if (items.length === 0) continue;
-      items.forEach((o) => claimed.add(o.id));
-      result.push({ key: s.key, title: s.title, items });
-    }
-    const rest = offers.filter((o) => !claimed.has(o.id));
-    if (rest.length > 0) result.push({ key: "other", title: "Other offers", items: rest });
-    return result;
-  }, [offers]);
+  const sections = React.useMemo(() => buildOfferSections(offers, nowMs), [offers, nowMs]);
+
+  const effectiveFilter = resolveActiveFilter(sections, activeFilter);
 
   const visibleSections = React.useMemo(
-    () => (activeFilter === "all" ? sections : sections.filter((s) => s.key === activeFilter)),
-    [sections, activeFilter],
+    () => selectVisibleSections(sections, effectiveFilter),
+    [sections, effectiveFilter],
   );
 
   const chipFilters = React.useMemo(
@@ -300,7 +366,7 @@ function OffersPage() {
             className="flex gap-2 overflow-x-auto no-scrollbar"
           >
             {chipFilters.map((f) => {
-              const active = activeFilter === f.key;
+              const active = effectiveFilter === f.key;
               return (
                 <button
                   key={f.key}
@@ -392,7 +458,13 @@ function OffersPage() {
           />
         )}
 
-        {/* Sections */}
+        {/* Sections — explicit empty state if the chosen filter no longer
+            matches (e.g. after a refresh) or every offer expired. */}
+        {(status === "ready" || status === "refreshing") && visibleSections.length === 0 && (
+          <OffersFilteredEmpty
+            onShowAll={effectiveFilter !== "all" && sections.length > 0 ? () => setActiveFilter("all") : undefined}
+          />
+        )}
         {(status === "ready" || status === "refreshing") &&
           visibleSections.map((section) => (
             <section key={section.title} aria-label={section.title} className="space-y-2">

@@ -219,7 +219,14 @@ export const useCheckoutStore = create<CheckoutState>()(
         set({ checkoutFees: next });
         return true;
       },
-      resetCheckoutFees: () => set({ checkoutFees: INITIAL_CHECKOUT_FEES, feesKey: null }),
+      // Bump the sequence too: resetting the key alone leaves the in-flight
+      // token one `beginFeesRequest` away from being re-issued verbatim.
+      resetCheckoutFees: () =>
+        set((s) => ({
+          checkoutFees: INITIAL_CHECKOUT_FEES,
+          feesKey: null,
+          feesRequestSeq: s.feesRequestSeq + 1,
+        })),
       resolveLegacyOrderNotes: (decision, value) => {
         if (decision === "discard" || typeof value !== "string") {
           set({ legacyOrderNotes: "", notesRevision: get().notesRevision + 1 });
@@ -293,7 +300,16 @@ export const useCheckoutStore = create<CheckoutState>()(
           diningNotes: "",
         });
       },
-      reset: () => set((current) => ({ ...initial, notesRevision: current.notesRevision + 1 })),
+      reset: () =>
+        set((current) => ({
+          ...initial,
+          notesRevision: current.notesRevision + 1,
+          // Never rewind the quote sequence to `initial`'s 0: a pre-reset
+          // in-flight token would be re-issued by the next request and the
+          // stale answer could then pass BOTH fences (same seq, same key).
+          feesRequestSeq: current.feesRequestSeq + 1,
+          feesKey: null,
+        })),
     }),
     {
       name: "burg.checkout",
@@ -419,6 +435,13 @@ onAuthUidChange((uid) => {
           }
         : {}),
       notesScope: null,
+      // A new identity is a new quote generation: the previous account's
+      // ready quote (its deliveryQuoteId is bound to that uid server-side)
+      // must never be shown or paid under this one, and a pre-switch
+      // in-flight answer must fail both fences when it lands.
+      checkoutFees: INITIAL_CHECKOUT_FEES,
+      feesKey: null,
+      feesRequestSeq: (current.feesRequestSeq ?? 0) + 1,
       // A new identity is a new draft generation: an in-flight order from the
       // previous account must not clear what this one is writing.
       notesRevision: (current.notesRevision ?? 0) + 1,

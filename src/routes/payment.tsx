@@ -144,9 +144,15 @@ const CURATED_ORDER_FAILURE_CODES = new Set([
   "COURIER_COD_DISABLED",
 ]);
 
+/** Error code for the sanitizing logger; raw exception text is never logged. */
+function paymentErrorCode(error: unknown, fallback: string): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && code ? code : fallback;
+}
+
 function orderFailureMessage(error: { code: string; message: string }): string {
   if (CURATED_ORDER_FAILURE_CODES.has(error.code)) return error.message;
-  console.error("[payment] order/payment failure:", error);
+  logger.error("payment.order_failed", error, { code: error.code });
   return toUserMessage(error);
 }
 
@@ -691,7 +697,9 @@ function PaymentPage() {
       .then((res) => {
         if (cancelled || !isSameAccountIdentity(resumeIdentity)) return;
         if (!res.success) {
-          console.error("[payment] resume order read failed:", res.error);
+          logger.error("payment.resume_order_read_failed", res.error, {
+            code: paymentErrorCode(res.error, "RESUME_ORDER_READ_FAILED"),
+          });
           setResumeOrder(null);
           setResumeError(toUserMessage(res));
           setResumeStatus("error");
@@ -702,7 +710,9 @@ function PaymentPage() {
       })
       .catch((err: unknown) => {
         if (cancelled || !isSameAccountIdentity(resumeIdentity)) return;
-        console.error("[payment] resume order read threw:", err);
+        logger.error("payment.resume_order_read_failed", err, {
+          code: paymentErrorCode(err, "RESUME_ORDER_READ_FAILED"),
+        });
         setResumeOrder(null);
         setResumeError("We couldn't load this order. Please check your connection and try again.");
         setResumeStatus("error");
@@ -770,6 +780,12 @@ function PaymentPage() {
     // alone. Once offline is actually OBSERVED, the delivery-cash correction
     // still applies — offline is not an excuse to keep a retired tender.
     if (resume || zeroDueBill || (!isOnline && !observedOffline)) return;
+    // Transient unknown bill: `codAvailability` answers not-allowed for an
+    // undefined total so cash is never OFFERED early, but flipping a restored
+    // cash selection on that unknown would strand the customer online with a
+    // stale "bill is still being calculated" alert after the real bill loads
+    // under the cap. Wait for a bill; the tap-time live check re-verifies.
+    if (displayedBillTotal === undefined) return;
     if (cashRetirementBlocked.current) return;
     if (method === "cash" && !codAvailability.allowed) {
       setMethod("online");
@@ -783,6 +799,7 @@ function PaymentPage() {
     observedOffline,
     resume,
     zeroDueBill,
+    displayedBillTotal,
     setMethod,
   ]);
 
@@ -1178,7 +1195,9 @@ function PaymentPage() {
       }
       setStatus("failed");
       // Raw exception text never reaches the failure panel/toast (P1-8).
-      console.error("[payment] payment initiation exception:", err);
+      logger.error("payment.initiation_failed", err, {
+        code: paymentErrorCode(err, "PAYMENT_INIT_ERROR"),
+      });
       const message = "We couldn't start the payment. Please try again.";
       setFailure({ code: "PAYMENT_INIT_ERROR", message, retryable: true });
       toast.error("Payment Error", { description: message });
@@ -1351,6 +1370,17 @@ function PaymentPage() {
     // Sync re-entry guard: a second tap before status flips must not start
     // a second payment. (Terminal statuses reset the ref, see effect below.)
     if (payInFlight.current) return;
+    // Reconciliation is the money-possible state: no tap of any kind (CTA,
+    // FailurePanel Retry, abandonment sheet) may start a new payment while an
+    // earlier gateway outcome is unproven — including the saved-cash replay
+    // below, which is what the CTA's pending-cash exemption exists to let
+    // through when no money question is open. Fail closed here, at the
+    // action boundary, whatever surface invoked us.
+    if (usePaymentStore.getState().reconciliationPending) {
+      setStatus("waiting");
+      setPreflightIssue("We are confirming your earlier payment — please do not pay again.");
+      return;
+    }
     // Delivery cash is refused at the action boundary, before recovery or any
     // repository call. A restored/stale cash choice or an in-place mode switch
     // cannot re-open a tender the owner retired for delivery orders.
@@ -1568,7 +1598,9 @@ function PaymentPage() {
       try {
         preflight = await paymentRepository.validateForPayment();
       } catch (err) {
-        console.error("[payment] preflight failed:", err);
+        logger.error("payment.preflight_failed", err, {
+          code: paymentErrorCode(err, "PREFLIGHT_ERROR"),
+        });
         payInFlight.current = false;
         setStatus("failed");
         const message = "We couldn't check your order. Please try again.";
@@ -1582,7 +1614,10 @@ function PaymentPage() {
       setStatus("idle");
       // Curated preflight-issue copy passes through; the failure branch is
       // typed raw-capable (PaymentRepository), so it is logged + mapped.
-      if (!preflight.success) console.error("[payment] preflight failed:", preflight.error);
+      if (!preflight.success)
+        logger.error("payment.preflight_failed", preflight.error, {
+          code: paymentErrorCode(preflight.error, "PREFLIGHT_ERROR"),
+        });
       const message = preflight.success
         ? (preflight.data.issues[0]?.message ?? "Something's not right — please review your order.")
         : toUserMessage(preflight.error);
@@ -1630,7 +1665,9 @@ function PaymentPage() {
       } catch (err) {
         setStatus("failed");
         // Raw exception text never reaches the failure panel/toast (P1-8).
-        console.error("[payment] cash order exception:", err);
+        logger.error("payment.cash_order_failed", err, {
+          code: paymentErrorCode(err, "CASH_ORDER_ERROR"),
+        });
         const message = "We couldn't place your order. Please try again.";
         setFailure({ code: "CASH_ORDER_ERROR", message, retryable: true });
         toast.error("Order failed", { description: message });
@@ -1780,7 +1817,9 @@ function PaymentPage() {
       }
       setStatus("failed");
       // Raw exception text never reaches the failure panel/toast (P1-8).
-      console.error("[payment] payment initiation exception:", err);
+      logger.error("payment.initiation_failed", err, {
+        code: paymentErrorCode(err, "PAYMENT_INIT_ERROR"),
+      });
       const message = "We couldn't start the payment. Please try again.";
       setFailure({ code: "PAYMENT_INIT_ERROR", message, retryable: true });
       toast.error("Payment Error", { description: message });
@@ -2146,15 +2185,17 @@ function PaymentPage() {
   // without a block), exactly as before. The block condition reproduces the
   // previous `disabled` expression one-for-one, so no previously placeable
   // order becomes unplaceable and no blocked tap can start payment.
+  // The pending-cash exemption lets a saved attempt be recovered (its receipt
+  // or replay) even while the live bill/quote/offline state would block a
+  // fresh payment. It must never override `payBlocked`: reconciliation (or a
+  // non-retryable failure) means money may already have moved, so a button
+  // labelled "Payment under review" stays a perceivable no-op instead of
+  // replaying the cash attempt into a second order.
   const payCtaBlocked =
     terminalOrderId !== null ||
+    payBlocked ||
     (!orderRepository.pendingCashAttempt() &&
-      (!fulfillmentSupported ||
-        !billVerified ||
-        grandTotal < 0 ||
-        !isOnline ||
-        payBlocked ||
-        !quoteView.payEnabled));
+      (!fulfillmentSupported || !billVerified || grandTotal < 0 || !isOnline || !quoteView.payEnabled));
   // The visible `title` reason, now also exposed through `aria-describedby`
   // so keyboard and touch AT can reach it. Same branches, same copy.
   const payBlockReason =

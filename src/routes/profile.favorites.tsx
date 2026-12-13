@@ -127,6 +127,8 @@ function Body() {
                 onClick={() => {
                   void HapticService.selection();
                   setTab(t.id);
+                  // A query typed for one tab must not silently filter the next.
+                  setQuery("");
                 }}
                 className={cn(
                   "min-h-11 flex-1 rounded-full py-2 text-sm font-semibold transition-colors cursor-pointer",
@@ -155,12 +157,21 @@ function Body() {
         )}
 
         {items.length === 0 ? (
-          <EmptyState
-            title={`No favourite ${TABS.find((t) => t.id === tab)?.label.toLowerCase()} yet`}
-            description="Tap the heart on any burger or combo to save it here."
-            actionLabel="Browse menu"
-            onAction={() => navigate({ to: "/menu" })}
-          />
+          all.length > 0 && query.trim() ? (
+            <EmptyState
+              title={`No matches for “${query.trim()}”`}
+              description="Try a different search, or clear it to see all your favourites."
+              actionLabel="Clear search"
+              onAction={() => setQuery("")}
+            />
+          ) : (
+            <EmptyState
+              title={`No favourite ${TABS.find((t) => t.id === tab)?.label.toLowerCase()} yet`}
+              description="Tap the heart on any burger or combo to save it here."
+              actionLabel="Browse menu"
+              onAction={() => navigate({ to: "/menu" })}
+            />
+          )
         ) : (
           <ul className="space-y-2.5">
             {items.map((fav) => (
@@ -213,8 +224,20 @@ function Body() {
                       type="button"
                       aria-label={`Remove ${fav.name} from favourites`}
                       onClick={async () => {
-                        const res = await favoritesRepository.remove(fav.id);
-                        if (res.success) toast.success("Removed from favourites");
+                        try {
+                          const res = await favoritesRepository.remove(fav.id);
+                          if (res.success) {
+                            toast.success("Removed from favourites");
+                          } else {
+                            toast.error(`Couldn't remove ${fav.name}`, {
+                              description: toUserMessage(res),
+                            });
+                          }
+                        } catch (err) {
+                          toast.error(`Couldn't remove ${fav.name}`, {
+                            description: toUserMessage(err),
+                          });
+                        }
                       }}
                       className="grid h-11 w-11 min-h-11 min-w-11 flex-none place-items-center rounded-full text-text-secondary transition-colors hover:bg-error/10 hover:text-error cursor-pointer"
                     >

@@ -1,6 +1,7 @@
 import * as React from "react";
 import { selectIsAuthenticated, useAuthStore } from "@/features/auth/state/authStore";
 import type { Order } from "@/features/orders/models";
+import { orderPaymentState } from "@/features/orders/utils/paymentState";
 import { retrieveDeliveryCode } from "../services/deliveryCodeService";
 
 const ACTIVE_DELIVERY_STATUSES = new Set([
@@ -24,7 +25,10 @@ export function DeliveryCodeCard({ order, orderId }: { order: Order; orderId: st
   const eligible =
     order.id === orderId &&
     order.fulfillment === "delivery" &&
-    order.payment?.status === "paid" &&
+    // COD / zero-due cash orders are never "paid" pre-handover, yet the
+    // server mints the code for exactly that hand-over — accept the server
+    // cash lane too. The endpoint rechecks eligibility either way.
+    (order.payment?.status === "paid" || orderPaymentState(order) === "cash") &&
     order.status?.terminal === false &&
     ACTIVE_DELIVERY_STATUSES.has(order.status.code?.toUpperCase()) &&
     !["completed", "cancelled", "failed"].includes(order.status.kind) &&

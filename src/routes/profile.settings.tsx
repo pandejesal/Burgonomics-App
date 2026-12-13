@@ -41,6 +41,13 @@ function Body() {
   const [reauthNeeded, setReauthNeeded] = React.useState(false);
   const [themeError, setThemeError] = React.useState<string | null>(null);
   const [consentError, setConsentError] = React.useState<string | null>(null);
+  // Sequence guards: only the latest save for a control may revert on
+  // failure. A stale failure must not clobber a newer successful choice.
+  const themeSaveSeqRef = React.useRef(0);
+  const consentSaveSeqRef = React.useRef<Record<"analyticsOptIn" | "personalizedAdsOptIn", number>>({
+    analyticsOptIn: 0,
+    personalizedAdsOptIn: 0,
+  });
 
   const requestDelete = async () => {
     setActionError(null);
@@ -97,20 +104,22 @@ function Body() {
     }
   };
 
-  const revertTheme = (previous: ThemePreference) => {
+  const revertTheme = (previous: ThemePreference, saveSeq: number) => {
+    if (themeSaveSeqRef.current !== saveSeq) return;
     useSettingsStore.getState().update({ theme: previous });
     setThemeError("Couldn't save your appearance choice. Please try again.");
   };
 
   const changeTheme = (theme: ThemePreference) => {
     const previous = useSettingsStore.getState().theme;
+    const saveSeq = ++themeSaveSeqRef.current;
     setThemeError(null);
     void settingsRepository
       .update({ theme })
       .then((res) => {
-        if (!res.success) revertTheme(previous);
+        if (!res.success) revertTheme(previous, saveSeq);
       })
-      .catch(() => revertTheme(previous));
+      .catch(() => revertTheme(previous, saveSeq));
   };
 
   const changeConsent = async (
@@ -121,16 +130,18 @@ function Body() {
     // applies the patch; restore it (and surface the failure) if the save
     // is refused, instead of leaving the switch showing an unsaved choice.
     const previous = useSettingsStore.getState()[key];
+    const saveSeq = ++consentSaveSeqRef.current[key];
     setConsentError(null);
-    try {
-      const res = await settingsRepository.update({ [key]: value });
-      if (!res.success) {
-        useSettingsStore.getState().update({ [key]: previous });
-        setConsentError("Couldn't save that choice. Your previous choice is unchanged — please try again.");
-      }
-    } catch {
+    const restoreOnFailure = () => {
+      if (consentSaveSeqRef.current[key] !== saveSeq) return;
       useSettingsStore.getState().update({ [key]: previous });
       setConsentError("Couldn't save that choice. Your previous choice is unchanged — please try again.");
+    };
+    try {
+      const res = await settingsRepository.update({ [key]: value });
+      if (!res.success) restoreOnFailure();
+    } catch {
+      restoreOnFailure();
     }
   };
 
@@ -328,18 +339,41 @@ interface ToggleRowProps {
 }
 
 function ToggleRow({ label, description, value, disabled, trailing, onChange }: ToggleRowProps) {
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const labelId = `toggle-${uid}-label`;
+  const descriptionId = description ? `toggle-${uid}-description` : undefined;
+  const switchId = `toggle-${uid}-switch`;
+  const text = (
+    <>
+      <span id={labelId} className="block type-body-medium font-medium text-text-primary">
+        {label}
+      </span>
+      {description && (
+        <span id={descriptionId} className="block type-caption text-text-secondary">
+          {description}
+        </span>
+      )}
+    </>
+  );
   return (
     <div className="flex min-h-[52px] items-center justify-between gap-4 border-b border-divider/70 py-2 last:border-b-0">
       <div className="min-w-0 flex-1 space-y-0.5">
-        <p className="type-body-medium font-medium text-text-primary">{label}</p>
-        {description && <p className="type-caption text-text-secondary">{description}</p>}
+        {trailing ? (
+          text
+        ) : (
+          <label htmlFor={switchId} className="block cursor-pointer">
+            {text}
+          </label>
+        )}
       </div>
       {trailing ?? (
         <Switch
+          id={switchId}
           checked={value}
           onCheckedChange={onChange}
           disabled={disabled}
-          aria-label={label}
+          aria-labelledby={labelId}
+          aria-describedby={descriptionId}
           // Expand the 20px control to a 44px touch target and keep the
           // unchecked track at >= 3:1 against the canvas.
           className="relative after:absolute after:-inset-3 after:content-[''] data-[state=unchecked]:bg-text-secondary/70"

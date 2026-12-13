@@ -104,6 +104,9 @@ export function MenuCategorySection({
   }, [bucket?.hasMore, bucket?.loading, bucket?.error, bucket?.page, category.id, onLoadMore]);
 
   const isGrid = viewMode === "grid";
+  // A blank/whitespace name (bad import) would leave aria-labelledby pointing
+  // at an empty heading and garble the empty/error/load-more copy.
+  const displayName = category.name?.trim() ? category.name.trim() : "Untitled category";
   const items = bucket?.items ?? [];
   const loading = bucket?.loading ?? false;
   const error = bucket?.error;
@@ -133,12 +136,14 @@ export function MenuCategorySection({
         <h2
           id={sectionHeadingId(category.id)}
           tabIndex={-1}
-          className="text-xl font-semibold leading-snug text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface rounded-sm"
+          // min-w-0 lets the heading shrink inside the flex row; anywhere-wrap
+          // breaks a long unbreakable token instead of overflowing the row.
+          className="min-w-0 [overflow-wrap:anywhere] text-xl font-semibold leading-snug text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface rounded-sm"
         >
-          {category.name}
+          {displayName}
         </h2>
         {typeof category.itemCount === "number" && category.itemCount > 0 && (
-          <span className="text-sm text-text-secondary font-medium">
+          <span className="shrink-0 text-sm text-text-secondary font-medium">
             {category.itemCount} {category.itemCount === 1 ? "item" : "items"}
           </span>
         )}
@@ -150,7 +155,7 @@ export function MenuCategorySection({
           className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-medium)] border border-error/30 bg-error/5 p-3"
         >
           <p className="min-w-0 flex-1 text-base text-text-secondary">
-            We couldn't load {category.name}. {error}
+            We couldn't load {displayName}. {error}
           </p>
           <button
             type="button"
@@ -187,7 +192,7 @@ export function MenuCategorySection({
         <MenuSkeleton rows={3} />
       ) : (
         <p className="py-4 text-base text-text-secondary">
-          No items are available in {category.name} right now.
+          No items are available in {displayName} right now.
         </p>
       )}
 
@@ -198,7 +203,7 @@ export function MenuCategorySection({
           role="status"
           className="mt-3 flex flex-wrap items-center gap-3 text-sm text-text-secondary"
         >
-          <span>Some items in {category.name} couldn't refresh.</span>
+          <span>Some items in {displayName} couldn't refresh.</span>
           <button
             type="button"
             onClick={() => onLoadMore(category.id)}
@@ -216,7 +221,7 @@ export function MenuCategorySection({
             onClick={() => onLoadMore(category.id)}
             className="min-h-[44px] rounded-full border border-divider bg-surface px-5 text-sm font-bold text-primary-text hover:bg-primary/5 cursor-pointer"
           >
-            Load more {category.name} items
+            Load more {displayName} items
           </button>
         </div>
       )}

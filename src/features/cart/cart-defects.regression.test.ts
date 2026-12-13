@@ -1,0 +1,300 @@
+/**
+ * Regression coverage for the cart defect sweep:
+ *  - price lock: a merge-add or a scoped revalidation must not extend the
+ *    cart-wide lock over prices nobody re-checked;
+ *  - fulfillment null: totals/promo/validation fail closed instead of
+ *    silently defaulting to delivery;
+ *  - stale totals: a checkout-fees quote priced for another fulfillment,
+ *    another store, or already expired must not price this basket;
+ *  - promo requote: switching fulfillment re-quotes the coupon, and a quote
+ *    resolved after the switch cannot commit;
+ *  - guest isolation: quantity/notes mutations stamp authorship like
+ *    add/remove do, so a setState-seeded cart cannot keep an unknown author.
+ */
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+vi.mock("@/features/offers/repositories/OfferRepository", () => ({
+  offerRepository: { apply: vi.fn(), remove: vi.fn() },
+}));
+
+import { offerRepository } from "@/features/offers/repositories/OfferRepository";
+import { cartRepository } from "@/features/cart/repositories/CartRepository";
+import { useCartStore } from "@/features/cart/state/cartStore";
+import { useStoreSelection } from "@/features/stores/state/storeStore";
+import { useCheckoutStore } from "@/features/checkout/state/checkoutStore";
+import type { CartLine } from "@/features/cart/models";
+import type { Product } from "@/features/menu/models";
+
+const applyMock = vi.mocked(offerRepository.apply);
+
+function line(lineId: string, quantity = 1, unitPrice = 100, productId = "prod_1"): CartLine {
+  return {
+    lineId,
+    productId,
+    storeId: "s1",
+    name: "Smashed Burger",
+    unitPrice,
+    price: unitPrice,
+    quantity,
+    modifiers: [],
+    availability: "available",
+  };
+}
+
+function seed(lines: CartLine[], extra: Partial<ReturnType<typeof useCartStore.getState>> = {}) {
+  useCartStore.setState({
+    lines,
+    storeId: lines.length ? "s1" : null,
+    promo: null,
+    authoringUid: null,
+    priceLockExpiresAt: Date.now() + 60_000,
+    status: lines.length ? "ready" : "empty",
+    error: null,
+    ...extra,
+  });
+}
+
+const okQuote = (code: string, discount: number) => ({
+  success: true as const,
+  data: {
+    offerId: code,
+    code,
+    title: code,
+    discount,
+    savingsLabel: `You saved ₹${discount}`,
+    type: "coupon" as const,
+  },
+});
+
+const product = (id: string, price: number): Product =>
+  ({ id, name: "Smashed Burger", price, inStock: true }) as unknown as Product;
+
+beforeEach(() => {
+  useCartStore.getState().clear();
+  useStoreSelection.setState({ fulfillment: "delivery", activeStore: null });
+  useCheckoutStore.setState({ checkoutFees: { status: "idle" } });
+  applyMock.mockReset();
+});
+
+describe("price lock — unverified prices must not gain a fresh lock", () => {
+  it("a scoped revalidation of one line does not renew the cart-wide lock", () => {
+    seed([line("l1"), line("l2", 1, 100, "prod_2")], { priceLockExpiresAt: 1000 });
+
+    const res = useCartStore
+      .getState()
+      .revalidateWithProducts([product("prod_1", 100)], { lineIds: ["l1"] });
+
+    expect(res.changed).toBe(false);
+    // Untouched line l2 was never verified by this read: old expired lock stays.
+    expect(useCartStore.getState().priceLockExpiresAt).toBe(1000);
+    expect(useCartStore.getState().lines[1]).toMatchObject({ productId: "prod_2" });
+  });
+
+  it("a full revalidation still renews the lock", () => {
+    seed([line("l1")], { priceLockExpiresAt: 1000 });
+
+    useCartStore.getState().revalidateWithProducts([product("prod_1", 100)]);
+
+    expect(useCartStore.getState().priceLockExpiresAt).toBeGreaterThan(Date.now());
+  });
+
+  it("merging into an existing line does not extend its lock", () => {
+    seed([line("l1")], { priceLockExpiresAt: 1000 });
+
+    useCartStore.getState().addLine(line("l_new"));
+
+    expect(useCartStore.getState().lines).toHaveLength(1);
+    expect(useCartStore.getState().lines[0].quantity).toBe(2);
+    expect(useCartStore.getState().priceLockExpiresAt).toBe(1000);
+  });
+
+  it("renewPriceLock is a no-op on an empty cart", () => {
+    seed([], { priceLockExpiresAt: null });
+
+    useCartStore.getState().renewPriceLock();
+
+    expect(useCartStore.getState().priceLockExpiresAt).toBeNull();
+  });
+});
+
+describe("guest isolation — every mutation stamps authorship", () => {
+  it("updateQuantity stamps an explicit author on a setState-seeded cart", () => {
+    seed([line("l1")], { authoringUid: undefined });
+
+    useCartStore.getState().updateQuantity("l1", 3);
+
+    expect(useCartStore.getState().authoringUid).not.toBeUndefined();
+    expect(useCartStore.getState().lines[0].quantity).toBe(3);
+  });
+
+  it("updateNotes stamps an explicit author on a setState-seeded cart", () => {
+    seed([line("l1")], { authoringUid: undefined });
+
+    useCartStore.getState().updateNotes("l1", "less spicy");
+
+    expect(useCartStore.getState().authoringUid).not.toBeUndefined();
+  });
+});
+
+describe("fulfillment null — fail closed, never silently delivery", () => {
+  beforeEach(() => {
+    useStoreSelection.setState({ fulfillment: null });
+  });
+
+  it("calculateTotals refuses to price the basket", async () => {
+    seed([line("l1")]);
+
+    const res = await cartRepository.calculateTotals();
+
+    expect(res.success).toBe(false);
+    if (!res.success) expect(res.error.code).toBe("FULFILLMENT_REQUIRED");
+  });
+
+  it("applyPromo does not call the server without a fulfillment context", async () => {
+    seed([line("l1")]);
+
+    const res = await cartRepository.applyPromo("SAVE10");
+
+    expect(res.success).toBe(false);
+    expect(applyMock).not.toHaveBeenCalled();
+    expect(useCartStore.getState().promo).toBeNull();
+  });
+
+  it("validateCart blocks checkout and does not apply the delivery minimum", async () => {
+    seed([line("l1")]);
+
+    const res = await cartRepository.validateCart();
+
+    expect(res.success).toBe(true);
+    if (res.success) {
+      expect(res.data.valid).toBe(false);
+      expect(res.data.issues.map((i) => i.message).join(" ")).toMatch(/delivery, takeaway/i);
+    }
+  });
+});
+
+describe("stale totals — another context's fee quote must not price this basket", () => {
+  it("ignores packaging quoted for takeaway when fulfillment is delivery", async () => {
+    seed([line("l1")]);
+    useCheckoutStore.setState({
+      checkoutFees: {
+        status: "ready",
+        orderType: "takeaway",
+        packagingFee: 25,
+        deliveryFee: 0,
+        deliveryQuoteId: null,
+        provider: null,
+        expiresAt: null,
+        storeId: "s1",
+      },
+    });
+
+    const res = await cartRepository.calculateTotals();
+
+    expect(res.success).toBe(true);
+    if (res.success) expect(res.data.packingFee).toBe(0);
+  });
+
+  it("ignores an expired delivery quote (fee and packaging)", async () => {
+    seed([line("l1")]);
+    useCheckoutStore.setState({
+      checkoutFees: {
+        status: "ready",
+        orderType: "delivery",
+        packagingFee: 15,
+        deliveryFee: 57,
+        deliveryQuoteId: "q_old",
+        provider: "borzo",
+        expiresAt: Date.now() - 1000,
+        storeId: "s1",
+      },
+    });
+
+    const res = await cartRepository.calculateTotals();
+
+    expect(res.success).toBe(true);
+    if (res.success) {
+      expect(res.data.deliveryFee).toBe(0);
+      expect(res.data.packingFee).toBe(0);
+    }
+  });
+
+  it("ignores a quote recorded for a different store", async () => {
+    seed([line("l1")]);
+    useCheckoutStore.setState({
+      checkoutFees: {
+        status: "ready",
+        orderType: "delivery",
+        packagingFee: 15,
+        deliveryFee: 57,
+        deliveryQuoteId: "q_other",
+        provider: "borzo",
+        expiresAt: Date.now() + 60_000,
+        storeId: "some_other_store",
+      },
+    });
+
+    const res = await cartRepository.calculateTotals();
+
+    expect(res.success).toBe(true);
+    if (res.success) {
+      expect(res.data.deliveryFee).toBe(0);
+      expect(res.data.packingFee).toBe(0);
+    }
+  });
+
+  it("still uses a matching, unexpired quote", async () => {
+    seed([line("l1")]);
+    useCheckoutStore.setState({
+      checkoutFees: {
+        status: "ready",
+        orderType: "delivery",
+        packagingFee: 15,
+        deliveryFee: 57,
+        deliveryQuoteId: "q_live",
+        provider: "borzo",
+        expiresAt: Date.now() + 60_000,
+        storeId: "s1",
+      },
+    });
+
+    const res = await cartRepository.calculateTotals();
+
+    expect(res.success).toBe(true);
+    if (res.success) {
+      expect(res.data.deliveryFee).toBe(57);
+      expect(res.data.packingFee).toBe(15);
+    }
+  });
+});
+
+describe("promo requote — fulfillment is part of a quote's identity", () => {
+  it("setFulfillment re-quotes the applied coupon for the new context", async () => {
+    seed([line("l1", 2)], {
+      promo: { offerId: "SAVE150", code: "SAVE150", discount: 150 },
+    });
+    applyMock.mockResolvedValue(okQuote("SAVE150", 80));
+
+    await cartRepository.setFulfillment("takeaway");
+
+    expect(applyMock).toHaveBeenCalledTimes(1);
+    expect(applyMock.mock.calls[0][0]).toMatchObject({ fulfillment: "takeaway" });
+    expect(useCartStore.getState().promo?.discount).toBe(80);
+  });
+
+  it("a quote resolving after a fulfillment switch does not commit", async () => {
+    seed([line("l1")]);
+    let resolveQuote!: (v: ReturnType<typeof okQuote>) => void;
+    applyMock.mockImplementationOnce(
+      () => new Promise((resolve) => (resolveQuote = resolve)) as never,
+    );
+
+    const pending = cartRepository.applyPromo("LATE10");
+    useStoreSelection.setState({ fulfillment: "takeaway" });
+    resolveQuote(okQuote("LATE10", 50));
+    const res = await pending;
+
+    expect(res.success).toBe(false);
+    expect(useCartStore.getState().promo).toBeNull();
+  });
+});

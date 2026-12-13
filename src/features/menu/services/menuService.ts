@@ -118,34 +118,48 @@ function toModifierPriceDelta(value: unknown): number | null {
   return Number.isFinite(n) && n >= 0 ? (n === 0 ? 0 : n) : null;
 }
 
-function mapToCustomizationGroups(raw: any[]): CustomizationGroup[] {
+function isRecord(value: unknown): value is Record<string, any> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function mapToCustomizationGroups(raw: any): CustomizationGroup[] {
   if (!Array.isArray(raw)) return [];
-  return raw.map((group) => {
+  // A malformed group/option must never throw here: this runs inside
+  // snap.forEach for the whole store menu, so one bad doc would reject
+  // every product. Skip malformed entries and keep the valid ones.
+  return raw.flatMap((group) => {
+    if (!isRecord(group)) return [];
     const min = group.minSelections ?? group.minSelect ?? 0;
     const max = group.maxSelections ?? group.maxSelect ?? 1;
     const selection = max > 1 ? ("multi" as const) : ("single" as const);
     const required = min > 0;
-    const options: CustomizationOption[] = (group.options || []).map((opt: any) => {
+    const rawOptions = Array.isArray(group.options) ? group.options : [];
+    const options: CustomizationOption[] = rawOptions.flatMap((opt: any) => {
+      if (!isRecord(opt)) return [];
       const priceDelta = toModifierPriceDelta(opt.price);
-      return {
-        id: opt.id?.toString() || opt.optionId || "",
-        name: opt.name || "",
-        // Fail closed: an unparseable/negative delta is unavailable, never a free add-on.
-        priceDelta: priceDelta ?? 0,
-        isDefault: Boolean(opt.isDefault),
-        outOfStock:
-          priceDelta === null || opt.isAvailable === false || opt.outOfStock === true,
-      };
+      return [
+        {
+          id: opt.id?.toString() || opt.optionId || "",
+          name: opt.name || "",
+          // Fail closed: an unparseable/negative delta is unavailable, never a free add-on.
+          priceDelta: priceDelta ?? 0,
+          isDefault: Boolean(opt.isDefault),
+          outOfStock:
+            priceDelta === null || opt.isAvailable === false || opt.outOfStock === true,
+        },
+      ];
     });
-    return {
-      id: group.id?.toString() || group.addon_group_id || "",
-      name: group.name || group.addon_group_name || "Options",
-      selection,
-      required,
-      minSelect: min,
-      maxSelect: max,
-      options,
-    };
+    return [
+      {
+        id: group.id?.toString() || group.addon_group_id || "",
+        name: group.name || group.addon_group_name || "Options",
+        selection,
+        required,
+        minSelect: min,
+        maxSelect: max,
+        options,
+      },
+    ];
   });
 }
 
@@ -627,7 +641,15 @@ export const menuService = {
       const all = await fetchStoreProductsCached(scope.restId);
       return ok(
         all
-          .filter((p) => p.id !== productId && p.categoryId === current.data!.categoryId)
+          // Exclude by the RESOLVED doc id, not only the caller-supplied id:
+          // a legacy petpoojaItemId resolves to a different doc id, and
+          // comparing against the SKU alone put the item in its own rail.
+          .filter(
+            (p) =>
+              p.id !== productId &&
+              p.id !== current.data!.id &&
+              p.categoryId === current.data!.categoryId,
+          )
           .slice(0, 6),
       );
     } catch (e: any) {
@@ -807,6 +829,7 @@ export const menuService = {
         innerUnsub = onSnapshot(
           q,
           (snap) => {
+            if (cancelled) return;
             const all: Product[] = [];
             snap.forEach((d) => {
               const product = mapProductDoc(d.data(), d.id);
@@ -815,11 +838,17 @@ export const menuService = {
             callback(ok(deriveCategories(all)));
           },
           (err) => {
+            if (cancelled) return;
             console.warn("menuService.subscribeCategories snapshot error:", err);
             callback(fail("MENU_SYNC_FAILED", "Failed to sync categories in real-time."));
           },
         );
+        if (cancelled) {
+          innerUnsub();
+          innerUnsub = null;
+        }
       } catch (err) {
+        if (cancelled) return;
         console.warn("menuService.subscribeCategories setup error:", err);
         callback(fail("MENU_SYNC_FAILED", "Failed to sync categories in real-time."));
       }
@@ -827,7 +856,10 @@ export const menuService = {
 
     return () => {
       cancelled = true;
-      if (innerUnsub) innerUnsub();
+      if (innerUnsub) {
+        innerUnsub();
+        innerUnsub = null;
+      }
     };
   },
 
@@ -857,6 +889,7 @@ export const menuService = {
         innerUnsub = onSnapshot(
           q,
           (snap) => {
+            if (cancelled) return;
             let all: Product[] = [];
             snap.forEach((d) => {
               const product = mapProductDoc(d.data(), d.id);
@@ -868,11 +901,17 @@ export const menuService = {
             );
           },
           (err) => {
+            if (cancelled) return;
             console.warn("menuService.subscribeProducts snapshot error:", err);
             callback(fail("MENU_SYNC_FAILED", "Failed to sync products in real-time."));
           },
         );
+        if (cancelled) {
+          innerUnsub();
+          innerUnsub = null;
+        }
       } catch (err) {
+        if (cancelled) return;
         console.warn("menuService.subscribeProducts setup error:", err);
         callback(fail("MENU_SYNC_FAILED", "Failed to sync products in real-time."));
       }
@@ -880,7 +919,10 @@ export const menuService = {
 
     return () => {
       cancelled = true;
-      if (innerUnsub) innerUnsub();
+      if (innerUnsub) {
+        innerUnsub();
+        innerUnsub = null;
+      }
     };
   },
 
@@ -910,6 +952,7 @@ export const menuService = {
         innerUnsub = onSnapshot(
           query(collection(db, "products"), where("restId", "==", restId)),
           (snap) => {
+            if (cancelled) return;
             const products: Product[] = [];
             snap.forEach((d) => {
               const product = mapProductDoc(d.data(), d.id);
@@ -929,11 +972,17 @@ export const menuService = {
             );
           },
           (err) => {
+            if (cancelled) return;
             console.warn("menuService.subscribeStoreProducts snapshot error:", err);
             callback(fail("MENU_SYNC_FAILED", "Failed to sync the menu in real-time."));
           },
         );
+        if (cancelled) {
+          innerUnsub();
+          innerUnsub = null;
+        }
       } catch (err) {
+        if (cancelled) return;
         console.warn("menuService.subscribeStoreProducts setup error:", err);
         callback(fail("MENU_SYNC_FAILED", "Failed to sync the menu in real-time."));
       }
@@ -941,7 +990,10 @@ export const menuService = {
 
     return () => {
       cancelled = true;
-      if (innerUnsub) innerUnsub();
+      if (innerUnsub) {
+        innerUnsub();
+        innerUnsub = null;
+      }
     };
   },
 
@@ -967,6 +1019,7 @@ export const menuService = {
         innerUnsub = onSnapshot(
           doc(db, "products", id),
           (snap) => {
+            if (cancelled) return;
             if (!snap.exists()) {
               callback(ok(null));
               return;
@@ -977,11 +1030,17 @@ export const menuService = {
             callback(ok(data.restId === restId ? toProductDetails(data, snap.id) : null));
           },
           (err) => {
+            if (cancelled) return;
             console.warn("menuService.subscribeProduct snapshot error:", err);
             callback(fail("PRODUCT_SYNC_FAILED", "Could not sync product details."));
           },
         );
+        if (cancelled) {
+          innerUnsub();
+          innerUnsub = null;
+        }
       } catch (err) {
+        if (cancelled) return;
         console.warn("menuService.subscribeProduct setup error:", err);
         callback(fail("PRODUCT_SYNC_FAILED", "Could not sync product details."));
       }
@@ -989,7 +1048,10 @@ export const menuService = {
 
     return () => {
       cancelled = true;
-      if (innerUnsub) innerUnsub();
+      if (innerUnsub) {
+        innerUnsub();
+        innerUnsub = null;
+      }
     };
   },
 };

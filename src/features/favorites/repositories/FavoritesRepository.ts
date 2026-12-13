@@ -17,7 +17,8 @@ export class FavoritesRepository {
   readonly name = "FavoritesRepository";
 
   list(): Favorite[] {
-    return useFavoritesStore.getState().items;
+    // Copy: callers must never mutate (or retain a live view of) store state.
+    return [...useFavoritesStore.getState().items];
   }
 
   listByKind(kind: FavoriteKind): Favorite[] {
@@ -43,6 +44,12 @@ export class FavoritesRepository {
     };
     const res = await favoritesService.add(record);
     if (!res.success) return res;
+    // A concurrent toggle may have landed the same favorite while this
+    // request was in flight; re-check synchronously before mutating so a
+    // stale pre-await lookup cannot duplicate (or resurrect) the row.
+    if (this.list().some((f) => f.kind === fav.kind && f.refId === fav.refId)) {
+      return ok({ favorited: true });
+    }
     useFavoritesStore.getState().add(record);
     return ok({ favorited: true });
   }

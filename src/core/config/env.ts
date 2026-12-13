@@ -14,10 +14,47 @@ export type AppEnvironment = "development" | "staging" | "production";
 
 const readEnv = (key: string, fallback = ""): string => {
   const meta = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
-  return meta?.[key] ?? fallback;
+  const raw = meta?.[key];
+  // Blank (incl. whitespace-only) counts as unset. CI commonly exports empty
+  // variables, and `??` alone let "" shadow the alias/default below (e.g. an
+  // empty VITE_API_BASE_URL hid a valid VITE_API_URL).
+  if (raw == null || raw.trim() === "") return fallback;
+  return raw.trim();
 };
 
-const ENV_NAME = (readEnv("VITE_APP_ENV", "development") as AppEnvironment) || "development";
+/**
+ * Allowlisted `VITE_APP_ENV` values. Anything else (typos like "prod") falls
+ * back to "development" instead of being cast unchecked: previously an
+ * invalid name made `BASE_BY_ENV[ENV_NAME]` undefined (a runtime-undefined
+ * `api.baseUrl` despite its `string` type) and silently disabled every
+ * env-keyed gate. Pure and exported for regression tests.
+ */
+export function normalizeAppEnvironment(raw: string | undefined | null): AppEnvironment {
+  const value = raw?.trim().toLowerCase();
+  return value === "staging" || value === "production" ? value : "development";
+}
+
+const RAW_APP_ENV = readEnv("VITE_APP_ENV", "development");
+const ENV_NAME = normalizeAppEnvironment(RAW_APP_ENV);
+if (ENV_NAME !== RAW_APP_ENV.toLowerCase()) {
+  console.warn(
+    `[burgonomics] Ignoring invalid VITE_APP_ENV "${RAW_APP_ENV}"; using "development". ` +
+      "Valid values: development, staging, production.",
+  );
+}
+
+/**
+ * Parse an integer env value. Blank, non-numeric, or below-`min` values return
+ * `fallback` instead of leaking `NaN` (or a 0ms timeout) into `appConfig` via
+ * a bare `Number(...)`. Pure and exported for regression tests.
+ */
+export function parseBoundedIntEnv(raw: string | undefined, fallback: number, min: number): number {
+  if (raw == null || raw.trim() === "") return fallback;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return fallback;
+  const value = Math.floor(parsed);
+  return value < min ? fallback : value;
+}
 
 /**
  * True for RELEASE bundles (`vite build` → `import.meta.env.PROD`), whatever
@@ -97,10 +134,10 @@ export const appConfig: AppConfig = {
   api: {
     // Accept both VITE_API_BASE_URL (canonical) and VITE_API_URL (mobile/native alias).
     baseUrl: readEnv("VITE_API_BASE_URL", readEnv("VITE_API_URL", BASE_BY_ENV[ENV_NAME])),
-    timeoutMs: Number(readEnv("VITE_API_TIMEOUT_MS", "15000")),
+    timeoutMs: parseBoundedIntEnv(readEnv("VITE_API_TIMEOUT_MS", "15000"), 15000, 1),
     retry: {
-      attempts: Number(readEnv("VITE_API_RETRY_ATTEMPTS", "2")),
-      backoffMs: Number(readEnv("VITE_API_RETRY_BACKOFF_MS", "400")),
+      attempts: parseBoundedIntEnv(readEnv("VITE_API_RETRY_ATTEMPTS", "2"), 2, 0),
+      backoffMs: parseBoundedIntEnv(readEnv("VITE_API_RETRY_BACKOFF_MS", "400"), 400, 0),
     },
   },
   featureFlags: {
