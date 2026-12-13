@@ -19,7 +19,7 @@ export type ResumableOrderState =
   /** Settled: the server already recorded the payment. */
   | { kind: "paid" }
   /** Cancelled/failed/expired: nothing may be paid against it. */
-  | { kind: "blocked"; reason: "expired" | "cancelled" | "failed" }
+  | { kind: "blocked"; reason: "expired" | "cancelled" | "failed" | "review" }
   /** A cash / pay-at-store order, which is not an online payment. */
   | { kind: "cash" }
   /** Unpaid and still payable. */
@@ -52,6 +52,17 @@ export function classifyResumableOrder(order: Order | null): ResumableOrderState
   }
   if (order.status?.kind === "failed" || code === "FAILED") {
     return { kind: "blocked", reason: "failed" };
+  }
+
+  // A captured payment parked for review must never be offered for payment
+  // again: the money may already be with us. The marker is server-written and
+  // survives while support reconciles.
+  const reconciliation = (order as Order & { reconciliation?: { state?: unknown } })
+    .reconciliation;
+  const reconState =
+    typeof reconciliation?.state === "string" ? reconciliation.state.trim().toLowerCase() : "";
+  if (reconState && reconState !== "none" && reconState !== "resolved") {
+    return { kind: "blocked", reason: "review" };
   }
 
   const state = orderPaymentState(order);

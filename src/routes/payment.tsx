@@ -844,14 +844,18 @@ function PaymentPage() {
             ? "This order expired before it was paid"
             : blockedReason === "cancelled"
               ? "This order was cancelled"
-              : "This order could not be completed";
+              : blockedReason === "review"
+                ? "Payment is under review"
+                : "This order could not be completed";
       const description = settled
         ? "Nothing is left to pay. Open the order to follow it or see the receipt."
         : atCounter
           ? "Cash and pay-at-store orders are settled at the outlet, so there is nothing to pay online."
           : blockedReason === "expired"
             ? "Unpaid orders expire so the kitchen is never sent food nobody paid for. Place a new order to try again."
-            : "No payment can be taken for this order. Open it for its full status, or contact support.";
+            : blockedReason === "review"
+              ? "Do not pay again. Our team is reconciling a payment for this order; open it for status or contact support."
+              : "No payment can be taken for this order. Open it for its full status, or contact support.";
       return (
         <AppShell title="Payment" backTo="/orders" showTabs={false} showTopBar>
           <EmptyState

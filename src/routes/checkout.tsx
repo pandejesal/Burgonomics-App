@@ -1318,6 +1318,30 @@ function CheckoutPage() {
         {
           onSuccess: async (result: PaymentResult) => {
             try {
+              // Persist the attempt BEFORE verifying: a reload or crash between
+              // the gateway returning and verification settling otherwise leaves
+              // no proof, and the re-armed PAY button can charge a second time.
+              // The mount/tap guard reads this record and blocks payment; the
+              // success/uncaptured paths below clear it.
+              try {
+                const preUid = submittedScope?.uid;
+                if (preUid && isSameAccountIdentity(submittedScope)) {
+                  persistPaymentReconciliation(preUid, {
+                    internalOrderId:
+                      usePaymentStore.getState().internalOrderId ??
+                      result.internalOrderId ??
+                      null,
+                    gatewayOrderId:
+                      usePaymentStore.getState().gatewayOrderId ??
+                      result.orderId ??
+                      null,
+                    reason: "PAYMENT_SYNC_PENDING",
+                  });
+                }
+              } catch {
+                // Storage unavailable: verification still runs; the server is
+                // the authority and its own reconciliation paths still apply.
+              }
               const verify = await paymentRepository.verifyPayment(result);
               // R5-B3: money may have moved. Outcomes, finalization and
               // reconciliation are account-bound only: a same-account cart/note
@@ -1405,6 +1429,11 @@ function CheckoutPage() {
                   // Only a server-proven non-capture may flip the order to
                   // failed — signature failures and unknown codes (503, bad
                   // sig, unverified 200) never reach here (A08 B1).
+                  if (isSameAccountIdentity(submittedScope)) {
+                    // Proven non-capture: the pre-verify guard is spent.
+                    clearPaymentReconciliation(submittedScope.uid);
+                    usePaymentStore.getState().clearReconciliation();
+                  }
                   setPaymentStatus("failed");
                   setPaymentFailure({
                     code: outcome.code,
@@ -1546,7 +1575,13 @@ function CheckoutPage() {
               // R5-B3: guard BEFORE any reconciliation write or UI effect.
               // Money may have moved, so a same-account basket/note edit still
               // reconciles; a changed account/lifetime writes nothing.
-              if (!isSameAccountIdentity(submittedScope)) return;
+              if (!isSameAccountIdentity(submittedScope)) {
+                // Remove the pre-verify proof too: it was written for the payer
+                // before the account changed, and must not linger in the new
+                // session.
+                if (submittedScope?.uid) clearPaymentReconciliation(submittedScope.uid);
+                return;
+              }
               // Post-gateway unknown exception (verify/finalize threw after
               // money may have moved): persist reconciliation and surface the
               // recovery panel — never a failed state that invites a re-pay,
