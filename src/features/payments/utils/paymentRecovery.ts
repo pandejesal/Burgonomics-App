@@ -59,6 +59,27 @@ export type VerifyOutcome =
  */
 const NON_RETRYABLE_UNCAPTURED = new Set<string>();
 
+/**
+ * Gateway failure codes that PROVE the attempt was declined: no authorization
+ * was created, so no capture can follow and a retry cannot double-charge.
+ *
+ * Deliberately tiny. Razorpay's generic `PAYMENT_FAILED` (the adapter's
+ * fallback when the provider sends no code), transport errors and unknown
+ * codes prove nothing about capture state: an authorization may be held, or
+ * the success callback may have been lost after money moved. Those must go
+ * through reconciliation instead of re-arming PAY.
+ */
+const PROVEN_GATEWAY_DECLINE_CODES = new Set([
+  "PAYMENT_DECLINED",
+  "PAYMENT_NOT_AUTHORIZED",
+  "CARD_DECLINED",
+  "INVALID_CARD",
+]);
+
+export function isProvenGatewayDecline(code: unknown): boolean {
+  return typeof code === "string" && PROVEN_GATEWAY_DECLINE_CODES.has(code.trim().toUpperCase());
+}
+
 export function isRecoveryReason(code: unknown): code is RecoveryReason {
   return (
     code === "PAYMENT_SYNC_PENDING" ||

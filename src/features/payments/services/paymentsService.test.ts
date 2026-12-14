@@ -214,6 +214,67 @@ describe("paymentsService.createOrder - structured server refusals survive trans
 });
 
 /**
+ * A 202 TRANSFER_IN_PROGRESS retry used to fire again with ZERO delay when the
+ * server sent no Retry-After, hammering the split transfer. The retry must wait
+ * a bounded non-zero fallback instead.
+ */
+describe("paymentsService.verify - TRANSFER_IN_PROGRESS fallback backoff", () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+    usePaymentStore.getState().reset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    usePaymentStore.getState().reset();
+  });
+
+  it("waits 500ms before retrying when Retry-After is absent", async () => {
+    vi.useFakeTimers();
+    fetchMock
+      .mockResolvedValueOnce(makeResponse(202, { code: "TRANSFER_IN_PROGRESS" }))
+      .mockResolvedValueOnce(
+        makeResponse(200, {
+          success: true,
+          confirmedOrderId: "ord_internal_1",
+          paymentId: "pay_trx_1",
+        }),
+      );
+    usePaymentStore.getState().setInternalOrderId("ord_internal_1");
+    usePaymentStore.getState().setGatewayOrderId("order_rzp_1");
+
+    let settled = false;
+    const request = paymentsService
+      .verify({
+        orderId: "order_rzp_1",
+        paymentId: "pay_trx_1",
+        signature: "sig_trx_1",
+        method: "online",
+      })
+      .finally(() => {
+        settled = true;
+      });
+    void request.catch(() => undefined);
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(settled).toBe(false);
+
+    // No immediate retry: the fallback backoff is still running at 499ms.
+    await vi.advanceTimersByTimeAsync(499);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    const res = await request;
+    expect(res.success).toBe(true);
+  });
+});
+
+/**
  * F1 (payment honesty): the payments API exposes ONLY
  * /createPaymentOrder, /verifyPayment, /refund and /webhook. There is no
  * cancellation route and no status read. The transport used to answer these

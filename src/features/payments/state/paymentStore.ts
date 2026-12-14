@@ -115,6 +115,11 @@ export interface PaymentReconciliationRecord {
   basketHash?: string | null;
   /** Finalized paid order id, set once the server order exists. */
   finalizedOrderId?: string | null;
+  /**
+   * Gateway payment id when the attempt carried one (gateway return or
+   * uncertain failure). Support/recovery reference only; never a secret.
+   */
+  paymentId?: string | null;
   createdAt: number;
 }
 
@@ -257,6 +262,7 @@ export function loadPaymentReconciliation(
       basketHash: typeof parsed.basketHash === "string" ? parsed.basketHash : null,
       finalizedOrderId:
         typeof parsed.finalizedOrderId === "string" ? parsed.finalizedOrderId : null,
+      paymentId: typeof parsed.paymentId === "string" ? parsed.paymentId : null,
     };
   } catch {
     return null;

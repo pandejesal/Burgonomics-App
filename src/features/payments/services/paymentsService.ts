@@ -397,6 +397,9 @@ export const paymentsService = {
       });
 
     const MAX_TRANSFER_ATTEMPTS = 3;
+    // Bounded fallback when the server sends no Retry-After: retrying a 202
+    // immediately hammered the split transfer with zero delay.
+    const TRANSFER_RETRY_BACKOFF_MS = [500, 1000, 2000] as const;
     let transferAttempt = 0;
     while (true) {
       try {
@@ -470,16 +473,20 @@ export const paymentsService = {
           // server's Retry-After / retryAfterMs. Retryable pending on
           // exhaustion rather than a false failure.
           if (transferAttempt < MAX_TRANSFER_ATTEMPTS) {
-            let retryMs =
+            const serverRetryMs =
               typeof (err as any)?.retryAfterMs === "number" &&
               Number.isFinite((err as any).retryAfterMs)
                 ? (err as any).retryAfterMs
                 : 0;
-            if (!retryMs) {
+            if (!serverRetryMs) {
               logger.warn("payments.verify_transfer_pending_no_retry_after", {});
             }
-            retryMs = Math.max(0, Math.min(retryMs, 5000));
-            if (retryMs > 0) await delay(retryMs);
+            const fallbackMs =
+              TRANSFER_RETRY_BACKOFF_MS[
+                Math.min(transferAttempt - 1, TRANSFER_RETRY_BACKOFF_MS.length - 1)
+              ];
+            const retryMs = Math.max(0, Math.min(serverRetryMs || fallbackMs, 5000));
+            await delay(retryMs);
             continue;
           }
           logger.warn("payments.verify_transfer_in_progress_exhausted", {

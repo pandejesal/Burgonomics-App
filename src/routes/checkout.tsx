@@ -85,10 +85,15 @@ import { usePaymentStore, paymentRepository, razorpayAdapter } from "@/features/
 import type { PaymentMethod, PaymentResult } from "@/features/payments/models";
 import {
   describePaymentRecovery,
+  isProvenGatewayDecline,
   isRecoveryReason,
   resolveVerifyOutcome,
   type RecoveryReason,
 } from "@/features/payments/utils/paymentRecovery";
+import {
+  acquireGatewayTabLock,
+  gatewayTabLockKey,
+} from "@/features/payments/utils/gatewayTabLock";
 import { PaymentRecoveryPanel } from "@/features/payments/components/PaymentRecoveryPanel";
 import {
   isNonRetryableOrderFailure,
@@ -369,6 +374,14 @@ function CheckoutPage() {
   // callback may release `busy`/`placeOrderInFlight` only while it is still this
   // exact submission; once a newer attempt binds, the old one owns nothing.
   const activeSubmission = React.useRef<CompletionScope | null>(null);
+  // Synchronous success-callback marker (mirrors /payment): Razorpay fires
+  // `modal.ondismiss` after `handler` too, so a dismissal arriving while
+  // verification is still in flight must never clobber it. Keyed by the exact
+  // submission so a stale success cannot silence a newer attempt's dismissal.
+  const successSeenFor = React.useRef<CompletionScope | null>(null);
+  // One in-flight server recheck per account (dismissal / reload recovery).
+  const recheckInFlight = React.useRef<string | null>(null);
+  const mountRecheckStartedFor = React.useRef<string | null>(null);
   const ownsGuard = (submission: CompletionScope | null) => activeSubmission.current === submission;
   const releaseGuard = (submission: CompletionScope | null) => {
     if (!ownsGuard(submission)) return false;
@@ -438,6 +451,25 @@ function CheckoutPage() {
   // off too (see OrderRepository/PaymentRepository). A legacy persisted value
   // is simply ignored, never displayed and never charged.
   const [remainingLockSeconds, setRemainingLockSeconds] = React.useState<number | null>(null);
+
+  // Interrupted-payment recheck on mount/reload: a dismissal persists a
+  // PAYMENT_SYNC_PENDING record that blocks PAY. Read the SERVER (or re-verify
+  // a surviving gateway return) once per account, and release the guard only
+  // on proof of non-capture. Unknown/unverified outcomes keep it.
+  React.useEffect(() => {
+    const uid = user?.id ?? null;
+    if (!uid) {
+      mountRecheckStartedFor.current = null;
+      return;
+    }
+    if (mountRecheckStartedFor.current === uid) return;
+    const record = loadPaymentReconciliation(uid);
+    if (!record || record.finalizedOrderId) return;
+    mountRecheckStartedFor.current = uid;
+    void recheckInterruptedPayment(uid);
+    // The helper reads live stores; the uid is the only trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
 
   // Legacy notes must be reviewed before money can move - including on a
   // direct /checkout deep link. That covers BOTH an oversized inherited order
@@ -756,6 +788,169 @@ function CheckoutPage() {
     void handlePlaceOrderRef.current();
   }
 
+  /**
+   * Release/recheck path for an interrupted gateway payment (modal dismissal
+   * or a reload that lost the callback). The durable reconciliation record
+   * blocks PAY; it may be released ONLY by proof that nothing was captured:
+   *
+   *  - a surviving gateway return (paymentId + signature) is re-verified by
+   *    the SERVER and a verified outcome is finalized;
+   *  - without one, the server ORDER is read and only a failed payment with
+   *    no transaction id and no reconciliation marker releases the guard.
+   *
+   * Unknown, unreadable, pending or paid outcomes keep the guard.
+   */
+  async function recheckInterruptedPayment(recheckUid: string): Promise<void> {
+    if (recheckInFlight.current === recheckUid) return;
+    recheckInFlight.current = recheckUid;
+    const scope = captureCompletionScope();
+    const liveCart =
+      typeof useCartStore.getState === "function" ? useCartStore.getState() : { lines, promo };
+    const liveBasketHash = computeBasketHash(liveCart.lines, liveCart.promo?.code ?? null);
+    const liveCartEmpty = isBasketEmpty(liveCart.lines);
+    try {
+      const record = loadPaymentReconciliation(recheckUid);
+      if (!record || record.finalizedOrderId) return;
+      const reason: RecoveryReason = isRecoveryReason(record.reason)
+        ? record.reason
+        : "PAYMENT_SYNC_PENDING";
+      const pending = paymentRepository.loadPendingGatewayResult?.(recheckUid) ?? null;
+
+      if (pending) {
+        // The success callback DID arrive: re-run the server verification
+        // with the exact persisted proof instead of trusting local state.
+        let verify: Awaited<ReturnType<typeof paymentRepository.verifyPayment>> | undefined;
+        try {
+          verify =
+            typeof paymentRepository.reverifyPendingGatewayReturn === "function"
+              ? await paymentRepository.reverifyPendingGatewayReturn(recheckUid)
+              : await paymentRepository.verifyPayment({
+                  orderId: pending.orderId,
+                  paymentId: pending.paymentId,
+                  signature: pending.signature,
+                  method: pending.method,
+                  internalOrderId: pending.internalOrderId ?? undefined,
+                });
+        } catch {
+          verify = undefined;
+        }
+        if (!isSameAccountIdentity(scope)) return;
+        // No answer: keep the proof and the guard for support/re-login.
+        if (!verify) return;
+        const outcome = resolveVerifyOutcome({
+          verify,
+          internalOrderId: pending.internalOrderId ?? record.internalOrderId,
+          gatewayOrderId: pending.orderId ?? record.gatewayOrderId,
+          paymentId: pending.paymentId,
+        });
+        if (outcome.kind === "uncaptured") {
+          paymentRepository.clearPendingGatewayResult?.(recheckUid);
+          clearPaymentReconciliation(recheckUid);
+          usePaymentStore.getState().clearReconciliation();
+          setPaymentStatus("failed");
+          setPaymentFailure({
+            code: outcome.code,
+            message: outcome.message,
+            retryable: outcome.retryable,
+            paymentId: outcome.paymentId ?? pending.paymentId,
+          });
+          return;
+        }
+        // Reconciliation/unknown: keep both records; never re-arm PAY.
+        if (outcome.kind !== "verified") return;
+        const created = await orderRepository.finalizePaidOrder({
+          confirmedOrderId: pending.internalOrderId ?? outcome.verification.confirmedOrderId,
+          transactionId: pending.paymentId,
+        });
+        if (!isSameAccountIdentity(scope)) return;
+        // Paid but not finalized: keep the guard, the proof still reconciles.
+        if (!created.success) return;
+        paymentRepository.clearPendingGatewayResult?.(recheckUid);
+        const paidBasketHash = pending.basketHash ?? record.basketHash ?? liveBasketHash;
+        const samePaidBasket =
+          !liveCartEmpty && (pending.basketHash == null || liveBasketHash === pending.basketHash);
+        if (samePaidBasket) {
+          // The order is finalized but its basket still sits in the cart:
+          // convert the proof into a paid-basket marker so it can never be
+          // paid a second time.
+          persistPaymentReconciliation(recheckUid, {
+            internalOrderId: created.data.id,
+            gatewayOrderId: pending.orderId,
+            reason,
+            basketHash: paidBasketHash,
+            finalizedOrderId: created.data.id,
+            paymentId: pending.paymentId,
+          });
+          usePaymentStore
+            .getState()
+            .setReconciliation(
+              true,
+              reason,
+              created.data.id,
+              pending.orderId,
+              paidBasketHash,
+              created.data.id,
+            );
+          setTerminalOrderId(created.data.id);
+          setPaymentStatus("success");
+          const message = `Order ${created.data.id} was already paid. Your cart still holds that basket, so it cannot be paid again — open your orders, then clear or change the cart.`;
+          setValidationError(message);
+          toast.success("Earlier order paid", { description: message });
+          return;
+        }
+        clearPaymentReconciliation(recheckUid);
+        usePaymentStore.getState().clearReconciliation();
+        setPaymentStatus("success");
+        if (!liveCartEmpty) {
+          // A genuinely new basket is kept untouched; this mount stays blocked.
+          setTerminalOrderId(created.data.id);
+          const message = `Order ${created.data.id} was paid. Your cart is kept unchanged — open your orders, then start a fresh checkout.`;
+          setValidationError(message);
+          toast.success("Earlier order paid", { description: message });
+          return;
+        }
+        void cartRepository.clear();
+        void navigate({
+          to: "/orders/$orderId/track",
+          params: { orderId: created.data.id },
+          replace: true,
+        });
+        return;
+      }
+
+      // No gateway proof survived: ask the SERVER order. Only a failed payment
+      // with no transaction id and no reconciliation marker proves non-capture.
+      const internalId = record.internalOrderId ?? usePaymentStore.getState().internalOrderId;
+      if (!internalId) return;
+      let res: Awaited<ReturnType<typeof orderRepository.getOrder>> | undefined;
+      try {
+        // A harness may omit the repository method; the throw keeps the guard.
+        res = await orderRepository.getOrder(internalId);
+      } catch {
+        res = undefined;
+      }
+      if (!isSameAccountIdentity(scope)) return;
+      const serverOrder = res?.success ? res.data : null;
+      const provenUncaptured =
+        !!serverOrder &&
+        !serverOrder.reconciliation &&
+        !serverOrder.payment?.transactionId &&
+        serverOrder.payment?.status === "failed";
+      if (!provenUncaptured) return;
+      clearPaymentReconciliation(recheckUid);
+      usePaymentStore.getState().clearReconciliation();
+      setPaymentStatus("failed");
+      setPaymentFailure({
+        code: "USER_CANCELLED",
+        message:
+          "No amount was charged to your account. Your cart items and discounts have been preserved.",
+        retryable: true,
+      });
+    } finally {
+      recheckInFlight.current = null;
+    }
+  }
+
   // Hoisted so the ref-sync effect also runs safely on the initial skeleton
   // render, which returns before the checkout body is initialized.
   async function handlePlaceOrder(cash?: {
@@ -766,13 +961,15 @@ function CheckoutPage() {
     setValidationError(null);
     setOrderingUnavailable(false);
 
+    // These exits run BEFORE this invocation takes the re-entry guard, so the
+    // guard may belong to a concurrent submission: never clear busy/in-flight
+    // here. A caller that owns nothing has nothing to release.
+
     // Terminal once a real order was confirmed: no second PAY re-arms it.
     if (terminalOrderId) {
       const message = `Order ${terminalOrderId} was placed. Check your orders before paying again.`;
       setValidationError(message);
       toast.error("Order already placed", { description: message });
-      setBusy(false);
-      placeOrderInFlight.current = false;
       return;
     }
 
@@ -781,8 +978,6 @@ function CheckoutPage() {
         "We couldn't safely update your payment method. Check your orders and try again.";
       setValidationError(message);
       toast.error("Could not place order", { description: message });
-      setBusy(false);
-      placeOrderInFlight.current = false;
       return;
     }
 
@@ -842,8 +1037,8 @@ function CheckoutPage() {
     const pendingRecon =
       usePaymentStore.getState().reconciliationPending || !!loadPaymentReconciliation(uid);
     if (pendingRecon) {
-      setBusy(false);
-      placeOrderInFlight.current = false;
+      // No guard ownership here (see above): do not clear a concurrent
+      // submission's busy/in-flight state.
       setPaymentStatus("waiting");
       toast.info("Payment already received — order sync pending", {
         description: "Do not pay again. We are reconciling your order.",
@@ -1297,6 +1492,9 @@ function CheckoutPage() {
       toast.error("Checkout changed", { description: message });
       return;
     }
+    // Per-attempt release for the cross-tab gateway lock below: held until
+    // this attempt's gateway callback (or a throw) settles.
+    let releaseGatewayTabLock: (() => void) | null = null;
     try {
       setPaymentStatus("preparing");
       setPaymentFailure(null);
@@ -1400,9 +1598,43 @@ function CheckoutPage() {
         setPaymentStatus("idle");
         return;
       }
+
+      // Cross-tab fence: the same checkout can be open in two tabs, and both
+      // would otherwise open Razorpay on the SAME gateway order. The Web Lock
+      // is held for the modal's lifetime; a tab that cannot take it fails soft
+      // with a clear "finish in the other tab" message instead of a second
+      // modal. A single tab never contends, and environments without the API
+      // fail open (see gatewayTabLock).
+      const tabLock = await acquireGatewayTabLock(
+        gatewayTabLockKey(
+          submittedScope.uid,
+          orderRes.data.razorpayOrderId ?? orderRes.data.orderId,
+        ),
+      );
+      if (!ownsGuard(submittedScope)) {
+        tabLock?.release();
+        return;
+      }
+      if (!tabLock) {
+        releaseGuard(submittedScope);
+        setPaymentStatus("idle");
+        const message =
+          "A payment is already open in another tab. Finish it there before paying again.";
+        setValidationError(message);
+        toast.info("Finish payment in the other tab", { description: message });
+        return;
+      }
+      releaseGatewayTabLock = tabLock.release;
+
       await razorpayAdapter.openCheckout(
         {
           onSuccess: async (result: PaymentResult) => {
+            // Synchronous marker first: Razorpay fires `modal.ondismiss` after
+            // the success handler too, and a dismissal must never clobber the
+            // in-flight verification (mirrors /payment's guard).
+            successSeenFor.current = submittedScope;
+            releaseGatewayTabLock?.();
+            releaseGatewayTabLock = null;
             // A callback arriving after this submission released its guard
             // (finalized, failed, or cancelled) owns nothing: ignore it
             // BEFORE persisting proof or verifying a second time.
@@ -1431,6 +1663,10 @@ function CheckoutPage() {
                 // so re-login as the payer can reconcile (mirrors payment.tsx).
                 const preUid = submittedScope?.uid;
                 if (preUid) {
+                  // The gateway PROOF (payment id + signature) must survive a
+                  // reload too: it is what lets the mount recheck re-run the
+                  // server verification instead of only reading the order.
+                  paymentRepository.persistPendingGatewayResult?.(preUid, result, paidBasketHash);
                   persistPaymentReconciliation(preUid, {
                     internalOrderId:
                       usePaymentStore.getState().internalOrderId ??
@@ -1538,7 +1774,8 @@ function CheckoutPage() {
                   // failed — signature failures and unknown codes (503, bad
                   // sig, unverified 200) never reach here (A08 B1).
                   if (isSameAccountIdentity(submittedScope)) {
-                    // Proven non-capture: the pre-verify guard is spent.
+                    // Proven non-capture: the pre-verify proof is spent.
+                    paymentRepository.clearPendingGatewayResult?.(submittedScope.uid);
                     clearPaymentReconciliation(submittedScope.uid);
                     usePaymentStore.getState().clearReconciliation();
                   }
@@ -1674,6 +1911,10 @@ function CheckoutPage() {
               // D31–D33: balances/ledger stay server-owned; nothing to refresh
               // here because the app no longer presents a wallet.
               const reconUid = submittedScope.uid;
+              // Finalized: both the durable guard and the gateway proof are
+              // spent. Leaving the proof behind would let a later mount
+              // re-verify (and re-finalize) an already settled payment.
+              paymentRepository.clearPendingGatewayResult?.(reconUid);
               clearPaymentReconciliation(reconUid);
               usePaymentStore.getState().clearReconciliation();
               void cartRepository.clear();
@@ -1728,20 +1969,92 @@ function CheckoutPage() {
             }
           },
           onFailure: (err) => {
+            releaseGatewayTabLock?.();
+            releaseGatewayTabLock = null;
+            // A late failure event after the success callback must not clobber
+            // the in-flight verification (same rule as onCancel).
+            if (successSeenFor.current === submittedScope) return;
             if (!ownsGuard(submittedScope)) return;
             releaseGuard(submittedScope);
             // Pre-money callback bound to THIS submission: a stale attempt may
             // only release its own spinner, never publish into newer state.
             if (!isCompletionScopeValid(submittedScope)) return;
-            setPaymentStatus("failed");
             // P1-8: gateway description text is not customer copy and can carry
             // card fragments. Log only the bounded code.
             logger.warn("payments.gateway_failure", { code: err.code });
+            // A gateway failure event does NOT prove non-capture: an
+            // authorization may be held, or the success callback may have been
+            // lost. Only a code that proves a decline may re-arm PAY; a coded
+            // but uncertain failure reconciles instead. (No code at all is not
+            // a gateway outcome we can attribute, so it keeps the plain
+            // failure surface.)
+            const failureCode = typeof err.code === "string" && err.code.trim() ? err.code : null;
+            if (failureCode && !isProvenGatewayDecline(failureCode) && submittedScope?.uid) {
+              const failureUid = submittedScope.uid;
+              const store = usePaymentStore.getState();
+              const failureInternalId = store.internalOrderId ?? null;
+              const failureGatewayId =
+                store.gatewayOrderId ??
+                orderRes.data.razorpayOrderId ??
+                orderRes.data.orderId ??
+                null;
+              const failureCart =
+                typeof useCartStore.getState === "function"
+                  ? useCartStore.getState()
+                  : { lines, promo };
+              const failureBasketHash = computeBasketHash(
+                failureCart.lines,
+                failureCart.promo?.code ?? null,
+              );
+              // The failure callback carries no payment id; the persisted
+              // gateway return (or an earlier failure) is the only safe source.
+              const failurePaymentId =
+                paymentRepository.loadPendingGatewayResult?.(failureUid)?.paymentId ??
+                store.failure?.paymentId ??
+                null;
+              try {
+                persistPaymentReconciliation(failureUid, {
+                  internalOrderId: failureInternalId,
+                  gatewayOrderId: failureGatewayId,
+                  reason: "PAYMENT_SYNC_PENDING",
+                  basketHash: failureBasketHash,
+                  paymentId: failurePaymentId,
+                });
+              } catch {
+                // Storage unavailable: the in-memory guard below still blocks.
+              }
+              store.setReconciliation(
+                true,
+                "PAYMENT_SYNC_PENDING",
+                failureInternalId,
+                failureGatewayId,
+                failureBasketHash,
+              );
+              setPaymentStatus("waiting");
+              const copy = describePaymentRecovery("PAYMENT_SYNC_PENDING");
+              setPaymentFailure({
+                code: "PAYMENT_SYNC_PENDING",
+                message: copy.body,
+                retryable: false,
+                paymentId: failurePaymentId ?? undefined,
+              });
+              toast.info(copy.title, {
+                description: `${copy.body}${failurePaymentId ? ` Payment ID ${failurePaymentId}.` : ""}`,
+              });
+              return;
+            }
+            setPaymentStatus("failed");
             toast.error("Payment not completed", {
               description: "Please try again or choose another payment method.",
             });
           },
           onCancel: () => {
+            releaseGatewayTabLock?.();
+            releaseGatewayTabLock = null;
+            // Razorpay fires `modal.ondismiss` after the success handler too:
+            // a dismissal must never clobber an in-flight verification
+            // (mirrors /payment's guard).
+            if (successSeenFor.current === submittedScope) return;
             if (!ownsGuard(submittedScope)) return;
             // A modal dismissal proves nothing about capture: the success
             // callback (or its capture) may have been lost. Persist a durable
@@ -1795,6 +2108,9 @@ function CheckoutPage() {
               toast.info(copy.title, {
                 description: `${copy.body} Do not pay again.`,
               });
+              // Recheck the SERVER (never the dismissal) and release only on
+              // proof of non-capture; an unproven outcome keeps the guard.
+              void recheckInterruptedPayment(dismissalUid);
               return;
             }
             releaseGuard(submittedScope);
@@ -1806,6 +2122,9 @@ function CheckoutPage() {
         paymentMethod,
       );
     } catch (payErr) {
+      // This attempt's modal never settled into a callback: drop its lock.
+      releaseGatewayTabLock?.();
+      releaseGatewayTabLock = null;
       if (!ownsGuard(submittedScope)) return;
       releaseGuard(submittedScope);
       // Pre-money initiation failure: release busy/in-flight safely, but a
