@@ -48,6 +48,11 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("@/shared/layouts/AppShell", () => ({
   AppShell: ({ children }: { children: React.ReactNode }) => <main>{children}</main>,
 }));
+// This suite exercises the receipt edge states; the auth gate itself is
+// covered by order-confirmation.auth-guard.test.tsx.
+vi.mock("@/features/auth/components/ProtectedRoute", () => ({
+  ProtectedRoute: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
 vi.mock("@/shared/components/feedback/AppToaster", () => ({
   toast: { success: fixture.toastSuccess, error: fixture.toastError, info: vi.fn() },
 }));

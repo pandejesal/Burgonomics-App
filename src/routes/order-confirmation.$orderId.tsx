@@ -15,6 +15,7 @@ import {
   HelpCircle,
 } from "lucide-react";
 
+import { ProtectedRoute } from "@/features/auth/components/ProtectedRoute";
 import { AppShell } from "@/shared/layouts/AppShell";
 import { AppButton } from "@/shared/components/common/AppButton";
 import { Text } from "@/shared/components/common/Text";
@@ -37,7 +38,6 @@ import {
   EstimatedDeliveryCountdown,
   type Order,
 } from "@/features/orders";
-import { useAuthStore } from "@/features/auth/state/authStore";
 import { ReviewItemsList } from "@/features/checkout";
 import { PushOptInCard } from "@/features/notifications/components/PushOptInCard";
 import {
@@ -67,6 +67,21 @@ export const Route = createFileRoute("/order-confirmation/$orderId")({
 });
 
 function OrderConfirmationPage() {
+  // Same guard as the sibling order routes (orders/$orderId, .../track): the
+  // screen only mounts once the session is bootstrapped and authenticated.
+  // The split matters here because this page seeds from the persisted orders
+  // cache and opens an orders/{orderId} listener, writes WhatsApp consent and
+  // can cancel an order — none of that may run for a signed-out device. On a
+  // later session expiry the guard unmounts the content and its effect
+  // cleanup closes the listener.
+  return (
+    <ProtectedRoute>
+      <OrderConfirmationContent />
+    </ProtectedRoute>
+  );
+}
+
+function OrderConfirmationContent() {
   const { orderId } = Route.useParams();
   const navigate = useNavigate();
   const hydrated = useHydrated();
