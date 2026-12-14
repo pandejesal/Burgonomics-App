@@ -274,8 +274,6 @@ import {
   loadPendingGatewayResult,
   persistPendingGatewayResult,
 } from "@/features/payments/repositories/PaymentRepository";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { Route as CheckoutRoute } from "./checkout";
 
 const CheckoutPage = (CheckoutRoute as unknown as { options: { component: React.ComponentType } })
@@ -403,7 +401,7 @@ async function mount() {
 
 function payButton(): HTMLButtonElement {
   const button = Array.from(container.querySelectorAll("button")).find((b) =>
-    /pay|place order|choose fulfillment|under review/i.test(b.textContent ?? ""),
+    /pay|place order|choose fulfillment|under review|processing order/i.test(b.textContent ?? ""),
   );
   expect(button).toBeDefined();
   return button as HTMLButtonElement;
@@ -533,6 +531,39 @@ describe("checkout — reload with a surviving gateway return", () => {
   });
 });
 
+describe("checkout — duplicate gateway callbacks", () => {
+  it("verifies and finalizes exactly once for a duplicate onSuccess", async () => {
+    armOnline();
+    let settleVerify!: (value: unknown) => void;
+    fixture.verifyPayment.mockImplementation(
+      async () =>
+        await new Promise((resolve) => {
+          settleVerify = resolve;
+        }),
+    );
+    fixture.openCheckout.mockImplementation(
+      async (handlers: { onSuccess: (r: Record<string, unknown>) => Promise<void> }) => {
+        void handlers.onSuccess({ ...RESULT });
+        // Razorpay can deliver the success handler twice; the second must be
+        // a synchronous no-op, not a second verify/finalize.
+        void handlers.onSuccess({ ...RESULT });
+      },
+    );
+    await mount();
+    await act(async () => payButton().click());
+    await act(async () => {});
+    expect(fixture.verifyPayment).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      settleVerify(verified());
+    });
+    await act(async () => {});
+
+    expect(fixture.verifyPayment).toHaveBeenCalledTimes(1);
+    expect(fixture.finalizePaidOrder).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("checkout — dismissal after the success callback", () => {
   it("does not clobber an in-flight verification", async () => {
     armOnline();
@@ -573,22 +604,62 @@ describe("checkout — dismissal after the success callback", () => {
 });
 
 describe("checkout — cross-tab gateway lock", () => {
-  it("fails soft with clear copy when another tab holds the payment", async () => {
+  it("fails soft when a second tab claims the same account+basket", async () => {
     armOnline();
-    lockState.held = true;
-    await mount();
-    await act(async () => payButton().click());
-    await act(async () => {});
+    // Each tab mints its OWN gateway order id (the real defect): a per-order
+    // lock would let both through, the basket-scoped lock must not.
+    let minted = 0;
+    fixture.createPaymentOrder.mockImplementation(async () => {
+      minted += 1;
+      const orderId = `order_rzp_tab_${minted}`;
+      usePaymentStore.getState().setInternalOrderId(`ord_internal_tab_${minted}`);
+      usePaymentStore.getState().setGatewayOrderId(orderId);
+      return {
+        success: true,
+        data: {
+          orderId,
+          amount: 500,
+          currency: "INR",
+          receipt: `rcpt_tab_${minted}`,
+          keyId: "rzp_test_key",
+        },
+      };
+    });
+    // Tab A's modal stays open (no callback), so its lock stays held.
+    fixture.openCheckout.mockImplementation(async () => {});
+    const tabAContainer = document.createElement("div");
+    document.body.append(tabAContainer);
+    const tabARoot = createRoot(tabAContainer);
+    try {
+      await act(async () => tabARoot.render(<CheckoutPage />));
+      await act(async () => {});
+      const tabAPay = Array.from(tabAContainer.querySelectorAll("button")).find((b) =>
+        /^pay\b/i.test((b.textContent ?? "").trim()),
+      ) as HTMLButtonElement | undefined;
+      expect(tabAPay).toBeDefined();
+      await act(async () => tabAPay!.click());
+      await act(async () => {});
+      expect(fixture.openCheckout).toHaveBeenCalledTimes(1);
 
-    expect(fixture.openCheckout).not.toHaveBeenCalled();
-    expect(container.textContent).toContain("another tab");
-    expect(fixture.toast.info).toHaveBeenCalledWith(
-      "Finish payment in the other tab",
-      expect.anything(),
-    );
-    // The attempt is released: PAY is not left stuck busy.
-    expect(usePaymentStore.getState().status).toBe("idle");
-    expect(payButton().getAttribute("aria-disabled")).not.toBe("true");
+      // Second tab: same signed-in account and same basket. It must lose the
+      // lock BEFORE minting a second gateway order or opening a modal.
+      await mount();
+      await act(async () => payButton().click());
+      await act(async () => {});
+
+      expect(fixture.createPaymentOrder).toHaveBeenCalledTimes(1);
+      expect(fixture.openCheckout).toHaveBeenCalledTimes(1);
+      expect(container.textContent).toContain("another tab");
+      expect(fixture.toast.info).toHaveBeenCalledWith(
+        "Finish payment in the other tab",
+        expect.anything(),
+      );
+      // The losing attempt is released: PAY is not left stuck busy.
+      expect(payButton().getAttribute("aria-disabled")).not.toBe("true");
+    } finally {
+      await act(async () => tabARoot.unmount());
+      tabAContainer.remove();
+    }
   });
 
   it("opens normally in a single tab", async () => {
@@ -628,6 +699,29 @@ describe("checkout — uncertain gateway failure keeps a durable trace", () => {
     expect(store.failure?.paymentId).toBe("pay_recovery");
   });
 
+  it("does not attach a stale payment id from another gateway order", async () => {
+    armOnline();
+    persistPendingGatewayResult(
+      UID,
+      { ...RESULT, orderId: "order_rzp_other", paymentId: "pay_other" },
+      basketHash(),
+    );
+    fixture.openCheckout.mockImplementation(
+      async (handlers: { onFailure: (e: { code: string }) => void }) => {
+        handlers.onFailure({ code: "BAD_REQUEST_ERROR" });
+      },
+    );
+    await mount();
+    await act(async () => payButton().click());
+    await act(async () => {});
+
+    expect(loadPaymentReconciliation(UID)).toMatchObject({
+      reason: "PAYMENT_SYNC_PENDING",
+      paymentId: null,
+    });
+    expect(usePaymentStore.getState().failure?.paymentId).toBeUndefined();
+  });
+
   it("still re-arms PAY for a proven decline", async () => {
     armOnline();
     fixture.openCheckout.mockImplementation(
@@ -643,16 +737,133 @@ describe("checkout — uncertain gateway failure keeps a durable trace", () => {
     expect(usePaymentStore.getState().status).toBe("failed");
     expect(payButton().getAttribute("aria-disabled")).not.toBe("true");
   });
+
+  it("releases a prior guard for this same attempt on a proven decline", async () => {
+    armOnline();
+    fixture.openCheckout.mockImplementation(
+      async (handlers: { onFailure: (e: { code: string }) => void }) => {
+        // An earlier uncertain attempt left a durable + in-memory marker for
+        // exactly this gateway/internal order and basket.
+        persistPaymentReconciliation(UID, {
+          internalOrderId: "ord_internal_recovery",
+          gatewayOrderId: "order_rzp_recovery",
+          reason: "PAYMENT_SYNC_PENDING",
+          basketHash: basketHash(),
+        });
+        usePaymentStore
+          .getState()
+          .setReconciliation(
+            true,
+            "PAYMENT_SYNC_PENDING",
+            "ord_internal_recovery",
+            "order_rzp_recovery",
+            basketHash(),
+          );
+        handlers.onFailure({ code: "PAYMENT_DECLINED" });
+      },
+    );
+    await mount();
+    await act(async () => payButton().click());
+    await act(async () => {});
+
+    expect(loadPaymentReconciliation(UID)).toBeNull();
+    expect(usePaymentStore.getState().reconciliationPending).toBe(false);
+    expect(usePaymentStore.getState().status).toBe("failed");
+  });
+
+  it("never releases another basket's durable marker on a proven decline", async () => {
+    armOnline();
+    fixture.openCheckout.mockImplementation(
+      async (handlers: { onFailure: (e: { code: string }) => void }) => {
+        persistPaymentReconciliation(UID, {
+          internalOrderId: "ord_internal_recovery",
+          gatewayOrderId: "order_rzp_recovery",
+          reason: "PAYMENT_SYNC_PENDING",
+          basketHash: "bh_foreign_basket",
+        });
+        usePaymentStore
+          .getState()
+          .setReconciliation(
+            true,
+            "PAYMENT_SYNC_PENDING",
+            "ord_internal_recovery",
+            "order_rzp_recovery",
+            "bh_foreign_basket",
+          );
+        handlers.onFailure({ code: "PAYMENT_DECLINED" });
+      },
+    );
+    await mount();
+    await act(async () => payButton().click());
+    await act(async () => {});
+
+    expect(loadPaymentReconciliation(UID)).toMatchObject({
+      basketHash: "bh_foreign_basket",
+    });
+    expect(usePaymentStore.getState().reconciliationPending).toBe(true);
+  });
 });
 
 describe("checkout — pre-guard exits never clear a concurrent submission", () => {
-  it("has no unconditional busy/in-flight clear before the guard is taken", () => {
-    const source = readFileSync(resolve(__dirname, "./checkout.tsx"), "utf8");
-    const start = source.indexOf("async function handlePlaceOrder");
-    const end = source.indexOf("// Sync re-entry guard");
-    expect(start).toBeGreaterThan(-1);
-    expect(end).toBeGreaterThan(start);
-    expect(source.slice(start, end)).not.toContain("setBusy(false)");
-    expect(source.slice(start, end)).not.toContain("placeOrderInFlight.current = false");
+  it("keeps submission A busy when submission B exits before taking the guard", async () => {
+    armOnline();
+    // Attempt 1 answers a server total different from the displayed bill, so
+    // the reprice dialog opens and its Continue replays handlePlaceOrder later.
+    fixture.createPaymentOrder.mockResolvedValueOnce({
+      success: true,
+      data: {
+        orderId: "order_rzp_recovery",
+        amount: 600,
+        currency: "INR",
+        receipt: "rcpt_reprice",
+        keyId: "rzp_test_key",
+      },
+    });
+    await mount();
+    await act(async () => payButton().click());
+    await act(async () => {});
+    const dialog = document.querySelector('[role="alertdialog"], [role="dialog"]');
+    expect(dialog?.textContent).toContain("600");
+
+    // Submission A parks inside validateCart, holding busy/in-flight.
+    let releaseValidate!: (value: unknown) => void;
+    fixture.cart.validateCart.mockImplementationOnce(
+      async () =>
+        await new Promise((resolve) => {
+          releaseValidate = resolve;
+        }),
+    );
+    await act(async () => payButton().click());
+    await act(async () => {});
+    expect(payButton().textContent).toContain("Processing Order");
+
+    // A durable guard appears while A is still pending.
+    persistPaymentReconciliation(UID, {
+      internalOrderId: "ord_other",
+      gatewayOrderId: "order_other",
+      reason: "PAYMENT_SYNC_PENDING",
+      basketHash: "bh_other",
+    });
+
+    // Continue starts submission B, which exits at the pre-guard
+    // reconciliation check. It must not clear A's busy/in-flight state.
+    const proceed = Array.from(dialog!.querySelectorAll("button")).find(
+      (button) => button.textContent === "Continue",
+    );
+    expect(proceed).toBeDefined();
+    await act(async () => proceed!.click());
+    await act(async () => {});
+
+    expect(payButton().textContent).toContain("Processing Order");
+    expect(payButton().getAttribute("aria-disabled")).toBe("true");
+
+    // Let A finish so the deferred promise settles before teardown.
+    await act(async () =>
+      releaseValidate({
+        success: true,
+        data: { valid: false, issues: [{ message: "stop here" }] },
+      }),
+    );
+    await act(async () => {});
   });
 });

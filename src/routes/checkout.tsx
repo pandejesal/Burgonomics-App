@@ -90,10 +90,7 @@ import {
   resolveVerifyOutcome,
   type RecoveryReason,
 } from "@/features/payments/utils/paymentRecovery";
-import {
-  acquireGatewayTabLock,
-  gatewayTabLockKey,
-} from "@/features/payments/utils/gatewayTabLock";
+import { acquireGatewayTabLock, gatewayTabLockKey } from "@/features/payments/utils/gatewayTabLock";
 import { PaymentRecoveryPanel } from "@/features/payments/components/PaymentRecoveryPanel";
 import {
   isNonRetryableOrderFailure,
@@ -379,6 +376,9 @@ function CheckoutPage() {
   // verification is still in flight must never clobber it. Keyed by the exact
   // submission so a stale success cannot silence a newer attempt's dismissal.
   const successSeenFor = React.useRef<CompletionScope | null>(null);
+  // A duplicate gateway success callback must not verify/finalize twice. Set
+  // synchronously at onSuccess entry, keyed by the submitted scope.
+  const verifyStartedFor = React.useRef<CompletionScope | null>(null);
   // One in-flight server recheck per account (dismissal / reload recovery).
   const recheckInFlight = React.useRef<string | null>(null);
   const mountRecheckStartedFor = React.useRef<string | null>(null);
@@ -1493,8 +1493,15 @@ function CheckoutPage() {
       return;
     }
     // Per-attempt release for the cross-tab gateway lock below: held until
-    // this attempt's gateway callback (or a throw) settles.
+    // this attempt's gateway callback (or a throw) settles. Every exit that
+    // never opened the modal releases it too, or the retry would contend with
+    // its own abandoned attempt.
     let releaseGatewayTabLock: (() => void) | null = null;
+    const releaseGatewayLock = () => {
+      const release = releaseGatewayTabLock;
+      releaseGatewayTabLock = null;
+      release?.();
+    };
     try {
       setPaymentStatus("preparing");
       setPaymentFailure(null);
@@ -1516,6 +1523,35 @@ function CheckoutPage() {
         await recoverFromQuoteRefusal(submittedScope);
         return;
       }
+
+      // Cross-tab fence, account + BASKET scoped and taken BEFORE any gateway
+      // order is minted: two tabs of the same checkout derive the SAME basket
+      // key (their per-order ids may differ), so only one can proceed. Held
+      // for the modal's lifetime; the losing tab fails soft. Environments
+      // without the Web Locks API fail open (see gatewayTabLock).
+      const basketNow =
+        typeof useCartStore.getState === "function" ? useCartStore.getState() : { lines, promo };
+      const tabLock = await acquireGatewayTabLock(
+        gatewayTabLockKey(
+          submittedScope.uid,
+          `basket:${computeBasketHash(basketNow.lines, basketNow.promo?.code ?? null)}`,
+        ),
+      );
+      if (!ownsGuard(submittedScope)) {
+        tabLock?.release();
+        return;
+      }
+      if (!tabLock) {
+        releaseGuard(submittedScope);
+        setPaymentStatus("idle");
+        const message =
+          "A payment is already open in another tab. Finish it there before paying again.";
+        setValidationError(message);
+        toast.info("Finish payment in the other tab", { description: message });
+        return;
+      }
+      releaseGatewayTabLock = tabLock.release;
+
       const orderRes = await paymentRepository.createPaymentOrder({
         loyaltyPointsToRedeem: 0,
         // R8/R6: the server binds the charge to this courier quote.
@@ -1527,8 +1563,12 @@ function CheckoutPage() {
       // R5-B2: rebind the reply to the live submission before publishing any
       // outcome. A stale refusal must not re-quote/re-enter; a stale success
       // must not publish a payment order or open a gateway for a newer basket.
-      if (!ownsGuard(submittedScope)) return;
+      if (!ownsGuard(submittedScope)) {
+        releaseGatewayLock();
+        return;
+      }
       if (!isCompletionScopeValid(submittedScope)) {
+        releaseGatewayLock();
         releaseGuard(submittedScope);
         setPaymentStatus("idle");
         return;
@@ -1538,13 +1578,16 @@ function CheckoutPage() {
         // price through the existing dialog before retrying. No gateway has
         // opened, so nothing can have been charged.
         if (isDelivery && isDeliveryQuoteRefusal(orderRes.error.code)) {
-          // No release here: recoverFromQuoteRefusal still owns the guard
-          // across its re-quote awaits and releases at its own exits.
+          // Release the lock BEFORE recoverFromQuoteRefusal re-enters
+          // handlePlaceOrder, which claims it again. The recovery still owns
+          // the guard across its re-quote awaits and releases at its exits.
+          releaseGatewayLock();
           setPaymentStatus("idle");
           setPaymentFailure(null);
           await recoverFromQuoteRefusal(submittedScope);
           return;
         }
+        releaseGatewayLock();
         releaseGuard(submittedScope);
         setPaymentStatus("failed");
         const message = orderFailureMessage(orderRes.error);
@@ -1577,6 +1620,9 @@ function CheckoutPage() {
       if (
         needsRepriceAcceptance(displayedTotal, authoritativeTotal, acceptedServerAmount.current)
       ) {
+        // Continue re-enters handlePlaceOrder, which must be able to claim the
+        // lock again.
+        releaseGatewayLock();
         releaseGuard(submittedScope);
         setRepricePrompt({
           // The gate only returns true when both are finite numbers.
@@ -1592,49 +1638,27 @@ function CheckoutPage() {
       await razorpayAdapter.initialize({ order: orderRes.data });
       // R5-B3: initialize() is itself an await. Recheck the bound submission
       // before the modal can open; a superseded checkout gets no gateway order.
-      if (!ownsGuard(submittedScope)) return;
-      if (!isCompletionScopeValid(submittedScope)) {
-        releaseGuard(submittedScope);
-        setPaymentStatus("idle");
-        return;
-      }
-
-      // Cross-tab fence: the same checkout can be open in two tabs, and both
-      // would otherwise open Razorpay on the SAME gateway order. The Web Lock
-      // is held for the modal's lifetime; a tab that cannot take it fails soft
-      // with a clear "finish in the other tab" message instead of a second
-      // modal. A single tab never contends, and environments without the API
-      // fail open (see gatewayTabLock).
-      const tabLock = await acquireGatewayTabLock(
-        gatewayTabLockKey(
-          submittedScope.uid,
-          orderRes.data.razorpayOrderId ?? orderRes.data.orderId,
-        ),
-      );
       if (!ownsGuard(submittedScope)) {
-        tabLock?.release();
+        releaseGatewayLock();
         return;
       }
-      if (!tabLock) {
+      if (!isCompletionScopeValid(submittedScope)) {
+        releaseGatewayLock();
         releaseGuard(submittedScope);
         setPaymentStatus("idle");
-        const message =
-          "A payment is already open in another tab. Finish it there before paying again.";
-        setValidationError(message);
-        toast.info("Finish payment in the other tab", { description: message });
         return;
       }
-      releaseGatewayTabLock = tabLock.release;
 
       await razorpayAdapter.openCheckout(
         {
           onSuccess: async (result: PaymentResult) => {
-            // Synchronous marker first: Razorpay fires `modal.ondismiss` after
-            // the success handler too, and a dismissal must never clobber the
-            // in-flight verification (mirrors /payment's guard).
+            // Synchronous markers first: Razorpay fires `modal.ondismiss`
+            // after the success handler too, and a duplicate success callback
+            // must never verify/finalize twice.
             successSeenFor.current = submittedScope;
-            releaseGatewayTabLock?.();
-            releaseGatewayTabLock = null;
+            releaseGatewayLock();
+            if (verifyStartedFor.current === submittedScope) return;
+            verifyStartedFor.current = submittedScope;
             // A callback arriving after this submission released its guard
             // (finalized, failed, or cancelled) owns nothing: ignore it
             // BEFORE persisting proof or verifying a second time.
@@ -1678,6 +1702,7 @@ function CheckoutPage() {
                       null,
                     reason: "PAYMENT_SYNC_PENDING",
                     basketHash: paidBasketHash,
+                    paymentId: result.paymentId,
                   });
                 }
               } catch {
@@ -1714,6 +1739,7 @@ function CheckoutPage() {
                     usePaymentStore.getState().gatewayOrderId ?? result.orderId ?? null,
                   reason: "TRANSFER_IN_PROGRESS",
                   basketHash: paidBasketHash,
+                  paymentId: result.paymentId,
                 });
                 setPaymentStatus("waiting");
                 const transferCopy = describePaymentRecovery("TRANSFER_IN_PROGRESS");
@@ -1745,6 +1771,7 @@ function CheckoutPage() {
                     usePaymentStore.getState().gatewayOrderId ?? result.orderId ?? null,
                   reason: "ORDER_TERMINAL",
                   basketHash: paidBasketHash,
+                  paymentId: result.paymentId,
                 });
                 setPaymentStatus("waiting");
                 const terminalCopy = describePaymentRecovery("ORDER_TERMINAL");
@@ -1812,6 +1839,7 @@ function CheckoutPage() {
                   gatewayOrderId: outcome.gatewayOrderId,
                   reason: outcome.reason,
                   basketHash: paidBasketHash,
+                  paymentId: outcome.paymentId ?? result.paymentId,
                 });
                 setPaymentStatus("waiting");
                 const copy = describePaymentRecovery(outcome.reason);
@@ -1859,6 +1887,7 @@ function CheckoutPage() {
                   gatewayOrderId: result.orderId ?? null,
                   reason: "PAYMENT_SYNC_PENDING",
                   basketHash: paidBasketHash,
+                  paymentId: result.paymentId,
                 });
                 setPaymentStatus("waiting");
                 setPaymentFailure({
@@ -1902,6 +1931,7 @@ function CheckoutPage() {
                   reason: "PAYMENT_SYNC_PENDING",
                   basketHash: paidBasketHash,
                   finalizedOrderId: created.data.id,
+                  paymentId: result.paymentId,
                 });
                 return;
               }
@@ -1954,6 +1984,7 @@ function CheckoutPage() {
                 gatewayOrderId: boundGateway,
                 reason: "PAYMENT_SYNC_PENDING",
                 basketHash: paidBasketHash,
+                paymentId: result.paymentId,
               });
               setPaymentStatus("waiting");
               const copy = describePaymentRecovery("PAYMENT_SYNC_PENDING");
@@ -1969,8 +2000,7 @@ function CheckoutPage() {
             }
           },
           onFailure: (err) => {
-            releaseGatewayTabLock?.();
-            releaseGatewayTabLock = null;
+            releaseGatewayLock();
             // A late failure event after the success callback must not clobber
             // the in-flight verification (same rule as onCancel).
             if (successSeenFor.current === submittedScope) return;
@@ -1982,75 +2012,119 @@ function CheckoutPage() {
             // P1-8: gateway description text is not customer copy and can carry
             // card fragments. Log only the bounded code.
             logger.warn("payments.gateway_failure", { code: err.code });
-            // A gateway failure event does NOT prove non-capture: an
-            // authorization may be held, or the success callback may have been
-            // lost. Only a code that proves a decline may re-arm PAY; a coded
-            // but uncertain failure reconciles instead. (No code at all is not
-            // a gateway outcome we can attribute, so it keeps the plain
-            // failure surface.)
             const failureCode = typeof err.code === "string" && err.code.trim() ? err.code : null;
-            if (failureCode && !isProvenGatewayDecline(failureCode) && submittedScope?.uid) {
-              const failureUid = submittedScope.uid;
-              const store = usePaymentStore.getState();
-              const failureInternalId = store.internalOrderId ?? null;
-              const failureGatewayId =
-                store.gatewayOrderId ??
-                orderRes.data.razorpayOrderId ??
-                orderRes.data.orderId ??
-                null;
-              const failureCart =
-                typeof useCartStore.getState === "function"
-                  ? useCartStore.getState()
-                  : { lines, promo };
-              const failureBasketHash = computeBasketHash(
-                failureCart.lines,
-                failureCart.promo?.code ?? null,
-              );
-              // The failure callback carries no payment id; the persisted
-              // gateway return (or an earlier failure) is the only safe source.
-              const failurePaymentId =
-                paymentRepository.loadPendingGatewayResult?.(failureUid)?.paymentId ??
-                store.failure?.paymentId ??
-                null;
-              try {
-                persistPaymentReconciliation(failureUid, {
-                  internalOrderId: failureInternalId,
-                  gatewayOrderId: failureGatewayId,
-                  reason: "PAYMENT_SYNC_PENDING",
-                  basketHash: failureBasketHash,
-                  paymentId: failurePaymentId,
-                });
-              } catch {
-                // Storage unavailable: the in-memory guard below still blocks.
-              }
-              store.setReconciliation(
-                true,
-                "PAYMENT_SYNC_PENDING",
-                failureInternalId,
-                failureGatewayId,
-                failureBasketHash,
-              );
-              setPaymentStatus("waiting");
-              const copy = describePaymentRecovery("PAYMENT_SYNC_PENDING");
-              setPaymentFailure({
-                code: "PAYMENT_SYNC_PENDING",
-                message: copy.body,
-                retryable: false,
-                paymentId: failurePaymentId ?? undefined,
-              });
-              toast.info(copy.title, {
-                description: `${copy.body}${failurePaymentId ? ` Payment ID ${failurePaymentId}.` : ""}`,
+            if (!failureCode || !submittedScope?.uid) {
+              // No attributable gateway code: keep the plain failure surface.
+              setPaymentStatus("failed");
+              toast.error("Payment not completed", {
+                description: "Please try again or choose another payment method.",
               });
               return;
             }
-            setPaymentStatus("failed");
-            toast.error("Payment not completed", {
-              description: "Please try again or choose another payment method.",
+
+            const failureUid = submittedScope.uid;
+            const store = usePaymentStore.getState();
+            const failureInternalId = store.internalOrderId ?? null;
+            const failureGatewayId =
+              store.gatewayOrderId ??
+              orderRes.data.razorpayOrderId ??
+              orderRes.data.orderId ??
+              null;
+            const failureCart =
+              typeof useCartStore.getState === "function"
+                ? useCartStore.getState()
+                : { lines, promo };
+            const failureBasketHash = computeBasketHash(
+              failureCart.lines,
+              failureCart.promo?.code ?? null,
+            );
+            // A durable marker belongs to THIS attempt only when its basket
+            // (when recorded) and one of its ids match. Otherwise it may be a
+            // foreign basket's do-not-pay marker, which is never touched.
+            const recordMatchesAttempt = (
+              candidate: {
+                internalOrderId?: string | null;
+                gatewayOrderId?: string | null;
+                basketHash?: string | null;
+              } | null,
+            ) =>
+              !!candidate &&
+              (candidate.basketHash == null || candidate.basketHash === failureBasketHash) &&
+              ((!!candidate.gatewayOrderId && candidate.gatewayOrderId === failureGatewayId) ||
+                (!!candidate.internalOrderId && candidate.internalOrderId === failureInternalId));
+
+            // A gateway failure event does NOT prove non-capture, but a
+            // PROVEN decline does: a stale guard from an earlier uncertain
+            // attempt on this same basket/ids may be released.
+            if (isProvenGatewayDecline(failureCode)) {
+              const durable = loadPaymentReconciliation(failureUid);
+              if (durable && !durable.finalizedOrderId && recordMatchesAttempt(durable)) {
+                clearPaymentReconciliation(failureUid);
+              }
+              const live = usePaymentStore.getState();
+              if (
+                live.reconciliationPending &&
+                recordMatchesAttempt({
+                  internalOrderId: live.internalOrderId,
+                  gatewayOrderId: live.gatewayOrderId,
+                  basketHash: live.reconciliationBasketHash,
+                })
+              ) {
+                live.clearReconciliation();
+              }
+              setPaymentStatus("failed");
+              toast.error("Payment not completed", {
+                description: "Please try again or choose another payment method.",
+              });
+              return;
+            }
+
+            // Uncertain failure: reconcile so a retry cannot double-charge.
+            // The callback carries no payment id, so the persisted gateway
+            // return is the only source - and only when it belongs to THIS
+            // attempt's gateway/internal order.
+            const pendingReturn = paymentRepository.loadPendingGatewayResult?.(failureUid) ?? null;
+            // The payment id belongs to a GATEWAY order: when this attempt has
+            // one, the proof must be for that exact order. The internal id is
+            // only a fallback when no gateway id is bound.
+            const pendingMatchesAttempt =
+              !!pendingReturn &&
+              (failureGatewayId
+                ? pendingReturn.orderId === failureGatewayId
+                : !!failureInternalId && pendingReturn.internalOrderId === failureInternalId);
+            const failurePaymentId = pendingMatchesAttempt ? pendingReturn!.paymentId : null;
+            try {
+              persistPaymentReconciliation(failureUid, {
+                internalOrderId: failureInternalId,
+                gatewayOrderId: failureGatewayId,
+                reason: "PAYMENT_SYNC_PENDING",
+                basketHash: failureBasketHash,
+                paymentId: failurePaymentId,
+              });
+            } catch {
+              // Storage unavailable: the in-memory guard below still blocks.
+            }
+            store.setReconciliation(
+              true,
+              "PAYMENT_SYNC_PENDING",
+              failureInternalId,
+              failureGatewayId,
+              failureBasketHash,
+            );
+            setPaymentStatus("waiting");
+            const copy = describePaymentRecovery("PAYMENT_SYNC_PENDING");
+            setPaymentFailure({
+              code: "PAYMENT_SYNC_PENDING",
+              message: copy.body,
+              retryable: false,
+              paymentId: failurePaymentId ?? undefined,
+            });
+            toast.info(copy.title, {
+              description: `${copy.body}${failurePaymentId ? ` Payment ID ${failurePaymentId}.` : ""}`,
             });
           },
           onCancel: () => {
-            releaseGatewayTabLock?.();
-            releaseGatewayTabLock = null;
+            releaseGatewayLock();
             // Razorpay fires `modal.ondismiss` after the success handler too:
             // a dismissal must never clobber an in-flight verification
             // (mirrors /payment's guard).
@@ -2123,8 +2197,7 @@ function CheckoutPage() {
       );
     } catch (payErr) {
       // This attempt's modal never settled into a callback: drop its lock.
-      releaseGatewayTabLock?.();
-      releaseGatewayTabLock = null;
+      releaseGatewayLock();
       if (!ownsGuard(submittedScope)) return;
       releaseGuard(submittedScope);
       // Pre-money initiation failure: release busy/in-flight safely, but a
