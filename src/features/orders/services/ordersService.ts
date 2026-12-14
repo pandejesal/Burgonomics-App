@@ -836,11 +836,8 @@ export const ordersService = {
   },
 
   async listOrders(
-    query: OrderListQuery & {
-      forceRefresh?: boolean;
-      refresh?: boolean;
-      bypassCache?: boolean;
-    } = {},
+    // `refresh`/`bypassCache` stay accepted as legacy aliases on the query.
+    query: OrderListQuery & { refresh?: boolean; bypassCache?: boolean } = {},
     options?: { forceRefresh?: boolean; refresh?: boolean; bypassCache?: boolean },
   ): Promise<ApiResult<OrderListResult>> {
     // An explicit refresh must bypass the once-per-session history cache

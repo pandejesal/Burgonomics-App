@@ -161,6 +161,18 @@ function TrackOrderPage() {
   // button, never dial a hardcoded number that isn't the restaurant.
   const storePhone = useStorePhone(order);
 
+  // Shared retry for both the hard failure state and the non-blocking notice.
+  // With a cached order on screen the retry must not blank the page back to
+  // the skeleton; with nothing to show it must.
+  const retryLoad = React.useCallback(() => {
+    setLoadState((prev) =>
+      prev.uid === uid
+        ? { ...prev, loading: !prev.order, error: null }
+        : { uid, order: null, loading: true, error: null },
+    );
+    setReloadToken((value) => value + 1);
+  }, [uid]);
+
   React.useEffect(() => {
     if (!hydrated) return;
     let cancelled = false;
@@ -211,14 +223,7 @@ function TrackOrderPage() {
           <FailureState
             title="Couldn't load this order"
             message={loadError}
-            onRetry={() => {
-              setLoadState((prev) =>
-                prev.uid === uid
-                  ? { ...prev, loading: true, error: null }
-                  : { uid, order: null, loading: true, error: null },
-              );
-              setReloadToken((value) => value + 1);
-            }}
+            onRetry={retryLoad}
           />
         </AppShell>
       </ProtectedRoute>
@@ -297,9 +302,6 @@ function TrackOrderPage() {
     Number.isFinite(dropCoords.lat) &&
     Number.isFinite(dropCoords.lng);
 
-  // Row renders only for a fee the order actually recorded — never a default.
-  const packingFee = order.totals?.packingFee;
-
   /**
    * A6-c11 item 2: the receipt's bottom row may claim "paid" ONLY when the
    * server's own receipt stamp backs it (`resolveReceiptMoney`). An unpaid cash
@@ -366,6 +368,25 @@ function TrackOrderPage() {
                   Retry
                 </button>
               )}
+            </div>
+          )}
+          {/* A cached order may still render when its read failed. Dropping the
+              error silently made the stale copy look live and the timeline
+              simply vanish; keep the order, say so, and offer a retry. */}
+          {loadError && order && (
+            <div
+              role="status"
+              data-testid="order-refresh-notice"
+              className="flex items-center gap-3 rounded-2xl border border-divider bg-surface p-4"
+            >
+              <p className="flex-1 text-sm leading-relaxed text-text-secondary">{loadError}</p>
+              <button
+                type="button"
+                onClick={retryLoad}
+                className="min-h-11 shrink-0 cursor-pointer rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover"
+              >
+                Retry
+              </button>
             </div>
           )}
           {/* 1. 4-Stage Visual Progress Stepper */}
@@ -450,7 +471,10 @@ function TrackOrderPage() {
                   <h3 className="type-title-large text-text">View Order Receipt</h3>
                   <p className="text-sm leading-relaxed text-text-secondary tabular-nums">
                     {order.items?.length ?? 0} {(order.items?.length ?? 0) === 1 ? "Item" : "Items"}{" "}
-                    • {formatINR(order.totals?.grandTotal ?? 0)}
+                    •{" "}
+                    {receiptMoney.total === null
+                      ? receiptMoney.totalLabel
+                      : formatINR(receiptMoney.total)}
                   </p>
                 </div>
               </div>
@@ -467,35 +491,44 @@ function TrackOrderPage() {
                 className="space-y-4 border-t border-divider bg-bg-secondary/40 p-4"
               >
                 <div className="space-y-2.5">
-                  {order.items?.map((item, i) => (
-                    <div key={i} className="flex justify-between gap-3 text-sm">
-                      <span className="font-medium text-text">
-                        {item.quantity}x {item.name}
-                      </span>
-                      <span className="font-semibold tabular-nums text-text">
-                        {formatINR((item.unitPrice || 0) * (item.quantity || 1))}
-                      </span>
-                    </div>
-                  ))}
+                  {order.items?.map((item, i) => {
+                    // Prices come from the SAME verified paise as the invoice:
+                    // never float unitPrice × quantity, and never a line price
+                    // the server food subtotal did not reconcile. No verified
+                    // prices means no price column at all.
+                    const price = receiptMoney.itemPrices[i];
+                    return (
+                      <div key={i} className="flex justify-between gap-3 text-sm">
+                        <span className="font-medium text-text">
+                          {item.quantity}x {item.name}
+                        </span>
+                        {price ? (
+                          <span className="font-semibold tabular-nums text-text">
+                            {formatINR(price.linePaise / 100)}
+                          </span>
+                        ) : null}
+                      </div>
+                    );
+                  })}
                 </div>
 
-                <div className="space-y-2 border-t border-divider pt-3 text-sm text-text-secondary">
-                  <div className="flex justify-between gap-3">
-                    <span>Incl. GST (5%)</span>
-                    <span className="tabular-nums">{formatINR(order.totals?.taxes ?? 0)}</span>
-                  </div>
-                  {packingFee != null && (
-                    <div className="flex justify-between gap-3">
-                      <span>Packaging charge</span>
-                      <span className="tabular-nums">{formatINR(packingFee)}</span>
+                <div
+                  data-testid="receipt-breakdown"
+                  className="space-y-2 border-t border-divider pt-3 text-sm text-text-secondary"
+                >
+                  {/* Same signed rows as the invoice: discounts are negative,
+                      GST is informational, fees only when the server priced
+                      them. A cancelled order contributes no rows. */}
+                  {receiptMoney.rows.map((row, i) => (
+                    <div
+                      key={`${row.label}-${i}`}
+                      data-informational={row.informational ? "true" : undefined}
+                      className="flex justify-between gap-3"
+                    >
+                      <span>{row.label}</span>
+                      <span className="tabular-nums">{formatINR(row.amount)}</span>
                     </div>
-                  )}
-                  <div className="flex justify-between gap-3">
-                    <span>Delivery fee</span>
-                    <span className="tabular-nums">
-                      {formatINR(order.totals?.deliveryFee ?? 0)}
-                    </span>
-                  </div>
+                  ))}
                   <div className="flex justify-between gap-3 border-t border-divider pt-3 text-base font-semibold text-text">
                     <span>{receiptTotal.label}</span>
                     <span

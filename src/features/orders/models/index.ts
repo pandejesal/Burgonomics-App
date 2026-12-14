@@ -303,6 +303,12 @@ export interface OrderListQuery {
   sort?: OrderSortKey;
   page?: number;
   pageSize?: number;
+  /**
+   * Explicit user refresh (header button / retry after a degraded read):
+   * bypass the once-per-session history cache AND its 30s failure cooldown.
+   * Ordinary bucket/sort/search calls leave it unset and keep the cache.
+   */
+  forceRefresh?: boolean;
 }
 
 export interface OrderListResult {

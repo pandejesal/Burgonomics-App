@@ -1,6 +1,6 @@
 import * as React from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { RotateCcw, LifeBuoy, Share2 } from "lucide-react";
+import { RotateCcw, LifeBuoy, Share2, RefreshCw } from "lucide-react";
 
 import { ProtectedRoute } from "@/features/auth/components/ProtectedRoute";
 import { useAuthStore } from "@/features/auth/state/authStore";
@@ -64,34 +64,68 @@ function OrderDetailsPage() {
     order: Order | null;
     tracking: OrderTrackingSnapshot | null;
     loading: boolean;
+    refreshing: boolean;
     error: string | null;
-  }>(() => ({ uid, order: cached, tracking: null, loading: !cached, error: null }));
+    trackingError: string | null;
+  }>(() => ({
+    uid,
+    order: cached,
+    tracking: null,
+    loading: !cached,
+    refreshing: false,
+    error: null,
+    trackingError: null,
+  }));
 
   const current = scope.uid === uid ? scope : null;
   const order = current?.order ?? null;
   const tracking = current?.tracking ?? null;
   const loading = current === null || current.loading;
+  const refreshing = current?.refreshing ?? false;
   const loadError = current?.error ?? null;
+  const trackingError = current?.trackingError ?? null;
 
   const loadDetails = React.useCallback(
-    async (isCancelled: () => boolean = () => false) => {
+    async (opts: { isCancelled?: () => boolean; silent?: boolean } = {}) => {
+      const isCancelled = opts.isCancelled ?? (() => false);
+      const silent = opts.silent === true;
       if (!hydrated) return;
       // A load for a NEW identity starts from nothing (the previous account's
       // order/timeline is gone), so an ok(null) below is not-found rather than
-      // a reason to keep the old cache. Same identity keeps its cached order.
+      // a reason to keep the old cache. Same identity keeps its cached order;
+      // a silent (user-initiated) refresh also keeps the page painted instead
+      // of dropping back to the skeleton.
       setScope((prev) =>
         prev.uid === uid
-          ? { ...prev, loading: true, error: null }
-          : { uid, order: null, tracking: null, loading: true, error: null },
+          ? {
+              ...prev,
+              loading: silent ? prev.loading : true,
+              refreshing: silent,
+              error: null,
+            }
+          : {
+              uid,
+              order: null,
+              tracking: null,
+              loading: true,
+              refreshing: false,
+              error: null,
+              trackingError: null,
+            },
       );
       try {
-        const [o, t] = await Promise.all([
-          orderRepository.getOrder(orderId),
-          orderRepository.getTracking(orderId),
-        ]);
+        // Tracking FIRST: `getTracking` refreshes the server copy into the
+        // per-account order cache. Reading the order in parallel served the
+        // stale cache while the timeline came from the fresh snapshot, so the
+        // badge/payment/totals could disagree with the timeline below them.
+        const t = await orderRepository.getTracking(orderId);
+        if (isCancelled()) return;
+        // Now this read serves the copy the tracking refresh just wrote.
+        const o = await orderRepository.getOrder(orderId);
         if (isCancelled()) return;
         // Failure branch is typed raw-capable (OrderRepository) — log + map.
         if (!o.success) console.error("[orders] detail load failed:", o.error);
+        if (!t.success) console.error("[orders] detail tracking failed:", t.error);
         setScope((prev) => {
           // A late answer for the previous identity never lands in the new one.
           if (prev.uid !== uid) return prev;
@@ -99,8 +133,12 @@ function OrderDetailsPage() {
             ...prev,
             order: o.success ? (o.data ?? prev.order) : prev.order,
             tracking: t.success ? t.data : prev.tracking,
+            // Honest fallback: a cached order may still render, but the
+            // customer is told the live/timeline read did not land.
+            trackingError: t.success ? null : toUserMessage(t),
             error: o.success ? null : toUserMessage(o),
             loading: false,
+            refreshing: false,
           };
         });
       } catch (err) {
@@ -109,7 +147,12 @@ function OrderDetailsPage() {
         console.error("[orders] detail load exception:", err);
         setScope((prev) =>
           prev.uid === uid
-            ? { ...prev, loading: false, error: "Could not load this order." }
+            ? {
+                ...prev,
+                loading: false,
+                refreshing: false,
+                error: "Could not load this order.",
+              }
             : prev,
         );
       }
@@ -119,7 +162,7 @@ function OrderDetailsPage() {
 
   React.useEffect(() => {
     let cancelled = false;
-    void loadDetails(() => cancelled);
+    void loadDetails({ isCancelled: () => cancelled });
     return () => {
       cancelled = true;
     };
@@ -176,7 +219,7 @@ function OrderDetailsPage() {
 
   // A backend/network failure loading the order is NOT "not found" — it
   // must surface a retry UI so the user can recover without leaving.
-  if (loadError) {
+  if (loadError && !order) {
     return (
       <ProtectedRoute>
         <AppShell title="Order details" backTo="/orders" showTabs={false} showTopBar>
@@ -250,8 +293,49 @@ function OrderDetailsPage() {
 
   return (
     <ProtectedRoute>
-      <AppShell title="Order details" backTo="/orders" showTabs={false} showTopBar>
+      <AppShell
+        title="Order details"
+        backTo="/orders"
+        showTabs={false}
+        showTopBar
+        rightSlot={
+          <button
+            type="button"
+            aria-label="Refresh order details"
+            onClick={() => void loadDetails({ silent: true })}
+            disabled={refreshing}
+            className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full text-text-primary hover:bg-bg-secondary disabled:opacity-50"
+          >
+            <RefreshCw
+              className={`h-4.5 w-4.5 ${refreshing ? "animate-spin" : ""}`}
+              aria-hidden
+            />
+          </button>
+        }
+      >
         <div className="mx-auto max-w-[560px] space-y-4 px-4 py-4">
+          {/* A cached order can still render when a read failed. Silence would
+              make the stale copy look live: say what failed, and retry. */}
+          {(loadError || trackingError) && (
+            <div
+              role="status"
+              data-testid="order-refresh-notice"
+              className="flex items-center justify-between gap-3 rounded-[var(--radius-large)] border border-divider bg-bg-secondary p-3.5 text-sm font-medium text-text-secondary"
+            >
+              <span>
+                {loadError ??
+                  "Live status couldn't be refreshed. Showing the last saved details."}
+              </span>
+              <button
+                type="button"
+                onClick={() => void loadDetails({ silent: true })}
+                className="min-h-11 shrink-0 font-semibold text-primary-text underline-offset-2 hover:underline"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
           {/* Header */}
           <section className="rounded-[var(--radius-large)] border border-divider bg-surface p-4">
             <div className="flex items-start justify-between gap-3">

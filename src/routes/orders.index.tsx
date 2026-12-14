@@ -278,7 +278,10 @@ function OrderHistoryPage() {
     awaitingBucketRequest.current = false;
     setLoading(true);
     void orderRepository
-      .listOrders({ bucket, sort, search, page: 1, pageSize: PAGE_SIZE })
+      // Explicit user intent: bypass the once-per-session history cache and
+      // the failure cooldown. Without this the spinner ran but the same
+      // cached answer was re-rendered.
+      .listOrders({ bucket, sort, search, page: 1, pageSize: PAGE_SIZE, forceRefresh: true })
       .then((res) => {
         if (!isCurrentRequest(gen, bucket, search)) return;
         applyListResult(res, "refresh");

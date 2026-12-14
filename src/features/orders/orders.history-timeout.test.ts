@@ -137,4 +137,47 @@ describe("order history read bound (A6-c11 item 4)", () => {
     expect(res.success).toBe(false);
     if (!res.success) expect(res.error.code).toBe("ORDERS_READ_FAILED");
   });
+
+  it("an explicit refresh re-reads the server after a successful history load", async () => {
+    fixture.currentUser = { uid: "uid_force_ok" };
+    fixture.getDocs.mockResolvedValue(snapshot([order("ord_force_1", "uid_force_ok")]));
+
+    await ordersService.listOrders({});
+    expect(fixture.getDocs).toHaveBeenCalledTimes(1);
+
+    // Ordinary filter change: once-per-session cache, no second read.
+    await ordersService.listOrders({ bucket: "ongoing" });
+    expect(fixture.getDocs).toHaveBeenCalledTimes(1);
+
+    // Explicit user refresh: must hit the server again.
+    await ordersService.listOrders({ forceRefresh: true });
+    expect(fixture.getDocs).toHaveBeenCalledTimes(2);
+  });
+
+  it("an explicit refresh bypasses the 30s failure cooldown", async () => {
+    fixture.currentUser = { uid: "uid_force_cooldown" };
+    // Seed the session cache so a failed history read degrades instead of
+    // hard-failing (the cooldown is only set when rows are on screen).
+    fixture.getDoc.mockResolvedValue({
+      exists: () => true,
+      id: "ord_force_2",
+      data: () => order("ord_force_2", "uid_force_cooldown"),
+    });
+    await ordersService.getOrder("ord_force_2");
+
+    fixture.getDocs.mockRejectedValueOnce(new Error("offline"));
+    const degraded = await ordersService.listOrders({});
+    expect(degraded.success).toBe(true);
+    if (degraded.success) expect(degraded.data.degraded).toBe(true);
+    expect(fixture.getDocs).toHaveBeenCalledTimes(1);
+
+    fixture.getDocs.mockResolvedValue(snapshot([order("ord_force_2", "uid_force_cooldown")]));
+    // Inside the cooldown an ordinary call serves the cache without a read.
+    await ordersService.listOrders({});
+    expect(fixture.getDocs).toHaveBeenCalledTimes(1);
+
+    // The customer's explicit retry must not wait the cooldown out.
+    await ordersService.listOrders({ forceRefresh: true });
+    expect(fixture.getDocs).toHaveBeenCalledTimes(2);
+  });
 });
