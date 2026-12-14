@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { toUserMessage } from "@/core/errors/userMessages";
+import { fail, ok, type ApiResult } from "@/core/network/http";
 import { supportService } from "@/features/support/services/supportService";
 import { outletConfigService } from "@/features/stores/services/outletConfigService";
 import { useAuthStore } from "@/features/auth/state/authStore";
@@ -139,9 +140,78 @@ function isValidCachedTicket(v: unknown): v is CustomerTicket {
   );
 }
 
+// Thread entries kept in the cache: enough for the last known conversation
+// without letting a tampered cache blow the localStorage quota (20 tickets ×
+// 50 messages × 2000 chars stays bounded).
+const MAX_CACHED_MESSAGES = 50;
+const MAX_MESSAGE_TEXT = 2000;
+const MAX_MESSAGE_ID = 128;
+const MAX_MESSAGE_AUTHOR = 120;
+
+/**
+ * Shape-check one cached thread entry. The cache is user-editable local
+ * storage, so only entries that still look like a customer-visible
+ * TicketMessage survive:
+ * - id: non-empty string (used as the React key),
+ * - sender/role: `authorRole` ("customer" | "support"; `role` accepted as the
+ *   legacy alias),
+ * - text: non-empty string, capped at the server's 2000-char limit,
+ * - timestamp: `at` (or legacy `timestamp`) parseable to a real date,
+ * - visibility: missing = legacy customer-visible (same rule as
+ *   ticketReads.timelineMessages); "internal" and any unknown value are
+ *   dropped so a staff-only note can never render to the customer.
+ */
+function sanitizeCachedMessage(v: unknown): TicketMessage | null {
+  if (!v || typeof v !== "object") return null;
+  const m = v as Record<string, unknown>;
+  if (m.visibility !== undefined && m.visibility !== "customer") return null;
+  const id = typeof m.id === "string" ? m.id.trim().slice(0, MAX_MESSAGE_ID) : "";
+  const rawRole = m.authorRole ?? m.role;
+  const authorRole: TicketMessage["authorRole"] | null =
+    rawRole === "customer" ? "customer" : rawRole === "support" ? "support" : null;
+  const text = typeof m.text === "string" ? m.text.trim() : "";
+  const rawAt =
+    typeof m.at === "string" ? m.at : typeof m.timestamp === "string" ? m.timestamp : "";
+  const atMs = Date.parse(rawAt);
+  if (!id || !authorRole || !text || !Number.isFinite(atMs)) return null;
+  const authorName =
+    typeof m.authorName === "string" && m.authorName.trim()
+      ? m.authorName.trim().slice(0, MAX_MESSAGE_AUTHOR)
+      : authorRole === "customer"
+        ? "You"
+        : "Support";
+  return {
+    id,
+    authorName,
+    authorRole,
+    text: text.slice(0, MAX_MESSAGE_TEXT),
+    at: new Date(atMs).toISOString(),
+  };
+}
+
+/**
+ * Validate, de-duplicate (by id) and cap a cached ticket thread. A malformed
+ * value is an empty thread, never a crash. Exported for tests.
+ */
+export function sanitizeCachedMessages(raw: unknown): TicketMessage[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: TicketMessage[] = [];
+  for (const entry of raw) {
+    const message = sanitizeCachedMessage(entry);
+    if (!message || seen.has(message.id)) continue;
+    seen.add(message.id);
+    out.push(message);
+    if (out.length >= MAX_CACHED_MESSAGES) break;
+  }
+  return out;
+}
+
 /**
  * Sanitize a cached ticket list: keep only valid shapes, drop base64
- * photo payloads (quota + honesty), cap length. Exported for tests.
+ * photo payloads (quota + honesty), validate/preserve the last known thread
+ * (the expanded row renders it while a refresh is pending), cap length.
+ * Exported for tests.
  */
 export function sanitizeCachedTickets(parsed: unknown): CustomerTicket[] {
   if (!Array.isArray(parsed)) return [];
@@ -150,7 +220,7 @@ export function sanitizeCachedTickets(parsed: unknown): CustomerTicket[] {
     .map((t) => ({
       ...t,
       photos: Array.isArray(t.photos) ? t.photos.filter(isRemotePhotoUrl).slice(0, 3) : [],
-      messages: [],
+      messages: sanitizeCachedMessages(t.messages),
       slaMinutes:
         typeof t.slaMinutes === "number" && Number.isFinite(t.slaMinutes) && t.slaMinutes > 0
           ? t.slaMinutes
@@ -341,6 +411,10 @@ export function useCustomerTickets() {
   const storageKeyRef = useRef(storageKey);
   storageKeyRef.current = storageKey;
   const locallyCreatedRef = useRef(new Map<string, number>());
+  // One owner per ticket reply: a double tap shares the in-flight promise
+  // instead of posting the same message twice (same pattern as authStore's
+  // request/verify owners).
+  const replyInFlightRef = useRef(new Map<string, Promise<ApiResult<TicketMessage>>>());
 
   // Invalidate any in-flight refresh on unmount.
   useEffect(
@@ -578,12 +652,83 @@ export function useCustomerTickets() {
     [storageKey],
   );
 
+  /**
+   * Replies in-thread through POST /tickets/message (the LIVE route). The
+   * server derives identity from the verified token and defaults visibility
+   * to "customer", so only the text is sent. On success the stored message is
+   * appended to the rendered thread (and the cache) immediately; on failure
+   * the list is untouched and the caller keeps the draft.
+   */
+  const replyToTicket = useCallback(
+    (ticketId: string, text: string): Promise<ApiResult<TicketMessage>> => {
+      const cleanText = text.trim();
+      if (!ticketId) {
+        return Promise.resolve(
+          fail(
+            "TICKET_MESSAGE_FAILED",
+            "We couldn't find that ticket. Please refresh and try again.",
+          ),
+        );
+      }
+      if (!cleanText) {
+        return Promise.resolve(
+          fail("TICKET_MESSAGE_EMPTY", "Please write a reply before sending."),
+        );
+      }
+      if (cleanText.length > MAX_MESSAGE_TEXT) {
+        return Promise.resolve(
+          fail("TICKET_MESSAGE_TOO_LONG", "Replies are limited to 2000 characters."),
+        );
+      }
+      if (!uid) {
+        return Promise.resolve(fail("AUTH_REQUIRED", "Please sign in to reply to this ticket."));
+      }
+      const inFlight = replyInFlightRef.current.get(ticketId);
+      if (inFlight) return inFlight;
+
+      const run = (async (): Promise<ApiResult<TicketMessage>> => {
+        const res = await supportService.replyToTicket({ ticketId, text: cleanText });
+        if (!res.success) return res;
+        const message = res.data;
+        setTickets((prev) => {
+          // Account switched while the reply was in flight: never append or
+          // persist the previous account's message under the new one.
+          if (storageKeyRef.current !== storageKey) return prev;
+          let changed = false;
+          const next = prev.map((t) => {
+            if (t.id !== ticketId) return t;
+            const thread = t.messages ?? [];
+            if (thread.some((m) => m.id === message.id)) return t;
+            changed = true;
+            return { ...t, messages: [...thread, message].slice(-MAX_CACHED_MESSAGES) };
+          });
+          if (!changed) return prev;
+          persistTickets(storageKey, next);
+          return next;
+        });
+        return ok(message);
+      })();
+
+      replyInFlightRef.current.set(ticketId, run);
+      const release = () => {
+        if (replyInFlightRef.current.get(ticketId) === run) {
+          replyInFlightRef.current.delete(ticketId);
+        }
+      };
+      // Both branches release; a rejection is still delivered to the caller.
+      void run.then(release, release);
+      return run;
+    },
+    [storageKey, uid],
+  );
+
   return {
     tickets,
     isLoading,
     listError,
     isSubmitting,
     createTicket,
+    replyToTicket,
     refresh,
     categoryLabels: CATEGORY_LABELS,
   };

@@ -108,7 +108,8 @@ function Page() {
     if (deepLinkKey) setOpenTicket(true);
   }, [deepLinkKey]);
 
-  const { tickets, createTicket, isSubmitting, listError, refresh } = useCustomerTickets();
+  const { tickets, createTicket, replyToTicket, isSubmitting, listError, refresh } =
+    useCustomerTickets();
   // NOTE: never subscribe with selectAllOrders here — it derives a fresh
   // array per snapshot, which never stabilizes getSnapshot and loops
   // React into error #185. Subscribe to the stable `ids` ref instead.
@@ -214,6 +215,10 @@ function Page() {
               tickets={tickets}
               initialOpenId={search.ticketId}
               onOpenNewTicket={() => setOpenTicket(true)}
+              // POST /tickets/message requires a verified session: guests get
+              // an honest sign-in prompt instead of a failing composer.
+              canReply={isAuthenticated}
+              onReply={replyToTicket}
             />
           )}
         </section>

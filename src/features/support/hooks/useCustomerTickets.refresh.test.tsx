@@ -14,8 +14,8 @@ import * as React from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ok, type ApiResult } from "@/core/network/http";
-import type { TicketReadRow } from "@/features/support/services/ticketReads";
+import { fail, ok, type ApiResult } from "@/core/network/http";
+import type { TicketMessage, TicketReadRow } from "@/features/support/services/ticketReads";
 import type { CustomerTicket } from "./useCustomerTickets";
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -25,6 +25,7 @@ const fixture = vi.hoisted(() => ({
   listTickets: vi.fn(),
   submitTicket: vi.fn(),
   uploadEvidence: vi.fn(),
+  replyToTicket: vi.fn(),
 }));
 
 vi.mock("@/features/support/services/supportService", () => ({
@@ -32,6 +33,7 @@ vi.mock("@/features/support/services/supportService", () => ({
     listTickets: fixture.listTickets,
     submitTicketToLiveBackend: fixture.submitTicket,
     uploadEvidence: fixture.uploadEvidence,
+    replyToTicket: fixture.replyToTicket,
   },
 }));
 
@@ -125,6 +127,7 @@ beforeEach(() => {
   });
   fixture.submitTicket.mockReset();
   fixture.uploadEvidence.mockReset();
+  fixture.replyToTicket.mockReset();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -237,5 +240,78 @@ describe("useCustomerTickets refresh fences", () => {
 
     await act(async () => reads[0].resolve(ok([])));
     expect(ids()).toEqual([]);
+  });
+});
+
+const storedReply: TicketMessage = {
+  id: "msg_1",
+  authorName: "You",
+  authorRole: "customer",
+  text: "Need an update please",
+  at: "2026-12-14T10:00:00.000Z",
+};
+
+describe("useCustomerTickets in-thread reply", () => {
+  it("appends the stored reply to the ticket thread and persists it", async () => {
+    await mount();
+    await act(async () => reads[0].resolve(ok([row("t1")])));
+    fixture.replyToTicket.mockResolvedValue(ok(storedReply));
+
+    let result: ApiResult<TicketMessage> | undefined;
+    await act(async () => {
+      result = await hookResult?.replyToTicket("t1", "Need an update please");
+    });
+
+    expect(result?.success).toBe(true);
+    expect(fixture.replyToTicket).toHaveBeenCalledWith({
+      ticketId: "t1",
+      text: "Need an update please",
+    });
+    expect(hookResult?.tickets[0].messages).toEqual([storedReply]);
+    expect(localStorage.getItem(ticketsKeyFor("uid_a")) ?? "").toContain("Need an update please");
+  });
+
+  it("shares one in-flight request for a double submit", async () => {
+    await mount();
+    await act(async () => reads[0].resolve(ok([row("t1")])));
+    const pending = deferred<ApiResult<TicketMessage>>();
+    fixture.replyToTicket.mockReturnValue(pending.promise);
+
+    let first: Promise<ApiResult<TicketMessage>> | undefined;
+    let second: Promise<ApiResult<TicketMessage>> | undefined;
+    await act(async () => {
+      first = hookResult?.replyToTicket("t1", "hello");
+      second = hookResult?.replyToTicket("t1", "hello");
+    });
+
+    expect(fixture.replyToTicket).toHaveBeenCalledTimes(1);
+
+    await act(async () => pending.resolve(ok(storedReply)));
+    expect((await first!)?.success).toBe(true);
+    expect((await second!)?.success).toBe(true);
+  });
+
+  it("keeps the thread unchanged when the server refuses the reply", async () => {
+    await mount();
+    await act(async () => reads[0].resolve(ok([row("t1")])));
+    fixture.replyToTicket.mockResolvedValue(fail("TICKET_MESSAGE_FAILED", "server detail", true));
+
+    let result: ApiResult<TicketMessage> | undefined;
+    await act(async () => {
+      result = await hookResult?.replyToTicket("t1", "hello");
+    });
+
+    expect(result?.success).toBe(false);
+    expect(hookResult?.tickets[0].messages ?? []).toEqual([]);
+  });
+
+  it("refuses a reply with no verified session and never calls the transport", async () => {
+    fixture.user = null;
+    await mount();
+
+    const result = await hookResult?.replyToTicket("t1", "hello");
+
+    expect(result?.success).toBe(false);
+    expect(fixture.replyToTicket).not.toHaveBeenCalled();
   });
 });

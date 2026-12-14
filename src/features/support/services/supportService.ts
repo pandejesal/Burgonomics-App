@@ -164,6 +164,23 @@ async function liveCallHeaders(): Promise<Record<string, string>> {
   return headers;
 }
 
+/** Input shape for the LIVE POST /tickets/message route (server schema). */
+export interface LiveTicketReplyInput {
+  ticketId: string;
+  /** Message text only. Visibility is server-defaulted to "customer". */
+  text: string;
+}
+
+/** The stored customer-visible message a successful reply returns. */
+export interface LiveTicketReply {
+  id: string;
+  authorName: string;
+  authorRole: "customer";
+  text: string;
+  /** ISO string. */
+  at: string;
+}
+
 /** Input shape for the LIVE POST /tickets/create route (server schema). */
 export interface LiveTicketSubmitInput {
   customerName: string;
@@ -390,6 +407,83 @@ export const supportService = {
       }
       // Generic copy only: thrown errors may embed request/response PII.
       return fail("TICKET_SUBMIT_FAILED", "Could not reach support. Please try again.", true);
+    }
+  },
+
+  /**
+   * LIVE in-thread reply against POST /tickets/message (Cloud Functions).
+   *
+   * The route is `requireAuthWithStaffRegistryScope` + `ticketMessageSchema`:
+   * a signed-in customer may message ONLY their own ticket (tickets.service.ts
+   * binds identity to the verified caller), and an absent `visibility` means a
+   * customer-visible reply stored on the ticket timeline. The body therefore
+   * carries exactly `{ ticketId, text }` — never a `visibility` field, and
+   * never a caller-chosen sender identity.
+   *
+   * Uses the same base URL and auth/App Check headers as
+   * submitTicketToLiveBackend, and reports failure honestly (status only, no
+   * server body: it may echo ticket text PII).
+   */
+  async replyToTicket(input: LiveTicketReplyInput): Promise<ApiResult<LiveTicketReply>> {
+    const ticketId = input.ticketId?.trim();
+    const text = input.text?.trim();
+    if (!ticketId) {
+      return fail(
+        "TICKET_MESSAGE_FAILED",
+        "We couldn't find that ticket. Please refresh and try again.",
+      );
+    }
+    if (!text) return fail("TICKET_MESSAGE_EMPTY", "Please write a reply before sending.");
+    if (text.length > 2000) {
+      return fail("TICKET_MESSAGE_TOO_LONG", "Replies are limited to 2000 characters.");
+    }
+    try {
+      const headers = await liveCallHeaders();
+      const res = await fetch(`${liveFunctionsBase()}/tickets/message`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        // Only the message text: identity comes from the verified token and
+        // visibility from the server default ("customer").
+        body: JSON.stringify({ ticketId, text }),
+      });
+      if (!res.ok) {
+        // Status only: the response body may echo submitted message text.
+        return fail(
+          "TICKET_MESSAGE_FAILED",
+          `Reply was not sent (HTTP ${res.status}).`,
+          res.status >= 500 || res.status === 429,
+        );
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        id?: unknown;
+        message?: unknown;
+        actorName?: unknown;
+        timestamp?: unknown;
+      };
+      const atMs = typeof data.timestamp === "string" ? Date.parse(data.timestamp) : NaN;
+      return ok({
+        // A 2xx means the message committed; a local key only keeps the React
+        // list stable if the response shape ever lacks the server id.
+        id: typeof data.id === "string" && data.id ? data.id : `msg_local_${Date.now()}`,
+        authorName:
+          typeof data.actorName === "string" && data.actorName.trim()
+            ? data.actorName.trim()
+            : "You",
+        authorRole: "customer",
+        text: typeof data.message === "string" && data.message.trim() ? data.message.trim() : text,
+        at: Number.isFinite(atMs) ? new Date(atMs).toISOString() : new Date().toISOString(),
+      });
+    } catch (err) {
+      if (err instanceof FunctionsBaseNotConfiguredError) {
+        logger.warn("support.ticket_message_base_unconfigured");
+        return fail(
+          "SUPPORT_NOT_CONFIGURED",
+          "Support isn't available on this build. Please contact support.",
+          false,
+        );
+      }
+      // Generic copy only: thrown errors may embed request/response PII.
+      return fail("TICKET_MESSAGE_FAILED", "Could not send your reply. Please try again.", true);
     }
   },
 };
