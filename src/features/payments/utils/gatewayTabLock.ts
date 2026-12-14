@@ -21,9 +21,13 @@ export function hasGatewayTabLockSupport(): boolean {
   return typeof navigator !== "undefined" && typeof navigator.locks?.request === "function";
 }
 
-/** Account- and gateway-order-scoped key: different orders never contend. */
-export function gatewayTabLockKey(uid: string | null | undefined, gatewayOrderId: string): string {
-  return `burgonomics:razorpay:${uid ?? "anon"}:${gatewayOrderId}`;
+/**
+ * Account- and BASKET-scoped key. Checkout must pass the basket hash, not a
+ * per-gateway-order id: two tabs mint different gateway order ids before the
+ * lock, so an order-scoped key would never contend (the original two-tab bug).
+ */
+export function gatewayTabLockKey(uid: string | null | undefined, scopeId: string): string {
+  return `burgonomics:razorpay:${uid ?? "anon"}:${scopeId}`;
 }
 
 /**
