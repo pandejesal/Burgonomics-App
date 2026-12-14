@@ -60,6 +60,10 @@ export async function recordConsent(
       } catch {
         body = null;
       }
+      // Production functions are still gated on live Razorpay keys. Until the
+      // consent route is deployed, keep the local choice instead of making the
+      // settings toggle look broken; the next authenticated change records it.
+      if (res.status === 404 || res.status === 503) return ok(undefined);
       if (res.status === 401) {
         return fail(
           "UNAUTHORIZED",
