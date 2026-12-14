@@ -53,6 +53,7 @@ export const TicketListAccordion = React.memo(function TicketListAccordion({
     <ul className="space-y-2">
       {tickets.map((t) => {
         const open = openId === t.id;
+        const messages = t.messages ?? [];
         return (
           <li key={t.id} className="overflow-hidden rounded-2xl border border-divider bg-surface">
             <button
@@ -97,10 +98,33 @@ export const TicketListAccordion = React.memo(function TicketListAccordion({
                 {t.priority === "urgent" && (
                   <p className="font-semibold text-warning">Marked urgent</p>
                 )}
-                {t.managerResponse ? (
+                {messages.length > 0 ? (
+                  <div className="space-y-3" aria-label="Ticket conversation">
+                    {messages.map((m) => (
+                      <div key={m.id} className="space-y-1">
+                        <p className="type-caption font-medium text-text-secondary">
+                          {m.authorRole === "customer" ? "You" : m.authorName} ·{" "}
+                          {new Date(m.at).toLocaleString()}
+                        </p>
+                        <p
+                          className={
+                            m.authorRole === "customer"
+                              ? "rounded-xl bg-bg-secondary p-3 text-text"
+                              : "rounded-xl border border-divider p-3 text-text"
+                          }
+                        >
+                          {m.text}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                ) : t.managerResponse ? (
                   <p className="rounded-xl bg-bg-secondary p-3 text-text">{t.managerResponse}</p>
                 ) : (
                   <p>No response yet — the store team has been notified.</p>
+                )}
+                {messages.length > 0 && t.managerResponse && (
+                  <p className="rounded-xl bg-bg-secondary p-3 text-text">{t.managerResponse}</p>
                 )}
                 {t.resolvedAt && <p>Resolved {new Date(t.resolvedAt).toLocaleString()}</p>}
               </div>

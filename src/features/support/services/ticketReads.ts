@@ -27,6 +27,16 @@ import { fail, ok, type ApiResult } from "@/core/network/http";
 /** Max rows returned to the app; the UI shows the newest tickets. */
 const MAX_TICKETS = 50;
 
+/** One customer-visible message in the ticket thread. */
+export interface TicketMessage {
+  id: string;
+  authorName: string;
+  authorRole: "customer" | "support";
+  text: string;
+  /** ISO string — normalised so the UI never formats a raw Timestamp. */
+  at: string;
+}
+
 /** A ticket row as the customer UI needs it (see useCustomerTickets). */
 export interface TicketReadRow {
   id: string;
@@ -40,6 +50,8 @@ export interface TicketReadRow {
   branchId?: string;
   attachments: string[];
   managerResponse?: string;
+  /** Staff and customer `message_added` events, oldest first. */
+  messages?: TicketMessage[];
   /** ISO string — always normalised so the UI never formats a raw Timestamp. */
   createdAt: string;
   resolvedAt?: string;
@@ -83,6 +95,38 @@ function attachmentUrls(raw: unknown): string[] {
   );
 }
 
+/**
+ * The customer-visible conversation. `addTicketMessage` appends
+ * `{ action: "message_added", actorRole, actorName, message, timestamp }`;
+ * delivering only `resolution` meant a staff reply stayed invisible and the
+ * customer was told "No response yet" while the push said otherwise.
+ */
+function timelineMessages(raw: unknown): TicketMessage[] {
+  if (!Array.isArray(raw)) return [];
+  const out: TicketMessage[] = [];
+  raw.forEach((event, index) => {
+    if (!event || typeof event !== "object") return;
+    const e = event as Record<string, unknown>;
+    if (e.action !== "message_added") return;
+    const text = typeof e.message === "string" ? e.message.trim() : "";
+    if (!text) return;
+    const isCustomer = e.actorRole === "customer";
+    out.push({
+      id: typeof e.id === "string" && e.id ? e.id : `msg_${index}`,
+      authorName:
+        typeof e.actorName === "string" && e.actorName.trim()
+          ? e.actorName.trim()
+          : isCustomer
+            ? "You"
+            : "Support",
+      authorRole: isCustomer ? "customer" : "support",
+      text,
+      at: toIso(e.timestamp) ?? new Date(0).toISOString(),
+    });
+  });
+  return out;
+}
+
 /** Maps one stored support_tickets document to a UI row. */
 export function mapTicketDoc(id: string, data: Record<string, unknown>): TicketReadRow | null {
   // A stored ticket always has an id; anything else is not a ticket row.
@@ -117,6 +161,7 @@ export function mapTicketDoc(id: string, data: Record<string, unknown>): TicketR
     branchId: typeof data.branchId === "string" ? data.branchId : undefined,
     attachments: attachmentUrls(data.attachments),
     managerResponse: resolutionText(data.resolution),
+    messages: timelineMessages(data.timeline),
     createdAt: toIso(data.createdAt) ?? new Date(0).toISOString(),
     resolvedAt: toIso(data.resolvedAt ?? data.closedAt) ?? resolutionResolvedAt(data.resolution),
   };

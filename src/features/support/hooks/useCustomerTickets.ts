@@ -4,7 +4,7 @@ import { toUserMessage } from "@/core/errors/userMessages";
 import { supportService } from "@/features/support/services/supportService";
 import { outletConfigService } from "@/features/stores/services/outletConfigService";
 import { useAuthStore } from "@/features/auth/state/authStore";
-import type { TicketReadRow } from "@/features/support/services/ticketReads";
+import type { TicketMessage, TicketReadRow } from "@/features/support/services/ticketReads";
 
 export type TicketCategory =
   "LATE_DELIVERY" | "MISSING_ITEM" | "FOOD_QUALITY" | "WRONG_ORDER" | "PAYMENT_ISSUE" | "OTHER";
@@ -26,6 +26,8 @@ export interface CustomerTicket {
   escalationLevel: 1 | 2 | 3;
   branchId?: string;
   managerResponse?: string;
+  /** Staff/customer conversation from the server timeline. */
+  messages?: TicketMessage[];
   createdAt: string;
   resolvedAt?: string;
   /**
@@ -148,6 +150,7 @@ export function sanitizeCachedTickets(parsed: unknown): CustomerTicket[] {
     .map((t) => ({
       ...t,
       photos: Array.isArray(t.photos) ? t.photos.filter(isRemotePhotoUrl).slice(0, 3) : [],
+      messages: [],
       slaMinutes:
         typeof t.slaMinutes === "number" && Number.isFinite(t.slaMinutes) && t.slaMinutes > 0
           ? t.slaMinutes
@@ -293,6 +296,7 @@ export function mergeServerTickets(
       escalationLevel: cached?.escalationLevel ?? 1,
       branchId: row.branchId ?? cached?.branchId,
       managerResponse: row.managerResponse,
+      messages: row.messages ?? [],
       createdAt:
         Number.isFinite(rowCreatedMs) && rowCreatedMs > 0
           ? row.createdAt
@@ -534,6 +538,7 @@ export function useCustomerTickets() {
               : "normal",
           escalationLevel: 1,
           branchId: resolvedBranchId || undefined,
+          messages: [],
           createdAt:
             typeof server.createdAt === "number"
               ? new Date(server.createdAt).toISOString()

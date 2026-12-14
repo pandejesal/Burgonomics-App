@@ -132,6 +132,59 @@ describe("ticket list is served from Firestore for the signed-in customer", () =
     expect(t.createdAt).toBe("2026-11-01T18:00:00.000Z");
   });
 
+  it("surfaces staff and customer replies from the stored timeline", async () => {
+    const timeline = [
+      {
+        action: "ticket_created",
+        actorRole: "customer",
+        actorName: "Aarav Shah",
+        message: "Ticket raised: Cold on arrival",
+        timestamp: "2026-11-01T18:00:00.000Z",
+      },
+      {
+        id: "msg_staff",
+        action: "message_added",
+        actorRole: "branch_owner",
+        actorName: "Priya",
+        message: "We're checking with the kitchen.",
+        timestamp: "2026-11-01T18:30:00.000Z",
+      },
+      {
+        id: "msg_customer",
+        action: "message_added",
+        actorRole: "customer",
+        actorName: "Aarav Shah",
+        message: "Thanks.",
+        timestamp: "2026-11-01T18:35:00.000Z",
+      },
+      {
+        action: "status_changed",
+        actorRole: "system",
+        message: "in_progress",
+        timestamp: "2026-11-01T18:36:00.000Z",
+      },
+    ];
+    getDocs.mockResolvedValue({ docs: [docSnap("tkt_1", storedTicket({ timeline }))] });
+    const { fetchMyTickets } = await import(MODULE);
+
+    const res = await fetchMyTickets("uid_customer_1");
+
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    const [t] = res.data;
+    expect(t.messages ?? []).toHaveLength(2);
+    expect((t.messages ?? [])[0]).toMatchObject({
+      authorRole: "support",
+      authorName: "Priya",
+      text: "We're checking with the kitchen.",
+      at: "2026-11-01T18:30:00.000Z",
+    });
+    expect((t.messages ?? [])[1]).toMatchObject({
+      authorRole: "customer",
+      text: "Thanks.",
+    });
+  });
+
   it("returns a failure when the read throws — never an empty success", async () => {
     getDocs.mockRejectedValue(new Error("permission-denied"));
     const { fetchMyTickets } = await import(MODULE);
