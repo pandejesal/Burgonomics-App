@@ -30,6 +30,7 @@ import { useCustomerTickets } from "@/features/support/hooks/useCustomerTickets"
 import { CreateTicketForm } from "@/features/support/components/CreateTicketForm";
 import { TicketListAccordion } from "@/features/support/components/TicketListAccordion";
 import { useOrdersStore } from "@/features/orders";
+import { useAuthStore, selectIsAuthenticated } from "@/features/auth/state/authStore";
 import { useStoreSelection } from "@/features/stores/state/storeStore";
 import type { Order } from "@/features/orders";
 import type { FaqItem, IssueCategory, SupportChannel } from "@/features/support/models";
@@ -60,6 +61,13 @@ const ICONS: Record<SupportChannel["kind"], typeof Phone> = {
   form: FileWarning,
   ai: Sparkles,
 };
+
+/**
+ * Stable empty reference for the guest/unauthenticated order-id selector.
+ * A fresh `[]` per snapshot would make getSnapshot unstable and loop React
+ * into error #185 (same reason the selector below subscribes to `ids`).
+ */
+const NO_ORDER_IDS: string[] = [];
 
 function Page() {
   // Deep link from the payment failure panel (paid-but-no-order): open the
@@ -104,11 +112,23 @@ function Page() {
   // NOTE: never subscribe with selectAllOrders here — it derives a fresh
   // array per snapshot, which never stabilizes getSnapshot and loops
   // React into error #185. Subscribe to the stable `ids` ref instead.
-  const orderIds = useOrdersStore((s) => s.ids);
+  //
+  // The orders cache holds addresses, phones and item history, and the
+  // GUEST scope is the legacy unscoped key (a previous session's orders may
+  // still be in it). Support stays reachable to guests, but the order context
+  // is only exposed to a verified session: a guest / signed-out / expired
+  // session gets no ids, so the ticket form can neither list nor preselect
+  // any order. Same single definition of "authenticated" as the guards.
+  const isAuthenticated = useAuthStore(selectIsAuthenticated);
+  const orderIds = useOrdersStore((s) => (isAuthenticated ? s.ids : NO_ORDER_IDS));
   const pastOrders: Order[] = React.useMemo(() => {
+    if (orderIds.length === 0) return [];
     const st = useOrdersStore.getState();
     return orderIds.map((id) => st.byId[id]).filter(Boolean) as Order[];
   }, [orderIds]);
+  // A deep link may carry `?orderId=`; never hand it to the form for a guest
+  // (the form renders a preselected option even when the order is not cached).
+  const preselectedOrderId = isAuthenticated ? search.orderId : undefined;
   // No active store must not dead-end ticket creation: the form offers the
   // selected order's branchId, or this picker (recent + directory stores;
   // past-order snapshots are added by the form itself).
@@ -310,7 +330,7 @@ function Page() {
                 : "blank"
           }
           orders={pastOrders}
-          preselectedOrderId={search.orderId}
+          preselectedOrderId={preselectedOrderId}
           // Payment deep link without an orderId: the payment may predate
           // any order, so never preselect the most recent unrelated order.
           noOrderPreselection={search.topic === "payment" && !search.orderId}

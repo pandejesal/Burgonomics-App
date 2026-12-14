@@ -134,7 +134,7 @@ describe("FAQ multi-term search", () => {
 });
 
 describe("deep links while mounted", () => {
-  it("opens the ticket drawer for an orderId that arrives after mount", async () => {
+  it("opens the ticket drawer for an orderId that arrives after mount (guest: no order preselected)", async () => {
     expect(container.querySelector('[data-testid="ticket-form"]')).toBeNull();
 
     searchState.current = { orderId: "ord-9" };
@@ -142,7 +142,8 @@ describe("deep links while mounted", () => {
 
     const form = container.querySelector('[data-testid="ticket-form"]');
     expect(form).not.toBeNull();
-    expect(form!.textContent).toBe("ord-9");
+    // Guest session: the drawer opens, but order context stays hidden.
+    expect(form!.textContent).toBe("no-order");
   });
 
   it("expands the deep-linked ticket that arrives after mount", async () => {
