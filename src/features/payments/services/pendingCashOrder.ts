@@ -532,16 +532,177 @@ export function hasCashLockSupport(): boolean {
 }
 
 /**
- * The single transaction boundary. Fails closed when Web Locks are unavailable;
- * `ifAvailable` yields null when busy and NEVER queues a duplicate submit.
- * Holding the returned async callback holds the lock through its completion.
+ * Durable claim lifetime for browsers without Web Locks. A crashed tab stops
+ * blocking after this; a live holder refreshes it with a heartbeat.
+ */
+export const CASH_LOCK_CLAIM_TTL_MS = 2 * 60 * 1000;
+
+interface CashLockClaimRecord {
+  token: string;
+  expiresAtMs: number;
+}
+
+/** Same-tab in-memory single-flight (a browser without Web Locks). */
+const cashLockInFlight = new Set<string>();
+/** Same-tab queue for callers that did not ask for `ifAvailable`. */
+const cashLockQueues = new Map<string, Promise<unknown>>();
+/** Fallback when localStorage is unavailable (private mode / quota). */
+const cashLockMemoryClaims = new Map<string, CashLockClaimRecord>();
+
+function cashLockClaimKey(uid: string): string {
+  return `${cashLockKey(uid)}::lock-claim`;
+}
+
+function newCashLockToken(): string {
+  try {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      return crypto.randomUUID();
+    }
+  } catch {
+    // fall through
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+function readCashLockClaim(key: string): CashLockClaimRecord | null {
+  let stored: CashLockClaimRecord | null = null;
+  try {
+    const raw =
+      typeof window !== "undefined" ? window.localStorage.getItem(key) : null;
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<CashLockClaimRecord>;
+      if (
+        parsed &&
+        typeof parsed.token === "string" &&
+        typeof parsed.expiresAtMs === "number" &&
+        Number.isFinite(parsed.expiresAtMs)
+      ) {
+        stored = { token: parsed.token, expiresAtMs: parsed.expiresAtMs };
+      }
+    }
+  } catch {
+    // storage unavailable
+  }
+  const memory = cashLockMemoryClaims.get(key) ?? null;
+  if (stored && memory) {
+    return stored.expiresAtMs >= memory.expiresAtMs ? stored : memory;
+  }
+  return stored ?? memory;
+}
+
+function writeCashLockClaim(key: string, claim: CashLockClaimRecord): void {
+  let persisted = false;
+  try {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(key, JSON.stringify(claim));
+      persisted = true;
+    }
+  } catch {
+    // quota/blocked: keep this tab's guard in memory
+  }
+  if (persisted) cashLockMemoryClaims.delete(key);
+  else cashLockMemoryClaims.set(key, claim);
+}
+
+function removeCashLockClaim(key: string, token: string): void {
+  const current = readCashLockClaim(key);
+  if (current && current.token !== token) return;
+  try {
+    if (typeof window !== "undefined") window.localStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
+  cashLockMemoryClaims.delete(key);
+}
+
+/**
+ * Best-effort cross-tab claim over shared storage. Returns a release function
+ * when won, null when another tab (or an expired-but-unread record) holds it.
+ * localStorage has no CAS, so a simultaneous write can still slip through;
+ * the server's idempotency on orderId remains the authority for that race.
+ */
+function tryAcquireCashLockClaim(uid: string): (() => void) | null {
+  const key = cashLockClaimKey(uid);
+  const now = Date.now();
+  const existing = readCashLockClaim(key);
+  if (existing && existing.expiresAtMs > now) return null;
+  const token = newCashLockToken();
+  writeCashLockClaim(key, { token, expiresAtMs: now + CASH_LOCK_CLAIM_TTL_MS });
+  // Re-read: the last writer sees its own token, the earlier one loses it.
+  const confirmed = readCashLockClaim(key);
+  if (confirmed?.token !== token) return null;
+
+  let released = false;
+  const heartbeat = setInterval(() => {
+    const current = readCashLockClaim(key);
+    if (current?.token !== token) return;
+    writeCashLockClaim(key, { token, expiresAtMs: Date.now() + CASH_LOCK_CLAIM_TTL_MS });
+  }, Math.floor(CASH_LOCK_CLAIM_TTL_MS / 3));
+  // Never keep a Node/test process alive just for the heartbeat.
+  (heartbeat as unknown as { unref?: () => void })?.unref?.();
+
+  return () => {
+    if (released) return;
+    released = true;
+    clearInterval(heartbeat);
+    removeCashLockClaim(key, token);
+  };
+}
+
+async function acquireCashLockClaimWaiting(uid: string): Promise<() => void> {
+  for (;;) {
+    const release = tryAcquireCashLockClaim(uid);
+    if (release) return release;
+    // Another tab holds a live claim; its heartbeat will stop on crash and the
+    // TTL will expire, so this cannot wait for ever.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+/**
+ * The single transaction boundary. Web Locks serialize across tabs when
+ * available; `ifAvailable` yields null when busy and NEVER queues a duplicate
+ * submit. Without Web Locks (older browser, native shell) the durable
+ * pre-POST cash record plus the server's idempotency on orderId are the real
+ * protection, so checkout proceeds under a shared localStorage claim and this
+ * tab's in-memory single-flight instead of dead-ending.
  */
 export async function withCashLock<T>(
   uid: string,
   action: () => T | Promise<T>,
   options?: { ifAvailable?: boolean },
 ): Promise<T | null> {
-  if (!hasCashLockSupport()) throw new Error("Cash checkout requires Web Locks");
+  if (!hasCashLockSupport()) {
+    if (options?.ifAvailable) {
+      if (cashLockInFlight.has(uid)) return null;
+      const release = tryAcquireCashLockClaim(uid);
+      if (!release) return null;
+      cashLockInFlight.add(uid);
+      try {
+        return await action();
+      } finally {
+        cashLockInFlight.delete(uid);
+        release();
+      }
+    }
+    const previous = cashLockQueues.get(uid) ?? Promise.resolve();
+    const run: Promise<T> = previous.catch(() => undefined).then(async () => {
+      cashLockInFlight.add(uid);
+      const release = await acquireCashLockClaimWaiting(uid);
+      try {
+        return await action();
+      } finally {
+        cashLockInFlight.delete(uid);
+        release();
+      }
+    });
+    cashLockQueues.set(uid, run);
+    try {
+      return await run;
+    } finally {
+      if (cashLockQueues.get(uid) === run) cashLockQueues.delete(uid);
+    }
+  }
   const key = cashLockKey(uid);
   if (options?.ifAvailable) {
     return navigator.locks.request(key, { ifAvailable: true }, async (lock) =>

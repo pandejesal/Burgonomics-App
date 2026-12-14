@@ -22,12 +22,20 @@ export function hasGatewayTabLockSupport(): boolean {
 }
 
 /**
- * Account- and BASKET-scoped key. Checkout must pass the basket hash, not a
- * per-gateway-order id: two tabs mint different gateway order ids before the
- * lock, so an order-scoped key would never contend (the original two-tab bug).
+ * Account-scoped key, optionally narrowed to one outlet.
+ *
+ * It must NOT be derived from the basket (or a gateway order id): the cart
+ * store has no cross-tab sync, so two tabs of the same checkout can hold
+ * different in-memory baskets (one quantity edit) and mint different gateway
+ * order ids. Either would make the keys differ and let both tabs open a
+ * payable modal for the same account. The lock is therefore per account (and
+ * per outlet when one is known), so any two in-flight gateway modals contend.
  */
-export function gatewayTabLockKey(uid: string | null | undefined, scopeId: string): string {
-  return `burgonomics:razorpay:${uid ?? "anon"}:${scopeId}`;
+export function gatewayTabLockKey(
+  uid: string | null | undefined,
+  outletId?: string | null,
+): string {
+  return `burgonomics:razorpay:${uid ?? "anon"}${outletId ? `:${outletId}` : ""}:gateway-modal`;
 }
 
 /**

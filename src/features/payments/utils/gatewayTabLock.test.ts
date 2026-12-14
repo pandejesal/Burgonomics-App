@@ -59,8 +59,43 @@ describe("gatewayTabLock", () => {
     lock!.release();
   });
 
-  it("scopes the key per account and gateway order", () => {
-    expect(gatewayTabLockKey("u1", "order_1")).not.toBe(gatewayTabLockKey("u2", "order_1"));
-    expect(gatewayTabLockKey("u1", "order_1")).not.toBe(gatewayTabLockKey("u1", "order_2"));
+  it("blocks a second tab on the same account even when its basket hash differs", async () => {
+    const heldKeys = new Set<string>();
+    installLocks({
+      request: async (key, options, callback) => {
+        if (options?.ifAvailable && heldKeys.has(key)) return callback(null);
+        heldKeys.add(key);
+        try {
+          return await callback({ name: key });
+        } finally {
+          heldKeys.delete(key);
+        }
+      },
+    });
+
+    // Two tabs of ONE account at the same outlet. The cart store is not synced
+    // across tabs, so a quantity edit gives each tab a different in-memory
+    // basket hash; neither hash is part of the lock key any more.
+    const tabABasketHash = "bh_quantity_1";
+    const tabBBasketHash = "bh_quantity_2";
+    expect(tabABasketHash).not.toBe(tabBBasketHash);
+
+    const key = gatewayTabLockKey("u1", "store-A");
+    const first = await acquireGatewayTabLock(key);
+    expect(first).not.toBeNull();
+    expect(await acquireGatewayTabLock(key)).toBeNull();
+
+    first!.release();
+    await vi.waitFor(() => expect(heldKeys.has(key)).toBe(false));
+    const afterRelease = await acquireGatewayTabLock(key);
+    expect(afterRelease).not.toBeNull();
+    afterRelease!.release();
+  });
+
+  it("scopes the key per account and outlet, never per basket or gateway order", () => {
+    expect(gatewayTabLockKey("u1", "store-A")).not.toBe(gatewayTabLockKey("u2", "store-A"));
+    expect(gatewayTabLockKey("u1", "store-A")).not.toBe(gatewayTabLockKey("u1", "store-B"));
+    expect(gatewayTabLockKey("u1", "store-A")).toBe(gatewayTabLockKey("u1", "store-A"));
+    expect(gatewayTabLockKey(null, null)).toContain("anon");
   });
 });

@@ -92,6 +92,11 @@ import {
   type RecoveryReason,
 } from "@/features/payments/utils/paymentRecovery";
 import { acquireGatewayTabLock, gatewayTabLockKey } from "@/features/payments/utils/gatewayTabLock";
+import {
+  acquirePaymentVerifyClaim,
+  PAYMENT_VERIFY_WAIT_MS,
+  type PaymentVerifyClaim,
+} from "@/features/payments/utils/paymentVerifyClaim";
 import { PaymentRecoveryPanel } from "@/features/payments/components/PaymentRecoveryPanel";
 import {
   isNonRetryableOrderFailure,
@@ -167,6 +172,21 @@ function orderFailureMessage(error: { code: string; message: string }): string {
   if (CURATED_ORDER_FAILURE_CODES.has(error.code)) return error.message;
   console.error("[checkout] order/payment failure:", error);
   return toUserMessage(error);
+}
+
+/**
+ * Identity of the gateway return that a verify+finalize belongs to. Two tabs
+ * read the SAME persisted proof, so they derive the same claim scope; the
+ * payment id is unique per payment and the gateway order id keeps a later
+ * session with a recycled id from adopting an old finalized record.
+ */
+function verifyClaimScopeId(source: {
+  paymentId?: string | null;
+  orderId?: string | null;
+}): string {
+  return source.paymentId
+    ? `pay:${source.paymentId}:order:${source.orderId ?? "unknown"}`
+    : `order:${source.orderId ?? "unknown"}`;
 }
 
 export const Route = createFileRoute("/checkout")({
@@ -826,105 +846,158 @@ function CheckoutPage() {
       const pending = paymentRepository.loadPendingGatewayResult?.(recheckUid) ?? null;
 
       if (pending) {
-        // The success callback DID arrive: re-run the server verification
-        // with the exact persisted proof instead of trusting local state.
-        let verify: Awaited<ReturnType<typeof paymentRepository.verifyPayment>> | undefined;
-        try {
-          verify =
-            typeof paymentRepository.reverifyPendingGatewayReturn === "function"
-              ? await paymentRepository.reverifyPendingGatewayReturn(recheckUid)
-              : await paymentRepository.verifyPayment({
-                  orderId: pending.orderId,
-                  paymentId: pending.paymentId,
-                  signature: pending.signature,
-                  method: pending.method,
-                  internalOrderId: pending.internalOrderId ?? undefined,
-                });
-        } catch {
-          verify = undefined;
-        }
-        if (!isSameAccountIdentity(scope)) return;
-        // No answer: keep the proof and the guard for support/re-login.
-        if (!verify) return;
-        const outcome = resolveVerifyOutcome({
-          verify,
-          internalOrderId: pending.internalOrderId ?? record.internalOrderId,
-          gatewayOrderId: pending.orderId ?? record.gatewayOrderId,
-          paymentId: pending.paymentId,
-        });
-        if (outcome.kind === "uncaptured") {
-          paymentRepository.clearPendingGatewayResult?.(recheckUid);
-          clearPaymentReconciliation(recheckUid);
-          usePaymentStore.getState().clearReconciliation();
-          setPaymentStatus("failed");
-          setPaymentFailure({
-            code: outcome.code,
-            message: outcome.message,
-            retryable: outcome.retryable,
-            paymentId: outcome.paymentId ?? pending.paymentId,
-          });
+        // One verify+finalize per gateway return across tabs: the claim is
+        // keyed on the proof both tabs read and held through finalization. A
+        // losing tab waits for the winner's published order id instead of
+        // posting a duplicate verify.
+        const claimOutcome = await acquirePaymentVerifyClaim(
+          recheckUid,
+          verifyClaimScopeId(pending),
+          { waitMs: PAYMENT_VERIFY_WAIT_MS },
+        );
+        if (!isSameAccountIdentity(scope)) {
+          if (claimOutcome.status === "acquired") claimOutcome.claim.release();
           return;
         }
-        // Reconciliation/unknown: keep both records; never re-arm PAY.
-        if (outcome.kind !== "verified") return;
-        const created = await orderRepository.finalizePaidOrder({
-          confirmedOrderId: pending.internalOrderId ?? outcome.verification.confirmedOrderId,
-          transactionId: pending.paymentId,
-        });
-        if (!isSameAccountIdentity(scope)) return;
-        // Paid but not finalized: keep the guard, the proof still reconciles.
-        if (!created.success) return;
-        paymentRepository.clearPendingGatewayResult?.(recheckUid);
-        const paidBasketHash = pending.basketHash ?? record.basketHash ?? liveBasketHash;
-        const samePaidBasket =
-          !liveCartEmpty && (pending.basketHash == null || liveBasketHash === pending.basketHash);
-        if (samePaidBasket) {
-          // The order is finalized but its basket still sits in the cart:
-          // convert the proof into a paid-basket marker so it can never be
-          // paid a second time.
-          persistPaymentReconciliation(recheckUid, {
-            internalOrderId: created.data.id,
-            gatewayOrderId: pending.orderId,
-            reason,
-            basketHash: paidBasketHash,
-            finalizedOrderId: created.data.id,
+        if (claimOutcome.status === "busy") {
+          setPaymentStatus("waiting");
+          const message =
+            "Payment received. Another tab is confirming it; this screen updates when that finishes. Do not pay again.";
+          setPaymentFailure({
+            code: "PAYMENT_SYNC_PENDING",
+            message,
+            retryable: false,
             paymentId: pending.paymentId,
           });
-          usePaymentStore
-            .getState()
-            .setReconciliation(
-              true,
+          toast.info("Confirming payment in another tab", { description: message });
+          return;
+        }
+        let verifyClaim: PaymentVerifyClaim | null =
+          claimOutcome.status === "acquired" ? claimOutcome.claim : null;
+        // Another tab already finalized while we waited: adopt, never verify.
+        let finalizedOrderId: string | null =
+          claimOutcome.status === "finalized" ? claimOutcome.orderId : null;
+        try {
+          if (!finalizedOrderId) {
+            // The success callback DID arrive: re-run the server verification
+            // with the exact persisted proof instead of trusting local state.
+            let verify: Awaited<ReturnType<typeof paymentRepository.verifyPayment>> | undefined;
+            try {
+              verify =
+                typeof paymentRepository.reverifyPendingGatewayReturn === "function"
+                  ? await paymentRepository.reverifyPendingGatewayReturn(recheckUid)
+                  : await paymentRepository.verifyPayment({
+                      orderId: pending.orderId,
+                      paymentId: pending.paymentId,
+                      signature: pending.signature,
+                      method: pending.method,
+                      internalOrderId: pending.internalOrderId ?? undefined,
+                    });
+            } catch {
+              verify = undefined;
+            }
+            if (!isSameAccountIdentity(scope)) return;
+            // No answer: keep the proof and the guard for support/re-login.
+            if (!verify) return;
+            const outcome = resolveVerifyOutcome({
+              verify,
+              internalOrderId: pending.internalOrderId ?? record.internalOrderId,
+              gatewayOrderId: pending.orderId ?? record.gatewayOrderId,
+              paymentId: pending.paymentId,
+            });
+            if (outcome.kind === "uncaptured") {
+              paymentRepository.clearPendingGatewayResult?.(recheckUid);
+              clearPaymentReconciliation(recheckUid);
+              usePaymentStore.getState().clearReconciliation();
+              setPaymentStatus("failed");
+              setPaymentFailure({
+                code: outcome.code,
+                message: outcome.message,
+                retryable: outcome.retryable,
+                paymentId: outcome.paymentId ?? pending.paymentId,
+              });
+              return;
+            }
+            // Reconciliation/unknown: keep both records; never re-arm PAY.
+            if (outcome.kind !== "verified") return;
+            const created = await orderRepository.finalizePaidOrder({
+              confirmedOrderId:
+                pending.internalOrderId ?? outcome.verification.confirmedOrderId,
+              transactionId: pending.paymentId,
+            });
+            if (!isSameAccountIdentity(scope)) return;
+            // Paid but not finalized: keep the guard, the proof still reconciles.
+            if (!created.success) return;
+            finalizedOrderId = created.data.id;
+            // Publish before releasing so a waiting tab adopts this result.
+            verifyClaim?.release(finalizedOrderId);
+            verifyClaim = null;
+          }
+          if (!finalizedOrderId) return;
+          paymentRepository.clearPendingGatewayResult?.(recheckUid);
+          const paidBasketHash = pending.basketHash ?? record.basketHash ?? liveBasketHash;
+          const samePaidBasket =
+            !liveCartEmpty &&
+            (pending.basketHash == null || liveBasketHash === pending.basketHash);
+          // True when this tab adopted another tab's finalization instead of
+          // performing it: that tab already navigated, so this one must not.
+          const adopted = claimOutcome.status === "finalized";
+          if (samePaidBasket) {
+            // The order is finalized but its basket still sits in the cart:
+            // convert the proof into a paid-basket marker so it can never be
+            // paid a second time.
+            persistPaymentReconciliation(recheckUid, {
+              internalOrderId: finalizedOrderId,
+              gatewayOrderId: pending.orderId,
               reason,
-              created.data.id,
-              pending.orderId,
-              paidBasketHash,
-              created.data.id,
-            );
-          setTerminalOrderId(created.data.id);
+              basketHash: paidBasketHash,
+              finalizedOrderId,
+              paymentId: pending.paymentId,
+            });
+            usePaymentStore
+              .getState()
+              .setReconciliation(
+                true,
+                reason,
+                finalizedOrderId,
+                pending.orderId,
+                paidBasketHash,
+                finalizedOrderId,
+              );
+            setTerminalOrderId(finalizedOrderId);
+            setPaymentStatus("success");
+            const message = `Order ${finalizedOrderId} was already paid. Your cart still holds that basket, so it cannot be paid again — open your orders, then clear or change the cart.`;
+            setValidationError(message);
+            toast.success("Earlier order paid", { description: message });
+            return;
+          }
+          clearPaymentReconciliation(recheckUid);
+          usePaymentStore.getState().clearReconciliation();
           setPaymentStatus("success");
-          const message = `Order ${created.data.id} was already paid. Your cart still holds that basket, so it cannot be paid again — open your orders, then clear or change the cart.`;
-          setValidationError(message);
-          toast.success("Earlier order paid", { description: message });
+          if (!liveCartEmpty) {
+            // A genuinely new basket is kept untouched; this mount stays blocked.
+            setTerminalOrderId(finalizedOrderId);
+            const message = `Order ${finalizedOrderId} was paid. Your cart is kept unchanged — open your orders, then start a fresh checkout.`;
+            setValidationError(message);
+            toast.success("Earlier order paid", { description: message });
+            return;
+          }
+          if (adopted) {
+            // The finalizing tab already navigated to the order; adopting the
+            // result here must not navigate this tab a second time.
+            setTerminalOrderId(finalizedOrderId);
+            return;
+          }
+          void cartRepository.clear();
+          void navigate({
+            to: "/orders/$orderId/track",
+            params: { orderId: finalizedOrderId },
+            replace: true,
+          });
           return;
+        } finally {
+          verifyClaim?.release();
         }
-        clearPaymentReconciliation(recheckUid);
-        usePaymentStore.getState().clearReconciliation();
-        setPaymentStatus("success");
-        if (!liveCartEmpty) {
-          // A genuinely new basket is kept untouched; this mount stays blocked.
-          setTerminalOrderId(created.data.id);
-          const message = `Order ${created.data.id} was paid. Your cart is kept unchanged — open your orders, then start a fresh checkout.`;
-          setValidationError(message);
-          toast.success("Earlier order paid", { description: message });
-          return;
-        }
-        void cartRepository.clear();
-        void navigate({
-          to: "/orders/$orderId/track",
-          params: { orderId: created.data.id },
-          replace: true,
-        });
-        return;
       }
 
       // No gateway proof survived: ask the SERVER order. The shared proof
@@ -1535,17 +1608,16 @@ function CheckoutPage() {
         return;
       }
 
-      // Cross-tab fence, account + BASKET scoped and taken BEFORE any gateway
-      // order is minted: two tabs of the same checkout derive the SAME basket
-      // key (their per-order ids may differ), so only one can proceed. Held
-      // for the modal's lifetime; the losing tab fails soft. Environments
-      // without the Web Locks API fail open (see gatewayTabLock).
-      const basketNow =
-        typeof useCartStore.getState === "function" ? useCartStore.getState() : { lines, promo };
+      // Cross-tab fence, account (+ outlet) scoped and taken BEFORE any
+      // gateway order is minted. It is deliberately NOT basket-scoped: the
+      // cart store has no cross-tab sync, so a quantity edit in one tab
+      // derives a different basket hash while both tabs are paying the same
+      // account. Held for the modal's lifetime; the losing tab fails soft.
+      // Environments without the Web Locks API fail open (see gatewayTabLock).
       const tabLock = await acquireGatewayTabLock(
         gatewayTabLockKey(
           submittedScope.uid,
-          `basket:${computeBasketHash(basketNow.lines, basketNow.promo?.code ?? null)}`,
+          useStoreSelection.getState().activeStore?.id ?? null,
         ),
       );
       if (!ownsGuard(submittedScope)) {
@@ -1674,6 +1746,36 @@ function CheckoutPage() {
             // (finalized, failed, or cancelled) owns nothing: ignore it
             // BEFORE persisting proof or verifying a second time.
             if (!ownsGuard(submittedScope)) return;
+            // Cross-tab claim, held from persisting the pending proof through
+            // verify+finalize: a second tab rechecking the SAME persisted proof
+            // must never post verify concurrently. A losing tab shows the
+            // in-progress state and adopts the winner's durable result through
+            // the normal recheck instead of verifying again.
+            const claimOutcome = await acquirePaymentVerifyClaim(
+              submittedScope.uid,
+              verifyClaimScopeId(result),
+            );
+            // Acquiring is an await: the submission may be superseded by now.
+            if (!ownsGuard(submittedScope)) {
+              if (claimOutcome.status === "acquired") claimOutcome.claim.release();
+              return;
+            }
+            if (claimOutcome.status !== "acquired") {
+              setPaymentStatus("waiting");
+              const message =
+                claimOutcome.status === "finalized"
+                  ? `Payment already confirmed for order ${claimOutcome.orderId}. Open your orders to see it.`
+                  : "Payment received. Another tab is confirming it; this screen updates when that finishes. Do not pay again.";
+              setPaymentFailure({
+                code: "PAYMENT_SYNC_PENDING",
+                message,
+                retryable: false,
+                paymentId: result.paymentId,
+              });
+              toast.info("Confirming payment", { description: message });
+              return;
+            }
+            const verifyClaim: PaymentVerifyClaim = claimOutcome.claim;
             // Basket paid for, hashed at gateway return so the durable
             // records below are scoped to it (mirrors payment.tsx).
             const paidCart =
@@ -1871,6 +1973,10 @@ function CheckoutPage() {
                 confirmedOrderId: verify.data.confirmedOrderId,
                 transactionId: result.paymentId,
               });
+              // Publish the finalized order to any waiting tab BEFORE the local
+              // ownership checks below: the money is settled either way, and a
+              // tab that lost the guard must not strand the other tab's claim.
+              if (created.success) verifyClaim.release(created.data.id);
 
               // Capture ownership BEFORE release retires it (releaseGuard
               // clears activeSubmission), then apply the same checks.
@@ -2008,6 +2114,11 @@ function CheckoutPage() {
               toast.info(copy.title, {
                 description: `${copy.body}${result.paymentId ? ` Payment ID ${result.paymentId}.` : ""}`,
               });
+            } finally {
+              // Idempotent: a finalized success publishes its order id first;
+              // every other exit (failure, reconciliation, throw) releases the
+              // claim so a waiting tab can retry.
+              verifyClaim.release();
             }
           },
           onFailure: (err) => {

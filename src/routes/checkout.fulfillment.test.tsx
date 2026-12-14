@@ -1392,6 +1392,18 @@ describe("checkout — completion owns cleanup, not the receipt screen", () => {
     root = createRoot(container);
     useCheckoutStore.getState().setTipAmount(10);
     useCheckoutStore.getState().setOrderNotes("Second order notes");
+    // A real gateway return is unique per payment; reusing the first ids would
+    // model a duplicate callback for the SAME payment, which must be adopted,
+    // not verified again.
+    fixture.openCheckout.mockImplementation(
+      async (handlers: { onSuccess: (r: Record<string, unknown>) => Promise<void> }) => {
+        await handlers.onSuccess({ orderId: "order_rzp_second", paymentId: "pay_second" });
+      },
+    );
+    fixture.finalizePaidOrder.mockResolvedValue({
+      success: true,
+      data: { id: "ord_paid_second" },
+    });
     fixture.createPaymentOrder.mockResolvedValueOnce({
       success: true,
       data: {

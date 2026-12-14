@@ -239,3 +239,55 @@ describe("regression — cash basket hash (live vs stored)", () => {
     expect(readPendingCashOrder()?.orderId).toBe("ord_hash");
   });
 });
+
+describe("cash checkout without Web Locks", () => {
+  it("proceeds to the server claim and still refuses a duplicate immediate submit", async () => {
+    // Older browser / native shell: no Web Locks. The durable pre-POST claim
+    // plus server idempotency are the protection, so checkout must proceed.
+    Reflect.deleteProperty(navigator, "locks");
+    liveCart("p1", 1);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    cash.createCashOrderOnServer.mockImplementation(async (request: { orderId: string }) => {
+      await gate;
+      return ok({
+        orderId: request.orderId,
+        replayed: false,
+        paymentMethod: "cod",
+        paymentChannel: "cash",
+        cashDuePaise: 11_900,
+        totals: {},
+        status: { code: "PLACED", label: "Order placed", kind: "upcoming", terminal: false },
+      });
+    });
+
+    const repo = new OrderRepository(service as never);
+    service.getOrder.mockImplementation(async (id: string) => ok({ id }));
+    // A quote bound to the live store keeps branch resolution local.
+    useCheckoutStore.setState({
+      checkoutFees: {
+        status: "ready",
+        orderType: "takeaway",
+        packagingFee: 15,
+        deliveryFee: 0,
+        deliveryQuoteId: "q_cash",
+        provider: "test",
+        expiresAt: Date.now() + 3_600_000,
+        storeId: "s1",
+        branchId: "branch_live",
+      },
+    });
+    const first = repo.createCashOrder();
+    // The first POST is still in flight; a second tap must not start another.
+    const second = await repo.createCashOrder();
+    expect(second).toMatchObject({ success: false, error: { code: "CASH_BUSY" } });
+
+    release();
+    await first;
+    // The lock-less path reached the server claim exactly once instead of
+    // dead-ending on the missing Web Locks API.
+    expect(cash.createCashOrderOnServer).toHaveBeenCalledTimes(1);
+  });
+});
