@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ProtectedRoute } from "@/features/auth/components/ProtectedRoute";
+import { useAuthStore } from "@/features/auth/state/authStore";
 import { APP } from "@/core/constants/app";
 import { AppShell } from "@/shared/layouts/AppShell";
 import { Skeleton } from "@/shared/components/feedback/Skeleton";
@@ -65,15 +66,42 @@ function TrackOrderPage() {
   const { orderId } = Route.useParams();
   const navigate = useNavigate();
   const hydrated = useHydrated();
+  const uid = useAuthStore((s) => s.user?.id ?? null);
 
   const cachedOrder = useOrdersStore(selectOrderById(orderId));
-  const [loadedOrder, setOrder] = React.useState<Order | null>(cachedOrder);
-  const [loadingOrder, setLoadingOrder] = React.useState(!cachedOrder);
-  const [loadError, setLoadError] = React.useState<string | null>(null);
-  const [reloadToken, setReloadToken] = React.useState(0);
-  const [receiptOpen, setReceiptOpen] = React.useState(false);
 
-  const trackingHook = useOrderTracking(hydrated ? orderId : null);
+  // Every piece of page-local state is stamped with the identity that
+  // produced it and read back through the current one. An in-place account
+  // switch on a shared device therefore drops the previous account's order,
+  // error and receipt panel in the same render that observes it, before any
+  // effect can run; the load effect below repopulates it for the new identity.
+  const [loadState, setLoadState] = React.useState<{
+    uid: string | null;
+    order: Order | null;
+    loading: boolean;
+    error: string | null;
+  }>(() => ({ uid, order: cachedOrder, loading: !cachedOrder, error: null }));
+  const [receiptState, setReceiptState] = React.useState<{
+    uid: string | null;
+    open: boolean;
+  }>(() => ({ uid, open: false }));
+  const [reloadToken, setReloadToken] = React.useState(0);
+
+  const load = loadState.uid === uid ? loadState : null;
+  const loadedOrder = load?.order ?? null;
+  const loadError = load?.error ?? null;
+  const loadingOrder = load === null || load.loading;
+  const receiptOpen = receiptState.uid === uid && receiptState.open;
+  const toggleReceipt = () =>
+    setReceiptState((prev) => (prev.uid === uid ? { uid, open: !prev.open } : { uid, open: true }));
+  // Server-confirmed mutations (cancel) land only in the identity that is
+  // still signed in; a response crossing an account switch is dropped.
+  const adoptServerOrder = (next: Order) =>
+    setLoadState((prev) =>
+      prev.uid === uid ? { ...prev, order: next, loading: false, error: null } : prev,
+    );
+
+  const trackingHook = useOrderTracking(hydrated ? orderId : null, { uid });
   const snapshot = trackingHook.snapshot?.orderId === orderId ? trackingHook.snapshot : null;
   // Derive during render, not a later effect: a live terminal/refund/consumed
   // signal must hide a code in the same commit. No code is ever merged here.
@@ -136,31 +164,41 @@ function TrackOrderPage() {
   React.useEffect(() => {
     if (!hydrated) return;
     let cancelled = false;
+    // A load for a NEW identity starts from nothing: the cached order belongs
+    // to the account that just left, so an ok(null) below must read as
+    // not-found instead of preserving it. For the same identity the cached
+    // order stays protected from a genuine miss.
+    setLoadState((prev) =>
+      prev.uid === uid
+        ? { ...prev, error: null }
+        : { uid, order: null, loading: true, error: null },
+    );
     void orderRepository
       .getOrder(orderId)
       .then((res) => {
         if (cancelled) return;
-        // Preserve the cached order on ok(null): a genuine miss must not wipe
-        // the just-placed order. A READ FAILURE is different: never render it
-        // as "Order not found" — say the load failed and offer a retry.
-        if (res.success) {
-          if (res.data) setOrder(res.data);
-        } else {
-          setLoadError(toUserMessage(res));
-        }
-        setLoadingOrder(false);
+        setLoadState((prev) => {
+          // A late answer for the previous identity never lands in the new one.
+          if (prev.uid !== uid) return prev;
+          if (res.success) {
+            return { ...prev, order: res.data ?? prev.order, loading: false };
+          }
+          return { ...prev, loading: false, error: toUserMessage(res) };
+        });
       })
       .catch(() => {
         // Rejection must end loading — otherwise the skeleton spins forever.
-        if (!cancelled) {
-          setLoadError("We couldn't load this order. Please try again.");
-          setLoadingOrder(false);
-        }
+        if (cancelled) return;
+        setLoadState((prev) =>
+          prev.uid === uid
+            ? { ...prev, loading: false, error: "We couldn't load this order. Please try again." }
+            : prev,
+        );
       });
     return () => {
       cancelled = true;
     };
-  }, [hydrated, orderId, reloadToken]);
+  }, [hydrated, orderId, reloadToken, uid]);
 
   if (!hydrated || loadingOrder) return <TrackSkeleton />;
 
@@ -174,8 +212,11 @@ function TrackOrderPage() {
             title="Couldn't load this order"
             message={loadError}
             onRetry={() => {
-              setLoadError(null);
-              setLoadingOrder(true);
+              setLoadState((prev) =>
+                prev.uid === uid
+                  ? { ...prev, loading: true, error: null }
+                  : { uid, order: null, loading: true, error: null },
+              );
               setReloadToken((value) => value + 1);
             }}
           />
@@ -212,14 +253,21 @@ function TrackOrderPage() {
     const nextIndex = (currentIndex + 1) % statusSequence.length;
     const nextStatus = statusSequence[nextIndex];
 
-    setOrder({
-      ...order,
-      status: {
-        ...order.status,
-        code: nextStatus.code,
-        label: nextStatus.label,
-      },
-    });
+    setLoadState((prev) =>
+      prev.uid === uid && prev.order
+        ? {
+            ...prev,
+            order: {
+              ...prev.order,
+              status: {
+                ...prev.order.status,
+                code: nextStatus.code,
+                label: nextStatus.label,
+              },
+            },
+          }
+        : prev,
+    );
   };
 
   const shortOrderNum = order.shortCode || order.id.slice(-6).toUpperCase();
@@ -374,11 +422,11 @@ function TrackOrderPage() {
             <UnpaidOrderCard
               order={order}
               paymentState={trackingState.paymentState}
-              onOrderCancelled={setOrder}
+              onOrderCancelled={adoptServerOrder}
             />
           ) : (
             // 60-second cancellation grace — self-serve before the kitchen starts
-            <CancellationGraceCard order={order} onOrderCancelled={setOrder} />
+            <CancellationGraceCard order={order} onOrderCancelled={adoptServerOrder} />
           )}
 
           {/* 4. Expandable Order Receipt Accordion. This is the customer-facing
@@ -390,7 +438,7 @@ function TrackOrderPage() {
               type="button"
               onClick={() => {
                 void HapticService.selection();
-                setReceiptOpen(!receiptOpen);
+                toggleReceipt();
               }}
               aria-expanded={receiptOpen}
               aria-controls="order-receipt-panel"

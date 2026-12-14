@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 
 import { ProtectedRoute } from "@/features/auth/components/ProtectedRoute";
+import { useAuthStore } from "@/features/auth/state/authStore";
 import { AppShell } from "@/shared/layouts/AppShell";
 import { AppButton } from "@/shared/components/common/AppButton";
 import { Text } from "@/shared/components/common/Text";
@@ -85,16 +86,38 @@ function OrderConfirmationContent() {
   const { orderId } = Route.useParams();
   const navigate = useNavigate();
   const hydrated = useHydrated();
+  const uid = useAuthStore((s) => s.user?.id ?? null);
   const cachedOrder = useOrdersStore(selectOrderById(orderId));
 
-  const [order, setOrder] = React.useState<Order | null>(cachedOrder);
-  const [loading, setLoading] = React.useState(!cachedOrder);
-  const [loadError, setLoadError] = React.useState<string | null>(null);
+  // Local state is stamped with the identity that produced it and read back
+  // through the current one: an in-place account switch drops the previous
+  // account's receipt, error, loading flag and WhatsApp consent in the same
+  // render that observes it, before any effect can run. The subscription
+  // below then repopulates everything for the new identity.
+  const [scope, setScope] = React.useState<{
+    uid: string | null;
+    order: Order | null;
+    loading: boolean;
+    error: string | null;
+    whatsappOptIn: boolean;
+  }>(() => ({
+    uid,
+    order: cachedOrder,
+    loading: !cachedOrder,
+    error: null,
+    // Legacy order documents have no whatsappOptIn field — render those as
+    // off (never assert consent the document does not store); new orders are
+    // stamped with a boolean at creation.
+    whatsappOptIn: cachedOrder?.whatsappOptIn === true,
+  }));
+
+  const current = scope.uid === uid ? scope : null;
+  const order = current?.order ?? null;
+  const loading = current === null || current.loading;
+  const loadError = current?.error ?? null;
+  const whatsappOptIn = current?.whatsappOptIn ?? false;
+
   const [reloadToken, setReloadToken] = React.useState(0);
-  // Legacy order documents have no whatsappOptIn field — render those as
-  // off (never assert consent the document does not store); new orders are
-  // stamped with a boolean at creation.
-  const [whatsappOptIn, setWhatsappOptIn] = React.useState(cachedOrder?.whatsappOptIn === true);
   const [waBusy, setWaBusy] = React.useState(false);
   const [cancellingUnpaid, setCancellingUnpaid] = React.useState(false);
   const [confirmCancelOpen, setConfirmCancelOpen] = React.useState(false);
@@ -107,7 +130,12 @@ function OrderConfirmationContent() {
     try {
       const res = await orderRepository.cancelOrder(order.id);
       if (res.success && res.data) {
-        setOrder(res.data);
+        const cancelledOrder = res.data;
+        // Adopt the server's cancelled doc only while the identity that
+        // issued the cancel is still signed in.
+        setScope((prev) =>
+          prev.uid === uid ? { ...prev, order: cancelledOrder, loading: false } : prev,
+        );
         toast.success("Order cancelled.");
       } else {
         toast.error("We couldn't cancel this order. Please try again.");
@@ -123,8 +151,12 @@ function OrderConfirmationContent() {
   // Sync the toggle once the order document arrives (cache-miss deep
   // links): it must reflect the stored opt-in, never a hardcoded default.
   React.useEffect(() => {
-    if (typeof order?.whatsappOptIn === "boolean") setWhatsappOptIn(order.whatsappOptIn);
-  }, [order?.id, order?.whatsappOptIn]);
+    if (typeof order?.whatsappOptIn !== "boolean") return;
+    const stored = order.whatsappOptIn;
+    setScope((prev) =>
+      prev.uid === uid && prev.whatsappOptIn !== stored ? { ...prev, whatsappOptIn: stored } : prev,
+    );
+  }, [uid, order?.id, order?.whatsappOptIn]);
 
   // Loyalty is retired (owner decision 2026-11-20: "Loyalty no: hide coins,
   // tiers and points everywhere"). The "wallet credit" celebration and the
@@ -146,28 +178,45 @@ function OrderConfirmationContent() {
     let unsub: (() => void) | null = null;
     let cancelled = false;
 
+    // A load for a NEW identity starts from nothing: the cached receipt
+    // belongs to the account that just left, so an ok(null) below must read as
+    // not-found instead of preserving it. Same identity keeps its cache.
+    setScope((prev) =>
+      prev.uid === uid
+        ? { ...prev, error: null }
+        : { uid, order: null, loading: true, error: null, whatsappOptIn: false },
+    );
+
     // 1. Initial fetch via repository — .catch guarantees no stuck skeleton
     // on transport throw (B4-S2-resume leftover).
     void orderRepository
       .getOrder(orderId)
       .then((res) => {
         if (cancelled) return;
-        // Preserve the cached order on ok(null): a backend miss/denial must
-        // not masquerade as "not found" nor wipe the just-placed order.
-        if (res.success && res.data) {
-          setOrder(res.data);
-          setLoadError(null);
-        } else if (!res.success) {
+        setScope((prev) => {
+          // A late answer for the previous identity never lands in the new one.
+          if (prev.uid !== uid) return prev;
+          if (res.success) {
+            // Preserve the cached order on ok(null) for the SAME identity: a
+            // backend miss/denial must not masquerade as "not found" nor wipe
+            // the just-placed order. After a switch there is nothing to keep.
+            return res.data ? { ...prev, order: res.data, error: null } : { ...prev, error: null };
+          }
           // A failed read is not an absent order: surface a retry instead
           // of the "Order Not Found" empty state below.
-          setLoadError(toUserMessage(res));
-        }
+          return { ...prev, error: toUserMessage(res) };
+        });
       })
       .catch(() => {
-        if (!cancelled) setLoadError("We couldn't load this order. Please try again.");
+        if (!cancelled)
+          setScope((prev) =>
+            prev.uid === uid
+              ? { ...prev, error: "We couldn't load this order. Please try again." }
+              : prev,
+          );
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setScope((prev) => (prev.uid === uid ? { ...prev, loading: false } : prev));
       });
 
     // 2. Real-time Firestore document listener if db is initialized
@@ -179,19 +228,24 @@ function OrderConfirmationContent() {
           (docSnap) => {
             if (docSnap.exists() && !cancelled) {
               const liveData = docSnap.data();
-              setOrder((prev) => {
-                if (!prev) return prev;
+              setScope((prev) => {
+                if (prev.uid !== uid || !prev.order) return prev;
                 return {
                   ...prev,
-                  status: liveData.status ? { ...prev.status, ...liveData.status } : prev.status,
-                  payment: liveData.payment
-                    ? { ...prev.payment, ...liveData.payment }
-                    : prev.payment,
-                  petpoojaStatus: liveData.petpoojaStatus,
-                  whatsappOptIn:
-                    typeof liveData.whatsappOptIn === "boolean"
-                      ? liveData.whatsappOptIn
-                      : prev.whatsappOptIn,
+                  order: {
+                    ...prev.order,
+                    status: liveData.status
+                      ? { ...prev.order.status, ...liveData.status }
+                      : prev.order.status,
+                    payment: liveData.payment
+                      ? { ...prev.order.payment, ...liveData.payment }
+                      : prev.order.payment,
+                    petpoojaStatus: liveData.petpoojaStatus,
+                    whatsappOptIn:
+                      typeof liveData.whatsappOptIn === "boolean"
+                        ? liveData.whatsappOptIn
+                        : prev.order.whatsappOptIn,
+                  },
                 };
               });
             }
@@ -209,7 +263,7 @@ function OrderConfirmationContent() {
       cancelled = true;
       if (unsub) unsub();
     };
-  }, [hydrated, orderId, reloadToken]);
+  }, [hydrated, orderId, reloadToken, uid]);
 
   // One-time push opt-in: read the recorded answer once hydrated. This effect
   // NEVER prompts and never blocks the receipt — it only decides whether the
@@ -231,8 +285,11 @@ function OrderConfirmationContent() {
           title="Couldn't load this order"
           message={loadError}
           onRetry={() => {
-            setLoadError(null);
-            setLoading(true);
+            setScope((prev) =>
+              prev.uid === uid
+                ? { ...prev, loading: true, error: null }
+                : { uid, order: null, loading: true, error: null, whatsappOptIn: false },
+            );
             setReloadToken((value) => value + 1);
           }}
         />
@@ -394,8 +451,11 @@ function OrderConfirmationContent() {
         toast.error("Could not save your WhatsApp preference. Please try again.");
         return;
       }
-      setWhatsappOptIn(next);
-      setOrder((prev) => (prev ? { ...prev, whatsappOptIn: next } : prev));
+      setScope((prev) =>
+        prev.uid === uid && prev.order
+          ? { ...prev, whatsappOptIn: next, order: { ...prev.order, whatsappOptIn: next } }
+          : prev,
+      );
       toast.success(next ? "WhatsApp tracking updates enabled!" : "WhatsApp updates turned off");
     } catch {
       // A thrown transport error must not strand the switch disabled or

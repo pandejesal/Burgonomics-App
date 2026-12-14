@@ -65,6 +65,18 @@ function Probe() {
   return <output data-status={tracking.status}>{tracking.status}</output>;
 }
 
+function ScopedProbe({ uid }: { uid: string | null }) {
+  const tracking = useOrderTracking("ord_track_1", { uid });
+  return <output data-status={tracking.status}>{tracking.status}</output>;
+}
+
+async function mountScoped(uid: string) {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => root.render(<ScopedProbe uid={uid} />));
+}
+
 let host: HTMLDivElement;
 let root: Root;
 
@@ -131,5 +143,32 @@ describe("useOrderTracking offline handling", () => {
 
     goOffline();
     expect(statusOf()).toBe("offline");
+  });
+});
+
+describe("useOrderTracking identity scope", () => {
+  it("clears the previous account's snapshot and re-subscribes on a uid change", async () => {
+    await mountScoped("uid-a");
+    emit(activeSnapshot());
+    expect(statusOf()).toBe("tracking");
+    expect(subscription.stop).not.toHaveBeenCalled();
+
+    await act(async () => root.render(<ScopedProbe uid="uid-b" />));
+
+    // The previous account's snapshot is gone in the same commit that
+    // observes the switch, and its transport has been torn down.
+    expect(statusOf()).toBe("loading");
+    expect(subscription.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the snapshot across a same-uid re-render", async () => {
+    await mountScoped("uid-a");
+    emit(activeSnapshot());
+    expect(statusOf()).toBe("tracking");
+
+    await act(async () => root.render(<ScopedProbe uid="uid-a" />));
+
+    expect(statusOf()).toBe("tracking");
+    expect(subscription.stop).not.toHaveBeenCalled();
   });
 });

@@ -3,6 +3,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { RotateCcw, LifeBuoy, Share2 } from "lucide-react";
 
 import { ProtectedRoute } from "@/features/auth/components/ProtectedRoute";
+import { useAuthStore } from "@/features/auth/state/authStore";
 import { AppShell } from "@/shared/layouts/AppShell";
 import { AppButton } from "@/shared/components/common/AppButton";
 import { Text } from "@/shared/components/common/Text";
@@ -49,73 +50,80 @@ function OrderDetailsPage() {
   const { orderId } = Route.useParams();
   const navigate = useNavigate();
   const hydrated = useHydrated();
+  const uid = useAuthStore((s) => s.user?.id ?? null);
 
   const cached = useOrdersStore(selectOrderById(orderId));
-  const [order, setOrder] = React.useState<Order | null>(cached);
-  const [tracking, setTracking] = React.useState<OrderTrackingSnapshot | null>(null);
-  const [loading, setLoading] = React.useState(!cached);
-  const [loadError, setLoadError] = React.useState<string | null>(null);
 
-  const loadDetails = React.useCallback(async () => {
-    if (!hydrated) return;
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const [o, t] = await Promise.all([
-        orderRepository.getOrder(orderId),
-        orderRepository.getTracking(orderId),
-      ]);
-      if (o.success && o.data) setOrder(o.data);
-      if (t.success) setTracking(t.data);
-      // A backend miss/denial (ok(null)) must not wipe a cached order —
-      // same guard as the effect below and the track route.
-      // A backend/network failure is NOT "not found" — surface a retry.
-      // Failure branch is typed raw-capable (OrderRepository) — log + map.
-      if (!o.success) {
-        console.error("[orders] detail load failed:", o.error);
-        setLoadError(toUserMessage(o));
-      }
-    } catch (err) {
-      // Raw exception text never reaches the retry panel (P1-8).
-      console.error("[orders] detail load exception:", err);
-      setLoadError("Could not load this order.");
-    } finally {
-      setLoading(false);
-    }
-  }, [hydrated, orderId]);
+  // Local state is stamped with the identity that produced it and read back
+  // through the current one: an in-place account switch drops the previous
+  // account's order, tracking snapshot, error and loading state in the same
+  // render that observes it, before any effect can run. The load below then
+  // repopulates everything for the new identity.
+  const [scope, setScope] = React.useState<{
+    uid: string | null;
+    order: Order | null;
+    tracking: OrderTrackingSnapshot | null;
+    loading: boolean;
+    error: string | null;
+  }>(() => ({ uid, order: cached, tracking: null, loading: !cached, error: null }));
 
-  React.useEffect(() => {
-    if (!hydrated) return;
-    let cancelled = false;
-    void (async () => {
-      setLoading(true);
-      setLoadError(null);
+  const current = scope.uid === uid ? scope : null;
+  const order = current?.order ?? null;
+  const tracking = current?.tracking ?? null;
+  const loading = current === null || current.loading;
+  const loadError = current?.error ?? null;
+
+  const loadDetails = React.useCallback(
+    async (isCancelled: () => boolean = () => false) => {
+      if (!hydrated) return;
+      // A load for a NEW identity starts from nothing (the previous account's
+      // order/timeline is gone), so an ok(null) below is not-found rather than
+      // a reason to keep the old cache. Same identity keeps its cached order.
+      setScope((prev) =>
+        prev.uid === uid
+          ? { ...prev, loading: true, error: null }
+          : { uid, order: null, tracking: null, loading: true, error: null },
+      );
       try {
         const [o, t] = await Promise.all([
           orderRepository.getOrder(orderId),
           orderRepository.getTracking(orderId),
         ]);
-        if (cancelled) return;
-        if (o.success && o.data) setOrder(o.data);
-        if (t.success) setTracking(t.data);
-        if (!o.success) {
-          // Failure branch is typed raw-capable (OrderRepository) — log + map.
-          console.error("[orders] detail load failed:", o.error);
-          setLoadError(toUserMessage(o));
-        }
+        if (isCancelled()) return;
+        // Failure branch is typed raw-capable (OrderRepository) — log + map.
+        if (!o.success) console.error("[orders] detail load failed:", o.error);
+        setScope((prev) => {
+          // A late answer for the previous identity never lands in the new one.
+          if (prev.uid !== uid) return prev;
+          return {
+            ...prev,
+            order: o.success ? (o.data ?? prev.order) : prev.order,
+            tracking: t.success ? t.data : prev.tracking,
+            error: o.success ? null : toUserMessage(o),
+            loading: false,
+          };
+        });
       } catch (err) {
-        if (cancelled) return;
+        if (isCancelled()) return;
         // Raw exception text never reaches the retry panel (P1-8).
         console.error("[orders] detail load exception:", err);
-        setLoadError("Could not load this order.");
-      } finally {
-        if (!cancelled) setLoading(false);
+        setScope((prev) =>
+          prev.uid === uid
+            ? { ...prev, loading: false, error: "Could not load this order." }
+            : prev,
+        );
       }
-    })();
+    },
+    [hydrated, orderId, uid],
+  );
+
+  React.useEffect(() => {
+    let cancelled = false;
+    void loadDetails(() => cancelled);
     return () => {
       cancelled = true;
     };
-  }, [hydrated, orderId]);
+  }, [loadDetails]);
 
   // Hooks MUST stay above every early return: a hook below a conditional
   // return flips the hook count between renders (skeleton → loaded →
@@ -152,7 +160,12 @@ function OrderDetailsPage() {
     const res = await orderRepository.cancelOrder(order.id);
     setCancelling(false);
     if (res.success && res.data) {
-      setOrder(res.data);
+      const cancelledOrder = res.data;
+      // Adopt the server's cancelled doc only while the same identity that
+      // issued the cancel is still signed in.
+      setScope((prev) =>
+        prev.uid === uid ? { ...prev, order: cancelledOrder, loading: false } : prev,
+      );
       toast.success("Order cancelled.");
     } else {
       toast.error("We couldn't cancel this order. Please try again.");
@@ -398,25 +411,25 @@ function OrderDetailsPage() {
               {hasReconciliationMarker
                 ? "Payment under review"
                 : order.payment.status === "paid"
-                ? "Paid"
-                : order.payment.status === "CASH_PENDING"
-                  ? "Cash Pending"
-                  : order.payment.status === "PAY_AT_STORE"
-                    ? "Pay at Store"
-                    : order.payment.status === "pending"
-                      ? orderPayableAmount(order) === 0
-                        ? "No payment due"
-                        : "Awaiting Payment"
-                      : order.payment.status === "failed"
-                        ? "Payment Failed"
-                        : order.payment.status === "refunded"
-                          ? "Refunded"
-                          : rawPaymentStatus === "authorized" ||
-                              rawPaymentStatus === "awaiting_capture"
-                            ? "Confirming payment"
-                            : rawPaymentStatus === "completed" || rawPaymentStatus === "captured"
-                              ? "Paid"
-                              : order.payment.status}
+                  ? "Paid"
+                  : order.payment.status === "CASH_PENDING"
+                    ? "Cash Pending"
+                    : order.payment.status === "PAY_AT_STORE"
+                      ? "Pay at Store"
+                      : order.payment.status === "pending"
+                        ? orderPayableAmount(order) === 0
+                          ? "No payment due"
+                          : "Awaiting Payment"
+                        : order.payment.status === "failed"
+                          ? "Payment Failed"
+                          : order.payment.status === "refunded"
+                            ? "Refunded"
+                            : rawPaymentStatus === "authorized" ||
+                                rawPaymentStatus === "awaiting_capture"
+                              ? "Confirming payment"
+                              : rawPaymentStatus === "completed" || rawPaymentStatus === "captured"
+                                ? "Paid"
+                                : order.payment.status}
             </Text>
             {order.payment.transactionId && (
               <Text variant="caption" tone="secondary" className="mt-0.5 block">

@@ -2,6 +2,13 @@
  * useOrderTracking — subscribe to repository-driven tracking updates
  * for a single order. Screens never manage timers themselves; the
  * repository owns the transport (polling today, WS/push tomorrow).
+ *
+ * Account-scoped: every piece of local state is stamped with the
+ * (uid, orderId) that produced it and is only read back for the same pair.
+ * On a shared device an in-place account switch therefore hides the previous
+ * account's snapshot and error in the same render, and restarts the
+ * subscription for the new identity (repository reads are uid-scoped
+ * server-side).
  */
 import * as React from "react";
 import type { OrderTrackingSnapshot } from "@/features/orders/models";
@@ -16,41 +23,69 @@ export type TrackingUiState =
   | { status: "error"; snapshot: OrderTrackingSnapshot | null; error: string }
   | { status: "offline"; snapshot: OrderTrackingSnapshot | null; error: null };
 
+export interface UseOrderTrackingOptions {
+  intervalMs?: number;
+  /**
+   * Authenticated uid this subscription belongs to. A change while mounted
+   * drops the previous identity's snapshot/error and re-subscribes for the
+   * new account instead of carrying one session's tracking into another.
+   */
+  uid?: string | null;
+}
+
+const LOADING_TRACKING: TrackingUiState = { status: "loading", snapshot: null, error: null };
+
+/** Terminal kinds map to their UI states; everything else is live tracking. */
+function liveStateFor(snap: OrderTrackingSnapshot): TrackingUiState {
+  return {
+    status:
+      snap.status.kind === "cancelled" || snap.status.kind === "failed"
+        ? "cancelled"
+        : snap.status.terminal
+          ? "completed"
+          : "tracking",
+    snapshot: snap,
+    error: null,
+  };
+}
+
+interface TrackingScope {
+  uid: string | null;
+  orderId: string | null | undefined;
+  state: TrackingUiState;
+}
+
 export function useOrderTracking(
   orderId: string | null | undefined,
-  opts: { intervalMs?: number } = {},
+  opts: UseOrderTrackingOptions = {},
 ) {
-  const [state, setState] = React.useState<TrackingUiState>({
-    status: "loading",
-    snapshot: null,
-    error: null,
+  const uid = opts.uid ?? null;
+  const [scope, setScope] = React.useState<TrackingScope>({
+    uid,
+    orderId,
+    state: LOADING_TRACKING,
   });
+
+  // Read only state that belongs to the SAME identity and order: on the render
+  // that first observes a switch this is the loading state, never the previous
+  // account's snapshot, even before the effect below restarts the transport.
+  const state = scope.uid === uid && scope.orderId === orderId ? scope.state : LOADING_TRACKING;
 
   React.useEffect(() => {
     if (!orderId) return;
-    setState({ status: "loading", snapshot: null, error: null });
+    setScope({ uid, orderId, state: LOADING_TRACKING });
 
     const sub = orderRepository.subscribeTracking(
       orderId,
       (snap) => {
-        setState({
-          status:
-            snap.status.kind === "cancelled" || snap.status.kind === "failed"
-              ? "cancelled"
-              : snap.status.terminal
-                ? "completed"
-                : "tracking",
-          snapshot: snap,
-          error: null,
-        });
+        setScope({ uid, orderId, state: liveStateFor(snap) });
       },
       {
         intervalMs: opts.intervalMs,
         onError: (e) => {
-          setState((prev) => ({
-            status: "error",
-            snapshot: prev.snapshot,
-            error: e.message,
+          setScope((prev) => ({
+            ...prev,
+            state: { status: "error", snapshot: prev.state.snapshot, error: e.message },
           }));
         },
       },
@@ -60,11 +95,13 @@ export function useOrderTracking(
     // A network blip must never rewrite a terminal state: once the order is
     // completed/cancelled, going offline keeps that truth with its snapshot.
     const goOffline = () =>
-      setState((prev) =>
-        prev.status === "completed" || prev.status === "cancelled"
-          ? prev
-          : { status: "offline", snapshot: prev.snapshot, error: null },
-      );
+      setScope((prev) => ({
+        ...prev,
+        state:
+          prev.state.status === "completed" || prev.state.status === "cancelled"
+            ? prev.state
+            : { status: "offline", snapshot: prev.state.snapshot, error: null },
+      }));
     const goOnline = () => void sub.refresh();
     if (typeof window !== "undefined") {
       window.addEventListener("offline", goOffline);
@@ -78,50 +115,54 @@ export function useOrderTracking(
         window.removeEventListener("online", goOnline);
       }
     };
-  }, [orderId, opts.intervalMs]);
+  }, [orderId, uid, opts.intervalMs]);
 
   const refresh = React.useCallback(async () => {
     if (!orderId) return;
-    setState((prev) =>
-      prev.snapshot ? { status: "refreshing", snapshot: prev.snapshot, error: null } : prev,
-    );
+    setScope((prev) => ({
+      ...prev,
+      state: prev.state.snapshot
+        ? { status: "refreshing", snapshot: prev.state.snapshot, error: null }
+        : prev.state,
+    }));
     try {
       const res = await orderRepository.getTracking(orderId);
       if (res.success && res.data) {
-        setState({
-          status: res.data.status.terminal
-            ? res.data.status.kind === "cancelled"
-              ? "cancelled"
-              : "completed"
-            : "tracking",
-          snapshot: res.data,
-          error: null,
-        });
+        setScope({ uid, orderId, state: liveStateFor(res.data) });
       } else if (res.success && !res.data) {
         // Order not (or no longer) visible to this account: an honest
         // terminal state, not an endless spinner to keep re-refreshing.
-        setState((prev) => ({
-          status: "error",
-          snapshot: prev.snapshot,
-          error: "Order not found.",
+        setScope((prev) => ({
+          ...prev,
+          state: {
+            status: "error",
+            snapshot: prev.state.snapshot,
+            error: "Order not found.",
+          },
         }));
       } else if (!res.success) {
-        setState((prev) => ({
-          status: "error",
-          snapshot: prev.snapshot,
-          error: res.error.message,
+        setScope((prev) => ({
+          ...prev,
+          state: {
+            status: "error",
+            snapshot: prev.state.snapshot,
+            error: res.error.message,
+          },
         }));
       }
     } catch (err) {
       // A thrown rejection must surface as an error state (with retry),
       // never leave the hook stuck in "refreshing".
-      setState((prev) => ({
-        status: "error",
-        snapshot: prev.snapshot,
-        error: err instanceof Error ? err.message : "Could not refresh tracking.",
+      setScope((prev) => ({
+        ...prev,
+        state: {
+          status: "error",
+          snapshot: prev.state.snapshot,
+          error: err instanceof Error ? err.message : "Could not refresh tracking.",
+        },
       }));
     }
-  }, [orderId]);
+  }, [orderId, uid]);
 
   return { ...state, refresh } as const;
 }
