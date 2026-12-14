@@ -97,9 +97,14 @@ function attachmentUrls(raw: unknown): string[] {
 
 /**
  * The customer-visible conversation. `addTicketMessage` appends
- * `{ action: "message_added", actorRole, actorName, message, timestamp }`;
+ * `{ action: "message_added", actorRole, actorName, message, visibility, timestamp }`;
  * delivering only `resolution` meant a staff reply stayed invisible and the
  * customer was told "No response yet" while the push said otherwise.
+ *
+ * `visibility: "internal"` events are staff-only notes and are dropped here:
+ * this is the customer reader, and the partner's internal-note box writes the
+ * same `message_added` action. Missing visibility is the legacy shape and
+ * means "customer" (backward compatible).
  */
 function timelineMessages(raw: unknown): TicketMessage[] {
   if (!Array.isArray(raw)) return [];
@@ -108,6 +113,7 @@ function timelineMessages(raw: unknown): TicketMessage[] {
     if (!event || typeof event !== "object") return;
     const e = event as Record<string, unknown>;
     if (e.action !== "message_added") return;
+    if (e.visibility === "internal") return;
     const text = typeof e.message === "string" ? e.message.trim() : "";
     if (!text) return;
     const isCustomer = e.actorRole === "customer";

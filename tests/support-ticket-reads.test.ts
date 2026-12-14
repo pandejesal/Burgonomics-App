@@ -185,6 +185,51 @@ describe("ticket list is served from Firestore for the signed-in customer", () =
     });
   });
 
+  it("never renders internal staff notes, even via the raw timeline", async () => {
+    // The partner app's "internal note" box writes the SAME message_added
+    // action; only `visibility` distinguishes it. The customer reader must drop
+    // it, while a missing visibility keeps legacy events customer-visible.
+    const { mapTicketDoc } = await import(MODULE);
+    const row = mapTicketDoc(
+      "tkt_1",
+      storedTicket({
+        timeline: [
+          {
+            id: "msg_public",
+            action: "message_added",
+            actorRole: "support",
+            actorName: "Priya",
+            message: "Visible staff reply",
+            visibility: "customer",
+            timestamp: "2026-11-01T18:30:00.000Z",
+          },
+          {
+            id: "msg_internal",
+            action: "message_added",
+            actorRole: "support",
+            actorName: "Priya",
+            message: "Internal: chargeback suspected, do not promise refund",
+            visibility: "internal",
+            timestamp: "2026-11-01T18:31:00.000Z",
+          },
+          {
+            id: "msg_legacy",
+            action: "message_added",
+            actorRole: "support",
+            actorName: "Priya",
+            message: "Legacy reply (no visibility)",
+            timestamp: "2026-11-01T18:32:00.000Z",
+          },
+        ],
+      }),
+    );
+
+    expect(row).not.toBeNull();
+    const texts = (row?.messages ?? []).map((m) => m.text);
+    expect(texts).toEqual(["Visible staff reply", "Legacy reply (no visibility)"]);
+    expect(texts).not.toContain("Internal: chargeback suspected, do not promise refund");
+  });
+
   it("returns a failure when the read throws — never an empty success", async () => {
     getDocs.mockRejectedValue(new Error("permission-denied"));
     const { fetchMyTickets } = await import(MODULE);
