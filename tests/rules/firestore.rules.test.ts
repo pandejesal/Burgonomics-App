@@ -6,7 +6,16 @@ import {
   assertFails,
   assertSucceeds,
 } from "@firebase/rules-unit-testing";
-import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection } from "firebase/firestore";
+import {
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  collection,
+  serverTimestamp,
+} from "firebase/firestore";
 
 const PROJECT_ID = "burgonomics-test-rules";
 
@@ -517,15 +526,42 @@ describe("Firestore Security Rules — CRM Hierarchy & RBAC", () => {
     await assertFails(getDoc(doc(branch2Db, "chats", pairId, "messages", "msg_001")));
   });
 
-  it("19. [TICKET-STAFF-MASK-ALLOW] Branch staff CAN advance workflow fields (incl dotted assignedTo.tier)", async () => {
+  it("19. [TICKET-STAFF-MASK-ALLOW] Branch staff CAN advance status and the SLA timestamps", async () => {
     const branch1Db = testEnv.authenticatedContext("branch_owner_1").firestore();
     // `timeline` is server-only (sec/rules-status-timeline) and is covered by
-    // test 19b below; the rest of the workflow mask stays client-advanceable.
+    // test 19b below. `resolution` and `assignedTo` are server-only outcomes
+    // (POST /tickets/resolve and /tickets/escalate) and are covered by 19a.
+    // The remaining client mask is status (non-terminal) plus lastActivityAt/
+    // updatedAt, both pinned to the server request time.
     await assertSucceeds(
       updateDoc(doc(branch1Db, "support_tickets", "tkt_rules_01"), {
         status: "in_progress",
+        lastActivityAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  it("19a. [TICKET-STAFF-OUTCOME-DENY] Branch staff CANNOT plant resolution or escalate assignedTo", async () => {
+    const branch1Db = testEnv.authenticatedContext("branch_owner_1").firestore();
+    // Outcomes are server-owned: the /tickets/resolve and /tickets/escalate
+    // routes enforce staff role, branch scope, audit trail and the tier rank
+    // check. A client mask over these fields would let a branch client plant an
+    // official-looking resolution or self-escalate to developer_team.
+    await assertFails(
+      updateDoc(doc(branch1Db, "support_tickets", "tkt_rules_01"), {
         resolution: "Looking into it",
+      }),
+    );
+    await assertFails(
+      updateDoc(doc(branch1Db, "support_tickets", "tkt_rules_01"), {
         "assignedTo.tier": "branch",
+      }),
+    );
+    await assertFails(
+      updateDoc(doc(branch1Db, "support_tickets", "tkt_rules_01"), {
+        status: "in_progress",
+        resolution: "Looking into it",
       }),
     );
   });
@@ -831,12 +867,15 @@ describe("Firestore Security Rules — CRM Hierarchy & RBAC", () => {
 
   it("43. [CHATS-REPLY-ALLOW] Participant can update reply metadata on their thread", async () => {
     const branch1Db = testEnv.authenticatedContext("branch_owner_1").firestore();
+    // Preview timestamps must be real timestamps bounded by request.time + 5m
+    // (chatPreviewTimestampsAreBounded); an ISO string is no longer a preview
+    // stamp. The sender is the caller's own stored admins name.
     await assertSucceeds(
       updateDoc(doc(branch1Db, "chats", "branch_01_brand_owner_1"), {
         lastMessageText: "Acknowledged",
         lastMessageSender: "Navrangpura Operator",
-        lastMessageAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
+        lastMessageAt: new Date(),
+        updatedAt: new Date(),
       }),
     );
   });
@@ -909,7 +948,8 @@ describe("Firestore Security Rules — CRM Hierarchy & RBAC", () => {
   it("44c. [CHATS-CREATE-IDENTITY-ALLOW] DM create with a well-formed identity payload is admitted", async () => {
     const creatorDb = testEnv.authenticatedContext("dm_creator_1").firestore();
     // dm_creator_1 has no stored profile, so its own name is the exact
-    // customer fallback; 'System' is the getOrCreate* seed sender.
+    // customer fallback. 'System' is a channel-seed stamp only; a DM preview
+    // claiming it is refused (44d).
     await assertSucceeds(
       setDoc(doc(creatorDb, "chats", "dm_dm_creator_1_dm_peer_9"), {
         type: "direct_dm",
@@ -917,7 +957,7 @@ describe("Firestore Security Rules — CRM Hierarchy & RBAC", () => {
         participantIds: ["dm_creator_1", "dm_peer_9"],
         participantNames: { dm_creator_1: "Customer", dm_peer_9: "Peer" },
         lastMessageText: "",
-        lastMessageSender: "System",
+        lastMessageSender: "Customer",
         lastMessageAt: new Date(),
         updatedAt: new Date(),
       }),
@@ -938,6 +978,8 @@ describe("Firestore Security Rules — CRM Hierarchy & RBAC", () => {
 
   it("44d. [CHATS-CREATE-IDENTITY-DENY] a participant cannot forge an official room or impersonate staff at create", async () => {
     const creatorDb = testEnv.authenticatedContext("dm_creator_1").firestore();
+    // The base payload carries the caller's own fallback name so every denial
+    // below is attributable to the single field its case overrides.
     const docFor = (peer: string, extra: Record<string, unknown>) =>
       setDoc(doc(creatorDb, "chats", `dm_dm_creator_1_${peer}`), {
         type: "direct_dm",
@@ -945,12 +987,15 @@ describe("Firestore Security Rules — CRM Hierarchy & RBAC", () => {
         participantIds: ["dm_creator_1", peer],
         participantNames: { dm_creator_1: "Customer", [peer]: "Peer" },
         lastMessageText: "",
-        lastMessageSender: "System",
+        lastMessageSender: "Customer",
         lastMessageAt: new Date(),
         updatedAt: new Date(),
         ...extra,
       });
-    // Sender impersonation: only 'System' or the caller's own name.
+    // 'System' is a channel-create seed only; a DM preview claiming it would
+    // inject a spoofed room into the peer's inbox.
+    await assertFails(docFor("dm_peer_sys", { lastMessageSender: "System" }));
+    // Sender impersonation: only the caller's own name.
     await assertFails(docFor("dm_peer_7", { lastMessageSender: "Burgonomics Support" }));
     // Official-looking room: brand-support title, and a channel type on a DM.
     await assertFails(docFor("dm_peer_6", { title: "Burgonomics Support" }));

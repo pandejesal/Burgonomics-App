@@ -117,7 +117,9 @@ const dmDoc = (creatorUid: string, peerUid: string, selfName: string) => ({
   // for CUSTOMER_UID, which has no profile at all).
   participantNames: { [creatorUid]: selfName, [peerUid]: "Customer" },
   lastMessageText: "",
-  lastMessageSender: "System",
+  // 'System' is a channel-create seed only; a DM preview must carry the
+  // caller's own stored/fallback name.
+  lastMessageSender: selfName,
   lastMessageAt: null,
   updatedAt: null,
 });

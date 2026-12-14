@@ -13,6 +13,7 @@ import {
   updateDoc,
   arrayUnion,
   deleteField,
+  serverTimestamp,
   Timestamp,
 } from "firebase/firestore";
 
@@ -40,11 +41,15 @@ import {
  *       string write used to sail through the old mask completely.
  *
  * Same mask on both arms and both collections: a direct client update may
- * advance workflow only (status/resolution/assignedTo/lastActivityAt/
- * updatedAt). `timeline` is NOT in that set any more: it is server-only
- * (sec/rules-status-timeline), written exclusively by the /tickets/* routes
- * through the Admin SDK, and on a terminal document only `updatedAt` stays
- * writable for a client.
+ * advance workflow only (status/lastActivityAt/updatedAt), with the two
+ * timestamps pinned to request.time. `resolution` and `assignedTo` are
+ * server-only outcomes (POST /tickets/resolve and /tickets/escalate): a
+ * branch/brand client could otherwise plant an official-looking resolution
+ * the customer reads, or escalate its own tier while skipping the staff
+ * role, branch scope, audit trail and tier rank checks. `timeline` is NOT in
+ * that set either: it is server-only (sec/rules-status-timeline), written
+ * exclusively by the /tickets/* routes through the Admin SDK, and on a
+ * terminal document only `updatedAt` stays writable for a client.
  */
 
 const PROJECT_ID = "burgonomics-test-rules";
@@ -52,7 +57,7 @@ const EMULATOR_PORT = Number(process.env.FIRESTORE_EMULATOR_PORT ?? 8080);
 
 const TICKET_ID = "sup_lease_1";
 const LEGACY_ID = "tkt_lease_1";
-const WORKFLOW_MASK_KEYS = ["status", "resolution", "assignedTo", "lastActivityAt", "updatedAt"];
+const WORKFLOW_MASK_KEYS = ["status", "lastActivityAt", "updatedAt"];
 
 describe("Firestore Security Rules — ticket audit state (lease + terminal lock) stays server-owned", () => {
   let testEnv: RulesTestEnvironment | null = null;
@@ -203,15 +208,21 @@ describe("Firestore Security Rules — ticket audit state (lease + terminal lock
     );
   });
 
-  it("3b. [LEASE-MONEY-STRING-ALLOW] the client still may record a plain-text resolution", async (context) => {
+  it("3b. [LEASE-MONEY-STRING-DENY] resolution is server-only; status still advances", async (context) => {
     if (!emulatorAvailable) return context.skip();
     const brandDb = testEnv!.authenticatedContext("brand_owner_1").firestore();
 
     await assertSucceeds(
       updateDoc(doc(brandDb, "support_tickets", TICKET_ID), {
         status: "in_progress",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    // The resolution NOTE is written by POST /tickets/* with the Admin SDK;
+    // a client string write is no longer in the mask.
+    await assertFails(
+      updateDoc(doc(brandDb, "support_tickets", TICKET_ID), {
         resolution: "investigating with the branch",
-        updatedAt: Timestamp.now(),
       }),
     );
   });
@@ -232,15 +243,19 @@ describe("Firestore Security Rules — ticket audit state (lease + terminal lock
     if (!emulatorAvailable) return context.skip();
     const brandDb = testEnv!.authenticatedContext("brand_owner_1").firestore();
 
-    // No `timeline` here: it left the client mask (see test 6). Every other
-    // workflow key is still advanceable by brand authority.
+    // No `timeline` here: it left the client mask (see test 6). `resolution`
+    // and `assignedTo` left it too (server-owned outcomes, tests 3b/15);
+    // status plus the request-time-pinned SLA stamps remain.
     await assertSucceeds(
       updateDoc(doc(brandDb, "support_tickets", TICKET_ID), {
         status: "in_progress",
-        resolution: "investigating with the branch",
+        lastActivityAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(
+      updateDoc(doc(brandDb, "support_tickets", TICKET_ID), {
         assignedTo: { tier: "branch" },
-        lastActivityAt: Timestamp.now(),
-        updatedAt: Timestamp.now(),
       }),
     );
   });
@@ -275,7 +290,7 @@ describe("Firestore Security Rules — ticket audit state (lease + terminal lock
     await assertSucceeds(
       updateDoc(doc(branchDb, "support_tickets", TICKET_ID), {
         status: "in_progress",
-        updatedAt: Timestamp.now(),
+        updatedAt: serverTimestamp(),
       }),
     );
   });
@@ -325,16 +340,20 @@ describe("Firestore Security Rules — ticket audit state (lease + terminal lock
     // Every mask key is individually writable by brand authority.
     for (const key of WORKFLOW_MASK_KEYS) {
       const value =
-        key === "assignedTo"
-          ? { tier: "developer_team" }
-          : key === "lastActivityAt" || key === "updatedAt"
-            ? Timestamp.now()
-            : key === "status"
-              ? "in_progress"
-              : "mask check";
+        key === "lastActivityAt" || key === "updatedAt" ? serverTimestamp() : "in_progress";
       await assertSucceeds(updateDoc(doc(brandDb, "support_tickets", TICKET_ID), { [key]: value }));
     }
-    // `timeline` is deliberately NOT a mask key - it is server-only.
+    // Outcomes are server-only and `timeline` is deliberately NOT a mask key.
+    await assertFails(
+      updateDoc(doc(brandDb, "support_tickets", TICKET_ID), {
+        resolution: "mask check",
+      }),
+    );
+    await assertFails(
+      updateDoc(doc(brandDb, "support_tickets", TICKET_ID), {
+        assignedTo: { tier: "developer_team" },
+      }),
+    );
     await assertFails(
       updateDoc(doc(brandDb, "support_tickets", TICKET_ID), {
         timeline: arrayUnion({ action: "note_added", message: "mask timeline" }),
@@ -468,7 +487,7 @@ describe("Firestore Security Rules — ticket audit state (lease + terminal lock
     await assertSucceeds(
       updateDoc(doc(dualDb, "support_tickets", TICKET_ID), {
         status: "in_progress",
-        updatedAt: Timestamp.now(),
+        updatedAt: serverTimestamp(),
       }),
     );
 
@@ -677,7 +696,7 @@ describe("Firestore Security Rules — ticket audit state (lease + terminal lock
       }),
     );
     await assertSucceeds(
-      updateDoc(doc(branchDb, "support_tickets", TICKET_ID), { updatedAt: Timestamp.now() }),
+      updateDoc(doc(branchDb, "support_tickets", TICKET_ID), { updatedAt: serverTimestamp() }),
     );
   });
 

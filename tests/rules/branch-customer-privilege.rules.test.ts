@@ -8,7 +8,16 @@ import {
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from "@firebase/rules-unit-testing";
-import { Timestamp, collection, doc, getDoc, getDocs, setDoc, updateDoc } from "firebase/firestore";
+import {
+  Timestamp,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from "firebase/firestore";
 
 /**
  * sec/rules-branch-customer-gate.
@@ -326,9 +335,11 @@ describe("branch gate, customer ledger and ticket history privileges", () => {
     });
 
     it("ALLOWS a benign resolved-ticket update", async () => {
+      // updatedAt is pinned to request.time: a client must write the server
+      // sentinel, not Timestamp.now() (its local clock).
       await assertSucceeds(
         updateDoc(doc(staffDb(), "support_tickets", "ticket_resolved"), {
-          updatedAt: Timestamp.now(),
+          updatedAt: serverTimestamp(),
         }),
       );
     });
@@ -392,7 +403,7 @@ describe("branch gate, customer ledger and ticket history privileges", () => {
       await assertSucceeds(
         updateDoc(doc(staffDb(), "support_tickets", "ticket_open"), {
           status: "in_progress",
-          lastActivityAt: Timestamp.now(),
+          lastActivityAt: serverTimestamp(),
         }),
       );
     });

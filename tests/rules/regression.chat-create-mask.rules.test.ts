@@ -16,15 +16,18 @@ import { doc, setDoc } from "firebase/firestore";
  * A participant must not mint an official-looking room at birth:
  *  - `title` may not be a reserved staff label or carry the brand
  *    support identity ("Burgonomics Support").
- *  - `lastMessageSender` may only be exactly 'System' (the
- *    getOrCreate* seed), the caller's raw uid (display-neutral), or
- *    the caller's OWN stored/fallback name — never another actor.
+ *  - `lastMessageSender` may only be the caller's raw uid
+ *    (display-neutral) or the caller's OWN stored/fallback name. 'System'
+ *    is a channel-create seed only: a DM preview claiming it would spoof
+ *    the peer's inbox row.
  *  - `participantNames` is a map keyed by a subset of participantIds;
  *    the caller's own entry may not be a reserved/support label, and
- *    on a DM the peer entry may not be 'System' or the brand-support
- *    identity. (A peer's ORDINARY display name is caller-asserted in
- *    the shipped flows — the initiator writes both labels — so the
- *    rules cannot verify it here; the allowed cases below pin that.)
+ *    on a DM the peer entry is pinned to the peer's stored users/{uid}
+ *    name when that profile has one, and may never be 'System' or the
+ *    brand-support identity. (A peer's ORDINARY display name is
+ *    caller-asserted in the shipped flows — the initiator writes both
+ *    labels — so the rules can only verify it against a stored profile;
+ *    the allowed cases below pin that.)
  *
  * Every denial varies exactly one identity field from an otherwise
  * valid DM create (deterministic dm_<creator>_<peer> id, exactly two
@@ -82,7 +85,9 @@ const baseDm = (overrides: DmOverrides = {}) => ({
   participantIds: [CREATOR_UID, PEER_UID],
   participantNames: { [CREATOR_UID]: CREATOR_NAME, [PEER_UID]: PEER_NAME },
   lastMessageText: "",
-  lastMessageSender: "System",
+  // The caller's own stored name: a valid preview identity on a DM. 'System'
+  // is a channel seed only, covered as a denial below.
+  lastMessageSender: CREATOR_NAME,
   lastMessageAt: null,
   updatedAt: null,
   ...overrides,
@@ -105,7 +110,11 @@ describe("chat create mask: forged support title is denied", () => {
   });
 });
 
-describe("chat create mask: foreign lastMessageSender is denied", () => {
+describe("chat create mask: lastMessageSender must belong to the caller", () => {
+  it("DENIES 'System' on a DM (channel-create seed only)", async () => {
+    await assertFails(createDm(baseDm({ lastMessageSender: "System" })));
+  });
+
   it("DENIES the peer's own stored name as lastMessageSender", async () => {
     await assertFails(createDm(baseDm({ lastMessageSender: PEER_NAME })));
   });
@@ -172,10 +181,6 @@ describe("chat create mask: participantNames impersonation is denied", () => {
 });
 
 describe("chat create mask: legitimate stamps and ordinary DMs are allowed", () => {
-  it("ALLOWS an ordinary DM seeded with lastMessageSender 'System'", async () => {
-    await assertSucceeds(createDm(baseDm({ lastMessageSender: "System" })));
-  });
-
   it("ALLOWS lastMessageSender set to the caller's own stored name", async () => {
     await assertSucceeds(createDm(baseDm({ lastMessageSender: CREATOR_NAME })));
   });
