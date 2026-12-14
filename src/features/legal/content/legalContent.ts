@@ -261,7 +261,7 @@ export const PRIVACY_POLICY: LegalDocument = {
         },
         {
           kind: "note",
-          text: "The courier is named per order wherever the booking records one. We never name a courier brand that your order does not carry.",
+          text: "The courier is named per order wherever the booking records one. We never name a courier brand that your order does not carry. Google, Razorpay and delivery partners may access data from outside India for support, fraud prevention and payment operations; the OpenStreetMap requests above are a separate international transfer of location and request data.",
         },
       ],
     },

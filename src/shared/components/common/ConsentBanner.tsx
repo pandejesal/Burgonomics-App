@@ -31,6 +31,11 @@ export function isDismissedThisSession(): boolean {
 /** "Accept & Continue" — the only action that records consent. */
 export function grantConsent(): void {
   if (hasStorage("localStorage")) window.localStorage.setItem(CONSENT_KEY, "true");
+  // Best-effort account-scoped evidence. Anonymous visitors keep the local
+  // flag; a signed-in customer gets a durable server record as well.
+  void import("@/features/settings/services/consentService")
+    .then(({ recordConsent }) => recordConsent("essential", true, "banner"))
+    .catch(() => undefined);
 }
 
 /** X — hides the banner for this session only; records NO consent. */

@@ -87,7 +87,7 @@ export function CartItemList({ className }: CartItemListProps) {
                   type="button"
                   onClick={() => handleDecrement(line)}
                   aria-label={`Decrease quantity of ${line.name}`}
-                  className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-surface text-text active:scale-95 transition-all cursor-pointer"
+                  className="h-11 w-11 flex items-center justify-center rounded-lg hover:bg-surface text-text active:scale-95 transition-all cursor-pointer"
                 >
                   {line.quantity === 1 ? (
                     <Trash2 className="w-4 h-4 text-red-500" />
@@ -104,7 +104,7 @@ export function CartItemList({ className }: CartItemListProps) {
                   type="button"
                   onClick={() => handleIncrement(line)}
                   aria-label={`Increase quantity of ${line.name}`}
-                  className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-surface text-text active:scale-95 transition-all cursor-pointer"
+                  className="h-11 w-11 flex items-center justify-center rounded-lg hover:bg-surface text-text active:scale-95 transition-all cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                 </button>

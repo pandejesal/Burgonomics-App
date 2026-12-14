@@ -1,0 +1,93 @@
+/**
+ * DPDP consent sync.
+ *
+ * The local flag/toggle is still written first so the UI is instant. This
+ * service then mirrors the decision to the server, where it becomes durable
+ * evidence (`users/{uid}/consent_events`). If the customer is signed out, the
+ * local choice is kept and no server call is made; the next authenticated
+ * change records the account-scoped state.
+ */
+import { fail, ok, type ApiResult } from "@/core/network/http";
+import { functionsApiRoot } from "@/core/config/functionsBase";
+
+export type ConsentPurpose =
+  | "essential"
+  | "analytics"
+  | "personalized_ads"
+  | "whatsapp_updates"
+  | "marketing";
+
+interface ConsentResponse {
+  consent?: {
+    purpose?: string;
+    granted?: boolean;
+    noticeVersion?: string;
+    updatedAt?: string;
+  };
+}
+
+export async function recordConsent(
+  purpose: ConsentPurpose,
+  granted: boolean,
+  method: string,
+): Promise<ApiResult<void>> {
+  try {
+    const { auth, getAppCheckToken } = await import("@/core/config/firebase");
+    const user = auth.currentUser;
+    if (!user) return ok(undefined);
+
+    const token = await user.getIdToken();
+    const { appConfig } = await import("@/core/config/env");
+    const apiBase = functionsApiRoot(appConfig.integrations.paymentsApiBaseUrl);
+    const appCheckToken = await getAppCheckToken();
+
+    const res = await fetch(`${apiBase}/consent/record`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+        ...(appCheckToken ? { "X-Firebase-AppCheck": appCheckToken } : {}),
+      },
+      body: JSON.stringify({ purpose, granted, method }),
+    });
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      let body: { code?: string; error?: string } | null = null;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        body = null;
+      }
+      if (res.status === 401) {
+        return fail(
+          "UNAUTHORIZED",
+          "Sign in again to save your privacy choice.",
+          false,
+        );
+      }
+      return fail(
+        body?.code ?? "CONSENT_SYNC_FAILED",
+        body?.error ?? "Couldn't save that privacy choice. Please try again.",
+        true,
+      );
+    }
+
+    const body = (await res.json().catch(() => null)) as ConsentResponse | null;
+    if (!body?.consent || body.consent.granted !== granted) {
+      return fail(
+        "INVALID_CONSENT_RESPONSE",
+        "The server didn't confirm that choice. Please try again.",
+        true,
+      );
+    }
+    return ok(undefined);
+  } catch {
+    return fail(
+      "CONSENT_SYNC_FAILED",
+      "Couldn't save that privacy choice. Please try again.",
+      true,
+    );
+  }
+}

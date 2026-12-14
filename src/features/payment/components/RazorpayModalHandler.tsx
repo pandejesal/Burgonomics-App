@@ -171,7 +171,7 @@ export function RazorpayModalHandler({
                   void HapticService.selection();
                   onCloseAbandonment();
                 }}
-                className="w-8 h-8 rounded-full bg-bg-secondary flex items-center justify-center text-text-secondary hover:text-text cursor-pointer"
+                className="h-11 w-11 rounded-full bg-bg-secondary flex items-center justify-center text-text-secondary hover:text-text cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>

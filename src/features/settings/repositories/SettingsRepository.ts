@@ -9,6 +9,10 @@
  */
 import { fail, ok, type ApiResult } from "@/core/network/http";
 import { settingsService } from "@/features/settings/services/settingsService";
+import {
+  recordConsent,
+  type ConsentPurpose,
+} from "@/features/settings/services/consentService";
 import { isValidSettingsPatch, useSettingsStore } from "@/features/settings/state/settingsStore";
 import { useNotificationPrefsStore } from "@/features/settings/state/notificationPrefsStore";
 import type { AppSettings, NotificationPreferences } from "@/features/settings/models";
@@ -64,6 +68,21 @@ export class SettingsRepository {
     useSettingsStore.getState().update(patch);
     const res = await settingsService.update(patch);
     if (!res.success) return res;
+
+    // DPDP: analytics/ads are optional purposes, so a toggle is a consent
+    // decision. Mirror it to the server as durable evidence. A failed write
+    // is returned to the caller so the UI can restore the previous switch.
+    const consentKeys: ReadonlyArray<[keyof AppSettings, ConsentPurpose]> = [
+      ["analyticsOptIn", "analytics"],
+      ["personalizedAdsOptIn", "personalized_ads"],
+    ];
+    for (const [key, purpose] of consentKeys) {
+      const value = patch[key];
+      if (typeof value === "boolean") {
+        const consent = await recordConsent(purpose, value, "settings");
+        if (!consent.success) return consent;
+      }
+    }
     return ok(undefined);
   }
 

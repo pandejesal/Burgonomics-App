@@ -61,6 +61,14 @@ export const STATUS_CATALOG: Record<string, Omit<OrderStatusMeta, "code">> = {
   READY_TO_SERVE: { label: "Ready to serve", kind: "in_progress", terminal: false },
   COMPLETED: { label: "Completed", kind: "completed", terminal: true },
   CANCELLED: { label: "Cancelled", kind: "cancelled", terminal: true },
+  // Server terminal sets emit both spellings; the US spelling previously fell
+  // through to "Update in progress" and stayed in no bucket / kept polling.
+  CANCELED: { label: "Cancelled", kind: "cancelled", terminal: true },
+  REFUNDED: { label: "Refunded", kind: "cancelled", terminal: true },
+  // Timeline/code aliases used by the tracking surface.
+  ORDER_PLACED: { label: "Order placed", kind: "upcoming", terminal: false },
+  ACCEPTED: { label: "Order confirmed", kind: "upcoming", terminal: false },
+  KITCHEN_PREPARING: { label: "Preparing your order", kind: "in_progress", terminal: false },
   FAILED: { label: "Failed", kind: "failed", terminal: true },
 };
 
