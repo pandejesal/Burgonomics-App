@@ -23,6 +23,7 @@
 import type { ApiResult } from "@/core/network/http";
 import type { PaymentVerification } from "@/features/payments/models";
 import { isUncapturedPaymentError } from "@/features/payments/services/paymentsService";
+import { PAYMENT_VERIFYING_MARKER_TTL_MS } from "@/features/orders/utils/paymentState";
 
 /** Reconciliation reasons that have recovery-panel copy (and vice versa). */
 export type RecoveryReason =
@@ -205,4 +206,139 @@ export function recoveryReasonForOrderMarker(reason?: string | null): RecoveryRe
     default:
       return "PAYMENT_SYNC_PENDING";
   }
+}
+
+// ---------------------------------------------------------------------------
+// Durable-guard release proof (read-only server order)
+// ---------------------------------------------------------------------------
+
+/**
+ * Payment states that mean money moved or is held. `pending`/`failed` are the
+ * only "nothing was taken" states; any other status is treated as ambiguous by
+ * the identity guard below.
+ */
+const MONEY_MOVED_OR_HELD_STATUSES = new Set([
+  "paid",
+  "completed",
+  "captured",
+  "authorized",
+  "awaiting_capture",
+  "authorized_pending_capture",
+  "processing",
+  "refunded",
+  "partially_refunded",
+]);
+
+const TERMINAL_ORDER_CODES = new Set(["CANCELLED", "CANCELED", "FAILED", "REFUNDED"]);
+const TERMINAL_ORDER_KINDS = new Set(["cancelled", "failed"]);
+
+function normalizeField(value: unknown): string {
+  return typeof value === "string" ? value.trim().toLowerCase() : "";
+}
+
+function isPositiveAmount(value: unknown): boolean {
+  const amount =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && value.trim()
+        ? Number(value)
+        : NaN;
+  return Number.isFinite(amount) && amount > 0;
+}
+
+function paymentBlockOf(order: Record<string, any>): Record<string, any> {
+  const block = order.payment;
+  return block && typeof block === "object" && !Array.isArray(block)
+    ? (block as Record<string, any>)
+    : {};
+}
+
+/**
+ * A fresh server `verifying` marker means a confirm is in flight RIGHT NOW.
+ * Mirrors the server's own TTL so a crashed verify ages out instead of
+ * wedging the guard forever; an unreadable start time fails closed.
+ */
+function hasFreshVerifyingAttempt(order: Record<string, any>, nowMs: number): boolean {
+  const attempt = order.paymentAttempt;
+  if (!attempt || typeof attempt !== "object" || Array.isArray(attempt)) return false;
+  const record = attempt as Record<string, unknown>;
+  if (normalizeField(record.status) !== "verifying") return false;
+  const startedAt = Number(record.startedAt);
+  if (!Number.isFinite(startedAt) || startedAt <= 0) return true;
+  return nowMs - startedAt < PAYMENT_VERIFYING_MARKER_TTL_MS;
+}
+
+/** Terminal/cancelled order status, in the shapes the app has stored. */
+function isTerminalOrder(order: Record<string, any>): boolean {
+  const status = order.status;
+  const meta =
+    status && typeof status === "object" && !Array.isArray(status)
+      ? (status as Record<string, any>)
+      : {};
+  const rawCode = typeof status === "string" ? status : meta.code;
+  const code = normalizeField(rawCode).toUpperCase();
+  const kind = normalizeField(meta.kind);
+  if (meta.terminal === true || order.terminal === true) return true;
+  if (TERMINAL_ORDER_CODES.has(code)) return true;
+  if (TERMINAL_ORDER_KINDS.has(kind)) return true;
+  return false;
+}
+
+/**
+ * True when the SERVER order proves this gateway attempt captured nothing, so
+ * the durable do-not-pay guard may be released:
+ *
+ *  - the payment is stamped `failed` (the server's own non-capture outcome),
+ *    or
+ *  - the order is terminal/cancelled AND the payment carries no
+ *    captured/authorized/awaiting-capture/paid status, no transaction or
+ *    payment id and no reconciliation marker.
+ *
+ * Any money marker anywhere (status, captured amount, gateway id, server
+ * capture channel, reconciliation, late-capture or a fresh verify attempt)
+ * keeps the guard: the outcome is ambiguous and belongs to support. A live or
+ * payable order without such a marker is not terminal, so it keeps it too.
+ * Unreadable input returns false (stay blocked).
+ */
+export function isServerOrderProvenUncaptured(
+  order: Record<string, any> | null | undefined,
+  nowMs: number = Date.now(),
+): boolean {
+  if (!order || typeof order !== "object") return false;
+  const payment = paymentBlockOf(order);
+  const statuses = [payment.status, order["payment.status"], order.paymentStatus]
+    .map(normalizeField)
+    .filter(Boolean);
+  if (statuses.some((status) => MONEY_MOVED_OR_HELD_STATUSES.has(status))) return false;
+  const paymentIds = [
+    payment.transactionId,
+    payment.razorpayPaymentId,
+    payment.paymentId,
+    payment.gatewayPaymentId,
+    order["payment.transactionId"],
+    order["payment.razorpayPaymentId"],
+    order["payment.paymentId"],
+    order.transactionId,
+    order.razorpayPaymentId,
+    order.paymentId,
+  ];
+  if (paymentIds.some((id) => typeof id === "string" && id.trim() !== "")) return false;
+  const capturedAmounts = [
+    payment.capturedAmountPaise,
+    order.capturedAmountPaise,
+    order["payment.capturedAmountPaise"],
+  ];
+  if (capturedAmounts.some(isPositiveAmount)) return false;
+  if (normalizeField(order.paymentChannel) === "razorpay") return false;
+  if (order.reconciliation !== null && order.reconciliation !== undefined) return false;
+  if (
+    order["reconciliation.state"] !== null &&
+    order["reconciliation.state"] !== undefined
+  ) {
+    return false;
+  }
+  if (order.paymentLateCapture || order.unpaidExpiryBlockedCapture) return false;
+  if (hasFreshVerifyingAttempt(order, nowMs)) return false;
+  if (statuses.includes("failed")) return true;
+  return isTerminalOrder(order);
 }

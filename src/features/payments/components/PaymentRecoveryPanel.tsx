@@ -7,14 +7,16 @@
  *   - the exact gateway payment id when one is known from the callback
  *     (never a signature — those are never rendered or persisted),
  *   - an explicit "do not pay again" instruction,
+ *   - when the caller supplies one, a "check payment status" action that
+ *     re-runs the SERVER outcome check (never a new payment),
  *   - a support deep link and an "existing order" recovery action,
  *   - no Retry / Pay button, so a new payment can never be started from here.
  *
  * State is carried by icon + text (not colour alone), the panel is a polite
- * live region, and both actions are AppButton (44px minimum targets).
+ * live region, and every action is AppButton (44px minimum targets).
  */
 import * as React from "react";
-import { AlertTriangle, LifeBuoy, ShoppingBag } from "lucide-react";
+import { AlertTriangle, LifeBuoy, RefreshCw, ShoppingBag } from "lucide-react";
 
 import { AppButton } from "@/shared/components/common/AppButton";
 import { Text } from "@/shared/components/common/Text";
@@ -32,6 +34,15 @@ export interface PaymentRecoveryPanelProps {
   orderId?: string | null;
   onContactSupport?: () => void;
   onCheckOrders?: () => void;
+  /**
+   * Re-runs the server-side outcome check for the interrupted payment. When
+   * the server proves nothing was captured, the caller releases the durable
+   * guard and the normal checkout/resume flow continues. Omitted where the
+   * panel has no recheck to offer (e.g. an order detail page).
+   */
+  onCheckPaymentStatus?: () => void;
+  /** Progress for {@link onCheckPaymentStatus}; also disables the action. */
+  checkingPaymentStatus?: boolean;
 }
 
 export function PaymentRecoveryPanel({
@@ -40,6 +51,8 @@ export function PaymentRecoveryPanel({
   orderId,
   onContactSupport,
   onCheckOrders,
+  onCheckPaymentStatus,
+  checkingPaymentStatus = false,
 }: PaymentRecoveryPanelProps) {
   // A runtime reason outside the known set (corrupt persisted state, a server
   // code reaching this surface after reload) must never crash the checkout:
@@ -77,6 +90,18 @@ export function PaymentRecoveryPanel({
             </Text>
           ) : null}
           <div className="mt-3 flex flex-wrap gap-2">
+            {onCheckPaymentStatus ? (
+              <AppButton
+                size="sm"
+                variant="secondary"
+                onClick={onCheckPaymentStatus}
+                loading={checkingPaymentStatus}
+                loadingLabel="Checking payment status…"
+                iconLeft={<RefreshCw className="h-3.5 w-3.5" aria-hidden />}
+              >
+                Check payment status
+              </AppButton>
+            ) : null}
             <AppButton
               size="sm"
               onClick={onContactSupport}

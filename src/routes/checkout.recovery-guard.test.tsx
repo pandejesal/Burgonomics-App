@@ -255,9 +255,6 @@ vi.mock("@/features/payments", async () => {
     },
   };
 });
-vi.mock("@/features/payments/components/PaymentRecoveryPanel", () => ({
-  PaymentRecoveryPanel: () => null,
-}));
 vi.mock("@/features/checkout/services/checkoutQuote", () => ({
   quoteCheckoutFees: vi.fn(async () => ({ status: "ready" })),
 }));
@@ -400,11 +397,20 @@ async function mount() {
 }
 
 function payButton(): HTMLButtonElement {
-  const button = Array.from(container.querySelectorAll("button")).find((b) =>
-    /pay|place order|choose fulfillment|under review|processing order/i.test(b.textContent ?? ""),
+  const button = Array.from(container.querySelectorAll("button")).find(
+    (b) =>
+      !b.closest("[data-recovery-reason]") &&
+      /pay|place order|choose fulfillment|under review|processing order/i.test(b.textContent ?? ""),
   );
   expect(button).toBeDefined();
   return button as HTMLButtonElement;
+}
+
+/** The recovery panel's server recheck action (real component, not a stub). */
+function recoveryRecheckButton(): HTMLButtonElement | undefined {
+  return Array.from(container.querySelectorAll("[data-recovery-reason] button")).find((b) =>
+    /check payment status/i.test(b.textContent ?? ""),
+  ) as HTMLButtonElement | undefined;
 }
 
 /** Arm the online lane up to the gateway callbacks. */
@@ -492,6 +498,196 @@ describe("checkout — dismissal recovery releases only on server proof", () => 
 
     expect(loadPaymentReconciliation(UID)).not.toBeNull();
     expect(usePaymentStore.getState().reconciliationPending).toBe(true);
+  });
+
+  it("releases when the order is terminal and the payment carries no money marker", async () => {
+    armOnline();
+    fixture.openCheckout.mockImplementation(async (handlers: { onCancel: () => void }) => {
+      handlers.onCancel();
+    });
+    // The unpaid-expiry sweep cancelled it; the payment was never attempted, so
+    // it still reads "pending" (the bug this release rule closes).
+    fixture.getOrder.mockResolvedValue({
+      success: true,
+      data: {
+        id: "ord_internal_recovery",
+        status: { code: "CANCELLED", label: "Cancelled", kind: "cancelled", terminal: true },
+        payment: { status: "pending" },
+        reconciliation: null,
+      },
+    });
+    await mount();
+    await act(async () => payButton().click());
+    await act(async () => {});
+
+    expect(loadPaymentReconciliation(UID)).toBeNull();
+    expect(usePaymentStore.getState().reconciliationPending).toBe(false);
+    expect(usePaymentStore.getState().status).toBe("failed");
+  });
+
+  it("keeps the guard when a terminal order still carries a payment id", async () => {
+    armOnline();
+    fixture.openCheckout.mockImplementation(async (handlers: { onCancel: () => void }) => {
+      handlers.onCancel();
+    });
+    fixture.getOrder.mockResolvedValue({
+      success: true,
+      data: {
+        id: "ord_internal_recovery",
+        status: { code: "CANCELLED", label: "Cancelled", kind: "cancelled", terminal: true },
+        payment: { status: "pending", transactionId: "pay_late_capture" },
+        reconciliation: null,
+      },
+    });
+    await mount();
+    await act(async () => payButton().click());
+    await act(async () => {});
+
+    expect(loadPaymentReconciliation(UID)).not.toBeNull();
+    expect(usePaymentStore.getState().reconciliationPending).toBe(true);
+  });
+
+  it("keeps the guard when a terminal order's payment is authorized or awaiting capture", async () => {
+    for (const status of ["authorized", "awaiting_capture"]) {
+      localStorage.clear();
+      usePaymentStore.getState().reset();
+      armOnline();
+      fixture.openCheckout.mockImplementation(async (handlers: { onCancel: () => void }) => {
+        handlers.onCancel();
+      });
+      fixture.getOrder.mockResolvedValue({
+        success: true,
+        data: {
+          id: "ord_internal_recovery",
+          status: { code: "CANCELLED", label: "Cancelled", kind: "cancelled", terminal: true },
+          payment: { status },
+          reconciliation: null,
+        },
+      });
+      await mount();
+      await act(async () => payButton().click());
+      await act(async () => {});
+
+      expect(loadPaymentReconciliation(UID), status).not.toBeNull();
+      expect(usePaymentStore.getState().reconciliationPending, status).toBe(true);
+      await act(async () => root.unmount());
+      container.remove();
+      container = document.createElement("div");
+      document.body.append(container);
+      root = createRoot(container);
+    }
+  });
+
+  it("keeps the guard when a terminal order carries a reconciliation marker", async () => {
+    armOnline();
+    fixture.openCheckout.mockImplementation(async (handlers: { onCancel: () => void }) => {
+      handlers.onCancel();
+    });
+    fixture.getOrder.mockResolvedValue({
+      success: true,
+      data: {
+        id: "ord_internal_recovery",
+        status: { code: "CANCELLED", label: "Cancelled", kind: "cancelled", terminal: true },
+        payment: { status: "pending" },
+        reconciliation: { state: "payment_review", reason: "capture_on_cancelled_order" },
+      },
+    });
+    await mount();
+    await act(async () => payButton().click());
+    await act(async () => {});
+
+    expect(loadPaymentReconciliation(UID)).not.toBeNull();
+    expect(usePaymentStore.getState().reconciliationPending).toBe(true);
+  });
+
+  it("the recovery panel's Check payment status re-runs the server check and releases", async () => {
+    armOnline();
+    fixture.openCheckout.mockImplementation(async (handlers: { onCancel: () => void }) => {
+      handlers.onCancel();
+    });
+    // First read (right after the dismissal): still live/pending → guard held.
+    fixture.getOrder.mockResolvedValueOnce({
+      success: true,
+      data: {
+        id: "ord_internal_recovery",
+        status: { code: "PLACED", label: "Order placed", kind: "upcoming", terminal: false },
+        payment: { status: "pending" },
+        reconciliation: null,
+      },
+    });
+    await mount();
+    await act(async () => payButton().click());
+    await act(async () => {});
+    expect(loadPaymentReconciliation(UID)).not.toBeNull();
+    expect(recoveryRecheckButton()).toBeDefined();
+
+    // The sweep has now cancelled the unpaid order → the action releases.
+    fixture.getOrder.mockResolvedValue({
+      success: true,
+      data: {
+        id: "ord_internal_recovery",
+        status: { code: "CANCELLED", label: "Cancelled", kind: "cancelled", terminal: true },
+        payment: { status: "pending" },
+        reconciliation: null,
+      },
+    });
+    await act(async () => recoveryRecheckButton()!.click());
+    await act(async () => {});
+
+    expect(fixture.getOrder).toHaveBeenCalledTimes(2);
+    expect(loadPaymentReconciliation(UID)).toBeNull();
+    expect(usePaymentStore.getState().reconciliationPending).toBe(false);
+  });
+
+  it("a second tap on Check payment status cannot start a second server check", async () => {
+    armOnline();
+    fixture.openCheckout.mockImplementation(async (handlers: { onCancel: () => void }) => {
+      handlers.onCancel();
+    });
+    fixture.getOrder.mockResolvedValue({
+      success: true,
+      data: {
+        id: "ord_internal_recovery",
+        status: { code: "PLACED", label: "Order placed", kind: "upcoming", terminal: false },
+        payment: { status: "pending" },
+        reconciliation: null,
+      },
+    });
+    await mount();
+    await act(async () => payButton().click());
+    await act(async () => {});
+    expect(fixture.getOrder).toHaveBeenCalledTimes(1);
+
+    let settleRead!: (value: unknown) => void;
+    fixture.getOrder.mockImplementation(
+      () => new Promise((resolve) => (settleRead = resolve)),
+    );
+    const action = recoveryRecheckButton()!;
+    await act(async () => {
+      // Double tap in the same tick: the synchronous ref guard must collapse
+      // them before the disabled state can render.
+      action.click();
+      action.click();
+      await Promise.resolve();
+    });
+    expect(fixture.getOrder).toHaveBeenCalledTimes(2);
+    // Progress is visible and the action is disabled while the read is open.
+    expect(recoveryRecheckButton()!.getAttribute("aria-busy")).toBe("true");
+    expect(recoveryRecheckButton()!.disabled).toBe(true);
+
+    await act(async () => {
+      settleRead({
+        success: true,
+        data: {
+          id: "ord_internal_recovery",
+          status: { code: "PLACED", label: "Order placed", kind: "upcoming", terminal: false },
+          payment: { status: "pending" },
+          reconciliation: null,
+        },
+      });
+    });
+    // Still held: the order is live.
+    expect(loadPaymentReconciliation(UID)).not.toBeNull();
   });
 });
 

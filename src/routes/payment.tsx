@@ -83,6 +83,7 @@ import { payCtaPolicy } from "@/features/payments/utils/payCtaPolicy";
 import {
   describePaymentRecovery,
   isRecoveryReason,
+  isServerOrderProvenUncaptured,
   resolveVerifyOutcome,
   type RecoveryReason,
 } from "@/features/payments/utils/paymentRecovery";
@@ -314,6 +315,19 @@ function PaymentPage() {
   // reference survives the reload that interrupted verification.
   const [recoveredPaymentId, setRecoveredPaymentId] = React.useState<string | null>(null);
   const reloadRecheckFor = React.useRef<string | null>(null);
+  // Recovery panel's "Check payment status": re-runs the SAME reload recheck
+  // against the server (never a new payment). The ref is the synchronous
+  // no-double-fire guard; the state drives the visible progress.
+  const [recheckRequest, setRecheckRequest] = React.useState(0);
+  const manualRecheckRef = React.useRef(false);
+  const [recheckInFlight, setRecheckInFlight] = React.useState(false);
+  const requestRecoveryRecheck = React.useCallback(() => {
+    if (manualRecheckRef.current || recheckInFlight) return;
+    manualRecheckRef.current = true;
+    setRecheckInFlight(true);
+    reloadRecheckFor.current = null;
+    setRecheckRequest((n) => n + 1);
+  }, [recheckInFlight]);
   // CUS-11: the accepted server total is what the To Pay bar must show while
   // Razorpay is open (display only; the gateway already has this amount).
   const [acceptedServerTotal, setAcceptedServerTotal] = React.useState<number | null>(null);
@@ -437,7 +451,15 @@ function PaymentPage() {
   React.useEffect(() => {
     if (!hydrated || !isBootstrapped || !isAuthenticated) return;
     const uid = useAuthStore.getState().user?.id ?? null;
-    if (!uid || reloadRecheckFor.current === uid) return;
+    const manual = manualRecheckRef.current;
+    if (!uid) {
+      if (manual) {
+        manualRecheckRef.current = false;
+        setRecheckInFlight(false);
+      }
+      return;
+    }
+    if (!manual && reloadRecheckFor.current === uid) return;
     const repo = paymentRepository as typeof paymentRepository & {
       loadPendingGatewayResult?: typeof paymentRepository.loadPendingGatewayResult;
       clearPendingGatewayResult?: typeof paymentRepository.clearPendingGatewayResult;
@@ -449,6 +471,10 @@ function PaymentPage() {
     const record = loadPaymentReconciliation(uid);
     if (!pending && !record) {
       reloadRecheckFor.current = uid;
+      if (manual) {
+        manualRecheckRef.current = false;
+        setRecheckInFlight(false);
+      }
       return;
     }
     reloadRecheckFor.current = uid;
@@ -639,16 +665,13 @@ function PaymentPage() {
           clearGuardAndSucceed(serverOrder.id);
           return;
         }
-        // Proven non-capture (same rule as the dismissal check): failed +
-        // no transaction id + no reconciliation marker. This is the ONLY
-        // server outcome that releases a record-only guard; paid (handled
-        // above, record re-scoped by clearGuardAndSucceed), missing,
-        // pending or unreadable orders keep it via keepRecovery below.
-        const provenUncaptured =
-          !!serverOrder &&
-          !serverOrder.reconciliation &&
-          !serverOrder.payment?.transactionId &&
-          serverOrder.payment?.status === "failed";
+        // Proven non-capture (shared rule): a failed payment with no money
+        // marker, or a terminal/cancelled order whose payment carries no
+        // capture, authorization, payment id or reconciliation marker. This is
+        // the ONLY server outcome that releases a record-only guard; paid
+        // (handled above, record re-scoped by clearGuardAndSucceed), missing,
+        // pending, authorized or unreadable orders keep it via keepRecovery.
+        const provenUncaptured = isServerOrderProvenUncaptured(serverOrder as any);
         if (provenUncaptured) {
           clearPaymentReconciliation(uid);
           usePaymentStore.getState().clearReconciliation();
@@ -663,14 +686,22 @@ function PaymentPage() {
         }
       }
       keepRecovery(reason0, serverPaymentId);
-    })();
+    })().finally(() => {
+      // A manual run owns the panel progress until it settles: every exit
+      // above (release, keep, early return) passes through here.
+      if (manualRecheckRef.current) {
+        manualRecheckRef.current = false;
+        setRecheckInFlight(false);
+      }
+    });
     return () => {
       cancelled = true;
     };
     // storeInternalOrderId/storeGatewayOrderId are read once as a fallback;
-    // the uid/ref guards keep this to a single recheck per account.
+    // the uid/ref guards keep this to a single recheck per account, and
+    // `recheckRequest` re-runs the SAME body when the recovery panel asks.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hydrated, isBootstrapped, isAuthenticated, user?.id, navigate, setStatus, setFailure]);
+  }, [hydrated, isBootstrapped, isAuthenticated, user?.id, navigate, setStatus, setFailure, recheckRequest]);
 
   // CUS-16: resume an abandoned unpaid order — bind this attempt to the id in
   // the URL so the gateway order, verification and finalize all name that
@@ -1156,11 +1187,10 @@ function PaymentPage() {
               if (!isSameAccountIdentity(submission.scope)) return;
               if (usePaymentStore.getState().status !== "cancelled") return;
               const serverOrder = res?.success ? res.data : null;
-              const provenUncaptured =
-                !!serverOrder &&
-                !serverOrder.reconciliation &&
-                !serverOrder.payment?.transactionId &&
-                serverOrder.payment?.status === "failed";
+              // Shared proof: failed payment with no money marker, or a
+              // terminal/cancelled order whose payment carries no capture,
+              // authorization, payment id or reconciliation marker.
+              const provenUncaptured = isServerOrderProvenUncaptured(serverOrder as any);
               // Paid, missing, pending or otherwise unprovable: KEEP the
               // durable record persisted above — it is the only thing
               // stopping a reload//checkout second charge.
@@ -2700,6 +2730,8 @@ function PaymentPage() {
             reason={recoveryReason}
             paymentId={failure?.paymentId ?? recoveredPaymentId ?? null}
             orderId={order?.orderId ?? storeInternalOrderId ?? storeGatewayOrderId ?? null}
+            onCheckPaymentStatus={requestRecoveryRecheck}
+            checkingPaymentStatus={recheckInFlight}
             onContactSupport={() =>
               void navigate({
                 to: "/support",

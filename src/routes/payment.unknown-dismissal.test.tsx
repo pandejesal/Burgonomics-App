@@ -239,8 +239,28 @@ vi.mock("@/features/orders", () => ({
   },
 }));
 vi.mock("@/features/payments/components/PaymentRecoveryPanel", () => ({
-  PaymentRecoveryPanel: ({ reason }: { reason: string }) => (
-    <div data-testid="recovery-panel">{`recovery:${reason}`}</div>
+  PaymentRecoveryPanel: ({
+    reason,
+    onCheckPaymentStatus,
+    checkingPaymentStatus,
+  }: {
+    reason: string;
+    onCheckPaymentStatus?: () => void;
+    checkingPaymentStatus?: boolean;
+  }) => (
+    <div data-testid="recovery-panel">
+      {`recovery:${reason}`}
+      {onCheckPaymentStatus ? (
+        <button
+          type="button"
+          data-recovery-action
+          disabled={checkingPaymentStatus}
+          onClick={onCheckPaymentStatus}
+        >
+          Check payment status
+        </button>
+      ) : null}
+    </div>
   ),
 }));
 vi.mock("@/features/payments", async () => {
@@ -475,6 +495,91 @@ describe("unknown Razorpay dismissal persists a durable do-not-pay record", () =
       },
     });
     await remount();
+    expect(loadPaymentReconciliation(UID)).toBeNull();
+    expect(usePaymentStore.getState().reconciliationPending).toBe(false);
+  });
+
+  it("releases on the expiry sweep's terminal-unpaid shape", async () => {
+    fixture.getOrder.mockResolvedValue({
+      success: true,
+      data: {
+        id: "ord_unknown_1",
+        status: { code: "CANCELLED", label: "Cancelled", kind: "cancelled", terminal: true },
+        payment: { status: "pending" },
+        reconciliation: null,
+      },
+    });
+    await dismissGatewayModalUnknown();
+
+    expect(loadPaymentReconciliation(UID)).toBeNull();
+    expect(usePaymentStore.getState().reconciliationPending).toBe(false);
+    expect(usePaymentStore.getState().failure?.retryable).toBe(true);
+  });
+
+  it("keeps the record when a terminal order's payment is authorized", async () => {
+    fixture.getOrder.mockResolvedValue({
+      success: true,
+      data: {
+        id: "ord_unknown_1",
+        status: { code: "CANCELLED", label: "Cancelled", kind: "cancelled", terminal: true },
+        payment: { status: "authorized" },
+        reconciliation: null,
+      },
+    });
+    await dismissGatewayModalUnknown();
+
+    expect(loadPaymentReconciliation(UID)).not.toBeNull();
+    expect(usePaymentStore.getState().reconciliationPending).toBe(true);
+  });
+
+  it("keeps the record when a terminal order carries a transaction id", async () => {
+    fixture.getOrder.mockResolvedValue({
+      success: true,
+      data: {
+        id: "ord_unknown_1",
+        status: { code: "CANCELLED", label: "Cancelled", kind: "cancelled", terminal: true },
+        payment: { status: "pending", transactionId: "pay_late" },
+        reconciliation: null,
+      },
+    });
+    await dismissGatewayModalUnknown();
+
+    expect(loadPaymentReconciliation(UID)).not.toBeNull();
+    expect(usePaymentStore.getState().reconciliationPending).toBe(true);
+  });
+
+  it("the recovery panel action re-runs the server check and releases", async () => {
+    // Dismissal while the order is still live: nothing is proven, guard held.
+    fixture.getOrder.mockResolvedValue({
+      success: true,
+      data: {
+        id: "ord_unknown_1",
+        status: { code: "PLACED", label: "Order placed", kind: "upcoming", terminal: false },
+        payment: { status: "pending" },
+        reconciliation: null,
+      },
+    });
+    await dismissGatewayModalUnknown();
+    expect(loadPaymentReconciliation(UID)).not.toBeNull();
+
+    // The sweep has cancelled the unpaid order; the panel action re-reads it.
+    fixture.getOrder.mockResolvedValue({
+      success: true,
+      data: {
+        id: "ord_unknown_1",
+        status: { code: "CANCELLED", label: "Cancelled", kind: "cancelled", terminal: true },
+        payment: { status: "pending" },
+        reconciliation: null,
+      },
+    });
+    const action = document.querySelector("[data-recovery-action]") as HTMLButtonElement | null;
+    expect(action).not.toBeNull();
+    const callsBefore = fixture.getOrder.mock.calls.length;
+    await act(async () => action!.click());
+    await act(async () => {});
+    await act(async () => {});
+
+    expect(fixture.getOrder.mock.calls.length).toBe(callsBefore + 1);
     expect(loadPaymentReconciliation(UID)).toBeNull();
     expect(usePaymentStore.getState().reconciliationPending).toBe(false);
   });

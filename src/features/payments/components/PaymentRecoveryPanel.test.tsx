@@ -179,6 +179,52 @@ describe("PaymentRecoveryPanel - rendered recovery states (C01 / A08 B9)", () =>
     expect(buttonLabels()).toEqual(["Contact support", "Check my orders"]);
   });
 
+  it("offers the server recheck action when the caller can re-run it", async () => {
+    const onCheckPaymentStatus = vi.fn();
+    await renderPanel({
+      reason: "PAYMENT_SYNC_PENDING",
+      paymentId: null,
+      orderId: "order_rzp_recheck",
+      onContactSupport: vi.fn(),
+      onCheckOrders: vi.fn(),
+      onCheckPaymentStatus,
+    });
+
+    const action = Array.from(document.querySelectorAll("button")).find((b) =>
+      /check payment status/i.test(b.textContent ?? ""),
+    ) as HTMLButtonElement;
+    expect(action).toBeDefined();
+    expect(action.disabled).toBe(false);
+    // Support/orders are still offered beside it.
+    expect(buttonLabels()).toEqual([
+      "Check payment status",
+      "Contact support",
+      "Check my orders",
+    ]);
+    await act(async () =>
+      action.dispatchEvent(new MouseEvent("click", { bubbles: true })),
+    );
+    expect(onCheckPaymentStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows progress and disables the recheck action while it runs", async () => {
+    await renderPanel({
+      reason: "PAYMENT_SYNC_PENDING",
+      paymentId: null,
+      orderId: null,
+      onContactSupport: vi.fn(),
+      onCheckOrders: vi.fn(),
+      onCheckPaymentStatus: vi.fn(),
+      checkingPaymentStatus: true,
+    });
+
+    const action = Array.from(document.querySelectorAll("button")).find((b) =>
+      /check payment status/i.test(b.textContent ?? ""),
+    ) as HTMLButtonElement;
+    expect(action.disabled).toBe(true);
+    expect(action.getAttribute("aria-busy")).toBe("true");
+  });
+
   it("falls back to the order reference when the payment id is unknown (post-reload)", async () => {
     // No callback after a reload: only the gateway order id survived.
     await renderPanel({

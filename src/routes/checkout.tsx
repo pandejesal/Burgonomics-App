@@ -87,6 +87,7 @@ import {
   describePaymentRecovery,
   isProvenGatewayDecline,
   isRecoveryReason,
+  isServerOrderProvenUncaptured,
   resolveVerifyOutcome,
   type RecoveryReason,
 } from "@/features/payments/utils/paymentRecovery";
@@ -381,6 +382,9 @@ function CheckoutPage() {
   const verifyStartedFor = React.useRef<CompletionScope | null>(null);
   // One in-flight server recheck per account (dismissal / reload recovery).
   const recheckInFlight = React.useRef<string | null>(null);
+  // Visible progress for the recovery panel's "Check payment status" action;
+  // the ref above is the synchronous no-double-fire guard.
+  const [recheckingPayment, setRecheckingPayment] = React.useState(false);
   const mountRecheckStartedFor = React.useRef<string | null>(null);
   const ownsGuard = (submission: CompletionScope | null) => activeSubmission.current === submission;
   const releaseGuard = (submission: CompletionScope | null) => {
@@ -795,14 +799,19 @@ function CheckoutPage() {
    *
    *  - a surviving gateway return (paymentId + signature) is re-verified by
    *    the SERVER and a verified outcome is finalized;
-   *  - without one, the server ORDER is read and only a failed payment with
-   *    no transaction id and no reconciliation marker releases the guard.
+   *  - without one, the server ORDER is read and the shared proof
+   *    ({@link isServerOrderProvenUncaptured}) must hold: a failed payment with
+   *    no money marker, or a terminal/cancelled order whose payment carries no
+   *    capture, authorization, payment id or reconciliation marker.
    *
-   * Unknown, unreadable, pending or paid outcomes keep the guard.
+   * Unknown, unreadable, pending, authorized or paid outcomes keep the guard.
+   * Also used by the recovery panel's "Check payment status" action; the
+   * `recheckInFlight` ref makes a second tap a no-op.
    */
   async function recheckInterruptedPayment(recheckUid: string): Promise<void> {
     if (recheckInFlight.current === recheckUid) return;
     recheckInFlight.current = recheckUid;
+    setRecheckingPayment(true);
     const scope = captureCompletionScope();
     const liveCart =
       typeof useCartStore.getState === "function" ? useCartStore.getState() : { lines, promo };
@@ -918,8 +927,9 @@ function CheckoutPage() {
         return;
       }
 
-      // No gateway proof survived: ask the SERVER order. Only a failed payment
-      // with no transaction id and no reconciliation marker proves non-capture.
+      // No gateway proof survived: ask the SERVER order. The shared proof
+      // releases only when the server shows no money moved (failed payment, or
+      // a terminal order with no capture/authorization/id/reconciliation).
       const internalId = record.internalOrderId ?? usePaymentStore.getState().internalOrderId;
       if (!internalId) return;
       let res: Awaited<ReturnType<typeof orderRepository.getOrder>> | undefined;
@@ -931,11 +941,7 @@ function CheckoutPage() {
       }
       if (!isSameAccountIdentity(scope)) return;
       const serverOrder = res?.success ? res.data : null;
-      const provenUncaptured =
-        !!serverOrder &&
-        !serverOrder.reconciliation &&
-        !serverOrder.payment?.transactionId &&
-        serverOrder.payment?.status === "failed";
+      const provenUncaptured = isServerOrderProvenUncaptured(serverOrder as any);
       if (!provenUncaptured) return;
       clearPaymentReconciliation(recheckUid);
       usePaymentStore.getState().clearReconciliation();
@@ -947,7 +953,12 @@ function CheckoutPage() {
         retryable: true,
       });
     } finally {
-      recheckInFlight.current = null;
+      // Only this run may retire its own guard: a newer account's recheck must
+      // not be released (or its spinner hidden) by an older run settling late.
+      if (recheckInFlight.current === recheckUid) {
+        recheckInFlight.current = null;
+        setRecheckingPayment(false);
+      }
     }
   }
 
@@ -2342,6 +2353,10 @@ function CheckoutPage() {
             reason={recoveryReason}
             paymentId={paymentFailure?.paymentId ?? null}
             orderId={paymentGatewayOrderId}
+            onCheckPaymentStatus={
+              user?.id ? () => void recheckInterruptedPayment(user.id) : undefined
+            }
+            checkingPaymentStatus={recheckingPayment}
             onContactSupport={() =>
               void navigate({
                 to: "/support",
