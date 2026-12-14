@@ -2353,14 +2353,12 @@ function CheckoutPage() {
                     <span className="type-caption font-medium">Calculated at checkout</span>
                   ) : !totals ? (
                     <span className="text-warning-text">unavailable</span>
-                  ) : quoteView.showDeliveryFee && quoteView.deliveryFee !== null ? (
-                    formatINR(quoteView.deliveryFee)
+                  ) : quoteView.status === "unserviceable" || quoteView.status === "error" ? (
+                    <span className="text-warning-text">Unavailable</span>
+                  ) : quoteView.status !== "ready" ? (
+                    <span className="text-warning-text">Getting price…</span>
                   ) : (
-                    <span className="text-warning-text">
-                      {quoteView.status === "unserviceable" || quoteView.status === "error"
-                        ? "Unavailable"
-                        : "Getting price…"}
-                    </span>
+                    formatINR(totals.deliveryFee)
                   )}
                 </span>
               </div>

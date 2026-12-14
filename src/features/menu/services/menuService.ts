@@ -132,7 +132,7 @@ function mapToCustomizationGroups(raw: any): CustomizationGroup[] {
     const min = group.minSelections ?? group.minSelect ?? 0;
     const max = group.maxSelections ?? group.maxSelect ?? 1;
     const selection = max > 1 ? ("multi" as const) : ("single" as const);
-    const required = min > 0;
+    const required = min > 0 || group.required === true;
     const rawOptions = Array.isArray(group.options) ? group.options : [];
     const options: CustomizationOption[] = rawOptions.flatMap((opt: any) => {
       if (!isRecord(opt)) return [];
@@ -276,20 +276,15 @@ export function mapProductDoc(data: any, docId: string): Product | null {
     imageUrls: data.imageUrls || (imageUrl ? [imageUrl] : []),
     fallbackImageUrl: data.fallbackImageUrl,
     inStock:
-      // Server parity (reviewer ruling 2026-10-30): a missing availability
-      // field is SELLABLE. The pricing gate prices those docs as available, and
-      // legacy/manual/combo/import rows never carried the flag — treating
-      // unknown as unsellable made every combo unbuyable. An explicit
-      // non-boolean still fails closed (the truthiness trap below), and an
-      // explicit false is an 86.
-      // C5 (session 20261129): SUPERSEDES the parity note above. Every fresh
-      // checkout prices through the strict money-time gate (priceLines,
-      // createOnlineDraft, createCashOrder), which sells ONLY an explicit
-      // `inStock === true` and never reads `isAvailable`. Showing anything
-      // else as orderable meant a refusal at Pay instead of an honest
-      // "unavailable" on the menu. Legacy rows that should sell need
-      // `inStock: true` written, not a client that promises otherwise.
-      data.inStock === true,
+      // C5 (session 20261129): the strict money-time gate sells ONLY an
+      // explicit `inStock === true` AND refuses any sibling `false`
+      // (`isAvailable`, `available`, `priceAvailable`). Showing a doc as
+      // orderable when the server will refuse it meant a refusal at Pay
+      // instead of an honest "unavailable" on the menu.
+      data.inStock === true &&
+      data.isAvailable !== false &&
+      data.available !== false &&
+      data.priceAvailable !== false,
     customizable: customizations.length > 0 || Boolean(data.customizable),
     prepTimeMinutes: toPrepMinutes(data.prepTimeMinutes),
     badges,

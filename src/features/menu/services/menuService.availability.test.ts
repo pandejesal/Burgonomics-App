@@ -50,7 +50,7 @@ describe("mapProductDoc availability mapping (consumer of the Petpooja sync)", (
     expect(mapProductDoc({ ...base, inStock: 1 }, "prod_x")!.inStock).toBe(false);
   });
 
-  it("does not sell on isAvailable alone - the server never reads it (C5)", () => {
+  it("does not sell on isAvailable alone - the server requires inStock (C5)", () => {
     // `isAvailable: true` without `inStock: true` is refused at Pay by all three
     // server creators, so it must not render as orderable either.
     expect(mapProductDoc({ ...base, isAvailable: true }, "prod_x")!.inStock).toBe(false);
@@ -58,13 +58,21 @@ describe("mapProductDoc availability mapping (consumer of the Petpooja sync)", (
     expect(mapProductDoc({ ...base, isAvailable: "true" }, "prod_x")!.inStock).toBe(false);
   });
 
-  it("prefers inStock over isAvailable when both are present", () => {
+  it("refuses any sibling false even when inStock is true", () => {
+    // The server gate ANDs the triplet; the menu must not promise otherwise.
     expect(mapProductDoc({ ...base, inStock: false, isAvailable: true }, "prod_x")!.inStock).toBe(
       false,
     );
     expect(mapProductDoc({ ...base, inStock: true, isAvailable: false }, "prod_x")!.inStock).toBe(
-      true,
+      false,
     );
+    expect(mapProductDoc({ ...base, inStock: true, available: false }, "prod_x")!.inStock).toBe(
+      false,
+    );
+    expect(mapProductDoc({ ...base, inStock: true, priceAvailable: false }, "prod_x")!.inStock).toBe(
+      false,
+    );
+    expect(mapProductDoc({ ...base, inStock: true }, "prod_x")!.inStock).toBe(true);
   });
 });
 

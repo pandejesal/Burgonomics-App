@@ -59,8 +59,12 @@ export function BillBreakdown({
   // MT-09/R1: display-only. The bill shows the inclusive share of the tax that
   // already sits inside the GST-inclusive item total; it is never added.
   const calculatedGST = gstAmount;
-  const cgst = (calculatedGST / 2).toFixed(1);
-  const sgst = (calculatedGST / 2).toFixed(1);
+  // Split in paise so the two halves always add back to the displayed GST.
+  const gstPaise = Math.round(calculatedGST * 100);
+  const cgstPaise = Math.round(gstPaise / 2);
+  const sgstPaise = gstPaise - cgstPaise;
+  const cgst = (cgstPaise / 100).toFixed(2);
+  const sgst = (sgstPaise / 100).toFixed(2);
 
   // Total Savings
   const totalSavings = discountAmount + coinsRedeemed;
