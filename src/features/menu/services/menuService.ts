@@ -129,8 +129,12 @@ function mapToCustomizationGroups(raw: any): CustomizationGroup[] {
   // every product. Skip malformed entries and keep the valid ones.
   return raw.flatMap((group) => {
     if (!isRecord(group)) return [];
-    const min = group.minSelections ?? group.minSelect ?? 0;
-    const max = group.maxSelections ?? group.maxSelect ?? 1;
+    const min = Number(group.minSelections ?? group.minSelect ?? 0) || 0;
+    // An absent/zero max is "uncapped" on the server, not "single-select". A
+    // group that requires 2 selections must not collapse to a radio group the
+    // customer can never satisfy.
+    const rawMax = Number(group.maxSelections ?? group.maxSelect ?? 0) || 0;
+    const max = rawMax > 0 ? rawMax : Math.max(min, 1);
     const selection = max > 1 ? ("multi" as const) : ("single" as const);
     const required = min > 0 || group.required === true;
     const rawOptions = Array.isArray(group.options) ? group.options : [];

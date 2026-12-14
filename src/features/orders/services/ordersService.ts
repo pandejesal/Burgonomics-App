@@ -150,7 +150,10 @@ function normalizeCodeForFulfillment(
   // this map the timeline lookup misses every step and tracking renders the
   // whole journey as "future" for an order the store already accepted. The
   // first recipe step (PLACED, titled "Order confirmed") is that state.
-  if (upper === "CONFIRMED") return "PLACED";
+  // ACCEPTED/ORDER_PLACED and KITCHEN_PREPARING are legacy aliases the server
+  // still resolves to the same states; map them too so their timelines work.
+  if (upper === "CONFIRMED" || upper === "ACCEPTED" || upper === "ORDER_PLACED") return "PLACED";
+  if (upper === "KITCHEN_PREPARING") return "PREPARING";
   if (fulfillment === "dinein") {
     if (upper === "READY_FOR_PICKUP") return "READY_TO_SERVE";
     if (upper === "DELIVERED" || upper === "PICKED_UP") return "COMPLETED";
@@ -290,7 +293,10 @@ function syncCacheScope(user: { uid: string } | null | undefined): void {
  */
 const CONFIRMATION_RANK: Record<string, number> = {
   PLACED: 0,
+  ORDER_PLACED: 1,
+  ACCEPTED: 1,
   CONFIRMED: 1,
+  KITCHEN_PREPARING: 2,
   PREPARING: 2,
   READY_FOR_PICKUP: 2,
   READY_TO_SERVE: 2,
