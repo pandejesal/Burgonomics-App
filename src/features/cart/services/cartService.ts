@@ -44,6 +44,11 @@ export interface CalculateInput {
   storePricingOverride?: { minOrderAmount?: number | null } | null;
   /** Live delivery quote (₹). Ignored for takeaway / dine-in. */
   deliveryQuoteFee?: number | null;
+  /**
+   * Server-resolved outlet free-delivery threshold (paise) for the same quote.
+   * Ignored when `pricingConfig` is supplied (it already carries one).
+   */
+  freeDeliveryThresholdPaise?: number | null;
 }
 
 /**
@@ -54,13 +59,14 @@ export interface CalculateInput {
  * `subtotal` and are never added to the total.
  */
 export function calculateTotals(input: CalculateInput): CartTotals {
-  const { lines = [], fulfillment, promo, storePricingOverride, deliveryQuoteFee } = input;
+  const { lines = [], fulfillment, promo, storePricingOverride, deliveryQuoteFee, freeDeliveryThresholdPaise } = input;
 
   const pricingConfig =
     input.pricingConfig ??
     resolvePricingConfig({
       fulfillment,
       deliveryQuoteFee,
+      freeDeliveryThresholdPaise,
       storeOverride: storePricingOverride,
     });
 

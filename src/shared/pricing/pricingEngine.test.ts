@@ -4,6 +4,7 @@ import {
   computeItemUnitPrice,
   computeItemLineTotal,
   DEFAULT_PRICING_CONFIG,
+  resolvePricingConfig,
   type PricingLineItem,
 } from "@/shared/pricing/pricingEngine";
 
@@ -85,5 +86,74 @@ describe("pricingEngine — all-in unit price contract", () => {
     });
     expect(free.deliveryFee).toBe(0);
     expect(free.grandTotal).toBe(300);
+  });
+
+  it("uses the server-resolved outlet threshold instead of the Rs.300 default", () => {
+    const config = {
+      ...DEFAULT_PRICING_CONFIG,
+      deliveryFee: 40,
+      freeDeliveryThresholdPaise: 49_900,
+    };
+    const totalsAt = (unitPrice: number) =>
+      calculateOrderTotals({
+        items: [{ unitPrice, price: unitPrice, quantity: 1 } as PricingLineItem],
+        fulfillment: "delivery",
+        config,
+      });
+
+    // Rs.350 is above the old Rs.300 default but below this outlet's Rs.499.
+    expect(totalsAt(350).deliveryFee).toBe(40);
+    expect(totalsAt(498).deliveryFee).toBe(40);
+    expect(totalsAt(499).deliveryFee).toBe(0);
+    expect(totalsAt(500).deliveryFee).toBe(0);
+  });
+
+  it("honours a lower outlet threshold and treats it as inclusive", () => {
+    const config = {
+      ...DEFAULT_PRICING_CONFIG,
+      deliveryFee: 40,
+      freeDeliveryThresholdPaise: 20_000,
+    };
+    const totalsAt = (unitPrice: number) =>
+      calculateOrderTotals({
+        items: [{ unitPrice, price: unitPrice, quantity: 1 } as PricingLineItem],
+        fulfillment: "delivery",
+        config,
+      });
+
+    expect(totalsAt(150).deliveryFee).toBe(40);
+    expect(totalsAt(200).deliveryFee).toBe(0);
+    expect(totalsAt(250).deliveryFee).toBe(0);
+  });
+
+  it("fails closed to Rs.300 when the config carries no usable threshold", () => {
+    for (const bad of [undefined, 0, -1, Number.NaN]) {
+      const totals = calculateOrderTotals({
+        items: [{ unitPrice: 250, price: 250, quantity: 1 } as PricingLineItem],
+        fulfillment: "delivery",
+        config: {
+          ...DEFAULT_PRICING_CONFIG,
+          deliveryFee: 40,
+          freeDeliveryThresholdPaise: bad as number | undefined,
+        },
+      });
+      expect(totals.deliveryFee, `threshold ${String(bad)}`).toBe(40);
+    }
+  });
+
+  it("resolvePricingConfig carries the server threshold and defaults to Rs.300", () => {
+    expect(
+      resolvePricingConfig({ fulfillment: "delivery", freeDeliveryThresholdPaise: 49_900 })
+        .freeDeliveryThresholdPaise,
+    ).toBe(49_900);
+    expect(resolvePricingConfig({ fulfillment: "delivery" }).freeDeliveryThresholdPaise).toBe(
+      30_000,
+    );
+    for (const bad of [0, -1, Number.NaN, null]) {
+      expect(
+        resolvePricingConfig({ fulfillment: "delivery", freeDeliveryThresholdPaise: bad })
+          .freeDeliveryThresholdPaise,
+      ).toBe(30_000);
+    }
   });
 });

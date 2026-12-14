@@ -266,6 +266,84 @@ describe("stale totals — another context's fee quote must not price this baske
       expect(res.data.packingFee).toBe(15);
     }
   });
+
+  it("prices delivery from the quote's outlet threshold, so the delivery row and To Pay agree", async () => {
+    seed([line("l1", 1, 350)]);
+    useCheckoutStore.setState({
+      checkoutFees: {
+        status: "ready",
+        orderType: "delivery",
+        packagingFee: 15,
+        deliveryFee: 57,
+        // Rs.499 outlet: the Rs.350 basket is above the old Rs.300 default
+        // but must still be charged.
+        freeDeliveryThresholdPaise: 49_900,
+        deliveryQuoteId: "q_499",
+        provider: "borzo",
+        expiresAt: Date.now() + 60_000,
+        storeId: "s1",
+      },
+    });
+
+    const res = await cartRepository.calculateTotals();
+
+    expect(res.success).toBe(true);
+    if (res.success) {
+      // The checkout Delivery Fee row renders `deliveryFee`; "To Pay" renders
+      // `grandTotal`. Both come from this one calculation.
+      expect(res.data.deliveryFee).toBe(57);
+      expect(res.data.grandTotal).toBe(422); // 350 + 15 packaging + 57
+    }
+  });
+
+  it("waives delivery at the quote's threshold in both the row and To Pay", async () => {
+    seed([line("l1", 1, 500)]);
+    useCheckoutStore.setState({
+      checkoutFees: {
+        status: "ready",
+        orderType: "delivery",
+        packagingFee: 15,
+        deliveryFee: 57,
+        freeDeliveryThresholdPaise: 49_900,
+        deliveryQuoteId: "q_499_free",
+        provider: "borzo",
+        expiresAt: Date.now() + 60_000,
+        storeId: "s1",
+      },
+    });
+
+    const res = await cartRepository.calculateTotals();
+
+    expect(res.success).toBe(true);
+    if (res.success) {
+      expect(res.data.deliveryFee).toBe(0);
+      expect(res.data.grandTotal).toBe(515); // 500 + 15 packaging
+    }
+  });
+
+  it("keeps Rs.300 only for a legacy quote with no threshold", async () => {
+    seed([line("l1", 1, 350)]);
+    useCheckoutStore.setState({
+      checkoutFees: {
+        status: "ready",
+        orderType: "delivery",
+        packagingFee: 15,
+        deliveryFee: 57,
+        deliveryQuoteId: "q_legacy",
+        provider: "borzo",
+        expiresAt: Date.now() + 60_000,
+        storeId: "s1",
+      },
+    });
+
+    const res = await cartRepository.calculateTotals();
+
+    expect(res.success).toBe(true);
+    if (res.success) {
+      expect(res.data.deliveryFee).toBe(0);
+      expect(res.data.grandTotal).toBe(365);
+    }
+  });
 });
 
 describe("promo requote — fulfillment is part of a quote's identity", () => {

@@ -35,6 +35,11 @@ export interface PricingConfig {
   deliveryFee: number;
   /** Minimum basket subtotal (₹). 0 = no minimum. */
   minOrderAmount: number;
+  /**
+   * Gross-food free-delivery threshold in paise, as resolved by the server for
+   * THIS outlet. Absent means the documented Rs.300 default (legacy quotes).
+   */
+  freeDeliveryThresholdPaise?: number;
 }
 
 export type StorePricingConfig = Partial<PricingConfig>;
@@ -193,6 +198,11 @@ export function resolvePricingConfig(input?: {
    * "Calculated at checkout".
    */
   packagingFee?: number | null;
+  /**
+   * Server-resolved outlet free-delivery threshold (paise) from the SAME
+   * `/checkout/fees` quote. Absent/invalid keeps the documented Rs.300 default.
+   */
+  freeDeliveryThresholdPaise?: number | null;
   /** Store-doc overrides. Only `minOrderAmount` is honoured from the doc. */
   storeOverride?: { minOrderAmount?: number | null } | null;
 }): PricingConfig {
@@ -206,6 +216,12 @@ export function resolvePricingConfig(input?: {
   const packagingFee =
     Number.isFinite(packagingOverride) && packagingOverride >= 0 ? round2(packagingOverride) : 0;
 
+  const thresholdOverride = Number(input?.freeDeliveryThresholdPaise);
+  const freeDeliveryThresholdPaise =
+    Number.isFinite(thresholdOverride) && thresholdOverride > 0
+      ? Math.round(thresholdOverride)
+      : FREE_DELIVERY_THRESHOLD_PAISE;
+
   const override = Number(input?.storeOverride?.minOrderAmount);
   const minOrderAmount = isDelivery
     ? Number.isFinite(override) && override > 0
@@ -218,6 +234,7 @@ export function resolvePricingConfig(input?: {
     packagingFee,
     deliveryFee,
     minOrderAmount,
+    freeDeliveryThresholdPaise,
   };
 }
 
@@ -370,9 +387,17 @@ export function calculateOrderTotals(input: PricingCalculationInput): Calculated
   const packagingFee =
     hasItems && typeof config.packagingFee === "number" ? config.packagingFee : 0;
   const isDelivery = asPricingFulfillment(fulfillment) === "delivery";
-  // Free delivery at/above Rs.300 gross food. The server applies the same rule
-  // (the brand absorbs the courier quote); this keeps the cart total in parity.
-  const freeDelivery = isDelivery && toPaise(subtotal) >= FREE_DELIVERY_THRESHOLD_PAISE;
+  // Free delivery at/above the OUTLET's gross-food threshold. The threshold is
+  // resolved server-side and travels in the pricing config; the Rs.300
+  // constant is only the legacy fallback when no quote carried one. The server
+  // applies the same rule to the same gross subtotal (the brand absorbs the
+  // courier quote), so the cart total stays in parity with the charge.
+  const configuredThreshold = Number(config.freeDeliveryThresholdPaise);
+  const freeDeliveryThresholdPaise =
+    Number.isFinite(configuredThreshold) && configuredThreshold > 0
+      ? Math.round(configuredThreshold)
+      : FREE_DELIVERY_THRESHOLD_PAISE;
+  const freeDelivery = isDelivery && toPaise(subtotal) >= freeDeliveryThresholdPaise;
   const deliveryFee =
     hasItems && isDelivery && !freeDelivery && typeof config.deliveryFee === "number"
       ? config.deliveryFee

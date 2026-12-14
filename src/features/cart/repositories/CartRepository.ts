@@ -246,6 +246,9 @@ export class CartRepository {
       fulfillment,
       deliveryQuoteFee,
       packagingFee,
+      // The SAME quote's outlet threshold decides the free-delivery waiver in
+      // the cart/checkout totals. Absent on a legacy quote → Rs.300 default.
+      freeDeliveryThresholdPaise: quote?.freeDeliveryThresholdPaise ?? null,
       storeOverride: store?.pricing ?? null,
     });
   }
