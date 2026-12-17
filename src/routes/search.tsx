@@ -20,6 +20,7 @@ import { useHydrated } from "@/shared/hooks/useHydrated";
 import type { Product } from "@/features/menu/models";
 import { HapticService } from "@/core/services/haptics";
 import { toUserMessage } from "@/core/errors/userMessages";
+import { GST_EXCLUSIVE_PRICE_NOTE } from "@/shared/pricing/gstDisclosure";
 import { cn } from "@/lib/utils";
 
 interface SearchParamsSchema {
@@ -609,6 +610,11 @@ function SearchPage() {
                   </span>
                 )}
               </div>
+              {/* GST is exclusive (owner decision 2026-12-16): every ₹ price on
+                  the result cards is pre-tax. Same imported sentence Menu uses. */}
+              <p data-testid="search-gst-note" className="text-sm text-text-secondary">
+                {GST_EXCLUSIVE_PRICE_NOTE}
+              </p>
               {visibleResults.map((p) => (
                 <MenuProductCard key={p.id} product={p} onAdd={handleAdd} searchQuery={query} />
               ))}

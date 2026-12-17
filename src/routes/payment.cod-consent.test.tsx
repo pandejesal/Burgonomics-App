@@ -286,11 +286,16 @@ const validateForPayment = vi.hoisted(() =>
   vi.fn(async () => ({ success: true as const, data: { valid: true, issues: [] } })),
 );
 // Keep the REAL payment store (the route resets it on mount; the suite sets
-// the cash method on the same store, exactly like the UI does).
+// the cash method on the same store, exactly like the UI does) and the REAL
+// SecurePaymentBadge: whether its Razorpay copy is on screen for a cash order
+// is what the badge-placement cases below assert.
 vi.mock("@/features/payments", async () => {
   const { usePaymentStore } = await vi.importActual<
     typeof import("@/features/payments/state/paymentStore")
   >("@/features/payments/state/paymentStore");
+  const { SecurePaymentBadge } = await vi.importActual<
+    typeof import("@/features/payments/components/SecurePaymentBadge")
+  >("@/features/payments/components/SecurePaymentBadge");
   return {
     usePaymentStore,
     paymentRepository: {
@@ -301,7 +306,7 @@ vi.mock("@/features/payments", async () => {
     },
     razorpayAdapter: { initialize: vi.fn(async () => {}), openCheckout: vi.fn() },
     PaymentMethodList: () => null,
-    SecurePaymentBadge: () => null,
+    SecurePaymentBadge,
     RazorpayModalHandler: () => null,
   };
 });
@@ -475,5 +480,29 @@ describe("COD — refreshed total needs explicit acceptance", () => {
     expect(pay.disabled).toBe(false);
     await act(async () => pay.click());
     expect(fixture.createCashOrder).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * The reassurance strip names Razorpay. A counter-cash customer never touches
+ * the gateway, so the strip must not claim their payment is "secured by
+ * Razorpay" — it rendered unconditionally before this fix.
+ */
+describe("Razorpay reassurance strip — online method only", () => {
+  it("shows no Razorpay claim on the cash screen", async () => {
+    fixture.calculateTotals.mockResolvedValue(totals(199));
+
+    await mountCashPayment();
+
+    expect(container.textContent).not.toMatch(/razorpay/i);
+  });
+
+  it("still shows the Razorpay strip for online payment (positive control)", async () => {
+    fixture.calculateTotals.mockResolvedValue(totals(199));
+
+    await act(async () => root.render(<PaymentPage />));
+    await act(async () => usePaymentStore.getState().setMethod("online"));
+
+    expect(container.textContent).toContain("Payments secured by Razorpay");
   });
 });

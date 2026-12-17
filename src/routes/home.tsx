@@ -25,6 +25,7 @@ import { HomeAnnouncements } from "@/features/home/components/HomeAnnouncements"
 import { FavoritesRail } from "@/features/home/components/FavoritesRail";
 import { FloatingCartBar } from "@/features/cart/components/FloatingCartBar";
 import { selectObservedOffline, useAppConfig } from "@/core/state/appConfigStore";
+import { GST_EXCLUSIVE_PRICE_NOTE } from "@/shared/pricing/gstDisclosure";
 import type { Product } from "@/features/menu/models";
 
 export const Route = createFileRoute("/home")({
@@ -208,6 +209,14 @@ function HomePage() {
                 <CategoryGrid categories={bundle.categories} className="mt-4 pb-4" />
               </section>
             )}
+
+            {/* GST is exclusive (owner decision 2026-12-16): every ₹ price on
+                the cards below (favourites, best sellers, combos) is pre-tax.
+                One caption for the whole Home price list — the same imported
+                sentence Menu renders, never a retyped "5%". */}
+            <p data-testid="home-gst-note" className="px-4 text-sm text-text-secondary">
+              {GST_EXCLUSIVE_PRICE_NOTE}
+            </p>
 
             {/* On Home the saved basket follows the shortcuts instead of
                 covering them; Menu/Search retain their floating cart bar. */}

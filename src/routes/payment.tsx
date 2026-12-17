@@ -2433,8 +2433,11 @@ function PaymentPage() {
           )}
         </section>
 
-        {/* Secure badge */}
-        <SecurePaymentBadge />
+        {/* Secure badge — Razorpay-specific copy, so it belongs only on the
+            online path. A cash order never touches the gateway, and telling a
+            counter customer their cash payment is "secured by Razorpay" is
+            simply false. A resumed order is fixed to online payment. */}
+        {(method === "online" || resume) && <SecurePaymentBadge />}
 
         {/* R8: live quote state. PAY is disabled until the server quotes this
             order; an unavailable address offers takeaway instead. */}

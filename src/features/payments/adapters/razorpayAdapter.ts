@@ -221,7 +221,10 @@ export function buildCheckoutOptions(init: RazorpayInitInput): Record<string, un
     currency: init.order.currency,
     name: "Burgonomics",
     description: "Burgonomics — 100% Pure Veg Burgers",
-    image: "/brand/burgonomics-logo.png",
+    // Served from public/ root: `public/burgonomics-logo.png`. A path outside
+    // public/ (/brand/…) 404s inside the checkout modal, so the brand mark
+    // would silently fall back to Razorpay's placeholder.
+    image: "/burgonomics-logo.png",
     prefill: init.prefill,
     theme: { color: init.theme?.color ?? "#0E4825" },
     // OWNER-REPORT 2026-11-20 / payments.md Defect 4: on Android native,
