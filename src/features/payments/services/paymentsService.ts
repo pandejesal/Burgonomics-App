@@ -18,6 +18,7 @@ import type {
   PaymentStatus,
 } from "@/features/payments/models";
 import { appConfig } from "@/core/config/env";
+import { auth } from "@/core/config/firebase";
 import { FunctionsBaseNotConfiguredError, defaultPaymentsBase } from "@/core/config/functionsBase";
 import { logger } from "@/core/logging/logger";
 import { secureStorage, SECURE_KEYS } from "@/core/storage/secureStorage";
@@ -95,10 +96,45 @@ const notConfigured = () =>
     false,
   );
 
+/**
+ * A Firebase ID token from the live signed-in session, or null when there is
+ * no live user (or the SDK could not mint one).
+ *
+ * W4-R1-F1: this transport used to send the ID token COPIED into secureStorage
+ * at sign-in. That copy has a ~1h lifetime and was never refreshed during a
+ * long session, so a checkout started later hit the backend with an expired
+ * token and answered 401. The live user's token is the only source that
+ * rotates. `forceRefresh` asks Firebase for a new token (used for the single
+ * 401 replay). Never logged.
+ */
+async function readLiveIdToken(forceRefresh: boolean): Promise<string | null> {
+  try {
+    const user = auth.currentUser;
+    if (!user) return null;
+    const token = await user.getIdToken(forceRefresh);
+    return token || null;
+  } catch {
+    // Offline / refresh rejected — the caller decides how to proceed.
+    return null;
+  }
+}
+
+/**
+ * Authorization token for a backend call: the live session first, and the
+ * sign-in copy ONLY as a fallback when no live user can answer (a build whose
+ * auth binding is not warm yet). The stored copy is never preferred because it
+ * goes stale after its TTL and cannot be rotated.
+ */
+async function resolveIdToken(): Promise<string | null> {
+  const live = await readLiveIdToken(false);
+  if (live) return live;
+  return secureStorage.get(SECURE_KEYS.ACCESS_TOKEN);
+}
+
 async function backendPost<T>(path: string, body: unknown): Promise<T> {
   const base = getPaymentBaseUrl();
 
-  const token = await secureStorage.get(SECURE_KEYS.ACCESS_TOKEN);
+  const token = await resolveIdToken();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "application/json",
@@ -125,40 +161,58 @@ async function backendPost<T>(path: string, body: unknown): Promise<T> {
     ? `${base}${path.replace(/^\/payments/, "")}`
     : `${base}${path}`;
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), appConfig.api.timeoutMs);
-  let res: Response;
-  let text: string | undefined;
-  try {
-    res = await fetch(targetUrl, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
-    // Keep the timer armed until the BODY resolves (matching httpClient):
-    // clearing it on headers alone let a server that stalls mid-body hang
-    // the payment indefinitely. An abort-driven body failure is a timeout,
-    // never an empty-body success.
+  const requestBody = JSON.stringify(body);
+  const send = async (
+    requestHeaders: Record<string, string>,
+  ): Promise<{ res: Response; text: string | undefined }> => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), appConfig.api.timeoutMs);
     try {
-      text = await res.text();
+      const res = await fetch(targetUrl, {
+        method: "POST",
+        headers: requestHeaders,
+        body: requestBody,
+        signal: controller.signal,
+      });
+      // Keep the timer armed until the BODY resolves (matching httpClient):
+      // clearing it on headers alone let a server that stalls mid-body hang
+      // the payment indefinitely. An abort-driven body failure is a timeout,
+      // never an empty-body success.
+      let text: string | undefined;
+      try {
+        text = await res.text();
+      } catch (err) {
+        if (!controller.signal.aborted) throw err;
+        throw new Error(
+          "Payment request timed out. Check your connection before retrying — a payment may already be in progress.",
+          { cause: err },
+        );
+      }
+      return { res, text };
     } catch (err) {
-      if (!controller.signal.aborted) throw err;
-      throw new Error(
-        "Payment request timed out. Check your connection before retrying — a payment may already be in progress.",
-        { cause: err },
-      );
+      if (controller.signal.aborted) {
+        throw new Error(
+          "Payment request timed out. Check your connection before retrying — a payment may already be in progress.",
+          { cause: err },
+        );
+      }
+      throw err;
+    } finally {
+      clearTimeout(timeout);
     }
-  } catch (err) {
-    if (controller.signal.aborted) {
-      throw new Error(
-        "Payment request timed out. Check your connection before retrying — a payment may already be in progress.",
-        { cause: err },
-      );
+  };
+
+  let { res, text } = await send(headers);
+
+  // W4-R1-F1: a 401 means the backend rejected the bearer token — an expired
+  // session is the usual cause. Refresh the LIVE token once (getIdToken(true))
+  // and replay the exact same request. Exactly one retry, never a loop; with no
+  // live user there is nothing that can rotate, so the original 401 stands.
+  if (res.status === 401) {
+    const refreshed = await readLiveIdToken(true);
+    if (refreshed) {
+      ({ res, text } = await send({ ...headers, Authorization: `Bearer ${refreshed}` }));
     }
-    throw err;
-  } finally {
-    clearTimeout(timeout);
   }
 
   // The body was read once above (under the timeout) so both success and

@@ -1,6 +1,7 @@
 import { fail, ok, type ApiResult } from "@/core/network/http";
 import { fetchWithTimeout } from "@/core/network/fetchWithTimeout";
 import { appConfig } from "@/core/config/env";
+import { auth } from "@/core/config/firebase";
 import { FunctionsBaseNotConfiguredError, functionsApiRoot } from "@/core/config/functionsBase";
 import { secureStorage, SECURE_KEYS } from "@/core/storage/secureStorage";
 import type { AppliedOffer, Offer, OfferBundle } from "@/features/offers/models";
@@ -80,12 +81,40 @@ function apiBase(): string {
   return functionsApiRoot(appConfig.integrations.paymentsApiBaseUrl);
 }
 
+/**
+ * A Firebase ID token from the live signed-in session, or null when there is no
+ * live user (or the SDK could not mint one).
+ *
+ * W4-R1-F1: coupon calls used to send the ID token COPIED into secureStorage at
+ * sign-in. That copy expires after ~1h and is never rotated, so a long session
+ * answered 401 on the coupon list/quote. The live user's token is the source
+ * that refreshes. `forceRefresh` asks Firebase for a new token (the single 401
+ * replay). Never logged.
+ */
+async function readLiveIdToken(forceRefresh: boolean): Promise<string | null> {
+  try {
+    const user = auth.currentUser;
+    if (!user) return null;
+    const token = await user.getIdToken(forceRefresh);
+    return token || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Live token first; the stored sign-in copy only when no live user can answer. */
+async function resolveIdToken(): Promise<string | null> {
+  const live = await readLiveIdToken(false);
+  if (live) return live;
+  return secureStorage.get(SECURE_KEYS.ACCESS_TOKEN);
+}
+
 async function authHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "application/json",
   };
-  const token = await secureStorage.get(SECURE_KEYS.ACCESS_TOKEN);
+  const token = await resolveIdToken();
   if (token) headers.Authorization = `Bearer ${token}`;
   try {
     const { getAppCheckToken } = await import("@/core/config/firebase");
@@ -103,11 +132,25 @@ async function request<T>(
   body?: unknown,
 ): Promise<{ status: number; payload: any }> {
   const base = apiBase();
-  const res = await fetchWithTimeout(`${base}${path}`, {
+  const headers = await authHeaders();
+  const init: RequestInit = {
     method,
-    headers: await authHeaders(),
+    headers,
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+  };
+  let res = await fetchWithTimeout(`${base}${path}`, init);
+  // W4-R1-F1: a 401 means the bearer token was rejected — usually an expired
+  // session. Refresh the LIVE token once and replay the same request. Exactly
+  // one retry; no live user means nothing can rotate, so the 401 stands.
+  if (res.status === 401) {
+    const refreshed = await readLiveIdToken(true);
+    if (refreshed) {
+      res = await fetchWithTimeout(`${base}${path}`, {
+        ...init,
+        headers: { ...headers, Authorization: `Bearer ${refreshed}` },
+      });
+    }
+  }
   const text = await res.text().catch(() => "");
   let payload: any = null;
   if (text) {

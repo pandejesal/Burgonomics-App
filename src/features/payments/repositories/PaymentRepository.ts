@@ -7,12 +7,15 @@
  * production default is always the real client, and the method signatures and
  * returns (ApiResult<T>) stay identical so no screen changes are needed.
  *
- *   POST   /v1/payments/orders          → createOrder
- *   POST   /v1/payments/verify          → verifyPayment
- *   POST   /v1/payments/:id/cancel      → cancelPayment
- *   POST   /v1/payments/:id/retry       → retryPayment
- *   GET    /v1/payments/:id             → getPaymentStatus
- *   POST   /v1/payments/preflight       → validateForPayment
+ *   POST   /createPaymentOrder   → createOrder    (paymentsService.ts)
+ *   POST   /verifyPayment        → verifyPayment  (paymentsService.ts)
+ *
+ * Those two are the ONLY customer payment routes. `/refund` and `/webhook` are
+ * server-to-server and are never called from the app. There is NO cancellation,
+ * retry or preflight route: `cancelPayment` and `getPaymentStatus` fail closed
+ * locally without any HTTP call, `retryPayment` is just `createPaymentOrder`
+ * (the server's idempotency key decides reuse), and `validateForPayment` is a
+ * client-side cart/store/geofence check that never dials.
  */
 import type { ApiResult } from "@/core/network/http";
 import { fail, ok } from "@/core/network/http";
