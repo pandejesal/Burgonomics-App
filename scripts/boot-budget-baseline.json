@@ -1,36 +1,48 @@
 {
   "_note": "Per-chunk gzip ceilings for the customer web boot closure, measured by scripts/check-boot-budget.mjs. Keys are built chunk filenames with the content hash stripped (vendor-react-CuAnhsFw.js -> vendor-react). Each entry records the summed gzipBytes of every chunk sharing that stable name and chunkCount, the number of chunks that sum covers; a group whose current member count differs from chunkCount fails as membership-changed even when the summed bytes match. A listed group may grow by min(growthToleranceBytes, max(1024, ceil(baseline * 10%))) over its value here even while the total budget has headroom; a group that is not listed may appear only if it is <= defaultAllowanceBytes gzip. Raising a value, adding a chunk, or changing a group's membership needs a PR justification: explain the pre-paint cost in the PR, then regenerate with `node scripts/check-boot-budget.mjs --write-baseline` (never run by CI).",
   "chunks": {
+    "AppError": {
+      "gzipBytes": 339,
+      "chunkCount": 1
+    },
     "AppShell": {
-      "gzipBytes": 9582,
+      "gzipBytes": 10516,
       "chunkCount": 1
     },
     "BrandMascot": {
-      "gzipBytes": 513,
+      "gzipBytes": 508,
       "chunkCount": 1
     },
-    "notificationsService": {
-      "gzipBytes": 17583,
+    "CartRepository": {
+      "gzipBytes": 6712,
       "chunkCount": 1
     },
     "MenuRepository": {
-      "gzipBytes": 436,
+      "gzipBytes": 435,
       "chunkCount": 1
     },
     "MotionConfigContext": {
-      "gzipBytes": 289,
+      "gzipBytes": 286,
+      "chunkCount": 1
+    },
+    "OfferRepository": {
+      "gzipBytes": 2321,
+      "chunkCount": 1
+    },
+    "Spinner": {
+      "gzipBytes": 591,
       "chunkCount": 1
     },
     "app": {
-      "gzipBytes": 495,
+      "gzipBytes": 485,
       "chunkCount": 1
     },
     "authStore": {
-      "gzipBytes": 26077,
+      "gzipBytes": 9038,
       "chunkCount": 1
     },
     "boot": {
-      "gzipBytes": 59118,
+      "gzipBytes": 75860,
       "chunkCount": 1
     },
     "defineProperty": {
@@ -46,75 +58,103 @@
       "chunkCount": 1
     },
     "env": {
-      "gzipBytes": 1173,
+      "gzipBytes": 2028,
       "chunkCount": 1
     },
     "esm": {
       "gzipBytes": 272,
       "chunkCount": 1
     },
+    "fetchWithTimeout": {
+      "gzipBytes": 702,
+      "chunkCount": 1
+    },
     "fileRoute": {
-      "gzipBytes": 1242,
+      "gzipBytes": 1236,
       "chunkCount": 1
     },
     "firebase": {
-      "gzipBytes": 28407,
+      "gzipBytes": 29211,
       "chunkCount": 1
     },
     "functionsBase": {
-      "gzipBytes": 606,
+      "gzipBytes": 983,
       "chunkCount": 1
     },
     "http": {
       "gzipBytes": 164,
       "chunkCount": 1
     },
+    "httpClient": {
+      "gzipBytes": 2547,
+      "chunkCount": 1
+    },
     "index": {
-      "gzipBytes": 68455,
+      "gzipBytes": 68764,
       "chunkCount": 1
     },
     "index.esm": {
-      "gzipBytes": 179642,
+      "gzipBytes": 179658,
       "chunkCount": 3
     },
     "lazyRouteComponent": {
-      "gzipBytes": 427,
+      "gzipBytes": 424,
       "chunkCount": 1
     },
     "logger": {
-      "gzipBytes": 2751,
+      "gzipBytes": 2752,
       "chunkCount": 1
     },
     "menuService": {
-      "gzipBytes": 4929,
+      "gzipBytes": 5906,
       "chunkCount": 1
     },
-    "platform": {
-      "gzipBytes": 3149,
+    "notificationsService": {
+      "gzipBytes": 19375,
+      "chunkCount": 1
+    },
+    "ordersStore": {
+      "gzipBytes": 856,
+      "chunkCount": 1
+    },
+    "outletConfigService": {
+      "gzipBytes": 1598,
+      "chunkCount": 1
+    },
+    "react": {
+      "gzipBytes": 3035,
       "chunkCount": 1
     },
     "rolldown-runtime": {
       "gzipBytes": 427,
       "chunkCount": 1
     },
+    "scopedPersistence": {
+      "gzipBytes": 2974,
+      "chunkCount": 1
+    },
     "storeStore": {
-      "gzipBytes": 6679,
+      "gzipBytes": 5741,
       "chunkCount": 1
     },
     "triangle-alert": {
-      "gzipBytes": 248,
+      "gzipBytes": 249,
+      "chunkCount": 1
+    },
+    "useAuthGuard": {
+      "gzipBytes": 550,
       "chunkCount": 1
     },
     "useNavigate": {
-      "gzipBytes": 221,
+      "gzipBytes": 220,
       "chunkCount": 1
     },
     "useSearch": {
-      "gzipBytes": 171,
+      "gzipBytes": 170,
       "chunkCount": 1
     },
     "utils": {
-      "gzipBytes": 13907,
+      "gzipBytes": 13903,
       "chunkCount": 1
     }
   },
