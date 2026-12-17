@@ -399,13 +399,17 @@ test("Android colorPrimary is the brand green the splash is painted with", () =>
   const night = read("android/app/src/main/res/values-night/colors.xml");
   assert.ok(!/name="colorPrimary"/.test(night), "colorPrimary must not be overridden per theme");
 
-  // The generated Android config is committed, so it must agree too.
-  const generated = JSON.parse(read("android/app/src/main/assets/capacitor.config.json"));
-  assert.strictEqual(
-    String(generated.plugins.SplashScreen.backgroundColor).toUpperCase(),
-    primary.toUpperCase(),
-    "the generated asset config drifted from capacitor.config.ts",
-  );
+  // android/app/src/main/assets/ is cap-sync build output (gitignored, absent
+  // in a clean CI checkout). When a local sync exists, it must agree too.
+  const generatedPath = path.join(ROOT, "android/app/src/main/assets/capacitor.config.json");
+  if (fs.existsSync(generatedPath)) {
+    const generated = JSON.parse(fs.readFileSync(generatedPath, "utf8"));
+    assert.strictEqual(
+      String(generated.plugins.SplashScreen.backgroundColor).toUpperCase(),
+      primary.toUpperCase(),
+      "the generated asset config drifted from capacitor.config.ts",
+    );
+  }
 });
 
 // ---------------------------------------------------------------------------
