@@ -22,7 +22,7 @@
 import { round2 } from "@/core/utils/format";
 
 /** Total GST rate added on menu prices (and packaging) at checkout. */
-export const GST_RATE = 0.05;/** Central GST half of `GST_RATE` — intra-state supply. */
+export const GST_RATE = 0.05; /** Central GST half of `GST_RATE` — intra-state supply. */
 export const CGST_RATE = GST_RATE / 2;
 /** State GST half of `GST_RATE` — intra-state supply. */
 export const SGST_RATE = GST_RATE / 2;

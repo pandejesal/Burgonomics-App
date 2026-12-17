@@ -1,9 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  fetchWithTimeout,
-  parseRetryAfterMs,
-  MAX_RETRY_AFTER_MS,
-} from "./fetchWithTimeout";
+import { fetchWithTimeout, parseRetryAfterMs, MAX_RETRY_AFTER_MS } from "./fetchWithTimeout";
 
 /**
  * The shared timeout helper behind every migrated raw-fetch service:
@@ -78,19 +74,18 @@ describe("fetchWithTimeout", () => {
   });
 
   it("aborts a stalled response BODY, not just the headers", async () => {
-    fetchMock.mockImplementationOnce(
-      (_url: unknown, init?: RequestInit) =>
-        Promise.resolve({
-          ok: true,
-          status: 200,
-          headers: { get: () => null },
-          text: () =>
-            new Promise<string>((_resolve, reject) => {
-              init?.signal?.addEventListener("abort", () => reject(abortError()), {
-                once: true,
-              });
-            }),
-        }),
+    fetchMock.mockImplementationOnce((_url: unknown, init?: RequestInit) =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        text: () =>
+          new Promise<string>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => reject(abortError()), {
+              once: true,
+            });
+          }),
+      }),
     );
     const promise = fetchWithTimeout("https://api.test/stall", {}, { timeoutMs: 500 });
     const outcome = promise.then(

@@ -78,6 +78,10 @@ describe("getTracking with a missing/null cached status", () => {
     const result = await ordersService.getTracking(ORDER_ID);
     expect(result.success).toBe(true);
     if (!result.success) return;
-    expect(result.data?.status).toMatchObject({ code: "UNKNOWN", kind: "unknown", terminal: false });
+    expect(result.data?.status).toMatchObject({
+      code: "UNKNOWN",
+      kind: "unknown",
+      terminal: false,
+    });
   });
 });

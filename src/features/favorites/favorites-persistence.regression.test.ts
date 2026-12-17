@@ -97,7 +97,13 @@ describe("favorites persistence hardening (regression)", () => {
       [
         favoriteA,
         // Pre-refId legacy row keyed by productId.
-        { id: "fav-legacy", kind: "product", productId: "product-legacy", name: "Legacy", addedAt: 5 },
+        {
+          id: "fav-legacy",
+          kind: "product",
+          productId: "product-legacy",
+          name: "Legacy",
+          addedAt: 5,
+        },
       ],
       0,
     );

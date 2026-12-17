@@ -45,8 +45,11 @@ vi.mock("@/shared/layouts/AppShell", () => ({
   AppShell: ({ children }: { children: React.ReactNode }) => <main>{children}</main>,
 }));
 vi.mock("@/core/state/appConfigStore", () => ({
-  selectObservedOffline: (s: { isOnline: boolean; connectionStatusKnown?: boolean; browserOnlineEvidence?: boolean | null }) =>
-    !s.isOnline && (s.connectionStatusKnown === true || s.browserOnlineEvidence === false),
+  selectObservedOffline: (s: {
+    isOnline: boolean;
+    connectionStatusKnown?: boolean;
+    browserOnlineEvidence?: boolean | null;
+  }) => !s.isOnline && (s.connectionStatusKnown === true || s.browserOnlineEvidence === false),
   useAppConfig: (select: (s: unknown) => unknown) => select({ isOnline: true }),
 }));
 vi.mock("@/shared/hooks/useHydrated", () => ({ useHydrated: () => true }));

@@ -24,17 +24,24 @@ export const PBXPROJ = "ios/App/App.xcodeproj/project.pbxproj";
 
 function parseNonNegativeInt(raw, name) {
   if (raw === undefined || raw === null || String(raw).trim() === "") return null;
-  if (!/^\d+$/.test(String(raw).trim())) throw new Error(`${name} must be a non-negative integer, got ${JSON.stringify(raw)}`);
+  if (!/^\d+$/.test(String(raw).trim()))
+    throw new Error(`${name} must be a non-negative integer, got ${JSON.stringify(raw)}`);
   return Number(String(raw).trim());
 }
 
 export function resolveCandidate(committed, { explicit, offset } = {}) {
-  if (!Number.isInteger(committed) || committed < 1) throw new Error(`committed version must be a positive integer, got ${committed}`);
+  if (!Number.isInteger(committed) || committed < 1)
+    throw new Error(`committed version must be a positive integer, got ${committed}`);
   const off = offset ?? 0;
-  if (!Number.isInteger(off) || off < 0) throw new Error(`RELEASE_VERSION_OFFSET must be a non-negative integer, got ${off}`);
+  if (!Number.isInteger(off) || off < 0)
+    throw new Error(`RELEASE_VERSION_OFFSET must be a non-negative integer, got ${off}`);
   if (explicit !== undefined && explicit !== null && explicit !== "") {
-    const candidate = typeof explicit === "number" ? explicit : parseNonNegativeInt(explicit, "RELEASE_VERSION_CODE");
-    if (candidate === null || !Number.isInteger(candidate) || candidate < 1) throw new Error("RELEASE_VERSION_CODE must be a positive integer");
+    const candidate =
+      typeof explicit === "number"
+        ? explicit
+        : parseNonNegativeInt(explicit, "RELEASE_VERSION_CODE");
+    if (candidate === null || !Number.isInteger(candidate) || candidate < 1)
+      throw new Error("RELEASE_VERSION_CODE must be a positive integer");
     if (candidate <= committed) {
       throw new Error(
         `RELEASE_VERSION_CODE ${candidate} does not increase committed version ${committed} (duplicate or backwards) -- refusing to sign a duplicate build`,
@@ -60,8 +67,14 @@ export function bumpVersionProperties(text, { code, name }) {
   const out = String(text)
     .split(/\r?\n/)
     .map((line) => {
-      if (/^VERSION_CODE=/.test(line)) { sawCode = true; return `VERSION_CODE=${code}`; }
-      if (/^VERSION_NAME=/.test(line)) { sawName = true; return `VERSION_NAME=${name}`; }
+      if (/^VERSION_CODE=/.test(line)) {
+        sawCode = true;
+        return `VERSION_CODE=${code}`;
+      }
+      if (/^VERSION_NAME=/.test(line)) {
+        sawName = true;
+        return `VERSION_NAME=${name}`;
+      }
       return line;
     });
   if (!sawCode) out.push(`VERSION_CODE=${code}`);
@@ -70,23 +83,36 @@ export function bumpVersionProperties(text, { code, name }) {
 }
 
 export function validateVersionName(name) {
-  if (!/^\d+\.\d+\.\d+$/.test(name)) throw new Error(`version name must be X.Y.Z, got ${JSON.stringify(name)}`);
+  if (!/^\d+\.\d+\.\d+$/.test(name))
+    throw new Error(`version name must be X.Y.Z, got ${JSON.stringify(name)}`);
   return name;
 }
 
 /** Distinct values of a pbxproj setting; a release bump requires exactly one. */
 export function pbxprojSettingValues(text, setting) {
-  const values = [...String(text).matchAll(new RegExp(`${setting}\\s*=\\s*([^;]+);`, "g"))].map((m) => m[1].trim().replace(/^"|"$/g, ""));
+  const values = [...String(text).matchAll(new RegExp(`${setting}\\s*=\\s*([^;]+);`, "g"))].map(
+    (m) => m[1].trim().replace(/^"|"$/g, ""),
+  );
   return [...new Set(values)];
 }
 
 export function bumpPbxproj(text, { build, name }) {
   const builds = pbxprojSettingValues(text, "CURRENT_PROJECT_VERSION");
-  if (builds.length !== 1) throw new Error(`expected exactly one distinct CURRENT_PROJECT_VERSION in project.pbxproj, found ${JSON.stringify(builds)}`);
+  if (builds.length !== 1)
+    throw new Error(
+      `expected exactly one distinct CURRENT_PROJECT_VERSION in project.pbxproj, found ${JSON.stringify(builds)}`,
+    );
   const names = pbxprojSettingValues(text, "MARKETING_VERSION");
-  if (names.length !== 1) throw new Error(`expected exactly one distinct MARKETING_VERSION in project.pbxproj, found ${JSON.stringify(names)}`);
-  let result = String(text).replace(/CURRENT_PROJECT_VERSION\s*=\s*[^;]+;/g, `CURRENT_PROJECT_VERSION = ${build};`);
-  if (name) result = result.replace(/MARKETING_VERSION\s*=\s*[^;]+;/g, `MARKETING_VERSION = ${name};`);
+  if (names.length !== 1)
+    throw new Error(
+      `expected exactly one distinct MARKETING_VERSION in project.pbxproj, found ${JSON.stringify(names)}`,
+    );
+  let result = String(text).replace(
+    /CURRENT_PROJECT_VERSION\s*=\s*[^;]+;/g,
+    `CURRENT_PROJECT_VERSION = ${build};`,
+  );
+  if (name)
+    result = result.replace(/MARKETING_VERSION\s*=\s*[^;]+;/g, `MARKETING_VERSION = ${name};`);
   return result;
 }
 
@@ -94,7 +120,9 @@ function envOptions(env) {
   return {
     explicit: env.RELEASE_VERSION_CODE?.trim() ? env.RELEASE_VERSION_CODE.trim() : undefined,
     offset: parseNonNegativeInt(env.RELEASE_VERSION_OFFSET, "RELEASE_VERSION_OFFSET") ?? 0,
-    name: env.RELEASE_VERSION_NAME?.trim() ? validateVersionName(env.RELEASE_VERSION_NAME.trim()) : undefined,
+    name: env.RELEASE_VERSION_NAME?.trim()
+      ? validateVersionName(env.RELEASE_VERSION_NAME.trim())
+      : undefined,
   };
 }
 
@@ -122,7 +150,10 @@ export function bumpIos(env = process.env, io = {}) {
   const write = io.write ?? ((p, s) => writeFileSync(p, s));
   const text = read(PBXPROJ);
   const builds = pbxprojSettingValues(text, "CURRENT_PROJECT_VERSION");
-  if (builds.length !== 1) throw new Error(`expected exactly one distinct CURRENT_PROJECT_VERSION in project.pbxproj, found ${JSON.stringify(builds)}`);
+  if (builds.length !== 1)
+    throw new Error(
+      `expected exactly one distinct CURRENT_PROJECT_VERSION in project.pbxproj, found ${JSON.stringify(builds)}`,
+    );
   const committed = parseNonNegativeInt(builds[0], "committed CURRENT_PROJECT_VERSION");
   if (committed === null) throw new Error("CURRENT_PROJECT_VERSION is not an integer");
   const opts = envOptions(env);
@@ -137,12 +168,15 @@ export function bumpIos(env = process.env, io = {}) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const platform = process.argv[2];
-    if (!["android", "ios", "all"].includes(platform)) throw new Error("usage: bump-release-version.mjs android|ios|all");
+    if (!["android", "ios", "all"].includes(platform))
+      throw new Error("usage: bump-release-version.mjs android|ios|all");
     const android = ["android", "all"].includes(platform) ? bumpAndroid() : null;
     if (android) writeOutputs(Object.entries(android));
     const ios = ["ios", "all"].includes(platform) ? bumpIos() : null;
     if (ios) writeOutputs(Object.entries(ios).filter(([, v]) => v !== undefined));
-    console.log(`release version bumped${android ? ` VERSION_CODE=${android.VERSION_CODE} VERSION_NAME=${android.VERSION_NAME}` : ""}${ios ? ` CURRENT_PROJECT_VERSION=${ios.CURRENT_PROJECT_VERSION} MARKETING_VERSION=${ios.MARKETING_VERSION ?? "(unchanged)"}` : ""}`);
+    console.log(
+      `release version bumped${android ? ` VERSION_CODE=${android.VERSION_CODE} VERSION_NAME=${android.VERSION_NAME}` : ""}${ios ? ` CURRENT_PROJECT_VERSION=${ios.CURRENT_PROJECT_VERSION} MARKETING_VERSION=${ios.MARKETING_VERSION ?? "(unchanged)"}` : ""}`,
+    );
   } catch (error) {
     console.error(`::error::${error.message}`);
     process.exitCode = 1;

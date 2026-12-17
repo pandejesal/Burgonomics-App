@@ -235,8 +235,7 @@ function renderDeleteAccountHtml(): string {
       : `<a href="mailto:${grievance}">${grievance}</a>`;
   const nav = [...LEGAL_DOCUMENTS]
     .map(
-      (other) =>
-        `<li><a href="${legalPublicPath(other.slug)}">${escapeHtml(other.title)}</a></li>`,
+      (other) => `<li><a href="${legalPublicPath(other.slug)}">${escapeHtml(other.title)}</a></li>`,
     )
     .join("");
   return `<!doctype html>

@@ -430,7 +430,8 @@ function OrderConfirmationContent() {
     TERMINAL_SUCCESS_CODES.has(statusCode?.toUpperCase() ?? "") ||
     order.status?.terminal === true;
   if (isTerminalSuccess) {
-    const completionLabel = order.status?.label || (order.fulfillment === "delivery" ? "Delivered" : "Completed");
+    const completionLabel =
+      order.status?.label || (order.fulfillment === "delivery" ? "Delivered" : "Completed");
     return (
       <AppShell title="Order summary" showTabs={false} showTopBar>
         <div className="mx-auto max-w-[560px] space-y-5 px-4 pb-12 pt-8 sm:px-6">
@@ -443,8 +444,8 @@ function OrderConfirmationContent() {
               <div className="min-w-0">
                 <h1 className="text-xl font-semibold text-text">{completionLabel}</h1>
                 <p className="text-sm leading-relaxed text-text-secondary">
-                  Order {order.shortCode} is complete. This is your read-only receipt — the kitchen is
-                  not preparing this order again.
+                  Order {order.shortCode} is complete. This is your read-only receipt — the kitchen
+                  is not preparing this order again.
                 </p>
               </div>
             </div>

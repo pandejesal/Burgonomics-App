@@ -185,8 +185,7 @@ function isCancelled(order: Order): boolean {
   // string, and the one-L `CANCELED` alias — an exact-code read here left
   // those printing an "Order Total" for a cancelled order.
   return (
-    cancelledOrFailedKind(order) === "cancelled" ||
-    raw?.cancellationStatus === "CANCELLED"
+    cancelledOrFailedKind(order) === "cancelled" || raw?.cancellationStatus === "CANCELLED"
     // `cancelledAt` alone is NOT order cancellation: rider-booking cancels
     // write it on live, rebookable orders, which must still print their total.
   );

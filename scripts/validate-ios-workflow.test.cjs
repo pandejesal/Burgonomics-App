@@ -1845,30 +1845,59 @@ test("customer distribution: deterministic iOS version bump feeds the archive st
   for (const name of ["version_code", "version_name", "version_offset"]) {
     assert.ok(inputs[name], `${name} dispatch input missing`);
   }
-  const bumpIndex = job.steps.findIndex((s) => String(s.run || "").includes("bump-release-version.mjs ios"));
+  const bumpIndex = job.steps.findIndex((s) =>
+    String(s.run || "").includes("bump-release-version.mjs ios"),
+  );
   assert.ok(bumpIndex !== -1, "bump-release-version.mjs ios step missing");
   const archiveIndex = job.steps.findIndex((s) => String(s.run || "").includes("archive_ios.py"));
   assert.ok(bumpIndex < archiveIndex, "bump must run before archive");
   assert.strictEqual(job.steps[bumpIndex].id, "bump-version");
   assert.strictEqual(job.steps[bumpIndex].env.RELEASE_VERSION_CODE, "${{ inputs.version_code }}");
   const archive = job.steps[archiveIndex];
-  assert.strictEqual(archive.env.CURRENT_PROJECT_VERSION, "${{ steps.bump-version.outputs.CURRENT_PROJECT_VERSION }}");
-  assert.strictEqual(archive.env.MARKETING_VERSION, "${{ steps.bump-version.outputs.MARKETING_VERSION }}");
-  assert.ok(fs.existsSync(path.join(CUSTOMER_ROOT, "scripts", "bump-release-version.mjs")), "bump script missing");
-  assert.ok(fs.existsSync(path.join(CUSTOMER_ROOT, "scripts", "verify-release-cert.sh")), "cert verify script missing");
+  assert.strictEqual(
+    archive.env.CURRENT_PROJECT_VERSION,
+    "${{ steps.bump-version.outputs.CURRENT_PROJECT_VERSION }}",
+  );
+  assert.strictEqual(
+    archive.env.MARKETING_VERSION,
+    "${{ steps.bump-version.outputs.MARKETING_VERSION }}",
+  );
+  assert.ok(
+    fs.existsSync(path.join(CUSTOMER_ROOT, "scripts", "bump-release-version.mjs")),
+    "bump script missing",
+  );
+  assert.ok(
+    fs.existsSync(path.join(CUSTOMER_ROOT, "scripts", "verify-release-cert.sh")),
+    "cert verify script missing",
+  );
   // archive_ios.py must implement the override (env + CLI arg), validated.
   const archivePy = fs.readFileSync(path.join(CUSTOMER_ROOT, "scripts", "archive_ios.py"), "utf8");
-  assert.ok(archivePy.includes("def version_overrides"), "archive_ios.py version_overrides missing");
-  assert.ok(archivePy.includes("--current-project-version"), "archive_ios.py CLI version arg missing");
+  assert.ok(
+    archivePy.includes("def version_overrides"),
+    "archive_ios.py version_overrides missing",
+  );
+  assert.ok(
+    archivePy.includes("--current-project-version"),
+    "archive_ios.py CLI version arg missing",
+  );
 });
 
 test("customer distribution: release-tooling gate precedes archive and reviewers are honestly documented", () => {
   const doc = loadYaml(DISTRIBUTION_WORKFLOW);
   const job = Object.values(doc.jobs)[0];
-  const gateIndex = job.steps.findIndex((s) => String(s.run || "").includes('node --test "scripts/*.test.cjs"'));
+  const gateIndex = job.steps.findIndex((s) =>
+    String(s.run || "").includes('node --test "scripts/*.test.cjs"'),
+  );
   const archiveIndex = job.steps.findIndex((s) => String(s.run || "").includes("archive_ios.py"));
-  assert.ok(gateIndex !== -1 && gateIndex < archiveIndex, "release-tooling gate must precede archive");
+  assert.ok(
+    gateIndex !== -1 && gateIndex < archiveIndex,
+    "release-tooling gate must precede archive",
+  );
   const text = fs.readFileSync(DISTRIBUTION_WORKFLOW, "utf8");
-  assert.match(text, /NOT verified by this workflow/, "environment-reviewer limitation must be documented, not faked");
+  assert.match(
+    text,
+    /NOT verified by this workflow/,
+    "environment-reviewer limitation must be documented, not faked",
+  );
   assert.match(text, /environment reviewers are not verified in-repo/, "warning step missing");
 });

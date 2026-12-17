@@ -333,7 +333,6 @@ export async function initPushNotifications(): Promise<void> {
 }
 
 async function initPushNotificationsOnce(): Promise<void> {
-
   try {
     const pushModule: any = await import(/* @vite-ignore */ "@capacitor/push-notifications").catch(
       () => null,

@@ -524,8 +524,7 @@ export class PaymentRepository {
     // never fired). A coupon code on the checkout also forces the server
     // round-trip, so a legacy response without pricing cannot bypass it.
     const cachedDiscount = recorded?.gatewayOrder?.pricing?.discount ?? 0;
-    const isDiscountedCachedOrder =
-      cachedDiscount > 0 || Boolean(cart.promo?.code?.trim());
+    const isDiscountedCachedOrder = cachedDiscount > 0 || Boolean(cart.promo?.code?.trim());
     if (
       !opts?.resumeOrderId &&
       recorded?.gatewayOrder &&

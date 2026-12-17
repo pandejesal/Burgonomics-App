@@ -188,8 +188,7 @@ describe("server draft retry identity", () => {
     expect(repo.discardUnreadablePendingOnlineOrder()).toBe(false);
     expect(readPendingOnlineDraft()?.orderId).toBe(original?.orderId);
 
-    const draftKey = () =>
-      Object.keys(localStorage).find((k) => k.includes("pendingOnlineDraft"));
+    const draftKey = () => Object.keys(localStorage).find((k) => k.includes("pendingOnlineDraft"));
     const key = draftKey();
     expect(key).toBeTruthy();
     localStorage.setItem(key!, "{broken");

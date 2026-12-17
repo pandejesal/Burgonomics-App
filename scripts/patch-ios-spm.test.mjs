@@ -203,10 +203,7 @@ let package = Package(
   // Installed plugin versions: the script validates each package is present and
   // still in the major its patch bodies were written for.
   for (const [name, version] of Object.entries(PLUGIN_VERSIONS)) {
-    write(
-      `node_modules/${name}/package.json`,
-      JSON.stringify({ name, version }),
-    );
+    write(`node_modules/${name}/package.json`, JSON.stringify({ name, version }));
   }
 
   // @capacitor-firebase/app-check is a real graph member in its own namespace.

@@ -62,7 +62,8 @@ test("ios bump rewrites every build setting and optionally the marketing version
 });
 
 test("ios bump refuses divergent committed build numbers", () => {
-  const divergent = "CURRENT_PROJECT_VERSION = 2;\nCURRENT_PROJECT_VERSION = 9;\nMARKETING_VERSION = 1.0.0;\n";
+  const divergent =
+    "CURRENT_PROJECT_VERSION = 2;\nCURRENT_PROJECT_VERSION = 9;\nMARKETING_VERSION = 1.0.0;\n";
   assert.throws(() => bumpPbxproj(divergent, { build: 3 }), /exactly one distinct/);
 });
 

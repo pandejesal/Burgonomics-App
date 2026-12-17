@@ -241,7 +241,11 @@ export class CartRepository {
     // Packaging: the matching ready quote's figure, or the unserviceable
     // response's figure (that state carries no context to match against),
     // else 0 ("Calculated at checkout").
-    const packagingFee = quote ? quote.packagingFee : fees.status === "unserviceable" ? fees.packagingFee : null;
+    const packagingFee = quote
+      ? quote.packagingFee
+      : fees.status === "unserviceable"
+        ? fees.packagingFee
+        : null;
     return resolvePricingConfig({
       fulfillment,
       deliveryQuoteFee,

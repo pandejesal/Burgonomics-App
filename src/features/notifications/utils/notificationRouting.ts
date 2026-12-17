@@ -150,6 +150,7 @@ export function parseStoredNotificationTarget(target: string): TrayNavigation | 
   // reinterpreted by URL parsers (tab/newline stripping, `\` as `/`), and an
   // encoded separator in the path (`%2f`/`%5c`) reappears after one decode
   // downstream. None of those are legitimately stored targets.
+  // eslint-disable-next-line no-control-regex -- rejecting control characters is the security check
   if (/[\u0000-\u001F\u007F\s\\]/.test(target)) return null;
   const rawPath = target.split(/[?#]/)[0] ?? "";
   if (/%2f|%5c/i.test(rawPath)) return null;

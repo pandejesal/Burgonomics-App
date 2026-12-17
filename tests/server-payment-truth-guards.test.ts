@@ -548,4 +548,3 @@ describe("D. finalizePaidOrder amount binding and server-only paidAt", () => {
     expect(mockSetDoc).not.toHaveBeenCalled();
   });
 });
-

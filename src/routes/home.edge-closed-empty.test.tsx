@@ -48,8 +48,11 @@ vi.mock("@/features/home", () => ({
   useHomeStore: (select: (s: typeof fixture.home) => unknown) => select(fixture.home),
 }));
 vi.mock("@/core/state/appConfigStore", () => ({
-  selectObservedOffline: (s: { isOnline: boolean; connectionStatusKnown?: boolean; browserOnlineEvidence?: boolean | null }) =>
-    !s.isOnline && (s.connectionStatusKnown === true || s.browserOnlineEvidence === false),
+  selectObservedOffline: (s: {
+    isOnline: boolean;
+    connectionStatusKnown?: boolean;
+    browserOnlineEvidence?: boolean | null;
+  }) => !s.isOnline && (s.connectionStatusKnown === true || s.browserOnlineEvidence === false),
   useAppConfig: (select: (s: { isOnline: boolean }) => unknown) => select({ isOnline: true }),
 }));
 vi.mock("@/features/home/components/BrandHeader", () => ({ BrandHeader: () => null }));
@@ -79,7 +82,9 @@ const HomePage = (Route as unknown as { options: { component: React.ComponentTyp
 
 const base: HomeBundle = {
   banners: [],
-  categories: [{ id: "c1", name: "Burgers", order: 1, itemCount: 3 } as HomeBundle["categories"][number]],
+  categories: [
+    { id: "c1", name: "Burgers", order: 1, itemCount: 3 } as HomeBundle["categories"][number],
+  ],
   featuredOffers: [],
   bestSellers: [],
   popularCombos: [],

@@ -1,9 +1,6 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  hasCashLockSupport,
-  withCashLock,
-} from "./pendingCashOrder";
+import { hasCashLockSupport, withCashLock } from "./pendingCashOrder";
 
 function removeLocks() {
   Reflect.deleteProperty(navigator, "locks");

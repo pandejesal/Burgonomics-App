@@ -8,10 +8,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import {
-  buildFirestoreSettings,
-  resolveFirestoreCacheKind,
-} from "./firestoreCache";
+import { buildFirestoreSettings, resolveFirestoreCacheKind } from "./firestoreCache";
 
 const persistentSentinel = { kind: "persistent" } as never;
 const memorySentinel = { kind: "memory" } as never;

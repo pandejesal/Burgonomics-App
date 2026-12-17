@@ -47,10 +47,7 @@ vi.mock("@/shared/layouts/AppShell", () => ({
 }));
 
 vi.mock("@/features/addresses/components/AddressForm", () => ({
-  AddressForm: (props: {
-    onSaved: (saved: { id: string }) => void;
-    onCancel: () => void;
-  }) => (
+  AddressForm: (props: { onSaved: (saved: { id: string }) => void; onCancel: () => void }) => (
     <div>
       <button type="button" data-testid="save" onClick={() => props.onSaved({ id: "addr_1" })}>
         Save

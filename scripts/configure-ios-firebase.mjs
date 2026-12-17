@@ -72,7 +72,11 @@ export const GOOGLE_SERVICE_INFO_PLIST = "ios/App/App/GoogleService-Info.plist";
  * operator sees it, instead of failing obscurely in Xcode.
  * Returns "generated" or "existing".
  */
-export function ensureGoogleServiceInfoPlist(env = process.env, plistPath = GOOGLE_SERVICE_INFO_PLIST, io = {}) {
+export function ensureGoogleServiceInfoPlist(
+  env = process.env,
+  plistPath = GOOGLE_SERVICE_INFO_PLIST,
+  io = {},
+) {
   const read = io.read ?? ((p) => readFileSync(p, "utf8"));
   const write = io.write ?? ((p, s) => writeFileSync(p, s, { mode: 0o600 }));
   const exists = io.exists ?? ((p) => existsSync(p));
@@ -87,7 +91,9 @@ export function ensureGoogleServiceInfoPlist(env = process.env, plistPath = GOOG
   }
   if (exists(plistPath)) {
     if (!read(plistPath).includes("<plist")) {
-      throw new Error(`${plistPath} exists but is not a plist -- refusing to continue with a broken Firebase configuration`);
+      throw new Error(
+        `${plistPath} exists but is not a plist -- refusing to continue with a broken Firebase configuration`,
+      );
     }
     return "existing";
   }

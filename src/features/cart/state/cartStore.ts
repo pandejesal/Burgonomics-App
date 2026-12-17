@@ -83,9 +83,7 @@ const AUTHORING_UID_KEYS = ["authoringUid", "ownerUid", "authorUid", "uid"] as c
  * rehydrate gate relies on. Older alias keys are accepted on read; writes
  * always emit `authoringUid`.
  */
-function readPersistedAuthoringUid(
-  record: Record<string, unknown>,
-): string | null | undefined {
+function readPersistedAuthoringUid(record: Record<string, unknown>): string | null | undefined {
   for (const key of AUTHORING_UID_KEYS) {
     if (!(key in record)) continue;
     const value = record[key];
@@ -170,7 +168,9 @@ export const useCartStore = create<CartState>()(
           return {
             lines,
             // An emptied cart carries no author into the next account.
-            authoringUid: lines.length ? (s.authoringUid ?? currentScopedUid()) : currentScopedUid(),
+            authoringUid: lines.length
+              ? (s.authoringUid ?? currentScopedUid())
+              : currentScopedUid(),
             basketEpoch: s.basketEpoch + 1,
             status: initialStatus(lines),
             storeId: lines.length ? s.storeId : null,

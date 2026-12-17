@@ -48,7 +48,11 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-type SearchArgs = [string | undefined, string, { kind?: string; page?: number; pageSize?: number }?];
+type SearchArgs = [
+  string | undefined,
+  string,
+  { kind?: string; page?: number; pageSize?: number }?,
+];
 
 describe("searchStore loadMore scoping and races", () => {
   beforeEach(() => {
@@ -58,8 +62,9 @@ describe("searchStore loadMore scoping and races", () => {
   });
 
   it("does not append a pending new query's page to the previous query's results", async () => {
-    repo.search.mockImplementation(async (_store: string | undefined, _q: string, opts?: SearchArgs[2]) =>
-      opts?.page ? pageResult(["pasta_p2"], 2, 1, 5) : pageResult(["pizza_p1"], 1, 1, 5),
+    repo.search.mockImplementation(
+      async (_store: string | undefined, _q: string, opts?: SearchArgs[2]) =>
+        opts?.page ? pageResult(["pasta_p2"], 2, 1, 5) : pageResult(["pizza_p1"], 1, 1, 5),
     );
 
     useSearchStore.getState().setQuery("pizza");
@@ -76,8 +81,9 @@ describe("searchStore loadMore scoping and races", () => {
   });
 
   it("does not append another store's page onto the current store's results", async () => {
-    repo.search.mockImplementation(async (_store: string | undefined, _q: string, opts?: SearchArgs[2]) =>
-      opts?.page ? pageResult(["store_b_p2"], 2, 1, 5) : pageResult(["store_a_p1"], 1, 1, 5),
+    repo.search.mockImplementation(
+      async (_store: string | undefined, _q: string, opts?: SearchArgs[2]) =>
+        opts?.page ? pageResult(["store_b_p2"], 2, 1, 5) : pageResult(["store_a_p1"], 1, 1, 5),
     );
 
     useSearchStore.getState().setQuery("pizza");
@@ -123,17 +129,15 @@ describe("searchStore loadMore scoping and races", () => {
     fresh.resolve(pageResult(["pasta_p2"], 2, 1, 10));
     await freshLoad;
     expect(useSearchStore.getState().loadingMore).toBe(false);
-    expect(useSearchStore.getState().results.map((r) => r.id)).toEqual([
-      "pasta_p1",
-      "pasta_p2",
-    ]);
+    expect(useSearchStore.getState().results.map((r) => r.id)).toEqual(["pasta_p1", "pasta_p2"]);
   });
 
   it("dedupes duplicates inside the incoming page, not only against existing results", async () => {
-    repo.search.mockImplementation(async (_store: string | undefined, _q: string, opts?: SearchArgs[2]) =>
-      opts?.page
-        ? pageResult(["p2", "p3", "p3", "p4"], 2, 4, 10)
-        : pageResult(["p1", "p2"], 1, 2, 10),
+    repo.search.mockImplementation(
+      async (_store: string | undefined, _q: string, opts?: SearchArgs[2]) =>
+        opts?.page
+          ? pageResult(["p2", "p3", "p3", "p4"], 2, 4, 10)
+          : pageResult(["p1", "p2"], 1, 2, 10),
     );
 
     useSearchStore.getState().setQuery("pizza");

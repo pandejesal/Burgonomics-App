@@ -59,9 +59,7 @@ describe("PaymentRecoveryPanel edge cases", () => {
       expect(text).toContain("Payment not confirmed yet");
       expect(text).toContain("Do not pay again");
       expect(text).toContain("pay_edge_1");
-      expect(
-        host!.querySelector('[data-recovery-reason="PAYMENT_SYNC_PENDING"]'),
-      ).not.toBeNull();
+      expect(host!.querySelector('[data-recovery-reason="PAYMENT_SYNC_PENDING"]')).not.toBeNull();
     },
   );
 

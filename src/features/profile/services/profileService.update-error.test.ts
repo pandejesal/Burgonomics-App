@@ -14,7 +14,9 @@ vi.mock("@/core/config/firebase", () => ({
 vi.mock("firebase/firestore", () => ({
   doc: () => ({ __ref: true }),
   setDoc: async () => {
-    throw new Error("PERMISSION_DENIED: projects/x/databases/(default)/documents/users/uid_profile_error");
+    throw new Error(
+      "PERMISSION_DENIED: projects/x/databases/(default)/documents/users/uid_profile_error",
+    );
   },
 }));
 

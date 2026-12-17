@@ -68,9 +68,7 @@ describe("setupHttpAuth terminal 401", () => {
   });
 
   it("expires the session when the retried request is still 401", async () => {
-    firebase.getIdToken.mockImplementation(async (force?: boolean) =>
-      force ? "tok-2" : "tok-1",
-    );
+    firebase.getIdToken.mockImplementation(async (force?: boolean) => (force ? "tok-2" : "tok-1"));
     const fetchMock = vi.fn(async () => jsonResponse(401, { code: "UNAUTHENTICATED" }));
     vi.stubGlobal("fetch", fetchMock);
 

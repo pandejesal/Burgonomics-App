@@ -9,10 +9,7 @@
  */
 import { fail, ok, type ApiResult } from "@/core/network/http";
 import { settingsService } from "@/features/settings/services/settingsService";
-import {
-  recordConsent,
-  type ConsentPurpose,
-} from "@/features/settings/services/consentService";
+import { recordConsent, type ConsentPurpose } from "@/features/settings/services/consentService";
 import { isValidSettingsPatch, useSettingsStore } from "@/features/settings/state/settingsStore";
 import { useNotificationPrefsStore } from "@/features/settings/state/notificationPrefsStore";
 import type { AppSettings, NotificationPreferences } from "@/features/settings/models";

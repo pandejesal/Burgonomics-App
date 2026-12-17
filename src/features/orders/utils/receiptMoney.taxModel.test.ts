@@ -17,10 +17,7 @@ const stamp = (paise: number) => ({
 });
 
 const additiveSum = (money: ReturnType<typeof resolveReceiptMoney>): number =>
-  money.rows.reduce(
-    (sum, row) => sum + (row.informational ? 0 : Math.round(row.amount * 100)),
-    0,
-  );
+  money.rows.reduce((sum, row) => sum + (row.informational ? 0 : Math.round(row.amount * 100)), 0);
 
 /** Server-stamped exclusive order: 100 food - 10 coupon + 4.50 + 15 + 0.75 GST = 110.25. */
 const exclusiveOrder = () =>

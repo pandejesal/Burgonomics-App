@@ -13,7 +13,6 @@ interface MockAuthState {
 }
 
 const h = vi.hoisted(() => ({
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   authStore: null as any,
 }));
 

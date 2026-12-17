@@ -73,7 +73,6 @@ function HomePage() {
       void load(store.id, user?.id);
     }
     // reconnectEpoch is the refetch trigger; load/store/user are the args.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store, user?.id, load, reconnectEpoch]);
 
   const handleCardClick = useCallback(

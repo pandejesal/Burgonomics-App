@@ -49,9 +49,15 @@ vi.mock("@/features/stores/state/storeStore", () => ({
 }));
 vi.mock("@/features/menu/state/searchStore", () => {
   const state = {
-    get query() { return fixture.query; },
-    get status() { return fixture.status; },
-    get results() { return fixture.results; },
+    get query() {
+      return fixture.query;
+    },
+    get status() {
+      return fixture.status;
+    },
+    get results() {
+      return fixture.results;
+    },
     suggestions: [],
     recent: [],
     trending: [],

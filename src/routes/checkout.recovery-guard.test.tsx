@@ -659,9 +659,7 @@ describe("checkout — dismissal recovery releases only on server proof", () => 
     expect(fixture.getOrder).toHaveBeenCalledTimes(1);
 
     let settleRead!: (value: unknown) => void;
-    fixture.getOrder.mockImplementation(
-      () => new Promise((resolve) => (settleRead = resolve)),
-    );
+    fixture.getOrder.mockImplementation(() => new Promise((resolve) => (settleRead = resolve)));
     const action = recoveryRecheckButton()!;
     await act(async () => {
       // Double tap in the same tick: the synchronous ref guard must collapse

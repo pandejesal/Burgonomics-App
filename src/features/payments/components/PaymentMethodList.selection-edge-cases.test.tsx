@@ -45,7 +45,11 @@ let root: Root | null = null;
 
 async function mountList(
   Component: React.ComponentType<ListProps>,
-  options: { initial: ListMethod; cashEligibility: ListProps["cashEligibility"]; disabled?: boolean },
+  options: {
+    initial: ListMethod;
+    cashEligibility: ListProps["cashEligibility"];
+    disabled?: boolean;
+  },
 ) {
   const changes: ListMethod[] = [];
   function Harness({ disabled }: { disabled?: boolean }) {
@@ -84,7 +88,8 @@ const onlineButton = () => document.querySelector<HTMLButtonElement>("#payment-o
 const healthyCash = { allowed: true, reason: null } satisfies ListProps["cashEligibility"];
 const cappedCash = {
   allowed: false,
-  reason: "Cash on delivery is available up to ₹500 for one order. Please pay online for this order.",
+  reason:
+    "Cash on delivery is available up to ₹500 for one order. Please pay online for this order.",
 } satisfies ListProps["cashEligibility"];
 
 beforeAll(async () => {

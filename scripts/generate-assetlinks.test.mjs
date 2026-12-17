@@ -64,7 +64,9 @@ test("a malformed fingerprint fails closed instead of being normalised into nons
     assert.throws(() => normalizeFingerprint(value), /64 hex chars|32 hex bytes/, String(value));
   }
   assert.equal(
-    normalizeFingerprint("15:3f:30:0d:12:cb:d6:8c:a2:2c:d6:c7:1c:32:41:41:c6:47:a2:4b:47:0c:bd:6c:3e:54:c3:fd:a6:e5:cd:54"),
+    normalizeFingerprint(
+      "15:3f:30:0d:12:cb:d6:8c:a2:2c:d6:c7:1c:32:41:41:c6:47:a2:4b:47:0c:bd:6c:3e:54:c3:fd:a6:e5:cd:54",
+    ),
     PINNED_FINGERPRINTS["com.burgonomics"][0],
     "case and separators are normalised to the published form",
   );
@@ -93,7 +95,17 @@ test("drift detection reports a changed, missing or unpinned package", () => {
   const short = [committed[0]];
   assert.match(diffAssetLinks(short, PINNED_FINGERPRINTS).join("\n"), /has 1 entries/);
 
-  const extra = [...committed, { relation: [], target: { namespace: "android_app", package_name: "com.example.other", sha256_cert_fingerprints: [] } }];
+  const extra = [
+    ...committed,
+    {
+      relation: [],
+      target: {
+        namespace: "android_app",
+        package_name: "com.example.other",
+        sha256_cert_fingerprints: [],
+      },
+    },
+  ];
   assert.match(diffAssetLinks(extra, PINNED_FINGERPRINTS).join("\n"), /unpinned package/);
 });
 

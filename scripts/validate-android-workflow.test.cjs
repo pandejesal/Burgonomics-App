@@ -729,7 +729,10 @@ test("install guard: rejects a dropped flag, extra arguments, duplicates and wro
     /install runs before the pinned Node setup/,
   );
   assert.match(nodeProblems({ setup: [] }), /setup-node step missing/);
-  assert.match(nodeProblems({ install: [] }), /no "npm ci --ignore-scripts --legacy-peer-deps" step/);
+  assert.match(
+    nodeProblems({ install: [] }),
+    /no "npm ci --ignore-scripts --legacy-peer-deps" step/,
+  );
 });
 
 test("install guard: rejects a bare setup-node version declaration outside setup-node", () => {
@@ -1078,7 +1081,10 @@ test("android: deterministic version bump runs before signing, inputs via env", 
   const bump = steps[bumpIndex];
   assert.strictEqual((bump.env || {}).RELEASE_VERSION_CODE, "${{ inputs.version_code }}");
   assert.strictEqual((bump.env || {}).RELEASE_VERSION_OFFSET, "${{ inputs.version_offset }}");
-  assert.ok(fs.existsSync(path.join(ROOT, "scripts", "bump-release-version.mjs")), "bump script missing");
+  assert.ok(
+    fs.existsSync(path.join(ROOT, "scripts", "bump-release-version.mjs")),
+    "bump script missing",
+  );
   const on = doc.on && doc.on.workflow_dispatch;
   assert.ok(on && on.inputs && on.inputs.version_code, "version_code dispatch input missing");
 });
@@ -1090,8 +1096,14 @@ test("android: release-tooling gate runs before keystore decode, job is time-bou
   const steps = jobSteps(doc, JOB);
   const gateIndex = steps.findIndex((s) => stepRun(s).includes('node --test "scripts/*.test.cjs"'));
   const decodeIndex = steps.findIndex((s) => stepRun(s).includes("base64 -d"));
-  assert.ok(gateIndex !== -1 && gateIndex < decodeIndex, "release-tooling gate must precede keystore decode");
-  assert.ok(stepRun(steps[gateIndex]).includes("python3 -m unittest discover"), "python guards must be part of the gate");
+  assert.ok(
+    gateIndex !== -1 && gateIndex < decodeIndex,
+    "release-tooling gate must precede keystore decode",
+  );
+  assert.ok(
+    stepRun(steps[gateIndex]).includes("python3 -m unittest discover"),
+    "python guards must be part of the gate",
+  );
 });
 
 test("android: RELEASE_CERT_SHA256 reaches Gradle and artifacts are verified before upload", () => {
@@ -1105,16 +1117,31 @@ test("android: RELEASE_CERT_SHA256 reaches Gradle and artifacts are verified bef
   );
   const verifyIndex = steps.findIndex((s) => stepRun(s).includes("verify-release-cert.sh"));
   const uploadIndex = steps.findIndex((s) => String(s.uses || "").includes("upload-artifact"));
-  assert.ok(verifyIndex !== -1 && verifyIndex < uploadIndex, "cert verification must precede artifact upload");
+  assert.ok(
+    verifyIndex !== -1 && verifyIndex < uploadIndex,
+    "cert verification must precede artifact upload",
+  );
   const verifyRun = stepRun(steps[verifyIndex]);
-  assert.ok(verifyRun.includes("app-release.apk") && verifyRun.includes("app-release.aab"), "both artifacts must be verified");
-  assert.ok(fs.existsSync(path.join(ROOT, "scripts", "verify-release-cert.sh")), "verify script missing");
+  assert.ok(
+    verifyRun.includes("app-release.apk") && verifyRun.includes("app-release.aab"),
+    "both artifacts must be verified",
+  );
+  assert.ok(
+    fs.existsSync(path.join(ROOT, "scripts", "verify-release-cert.sh")),
+    "verify script missing",
+  );
 });
 
 test("ci.yml android job chmods gradlew before assembling (fresh checkout)", () => {
   const raw = fs.readFileSync(COMPILE_WORKFLOW, "utf8");
   const chmodAt = raw.indexOf("chmod +x gradlew");
   const assembleAt = raw.indexOf("./gradlew assembleDebug");
-  assert.ok(chmodAt !== -1 && assembleAt !== -1 && chmodAt < assembleAt, "chmod +x gradlew must precede assembleDebug");
-  assert.ok(raw.includes("python3 -m unittest discover"), "python unittest step missing from web job");
+  assert.ok(
+    chmodAt !== -1 && assembleAt !== -1 && chmodAt < assembleAt,
+    "chmod +x gradlew must precede assembleDebug",
+  );
+  assert.ok(
+    raw.includes("python3 -m unittest discover"),
+    "python unittest step missing from web job",
+  );
 });

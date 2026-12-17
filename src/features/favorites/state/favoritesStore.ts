@@ -35,8 +35,7 @@ function sanitizeFavorite(value: unknown): Favorite | null {
     kind: row.kind as FavoriteKind,
     refId,
     name: row.name,
-    addedAt:
-      typeof row.addedAt === "number" && Number.isFinite(row.addedAt) ? row.addedAt : 0,
+    addedAt: typeof row.addedAt === "number" && Number.isFinite(row.addedAt) ? row.addedAt : 0,
   };
   for (const key of OPTIONAL_STRING_KEYS) {
     const optional = row[key];
@@ -88,9 +87,7 @@ export const useFavoritesStore = create<FavoritesState>()(
         set((s) => ({
           items: [
             f,
-            ...s.items.filter(
-              (x) => x.id !== f.id && !(x.kind === f.kind && x.refId === f.refId),
-            ),
+            ...s.items.filter((x) => x.id !== f.id && !(x.kind === f.kind && x.refId === f.refId)),
           ],
         })),
       remove: (id) => set((s) => ({ items: s.items.filter((x) => x.id !== id) })),

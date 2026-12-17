@@ -302,7 +302,9 @@ function pruneSupportWriteKeys(now: number): void {
     }
   }
   while (supportWriteKeys.size > SUPPORT_IDEMPOTENCY_MAX_KEYS) {
-    const oldest = [...supportWriteKeys.entries()].sort((a, b) => a[1].createdAt - b[1].createdAt)[0];
+    const oldest = [...supportWriteKeys.entries()].sort(
+      (a, b) => a[1].createdAt - b[1].createdAt,
+    )[0];
     if (!oldest) break;
     supportWriteKeys.delete(oldest[0]);
   }
@@ -694,7 +696,8 @@ export const supportService = {
       supportServiceImpl.submitTicketToLiveBackend(input),
     ),
   replyToTicket: (input: LiveTicketReplyInput) =>
-    dedupeSupportWrite(`ticket-reply:${input.ticketId?.trim() ?? ""}:${input.text?.trim() ?? ""}`, () =>
-      supportServiceImpl.replyToTicket(input),
+    dedupeSupportWrite(
+      `ticket-reply:${input.ticketId?.trim() ?? ""}:${input.text?.trim() ?? ""}`,
+      () => supportServiceImpl.replyToTicket(input),
     ),
 };

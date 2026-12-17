@@ -25,13 +25,11 @@ const terminalOrder = (over: Record<string, any> = {}) => ({
 
 describe("isServerOrderProvenUncaptured", () => {
   it("releases on a failed payment with no money marker", () => {
-    expect(
-      isServerOrderProvenUncaptured(liveOrder({ payment: { status: "failed" } })),
-    ).toBe(true);
+    expect(isServerOrderProvenUncaptured(liveOrder({ payment: { status: "failed" } }))).toBe(true);
     // Also when the wire carries the status on the top-level / dotted field.
-    expect(
-      isServerOrderProvenUncaptured(liveOrder({ payment: {}, paymentStatus: "failed" })),
-    ).toBe(true);
+    expect(isServerOrderProvenUncaptured(liveOrder({ payment: {}, paymentStatus: "failed" }))).toBe(
+      true,
+    );
     expect(
       isServerOrderProvenUncaptured(liveOrder({ payment: {}, "payment.status": "failed" })),
     ).toBe(true);
@@ -44,15 +42,9 @@ describe("isServerOrderProvenUncaptured", () => {
   it("releases when a terminal order's payment has no money marker", () => {
     expect(isServerOrderProvenUncaptured(terminalOrder())).toBe(true);
     // Terminal through the flat string / kind / terminal flag shapes.
-    expect(
-      isServerOrderUncapturedWith({ status: "CANCELLED" }),
-    ).toBe(true);
-    expect(
-      isServerOrderUncapturedWith({ status: { code: "X", kind: "cancelled" } }),
-    ).toBe(true);
-    expect(
-      isServerOrderUncapturedWith({ status: { code: "X", terminal: true } }),
-    ).toBe(true);
+    expect(isServerOrderUncapturedWith({ status: "CANCELLED" })).toBe(true);
+    expect(isServerOrderUncapturedWith({ status: { code: "X", kind: "cancelled" } })).toBe(true);
+    expect(isServerOrderUncapturedWith({ status: { code: "X", terminal: true } })).toBe(true);
   });
 
   it("never releases on captured/authorized/awaiting-capture/paid/refunded statuses", () => {
@@ -122,21 +114,17 @@ describe("isServerOrderProvenUncaptured", () => {
         terminalOrder({ payment: { status: "pending" }, capturedAmountPaise: 5000 }),
       ),
     ).toBe(false);
-    expect(
-      isServerOrderProvenUncaptured(terminalOrder({ paymentChannel: "razorpay" })),
-    ).toBe(false);
+    expect(isServerOrderProvenUncaptured(terminalOrder({ paymentChannel: "razorpay" }))).toBe(
+      false,
+    );
   });
 
   it("never releases over a reconciliation marker (nested or dotted)", () => {
     expect(
-      isServerOrderProvenUncaptured(
-        terminalOrder({ reconciliation: { state: "payment_review" } }),
-      ),
+      isServerOrderProvenUncaptured(terminalOrder({ reconciliation: { state: "payment_review" } })),
     ).toBe(false);
     expect(
-      isServerOrderProvenUncaptured(
-        terminalOrder({ "reconciliation.state": "payment_review" }),
-      ),
+      isServerOrderProvenUncaptured(terminalOrder({ "reconciliation.state": "payment_review" })),
     ).toBe(false);
     // The failed branch keeps it too.
     expect(

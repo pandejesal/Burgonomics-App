@@ -631,7 +631,7 @@ function CheckoutPage() {
         fulfillment,
         promo: promo?.code ?? null,
       }),
-    [lines, fulfillment, promo]
+    [lines, fulfillment, promo],
   );
   const acceptedSignature = React.useRef<string | null>(null);
   React.useEffect(() => {
@@ -759,22 +759,22 @@ function CheckoutPage() {
             : isDelivery && addressLoadState === "error"
               ? (addressLoad.error ?? ADDRESS_LOAD_FAILED_COPY)
               : !quoteView.payEnabled
-              ? (quoteView.message ?? "Getting delivery price")
-              : reconciliationPending
-                ? "We are confirming your payment — please do not pay again"
-                : legacyNotesPending
-                  ? "Review your saved cooking note in the cart first"
-                  : !kitchen.isOpen
-                    ? kitchenClosedMessage(kitchen)
-                    : !isOnline
-                      ? "Back online to place your order"
-                      : repriceFailed
-                        ? "Couldn't re-check today's prices — retry above"
-                        : totalsFailed
-                          ? "Couldn't compute your bill — retry above"
-                          : totals === null
-                            ? "Bill is still being computed"
-                            : undefined;
+                ? (quoteView.message ?? "Getting delivery price")
+                : reconciliationPending
+                  ? "We are confirming your payment — please do not pay again"
+                  : legacyNotesPending
+                    ? "Review your saved cooking note in the cart first"
+                    : !kitchen.isOpen
+                      ? kitchenClosedMessage(kitchen)
+                      : !isOnline
+                        ? "Back online to place your order"
+                        : repriceFailed
+                          ? "Couldn't re-check today's prices — retry above"
+                          : totalsFailed
+                            ? "Couldn't compute your bill — retry above"
+                            : totals === null
+                              ? "Bill is still being computed"
+                              : undefined;
   // R8: the server refused the payment because the courier quote was missing or
   // had expired. Re-quote the CURRENT address, then surface the updated figure
   // through the existing price dialog — never open Razorpay on the stale one.
@@ -928,8 +928,7 @@ function CheckoutPage() {
             // Reconciliation/unknown: keep both records; never re-arm PAY.
             if (outcome.kind !== "verified") return;
             const created = await orderRepository.finalizePaidOrder({
-              confirmedOrderId:
-                pending.internalOrderId ?? outcome.verification.confirmedOrderId,
+              confirmedOrderId: pending.internalOrderId ?? outcome.verification.confirmedOrderId,
               transactionId: pending.paymentId,
             });
             if (!isSameAccountIdentity(scope)) return;
@@ -944,8 +943,7 @@ function CheckoutPage() {
           paymentRepository.clearPendingGatewayResult?.(recheckUid);
           const paidBasketHash = pending.basketHash ?? record.basketHash ?? liveBasketHash;
           const samePaidBasket =
-            !liveCartEmpty &&
-            (pending.basketHash == null || liveBasketHash === pending.basketHash);
+            !liveCartEmpty && (pending.basketHash == null || liveBasketHash === pending.basketHash);
           // True when this tab adopted another tab's finalization instead of
           // performing it: that tab already navigated, so this one must not.
           const adopted = claimOutcome.status === "finalized";
@@ -1176,7 +1174,7 @@ function CheckoutPage() {
     // Only a fresh submission owns the mark captured below.
     let confirmedRecovery = false;
     let recoveringZeroDue: boolean;
-    let recoveringBasketMatches = false;
+    let recoveringBasketMatches: boolean;
     try {
       // Keep the WHOLE observation. A confirmed receipt for an older basket is
       // proof of a DIFFERENT order: navigate to that exact id and touch nothing
@@ -1622,10 +1620,7 @@ function CheckoutPage() {
       // account. Held for the modal's lifetime; the losing tab fails soft.
       // Environments without the Web Locks API fail open (see gatewayTabLock).
       const tabLock = await acquireGatewayTabLock(
-        gatewayTabLockKey(
-          submittedScope.uid,
-          useStoreSelection.getState().activeStore?.id ?? null,
-        ),
+        gatewayTabLockKey(submittedScope.uid, useStoreSelection.getState().activeStore?.id ?? null),
       );
       if (!ownsGuard(submittedScope)) {
         tabLock?.release();
@@ -1789,10 +1784,7 @@ function CheckoutPage() {
               typeof useCartStore.getState === "function"
                 ? useCartStore.getState()
                 : { lines, promo };
-            const paidBasketHash = computeBasketHash(
-              paidCart.lines,
-              paidCart.promo?.code ?? null,
-            );
+            const paidBasketHash = computeBasketHash(paidCart.lines, paidCart.promo?.code ?? null);
             try {
               // Persist the attempt BEFORE verifying: a reload or crash between
               // the gateway returning and verification settling otherwise leaves
@@ -1813,13 +1805,9 @@ function CheckoutPage() {
                   paymentRepository.persistPendingGatewayResult?.(preUid, result, paidBasketHash);
                   persistPaymentReconciliation(preUid, {
                     internalOrderId:
-                      usePaymentStore.getState().internalOrderId ??
-                      result.internalOrderId ??
-                      null,
+                      usePaymentStore.getState().internalOrderId ?? result.internalOrderId ?? null,
                     gatewayOrderId:
-                      usePaymentStore.getState().gatewayOrderId ??
-                      result.orderId ??
-                      null,
+                      usePaymentStore.getState().gatewayOrderId ?? result.orderId ?? null,
                     reason: "PAYMENT_SYNC_PENDING",
                     basketHash: paidBasketHash,
                     paymentId: result.paymentId,
@@ -2389,9 +2377,7 @@ function CheckoutPage() {
             >
               {/* A lock is an online-payment signifier; counter cash opens no
                   gateway, so it must not borrow it. */}
-              {paymentMethod !== "cash" && (
-                <Lock className="h-4 w-4 stroke-[2.5px]" />
-              )}
+              {paymentMethod !== "cash" && <Lock className="h-4 w-4 stroke-[2.5px]" />}
               <span>
                 {!fulfillmentSupported
                   ? "Choose fulfillment"

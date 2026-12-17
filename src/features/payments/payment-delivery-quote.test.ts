@@ -447,9 +447,9 @@ describe("R8 payment create is bound to the live delivery quote", () => {
       deliveryQuoteId: "q_del_2",
     });
     expect(retry.success).toBe(true);
-    expect(
-      (mocks.createOrder.mock.calls[2][0] as { idempotencyKey: string }).idempotencyKey,
-    ).toBe(secondSent.idempotencyKey);
+    expect((mocks.createOrder.mock.calls[2][0] as { idempotencyKey: string }).idempotencyKey).toBe(
+      secondSent.idempotencyKey,
+    );
   });
 
   it("after a reload, an unchanged quote re-derives the same key and a changed quote a new one", async () => {

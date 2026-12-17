@@ -9,10 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const source = readFileSync(
-  join(process.cwd(), "src/routes/orders.$orderId.track.tsx"),
-  "utf8",
-);
+const source = readFileSync(join(process.cwd(), "src/routes/orders.$orderId.track.tsx"), "utf8");
 
 describe("order tracking page text selection", () => {
   it("does not apply select-none anywhere on the tracking page", () => {

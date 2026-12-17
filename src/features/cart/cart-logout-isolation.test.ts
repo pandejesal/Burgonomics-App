@@ -92,10 +92,7 @@ const seededCartState = (authoringUid?: string | null): Record<string, unknown> 
  * is replaced wholesale (as a dead previous session left it) and rehydrated
  * under whatever uid is now current.
  */
-const rehydrateSeededCart = async (
-  state: Record<string, unknown>,
-  version = 6,
-): Promise<void> => {
+const rehydrateSeededCart = async (state: Record<string, unknown>, version = 6): Promise<void> => {
   useCartStore.getState().clear();
   window.localStorage.setItem("burg.cart", JSON.stringify({ state, version }));
   await useCartStore.persist.rehydrate();

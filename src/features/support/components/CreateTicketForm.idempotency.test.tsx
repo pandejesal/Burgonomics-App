@@ -66,7 +66,10 @@ describe("CreateTicketForm idempotency key", () => {
   it("reuses the same key across a failed submit and its retry", async () => {
     const onSubmit = vi
       .fn()
-      .mockResolvedValueOnce({ success: false, error: { code: "SUBMIT_FAILED", message: "offline" } })
+      .mockResolvedValueOnce({
+        success: false,
+        error: { code: "SUBMIT_FAILED", message: "offline" },
+      })
       .mockResolvedValueOnce({ success: true });
     await renderForm(onSubmit);
 

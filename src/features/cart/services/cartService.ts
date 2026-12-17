@@ -59,7 +59,14 @@ export interface CalculateInput {
  * subtotal (and on the packaging fee) and are part of `grandTotal`.
  */
 export function calculateTotals(input: CalculateInput): CartTotals {
-  const { lines = [], fulfillment, promo, storePricingOverride, deliveryQuoteFee, freeDeliveryThresholdPaise } = input;
+  const {
+    lines = [],
+    fulfillment,
+    promo,
+    storePricingOverride,
+    deliveryQuoteFee,
+    freeDeliveryThresholdPaise,
+  } = input;
 
   const pricingConfig =
     input.pricingConfig ??

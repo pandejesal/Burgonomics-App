@@ -17,7 +17,10 @@ import type { ReorderConfirmation } from "../hooks/useReorderItems";
 let host: HTMLDivElement;
 let root: Root;
 
-const closed: { isOpen: boolean; unavailableItems: string[] } = { isOpen: false, unavailableItems: [] };
+const closed: { isOpen: boolean; unavailableItems: string[] } = {
+  isOpen: false,
+  unavailableItems: [],
+};
 const openOutOfStock: { isOpen: boolean; unavailableItems: string[] } = {
   isOpen: true,
   unavailableItems: ["Smash Burger is sold out"],
@@ -152,7 +155,11 @@ describe("ReorderDialogs a11y", () => {
     expect(document.activeElement).toBe(dialogButtons()[0]);
 
     await rerender(
-      <Harness outOfStockModal={openOutOfStock} pendingConfirmation={confirmation} callbacks={callbacks} />,
+      <Harness
+        outOfStockModal={openOutOfStock}
+        pendingConfirmation={confirmation}
+        callbacks={callbacks}
+      />,
     );
 
     expect(dialog()?.getAttribute("aria-labelledby")).toBe("reorder-confirm-title");

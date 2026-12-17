@@ -196,14 +196,8 @@ describe("PaymentRecoveryPanel - rendered recovery states (C01 / A08 B9)", () =>
     expect(action).toBeDefined();
     expect(action.disabled).toBe(false);
     // Support/orders are still offered beside it.
-    expect(buttonLabels()).toEqual([
-      "Check payment status",
-      "Contact support",
-      "Check my orders",
-    ]);
-    await act(async () =>
-      action.dispatchEvent(new MouseEvent("click", { bubbles: true })),
-    );
+    expect(buttonLabels()).toEqual(["Check payment status", "Contact support", "Check my orders"]);
+    await act(async () => action.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     expect(onCheckPaymentStatus).toHaveBeenCalledTimes(1);
   });
 

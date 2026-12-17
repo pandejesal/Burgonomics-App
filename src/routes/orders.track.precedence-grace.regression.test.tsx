@@ -39,7 +39,13 @@ vi.mock("@/features/auth/components/ProtectedRoute", () => ({
 }));
 
 vi.mock("@/shared/layouts/AppShell", () => ({
-  AppShell: ({ children, rightSlot }: { children: React.ReactNode; rightSlot?: React.ReactNode }) => (
+  AppShell: ({
+    children,
+    rightSlot,
+  }: {
+    children: React.ReactNode;
+    rightSlot?: React.ReactNode;
+  }) => (
     <div>
       {rightSlot}
       {children}
@@ -96,7 +102,8 @@ vi.mock("@/features/tracking", () => ({
 import { Route, CancellationGraceCard } from "./orders.$orderId.track";
 import type { Order } from "../features/orders/models";
 
-const Page = (Route as unknown as { options: { component: React.ComponentType } }).options.component;
+const Page = (Route as unknown as { options: { component: React.ComponentType } }).options
+  .component;
 
 async function mount(element: React.ReactElement) {
   const container = document.createElement("div");

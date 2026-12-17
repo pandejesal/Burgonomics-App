@@ -38,12 +38,20 @@ const order = (overrides: Partial<Order> = {}): Order =>
     id: "order-a",
     shortCode: "BG-A",
     fulfillment: "delivery",
-    status: { code: "OUT_FOR_DELIVERY", label: "Out for delivery", kind: "in_progress", terminal: false },
+    status: {
+      code: "OUT_FOR_DELIVERY",
+      label: "Out for delivery",
+      kind: "in_progress",
+      terminal: false,
+    },
     payment: { status: "paid", method: "online", label: "Paid" },
     deliveryOtpVersion: 2,
     ...overrides,
   }) as Order;
-const success = () => ({ success: true, data: { orderId: "order-a", deliveryOtp: "4826", version: 2 } });
+const success = () => ({
+  success: true,
+  data: { orderId: "order-a", deliveryOtp: "4826", version: 2 },
+});
 
 let container: HTMLDivElement;
 let root: Root;
@@ -76,7 +84,9 @@ describe("cash (COD / zero-due) delivery code eligibility", () => {
     { payment: { status: "pending", method: "cod", label: "Cash on delivery" } },
   ])("shows the server-minted code for cash payment %j", async (overrides) => {
     await act(async () =>
-      root.render(<DeliveryCodeCard order={order(overrides as Partial<Order>)} orderId="order-a" />),
+      root.render(
+        <DeliveryCodeCard order={order(overrides as Partial<Order>)} orderId="order-a" />,
+      ),
     );
     expect(request).toHaveBeenCalledWith("order-a", "owner-a", expect.any(AbortSignal));
     expect(code()).toBe("4826");

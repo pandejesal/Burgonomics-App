@@ -11,10 +11,7 @@
  * pay" either.
  */
 import type { Order } from "@/features/orders/models";
-import {
-  cancelledOrFailedKind,
-  orderPaymentState,
-} from "@/features/orders/utils/paymentState";
+import { cancelledOrFailedKind, orderPaymentState } from "@/features/orders/utils/paymentState";
 
 export type ResumableOrderState =
   /** No readable document for this id under this account. */
@@ -62,8 +59,7 @@ export function classifyResumableOrder(order: Order | null): ResumableOrderState
   // parked still has money attached, and the customer must be told not to pay
   // again rather than "this order was cancelled". The marker is server-written
   // and survives while support reconciles.
-  const reconciliation = (order as Order & { reconciliation?: { state?: unknown } })
-    .reconciliation;
+  const reconciliation = (order as Order & { reconciliation?: { state?: unknown } }).reconciliation;
   const reconState =
     typeof reconciliation?.state === "string" ? reconciliation.state.trim().toLowerCase() : "";
   if (reconState && reconState !== "none" && reconState !== "resolved") {

@@ -62,9 +62,8 @@ vi.mock("@/features/notifications/components/NotificationRow", () => ({
 }));
 
 vi.mock("@/features/notifications/state/notificationsStore", () => ({
-  useNotificationsStore: (
-    selector: (s: { items: unknown[]; unreadCount: number }) => unknown,
-  ) => selector({ items: mocks.items, unreadCount: mocks.unreadCount }),
+  useNotificationsStore: (selector: (s: { items: unknown[]; unreadCount: number }) => unknown) =>
+    selector({ items: mocks.items, unreadCount: mocks.unreadCount }),
 }));
 
 vi.mock("@/features/notifications/repositories/NotificationRepository", () => ({

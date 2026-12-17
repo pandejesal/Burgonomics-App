@@ -148,11 +148,10 @@ export function minimalOnlineDraftRequest(
  * those fields. A legacy stored record has neither, so it compares unequal
  * to any freshly built request: its notes are unknown, never assumed equal.
  */
-function effectiveNotesDigest(
-  request: ReplayableOnlineDraftRequest,
-): string | undefined {
+function effectiveNotesDigest(request: ReplayableOnlineDraftRequest): string | undefined {
   if (typeof request.notesDigest === "string" && request.notesDigest) return request.notesDigest;
-  if (request.notesDigest !== undefined) return `invalid-notes-digest:${String(request.notesDigest)}`;
+  if (request.notesDigest !== undefined)
+    return `invalid-notes-digest:${String(request.notesDigest)}`;
   const loose = request as ReplayableOnlineDraftRequest & {
     notes?: unknown;
     fulfillmentInstructions?: unknown;

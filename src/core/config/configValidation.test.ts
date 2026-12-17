@@ -11,11 +11,7 @@
  *   unvalidated project id into the functions host.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  appConfig,
-  normalizeAppEnvironment,
-  parseBoundedIntEnv,
-} from "./env";
+import { appConfig, normalizeAppEnvironment, parseBoundedIntEnv } from "./env";
 import {
   FUNCTIONS_BASE_ENV_VARS,
   FunctionsBaseNotConfiguredError,
@@ -108,9 +104,7 @@ describe("defaultFunctionsBase env validation", () => {
   it("trims the project id and rejects ids with path/host characters", () => {
     unsetBaseEnv();
     env.VITE_FIREBASE_PROJECT_ID = "  demo-project  ";
-    expect(defaultFunctionsBase()).toBe(
-      "https://asia-south1-demo-project.cloudfunctions.net/api",
-    );
+    expect(defaultFunctionsBase()).toBe("https://asia-south1-demo-project.cloudfunctions.net/api");
 
     unsetBaseEnv();
     env.VITE_FIREBASE_PROJECT_ID = "bad/id";

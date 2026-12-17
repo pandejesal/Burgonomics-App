@@ -6,11 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { Order } from "../models";
-import {
-  cancelledOrFailedKind,
-  displayOrderStatus,
-  orderPaymentState,
-} from "./paymentState";
+import { cancelledOrFailedKind, displayOrderStatus, orderPaymentState } from "./paymentState";
 import { resolveReceiptMoney } from "./receiptMoney";
 
 const NOW = Date.parse("2026-12-13T12:00:00.000Z");
@@ -36,12 +32,9 @@ function makeOrder(overrides: Record<string, unknown> = {}): Order {
 }
 
 describe("flat-string / alias completed terminals are paid, never payable", () => {
-  it.each(["COMPLETED", "delivered", " Picked_Up "])(
-    "flat status %j reads paid",
-    (status) => {
-      expect(orderPaymentState(makeOrder({ status }), NOW)).toBe("paid");
-    },
-  );
+  it.each(["COMPLETED", "delivered", " Picked_Up "])("flat status %j reads paid", (status) => {
+    expect(orderPaymentState(makeOrder({ status }), NOW)).toBe("paid");
+  });
 
   it("flat COMPLETED keeps honest completed meta for display", () => {
     expect(displayOrderStatus(makeOrder({ status: "COMPLETED" }), NOW)).toEqual({
@@ -87,7 +80,12 @@ describe("flat-string / alias completed terminals are paid, never payable", () =
 describe("fresh attempt anchor outranks a stale sibling failed label", () => {
   it("fresh lastAttemptAt + failed/pending siblings reads confirming", () => {
     const order = makeOrder({
-      payment: { method: "online", label: "Pay Online", status: "failed", lastAttemptAt: iso(5_000) },
+      payment: {
+        method: "online",
+        label: "Pay Online",
+        status: "failed",
+        lastAttemptAt: iso(5_000),
+      },
       paymentStatus: "pending",
     });
     expect(orderPaymentState(order, NOW)).toBe("confirming");
@@ -95,7 +93,12 @@ describe("fresh attempt anchor outranks a stale sibling failed label", () => {
 
   it("stale attempt + failed sibling still reads unpaid", () => {
     const order = makeOrder({
-      payment: { method: "online", label: "Pay Online", status: "failed", lastAttemptAt: iso(3_600_000) },
+      payment: {
+        method: "online",
+        label: "Pay Online",
+        status: "failed",
+        lastAttemptAt: iso(3_600_000),
+      },
       paymentStatus: "pending",
     });
     expect(orderPaymentState(order, NOW)).toBe("unpaid");

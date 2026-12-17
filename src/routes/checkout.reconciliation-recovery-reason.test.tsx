@@ -31,8 +31,11 @@ describe("checkout PAYMENT_RECONCILIATION_PENDING recovery reason", () => {
 
   it("keeps the human sentence in the failure copy", () => {
     const failure = SRC.slice(
-      SRC.indexOf("setPaymentFailure({", SRC.indexOf("const message = orderFailureMessage(orderRes.error);")),
-      SRC.indexOf("if (orderRes.error.code === \"PAYMENT_RECONCILIATION_PENDING\")"),
+      SRC.indexOf(
+        "setPaymentFailure({",
+        SRC.indexOf("const message = orderFailureMessage(orderRes.error);"),
+      ),
+      SRC.indexOf('if (orderRes.error.code === "PAYMENT_RECONCILIATION_PENDING")'),
     );
     expect(failure).toContain("code: orderRes.error.code");
     expect(failure).toContain("message,");

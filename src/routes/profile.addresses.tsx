@@ -28,7 +28,12 @@ export const Route = createFileRoute("/profile/addresses")({
  * Edit/Delete/Set-default buttons are distinguishable by assistive tech. */
 function describeAddress(address: Address): string {
   const heading = address.customLabel?.trim() || address.label;
-  const parts = [heading, address.line1?.trim(), address.city?.trim(), address.pincode?.trim()].filter(Boolean);
+  const parts = [
+    heading,
+    address.line1?.trim(),
+    address.city?.trim(),
+    address.pincode?.trim(),
+  ].filter(Boolean);
   return parts.length ? parts.join(", ") : "saved address";
 }
 

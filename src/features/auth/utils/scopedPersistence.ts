@@ -323,7 +323,12 @@ function collectScopedSweepKeys(uid: string, baseKeys: readonly string[]): strin
   for (const baseKey of baseKeys) for (const form of scopedKeyForms(baseKey, uid)) exact.add(form);
   const prefixes: string[] = [];
   for (const baseKey of baseKeys) {
-    prefixes.push(`${baseKey}:${uid}`, `${baseKey}::${uid}`, `${baseKey}.${uid}`, `${baseKey};${uid}`);
+    prefixes.push(
+      `${baseKey}:${uid}`,
+      `${baseKey}::${uid}`,
+      `${baseKey}.${uid}`,
+      `${baseKey};${uid}`,
+    );
   }
   const dynamicBases = baseKeys.map((baseKey) => `${baseKey}.`);
   const uidSuffix = `::${uid}`;
@@ -351,7 +356,9 @@ function collectScopedSweepKeys(uid: string, baseKeys: readonly string[]): strin
       if (matched) continue;
       if (
         rawKey.endsWith(uidSuffix) &&
-        dynamicBases.some((base) => rawKey.startsWith(base) && rawKey.length > base.length + uidSuffix.length)
+        dynamicBases.some(
+          (base) => rawKey.startsWith(base) && rawKey.length > base.length + uidSuffix.length,
+        )
       ) {
         keys.push(rawKey);
       }

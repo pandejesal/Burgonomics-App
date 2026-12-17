@@ -66,7 +66,12 @@ function Body() {
   const [copiedCode, setCopiedCode] = React.useState<string | null>(null);
   const [announcement, setAnnouncement] = React.useState("");
   const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-  React.useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  React.useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
 
   React.useEffect(() => {
     void load({ storeId, fulfillment: fulfillment ?? undefined });
@@ -115,7 +120,9 @@ function Body() {
             </p>
             <h3 className="type-title-large text-text">{offer.title}</h3>
             <p className="text-sm text-text-secondary">{offer.description}</p>
-            <p className="text-sm font-semibold" role="status">{label}</p>
+            <p className="text-sm font-semibold" role="status">
+              {label}
+            </p>
             {offer.expiresAt && usable && (
               <p className="text-sm text-text-secondary">
                 Expires {new Date(offer.expiresAt).toLocaleDateString()}
@@ -126,7 +133,9 @@ function Body() {
             type="button"
             disabled={!usable}
             aria-disabled={!usable}
-            aria-label={usable ? `Copy coupon code ${code}` : `Coupon ${code} unavailable: ${reason}`}
+            aria-label={
+              usable ? `Copy coupon code ${code}` : `Coupon ${code} unavailable: ${reason}`
+            }
             onClick={() => void copyCode(code)}
             className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md border border-dashed border-primary bg-bg-secondary px-2.5 py-1 text-sm font-semibold text-primary-text disabled:cursor-not-allowed disabled:opacity-60"
           >
@@ -145,21 +154,36 @@ function Body() {
   return (
     <AppShell title="My coupons" backTo="/profile" showTabs showTopBar>
       <div className="mx-auto max-w-[520px] space-y-5 px-4 py-4">
-        <p aria-live="polite" aria-atomic="true" className="sr-only">{announcement}</p>
+        <p aria-live="polite" aria-atomic="true" className="sr-only">
+          {announcement}
+        </p>
         {loading ? (
-          <p role="status" className="py-10 text-center text-sm text-text-secondary">Loading your coupons…</p>
+          <p role="status" className="py-10 text-center text-sm text-text-secondary">
+            Loading your coupons…
+          </p>
         ) : status === "error" ? (
           <section className="space-y-3 py-10 text-center">
             <h2 className="type-title-large">We couldn't load your coupons</h2>
-            <button type="button" onClick={() => void load({ storeId, fulfillment: fulfillment ?? undefined }, { force: true })} className="min-h-11 rounded-xl bg-primary px-4 py-2 font-semibold text-primary-foreground">
+            <button
+              type="button"
+              onClick={() =>
+                void load({ storeId, fulfillment: fulfillment ?? undefined }, { force: true })
+              }
+              className="min-h-11 rounded-xl bg-primary px-4 py-2 font-semibold text-primary-foreground"
+            >
               Try again
             </button>
           </section>
         ) : classified.length === 0 ? (
           <section className="space-y-3 py-10 text-center">
             <h2 className="type-title-large">No coupons yet</h2>
-            <p className="text-sm text-text-secondary">When an offer gives you a code, it will appear here.</p>
-            <Link to="/offers" className="inline-flex min-h-11 items-center rounded-xl bg-primary px-4 py-2 font-semibold text-primary-foreground">
+            <p className="text-sm text-text-secondary">
+              When an offer gives you a code, it will appear here.
+            </p>
+            <Link
+              to="/offers"
+              className="inline-flex min-h-11 items-center rounded-xl bg-primary px-4 py-2 font-semibold text-primary-foreground"
+            >
               Browse offers
             </Link>
           </section>
@@ -172,7 +196,9 @@ function Body() {
               </section>
             )}
             {available.length === 0 && (
-              <p role="status" className="text-sm text-text-secondary">No coupons available right now.</p>
+              <p role="status" className="text-sm text-text-secondary">
+                No coupons available right now.
+              </p>
             )}
             {unavailable.length > 0 && (
               <section aria-label="Unavailable coupons" className="space-y-3">

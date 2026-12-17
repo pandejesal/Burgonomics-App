@@ -306,10 +306,7 @@ function OrderDetailsPage() {
             disabled={refreshing}
             className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full text-text-primary hover:bg-bg-secondary disabled:opacity-50"
           >
-            <RefreshCw
-              className={`h-4.5 w-4.5 ${refreshing ? "animate-spin" : ""}`}
-              aria-hidden
-            />
+            <RefreshCw className={`h-4.5 w-4.5 ${refreshing ? "animate-spin" : ""}`} aria-hidden />
           </button>
         }
       >
@@ -323,8 +320,7 @@ function OrderDetailsPage() {
               className="flex items-center justify-between gap-3 rounded-[var(--radius-large)] border border-divider bg-bg-secondary p-3.5 text-sm font-medium text-text-secondary"
             >
               <span>
-                {loadError ??
-                  "Live status couldn't be refreshed. Showing the last saved details."}
+                {loadError ?? "Live status couldn't be refreshed. Showing the last saved details."}
               </span>
               <button
                 type="button"

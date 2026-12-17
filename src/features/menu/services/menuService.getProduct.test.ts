@@ -373,7 +373,13 @@ describe("real-time menu snapshots", () => {
     });
 
     const docs = [
-      productDoc("p1", { name: "A", price: 1, inStock: true, restId: "rest_cache", categoryId: "c" }),
+      productDoc("p1", {
+        name: "A",
+        price: 1,
+        inStock: true,
+        restId: "rest_cache",
+        categoryId: "c",
+      }),
     ];
     const deliverSnapshot = (fromCache: boolean) =>
       deliver!({

@@ -19,8 +19,13 @@ const fixture = vi.hoisted(() => {
     payment: { label: "UPI", status: "paid" },
     items: [{ lineId: "l1", name: "Burger", quantity: 1, unitPrice: 199 }],
     totals: {
-      subtotal: 199, taxes: 10, packingFee: 10, deliveryFee: 0,
-      promoDiscount: 0, loyaltyDiscount: 0, grandTotal: 219,
+      subtotal: 199,
+      taxes: 10,
+      packingFee: 10,
+      deliveryFee: 0,
+      promoDiscount: 0,
+      loyaltyDiscount: 0,
+      grandTotal: 219,
     },
     promo: null,
     tableNumber: "",
@@ -40,7 +45,10 @@ const fixture = vi.hoisted(() => {
 
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: (path: string) => (opts: Record<string, unknown>) => ({
-    ...opts, options: opts, _$path: path, useParams: () => ({ orderId: fixture.order.id }),
+    ...opts,
+    options: opts,
+    _$path: path,
+    useParams: () => ({ orderId: fixture.order.id }),
   }),
   useNavigate: () => fixture.navigate,
   Link: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
@@ -58,7 +66,11 @@ vi.mock("@/shared/components/feedback/AppToaster", () => ({
 }));
 vi.mock("@/shared/hooks/useHydrated", () => ({ useHydrated: () => true }));
 vi.mock("@/core/services/haptics", () => ({
-  HapticService: { notification: vi.fn(async () => {}), selection: vi.fn(), impact: vi.fn(async () => {}) },
+  HapticService: {
+    notification: vi.fn(async () => {}),
+    selection: vi.fn(),
+    impact: vi.fn(async () => {}),
+  },
 }));
 vi.mock("@/core/config/firebase", () => ({ db: null }));
 vi.mock("@/features/notifications/components/PushOptInCard", () => ({ PushOptInCard: () => null }));
@@ -88,7 +100,11 @@ vi.mock("@/features/orders", () => ({
     state.orders.find((o) => o.id === id) ?? null,
   orderPaymentState: () => fixture.paymentState,
   CancelOrderDialog: ({ open, onConfirm }: { open: boolean; onConfirm: () => void }) =>
-    open ? <button type="button" onClick={onConfirm}>Confirm cancellation</button> : null,
+    open ? (
+      <button type="button" onClick={onConfirm}>
+        Confirm cancellation
+      </button>
+    ) : null,
   OrderStatusBadge: () => null,
   OrderPriceSummary: () => null,
   OrderSuccessCelebration: () => null,

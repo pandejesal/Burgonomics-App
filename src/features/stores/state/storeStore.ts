@@ -160,7 +160,12 @@ export const useStoreSelection = create<StoreState>()(
           // Clearing the store must clear the mode with it (mirrors
           // clearActiveStore): a leftover persisted fulfillment would
           // resurrect a mode for a store that no longer exists.
-          set({ activeStore: null, fulfillment: null, fulfillmentStatus: "none", isHydrated: true });
+          set({
+            activeStore: null,
+            fulfillment: null,
+            fulfillmentStatus: "none",
+            isHydrated: true,
+          });
           return;
         }
         // Defensive check: prevent selecting out-of-area stores for delivery mode.

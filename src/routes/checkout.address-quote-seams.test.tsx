@@ -87,7 +87,11 @@ vi.mock("@/core/state/appConfigStore", () => ({
   ),
 }));
 vi.mock("@/core/services/haptics", () => ({
-  HapticService: { impact: vi.fn(async () => {}), selection: vi.fn(), notification: vi.fn(async () => {}) },
+  HapticService: {
+    impact: vi.fn(async () => {}),
+    selection: vi.fn(),
+    notification: vi.fn(async () => {}),
+  },
 }));
 vi.mock("@/core/services/audio", () => ({
   AudioService: { playClick: vi.fn(), playSuccess: vi.fn() },
@@ -236,7 +240,15 @@ beforeEach(() => {
   fixture.hydrate.mockReset();
   fixture.cart.calculateTotals.mockResolvedValue({
     success: true,
-    data: { subtotal: 249, taxes: 0, packingFee: 0, deliveryFee: 0, promoDiscount: 0, loyaltyDiscount: 0, grandTotal: 249 },
+    data: {
+      subtotal: 249,
+      taxes: 0,
+      packingFee: 0,
+      deliveryFee: 0,
+      promoDiscount: 0,
+      loyaltyDiscount: 0,
+      grandTotal: 249,
+    },
   });
   fixture.cart.validateCart.mockResolvedValue({ success: true, data: { valid: true, issues: [] } });
   fixture.hydrate.mockResolvedValue({ success: true, data: [] });
@@ -333,7 +345,13 @@ describe("checkout seams — address-load failure and quote expiry mid-submit", 
     };
     fixture.createPaymentOrder.mockResolvedValue({
       success: true,
-      data: { orderId: "order_1234567890abcd", amount: 249, amountPaise: 24900, currency: "INR", keyId: "rzp_test_x" },
+      data: {
+        orderId: "order_1234567890abcd",
+        amount: 249,
+        amountPaise: 24900,
+        currency: "INR",
+        keyId: "rzp_test_x",
+      },
     });
     await mountAndSeed(readyQuote("q_old", Date.now() + 3_600_000));
 

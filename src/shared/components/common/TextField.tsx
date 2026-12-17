@@ -35,9 +35,8 @@ export const TextField = React.forwardRef<HTMLInputElement, TextFieldProps>(
     // Previously {...rest} was spread after aria-describedby, silently
     // dropping the error association whenever a caller passed one.
     const describedBy =
-      [ariaDescribedBy, helper || error ? helperId : undefined]
-        .filter(Boolean)
-        .join(" ") || undefined;
+      [ariaDescribedBy, helper || error ? helperId : undefined].filter(Boolean).join(" ") ||
+      undefined;
     const state = error ? "error" : success ? "success" : "default";
     const borderColor = {
       default: "border-divider focus-within:border-primary",

@@ -47,9 +47,7 @@ describe("OTPInputGrid error accessibility", () => {
 
   it("omits invalid/described-by attributes in the healthy state", async () => {
     await act(async () =>
-      root.render(
-        <OTPInputGrid value="12" onChange={vi.fn()} length={6} errorId="otp-error" />,
-      ),
+      root.render(<OTPInputGrid value="12" onChange={vi.fn()} length={6} errorId="otp-error" />),
     );
     for (const box of boxes()) {
       expect(box.getAttribute("aria-invalid")).toBeNull();
@@ -79,7 +77,14 @@ describe("OTPInputGrid error accessibility", () => {
     // Parent clears the code and raises the error (auth.otp submit()).
     await act(async () =>
       root.render(
-        <OTPInputGrid value="" onChange={onChange} length={6} autoFocus={false} error errorId="otp-error" />,
+        <OTPInputGrid
+          value=""
+          onChange={onChange}
+          length={6}
+          autoFocus={false}
+          error
+          errorId="otp-error"
+        />,
       ),
     );
 

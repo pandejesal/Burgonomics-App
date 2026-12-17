@@ -131,8 +131,11 @@ vi.mock("@/features/orders", () => ({
   OrderHistoryCard: ({ order }: { order: { id: string } }) => <article>Order {order.id}</article>,
 }));
 vi.mock("@/core/state/appConfigStore", () => ({
-  selectObservedOffline: (s: { isOnline: boolean; connectionStatusKnown?: boolean; browserOnlineEvidence?: boolean | null }) =>
-    !s.isOnline && (s.connectionStatusKnown === true || s.browserOnlineEvidence === false),
+  selectObservedOffline: (s: {
+    isOnline: boolean;
+    connectionStatusKnown?: boolean;
+    browserOnlineEvidence?: boolean | null;
+  }) => !s.isOnline && (s.connectionStatusKnown === true || s.browserOnlineEvidence === false),
   useAppConfig: (select: (state: unknown) => unknown) => select({ isOnline: true }),
 }));
 vi.mock("@/core/services/haptics", () => ({

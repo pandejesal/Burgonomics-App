@@ -51,10 +51,12 @@ function Body() {
   // Sequence guards: only the latest save for a control may revert on
   // failure. A stale failure must not clobber a newer successful choice.
   const themeSaveSeqRef = React.useRef(0);
-  const consentSaveSeqRef = React.useRef<Record<"analyticsOptIn" | "personalizedAdsOptIn", number>>({
-    analyticsOptIn: 0,
-    personalizedAdsOptIn: 0,
-  });
+  const consentSaveSeqRef = React.useRef<Record<"analyticsOptIn" | "personalizedAdsOptIn", number>>(
+    {
+      analyticsOptIn: 0,
+      personalizedAdsOptIn: 0,
+    },
+  );
 
   const requestDelete = async () => {
     if (deletingRef.current) return;
@@ -146,10 +148,7 @@ function Body() {
       .catch(() => revertTheme(previous, saveSeq));
   };
 
-  const changeConsent = async (
-    key: "analyticsOptIn" | "personalizedAdsOptIn",
-    value: boolean,
-  ) => {
+  const changeConsent = async (key: "analyticsOptIn" | "personalizedAdsOptIn", value: boolean) => {
     // Capture the last confirmed value before the repository optimistically
     // applies the patch; restore it (and surface the failure) if the save
     // is refused, instead of leaving the switch showing an unsaved choice.
@@ -159,7 +158,9 @@ function Body() {
     const restoreOnFailure = () => {
       if (consentSaveSeqRef.current[key] !== saveSeq) return;
       useSettingsStore.getState().update({ [key]: previous });
-      setConsentError("Couldn't save that choice. Your previous choice is unchanged — please try again.");
+      setConsentError(
+        "Couldn't save that choice. Your previous choice is unchanged — please try again.",
+      );
     };
     try {
       const res = await settingsRepository.update({ [key]: value });

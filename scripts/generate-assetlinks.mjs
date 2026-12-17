@@ -64,10 +64,7 @@ export function normalizeFingerprint(value) {
         `Read it from the upload keystore: keytool -list -v -keystore <file> (SHA256).`,
     );
   }
-  return compact
-    .toUpperCase()
-    .match(/.{2}/g)
-    .join(":");
+  return compact.toUpperCase().match(/.{2}/g).join(":");
 }
 
 /**
@@ -187,7 +184,9 @@ export function diffAssetLinks(committed, pins) {
       JSON.stringify(actual?.relation) !== JSON.stringify(expectedEntry.relation) ||
       Object.keys(actual).length !== Object.keys(expectedEntry).length
     ) {
-      problems.push(`${packageName} relation/shape differs from delegate_permission/common.handle_all_urls`);
+      problems.push(
+        `${packageName} relation/shape differs from delegate_permission/common.handle_all_urls`,
+      );
     }
   }
   for (const packageName of byPackage.keys()) {
@@ -219,7 +218,9 @@ function main(argv) {
     process.exitCode = 1;
     return;
   }
-  console.log(`assetlinks.json matches the pinned fingerprints (${Object.keys(pins).length} packages)`);
+  console.log(
+    `assetlinks.json matches the pinned fingerprints (${Object.keys(pins).length} packages)`,
+  );
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

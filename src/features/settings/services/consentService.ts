@@ -12,11 +12,7 @@ import { fetchWithTimeout } from "@/core/network/fetchWithTimeout";
 import { functionsApiRoot } from "@/core/config/functionsBase";
 
 export type ConsentPurpose =
-  | "essential"
-  | "analytics"
-  | "personalized_ads"
-  | "whatsapp_updates"
-  | "marketing";
+  "essential" | "analytics" | "personalized_ads" | "whatsapp_updates" | "marketing";
 
 interface ConsentResponse {
   consent?: {
@@ -66,11 +62,7 @@ export async function recordConsent(
       // settings toggle look broken; the next authenticated change records it.
       if (res.status === 404 || res.status === 503) return ok(undefined);
       if (res.status === 401) {
-        return fail(
-          "UNAUTHORIZED",
-          "Sign in again to save your privacy choice.",
-          false,
-        );
+        return fail("UNAUTHORIZED", "Sign in again to save your privacy choice.", false);
       }
       return fail(
         body?.code ?? "CONSENT_SYNC_FAILED",

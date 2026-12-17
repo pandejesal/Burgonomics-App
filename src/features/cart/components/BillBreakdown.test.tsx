@@ -205,7 +205,13 @@ describe("Exclusive-GST bill display suite", () => {
     it("clamps To Pay to zero when discounts exceed the bill", () => {
       // cartBillView is the clamp owner; this asserts the printer respects it.
       const html = renderToStaticMarkup(
-        <BillBreakdown subtotal={100} discountAmount={80} gstAmount={5} toPay={0} fulfillment="delivery" />,
+        <BillBreakdown
+          subtotal={100}
+          discountAmount={80}
+          gstAmount={5}
+          toPay={0}
+          fulfillment="delivery"
+        />,
       );
 
       expect(toPayAmount(html)).toBe(formatINR(0));

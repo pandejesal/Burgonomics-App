@@ -331,10 +331,7 @@ export function isServerOrderProvenUncaptured(
   if (capturedAmounts.some(isPositiveAmount)) return false;
   if (normalizeField(order.paymentChannel) === "razorpay") return false;
   if (order.reconciliation !== null && order.reconciliation !== undefined) return false;
-  if (
-    order["reconciliation.state"] !== null &&
-    order["reconciliation.state"] !== undefined
-  ) {
+  if (order["reconciliation.state"] !== null && order["reconciliation.state"] !== undefined) {
     return false;
   }
   if (order.paymentLateCapture || order.unpaidExpiryBlockedCapture) return false;

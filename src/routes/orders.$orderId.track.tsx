@@ -220,11 +220,7 @@ function TrackOrderPage() {
     return (
       <ProtectedRoute>
         <AppShell title="Track order" backTo="/orders" showTabs={false} showTopBar>
-          <FailureState
-            title="Couldn't load this order"
-            message={loadError}
-            onRetry={retryLoad}
-          />
+          <FailureState title="Couldn't load this order" message={loadError} onRetry={retryLoad} />
         </AppShell>
       </ProtectedRoute>
     );

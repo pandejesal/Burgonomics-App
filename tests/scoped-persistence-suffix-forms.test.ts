@@ -80,10 +80,7 @@ describe("isCurrentScopeKey matches every suffix form", () => {
     const storage = scopedNamespacedStorage(base);
     setAuthUid(null);
     expect(storage.length).toBe(2);
-    expect([storage.key(0), storage.key(1)].sort()).toEqual([
-      "burg.demo",
-      "burg.device_token",
-    ]);
+    expect([storage.key(0), storage.key(1)].sort()).toEqual(["burg.demo", "burg.device_token"]);
 
     storage.clear();
     expect(base.getItem("burg.demo")).toBeNull();

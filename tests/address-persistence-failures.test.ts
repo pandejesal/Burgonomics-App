@@ -120,7 +120,10 @@ function snapshot(ids: string[], defaultId?: string) {
  * after the commit ack). Repeating the pre-write snapshot forever is not a
  * state a real client can see, and correctly reports `unconverged`.
  */
-function mockDefaultSwitchGetDocs(pre: ReturnType<typeof snapshot>, post: ReturnType<typeof snapshot>) {
+function mockDefaultSwitchGetDocs(
+  pre: ReturnType<typeof snapshot>,
+  post: ReturnType<typeof snapshot>,
+) {
   mocks.mockGetDocs.mockResolvedValueOnce(pre).mockResolvedValueOnce(post).mockResolvedValue(post);
 }
 

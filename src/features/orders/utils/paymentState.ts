@@ -38,12 +38,7 @@ export const PAYMENT_VERIFYING_MARKER_TTL_MS = 10 * 60_000;
  * meta for this state (synthesising an honest one only for the legacy
  * flat-string / one-L-alias shapes that carry no usable meta).
  */
-export type CustomerPaymentState =
-  | "paid"
-  | "cash"
-  | "confirming"
-  | "unpaid"
-  | "not_payable";
+export type CustomerPaymentState = "paid" | "cash" | "confirming" | "unpaid" | "not_payable";
 
 const CASH_STATUSES = new Set(["cash_pending", "pay_at_store"]);
 const PAID_STATUSES = new Set(["paid", "completed", "captured", "refunded"]);
@@ -63,9 +58,7 @@ function normalizeStatus(value: unknown): string {
  * terminal false — it must still never be payable). Exported so the
  * resume-payment decision table reads the same truth.
  */
-export function cancelledOrFailedKind(
-  order: Order | null,
-): "cancelled" | "failed" | null {
+export function cancelledOrFailedKind(order: Order | null): "cancelled" | "failed" | null {
   const statusRaw: unknown = (order as (Order & Record<string, unknown>) | null)?.status;
   if (typeof statusRaw === "string") {
     const code = statusRaw.trim().toUpperCase();
@@ -208,13 +201,9 @@ function hasLiveVerifyingMarker(
     attempt && typeof attempt === "object" && !Array.isArray(attempt)
       ? (attempt as Record<string, unknown>)
       : undefined;
-  const status = normalizeStatus(
-    record?.status ?? raw?.["paymentAttempt.status"],
-  );
+  const status = normalizeStatus(record?.status ?? raw?.["paymentAttempt.status"]);
   if (status !== "verifying") return false;
-  const startedAt = parseTimestampMs(
-    record?.startedAt ?? raw?.["paymentAttempt.startedAt"],
-  );
+  const startedAt = parseTimestampMs(record?.startedAt ?? raw?.["paymentAttempt.startedAt"]);
   if (startedAt === null) return false;
   // A future timestamp (clock skew) reads as inside the window, never as dead.
   return now - startedAt < PAYMENT_VERIFYING_MARKER_TTL_MS;
@@ -240,9 +229,7 @@ export function orderPaymentState(
   // that disagrees must never downgrade those markers to "pending" — that
   // read as unpaid and offered a second pay CTA on a server-paid order.
   const raw = order as (Order & Record<string, unknown>) | null;
-  const payment = order?.payment as
-    | (Order["payment"] & Record<string, unknown>)
-    | undefined;
+  const payment = order?.payment as (Order["payment"] & Record<string, unknown>) | undefined;
   const statuses = [
     normalizeStatus(payment?.status),
     normalizeStatus(raw?.paymentStatus),
@@ -354,19 +341,17 @@ export function displayOrderStatus(
   }
   if (state === "not_payable") {
     const kind = cancelledOrFailedKind(order);
-    const rawStatus = (order as Order & Record<string, unknown>).status as
-      | OrderStatusMeta
-      | string;
+    const rawStatus = (order as Order & Record<string, unknown>).status as OrderStatusMeta | string;
     if (kind && (typeof rawStatus === "string" || rawStatus?.kind !== kind)) {
-      const code =
-        (typeof rawStatus === "string"
+      const code = (
+        typeof rawStatus === "string"
           ? rawStatus
           : typeof rawStatus?.code === "string"
             ? rawStatus.code
             : kind
-        )
-          .trim()
-          .toUpperCase();
+      )
+        .trim()
+        .toUpperCase();
       return {
         code,
         label: kind === "cancelled" ? "Cancelled" : "Failed",

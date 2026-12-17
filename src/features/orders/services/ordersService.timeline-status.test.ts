@@ -47,7 +47,14 @@ function rawOrder(overrides: Record<string, unknown> = {}): Record<string, unkno
     status: { code: "CONFIRMED", label: "Order confirmed", kind: "upcoming", terminal: false },
     store: { id: "outlet_1", name: "Outlet", address: "", area: "", city: "", phone: "" },
     items: [],
-    totals: { grandTotal: 420, subtotal: 420, taxes: 0, packingFee: 0, deliveryFee: 0, promoDiscount: 0 },
+    totals: {
+      grandTotal: 420,
+      subtotal: 420,
+      taxes: 0,
+      packingFee: 0,
+      deliveryFee: 0,
+      promoDiscount: 0,
+    },
     placedAt: now,
     updatedAt: now,
     userId: fixture.uid,
@@ -128,7 +135,11 @@ describe("status ingest: flat-string and code-only statuses hydrate to meta", ()
     const result = await ordersService.getTracking(ORDER_ID);
     expect(result.success).toBe(true);
     if (!result.success) return;
-    expect(result.data?.status).toMatchObject({ code: "OUT_FOR_DELIVERY", kind: "in_progress", terminal: false });
+    expect(result.data?.status).toMatchObject({
+      code: "OUT_FOR_DELIVERY",
+      kind: "in_progress",
+      terminal: false,
+    });
     expect(result.data?.steps.find((s) => s.code === "OUT_FOR_DELIVERY")?.state).toBe("current");
   });
 });

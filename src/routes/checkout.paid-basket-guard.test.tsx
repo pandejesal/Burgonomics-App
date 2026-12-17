@@ -15,7 +15,15 @@ const UID = "cust_reset";
 
 const fixture = vi.hoisted(() => {
   const lines = [
-    { lineId: "l1", productId: "p1", storeId: "store-A", name: "Test Burger", quantity: 1, unitPrice: 199, modifiers: [] },
+    {
+      lineId: "l1",
+      productId: "p1",
+      storeId: "store-A",
+      name: "Test Burger",
+      quantity: 1,
+      unitPrice: 199,
+      modifiers: [],
+    },
   ];
   const cartState = { lines, promo: null, priceLockExpiresAt: null };
   return {

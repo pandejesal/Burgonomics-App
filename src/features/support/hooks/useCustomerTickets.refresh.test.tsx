@@ -52,11 +52,8 @@ vi.mock("@/features/stores/state/storeStore", () => {
 
 vi.mock("@/features/auth/state/authStore", () => {
   const useAuthStore = Object.assign(
-    (
-      selector: (state: {
-        user: { id: string; phone: string; name?: string } | null;
-      }) => unknown,
-    ) => selector({ user: fixture.user }),
+    (selector: (state: { user: { id: string; phone: string; name?: string } | null }) => unknown) =>
+      selector({ user: fixture.user }),
     { getState: () => ({ user: fixture.user }) },
   );
   return { useAuthStore };

@@ -87,7 +87,12 @@ describe("confirming window anchored on the payment attempt", () => {
       orderPaymentState(
         makeOrder({
           placedAt: iso(3_600_000),
-          payment: { method: "online", label: "Pay Online", status: "pending", lastAttemptAt: iso(5_000) },
+          payment: {
+            method: "online",
+            label: "Pay Online",
+            status: "pending",
+            lastAttemptAt: iso(5_000),
+          },
         }),
         NOW,
       ),

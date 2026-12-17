@@ -85,7 +85,9 @@ export const usePaymentStore = create<PaymentState>()((set) => ({
       reconciliationBasketHash: pending
         ? (basketHash ?? state.reconciliationBasketHash)
         : state.reconciliationBasketHash,
-      finalizedOrderId: pending ? (finalizedOrderId ?? state.finalizedOrderId) : state.finalizedOrderId,
+      finalizedOrderId: pending
+        ? (finalizedOrderId ?? state.finalizedOrderId)
+        : state.finalizedOrderId,
       internalOrderId: pending ? (internalId ?? state.internalOrderId) : state.internalOrderId,
       gatewayOrderId: pending ? (gatewayId ?? state.gatewayOrderId) : state.gatewayOrderId,
     })),

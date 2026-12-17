@@ -81,8 +81,8 @@ beforeEach(async () => {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  const Page = (SupportRoute as unknown as { options: { component: React.ComponentType } })
-    .options.component;
+  const Page = (SupportRoute as unknown as { options: { component: React.ComponentType } }).options
+    .component;
   await act(async () => root.render(<Page />));
 });
 afterEach(async () => {

@@ -145,7 +145,10 @@ describe("suspended staff lose chat participant access (privilegedChatParticipan
     );
     await assertSucceeds(addDoc(collection(db, "chats", THREAD_ID, "messages"), staffMessage()));
     await assertSucceeds(
-      setDoc(doc(db, "chats", `dm_${STAFF_UID}_${PEER_UID}`), dmDoc(STAFF_UID, PEER_UID, "Staff Member")),
+      setDoc(
+        doc(db, "chats", `dm_${STAFF_UID}_${PEER_UID}`),
+        dmDoc(STAFF_UID, PEER_UID, "Staff Member"),
+      ),
     );
   });
 
@@ -173,13 +176,18 @@ describe("suspended staff lose chat participant access (privilegedChatParticipan
 
   it("SUSPENDED staff participant is DENIED message create", async () => {
     await suspendStaff();
-    await assertFails(addDoc(collection(staffDb(), "chats", THREAD_ID, "messages"), staffMessage()));
+    await assertFails(
+      addDoc(collection(staffDb(), "chats", THREAD_ID, "messages"), staffMessage()),
+    );
   });
 
   it("SUSPENDED staff participant is DENIED DM create", async () => {
     await suspendStaff();
     await assertFails(
-      setDoc(doc(staffDb(), "chats", `dm_${STAFF_UID}_${PEER_UID}`), dmDoc(STAFF_UID, PEER_UID, "Staff Member")),
+      setDoc(
+        doc(staffDb(), "chats", `dm_${STAFF_UID}_${PEER_UID}`),
+        dmDoc(STAFF_UID, PEER_UID, "Staff Member"),
+      ),
     );
   });
 
@@ -197,7 +205,10 @@ describe("suspended staff lose chat participant access (privilegedChatParticipan
     );
     await assertSucceeds(addDoc(collection(db, "chats", THREAD_ID, "messages"), customerMessage()));
     await assertSucceeds(
-      setDoc(doc(db, "chats", `dm_${CUSTOMER_UID}_${PEER_UID}`), dmDoc(CUSTOMER_UID, PEER_UID, "Customer")),
+      setDoc(
+        doc(db, "chats", `dm_${CUSTOMER_UID}_${PEER_UID}`),
+        dmDoc(CUSTOMER_UID, PEER_UID, "Customer"),
+      ),
     );
   });
 });

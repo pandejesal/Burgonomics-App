@@ -27,10 +27,7 @@ vi.mock("@/features/orders/repositories/OrderRepository", () => ({
   orderRepository: repo,
 }));
 
-import {
-  configureAuthUidSource,
-  scopedStorageKey,
-} from "@/features/auth/utils/scopedPersistence";
+import { configureAuthUidSource, scopedStorageKey } from "@/features/auth/utils/scopedPersistence";
 
 const { Route } = await import("./rate-order.$orderId");
 const Page = (Route as unknown as { component: React.ComponentType }).component;
@@ -48,8 +45,18 @@ const makeOrder = (status: OrderStatus) =>
     totals: { grandTotal: 299 },
   }) as never;
 
-const DELIVERED: OrderStatus = { code: "DELIVERED", label: "Delivered", kind: "completed", terminal: true };
-const PLACED: OrderStatus = { code: "PLACED", label: "Order placed", kind: "upcoming", terminal: false };
+const DELIVERED: OrderStatus = {
+  code: "DELIVERED",
+  label: "Delivered",
+  kind: "completed",
+  terminal: true,
+};
+const PLACED: OrderStatus = {
+  code: "PLACED",
+  label: "Order placed",
+  kind: "upcoming",
+  terminal: false,
+};
 
 let roots: Root[] = [];
 async function mount() {
@@ -145,7 +152,10 @@ describe("rate-order route — edge cases", () => {
   });
 
   it("shows already-rated from cache without a form or API call", async () => {
-    localStorage.setItem("burgonomics.ratings.ord_1", JSON.stringify({ stars: 4, tags: [], sent: true }));
+    localStorage.setItem(
+      "burgonomics.ratings.ord_1",
+      JSON.stringify({ stars: 4, tags: [], sent: true }),
+    );
     const host = await mount();
     expect(host.textContent).toContain("sent to the store");
     expect(submitBtn(host)).toBeUndefined();

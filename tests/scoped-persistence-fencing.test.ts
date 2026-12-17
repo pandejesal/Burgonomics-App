@@ -76,10 +76,7 @@ describe("scopedNamespacedStorage fencing (clear/length/key)", () => {
     const storage = scopedNamespacedStorage(base);
     setAuthUid("u1");
     expect(storage.length).toBe(2);
-    expect([storage.key(0), storage.key(1)].sort()).toEqual([
-      "burg.demo::u1",
-      "burg.other::u1",
-    ]);
+    expect([storage.key(0), storage.key(1)].sort()).toEqual(["burg.demo::u1", "burg.other::u1"]);
     expect(storage.key(2)).toBeNull();
 
     // Guest scope: unscoped rows only — no signed-in rows in either form.

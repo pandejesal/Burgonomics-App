@@ -148,8 +148,7 @@ function mapToCustomizationGroups(raw: any): CustomizationGroup[] {
           // Fail closed: an unparseable/negative delta is unavailable, never a free add-on.
           priceDelta: priceDelta ?? 0,
           isDefault: Boolean(opt.isDefault),
-          outOfStock:
-            priceDelta === null || opt.isAvailable === false || opt.outOfStock === true,
+          outOfStock: priceDelta === null || opt.isAvailable === false || opt.outOfStock === true,
         },
       ];
     });
@@ -439,8 +438,11 @@ async function fetchStoreProductsCached(restId: string | undefined): Promise<Pro
   const inFlight = productsInFlight.get(key);
   if (inFlight) return inFlight;
   const epochAtStart = productsCacheEpoch(key);
-  let promise!: Promise<Product[]>;
-  promise = (async () => {
+  // Ownership token: the in-flight entry is removed only when it is still the
+  // settlement of THIS request, without referencing the promise before its
+  // initializer finishes (TS2454) or needing a reassigned `let` (prefer-const).
+  const entry: { promise?: Promise<Product[]> } = {};
+  const promise = (async () => {
     try {
       // Raw fetch here — calling the cached wrapper would recurse forever.
       const items = await fetchStoreProducts(restId);
@@ -449,9 +451,10 @@ async function fetchStoreProductsCached(restId: string | undefined): Promise<Pro
       }
       return items;
     } finally {
-      if (productsInFlight.get(key) === promise) productsInFlight.delete(key);
+      if (productsInFlight.get(key) === entry.promise) productsInFlight.delete(key);
     }
   })();
+  entry.promise = promise;
   productsInFlight.set(key, promise);
   return promise;
 }
@@ -966,9 +969,7 @@ export const menuService = {
             // catalog. That is the ONE place allowed to claim completeness —
             // except a cache-only snapshot, which may be a stale local subset:
             // claiming completeness there would prune already-loaded items.
-            callback(
-              ok({ products, removedIds, complete: snap.metadata?.fromCache !== true }),
-            );
+            callback(ok({ products, removedIds, complete: snap.metadata?.fromCache !== true }));
           },
           (err) => {
             if (cancelled) return;

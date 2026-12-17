@@ -381,31 +381,30 @@ describe("paymentsService.createOrder - stalled response body times out", () => 
   it("aborts when the server stalls mid-body instead of hanging on res.text()", async () => {
     vi.useFakeTimers();
     let textCalls = 0;
-    fetchMock.mockImplementationOnce(
-      (_url: unknown, init?: RequestInit) =>
-        Promise.resolve({
-          ok: true,
-          status: 200,
-          statusText: "OK",
-          headers: { get: () => null },
-          // Headers arrive instantly; the BODY never does. The timeout must
-          // stay armed across res.text() (pre-fix it was cleared on headers
-          // and this await hung the payment forever).
-          text: () => {
-            textCalls += 1;
-            return new Promise<string>((_resolve, reject) => {
-              init?.signal?.addEventListener(
-                "abort",
-                () => {
-                  const err = new Error("The operation was aborted");
-                  err.name = "AbortError";
-                  reject(err);
-                },
-                { once: true },
-              );
-            });
-          },
-        } as unknown as Response),
+    fetchMock.mockImplementationOnce((_url: unknown, init?: RequestInit) =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        headers: { get: () => null },
+        // Headers arrive instantly; the BODY never does. The timeout must
+        // stay armed across res.text() (pre-fix it was cleared on headers
+        // and this await hung the payment forever).
+        text: () => {
+          textCalls += 1;
+          return new Promise<string>((_resolve, reject) => {
+            init?.signal?.addEventListener(
+              "abort",
+              () => {
+                const err = new Error("The operation was aborted");
+                err.name = "AbortError";
+                reject(err);
+              },
+              { once: true },
+            );
+          });
+        },
+      } as unknown as Response),
     );
 
     const promise = paymentsService.createOrder(VALID_INPUT);

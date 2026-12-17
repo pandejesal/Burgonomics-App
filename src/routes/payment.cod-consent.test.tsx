@@ -423,9 +423,7 @@ describe("COD — refreshed total needs explicit acceptance", () => {
     );
   });
   it("cancelling the cash reprice keeps the old bill, and the next Pay re-prompts instead of submitting it", async () => {
-    fixture.calculateTotals
-      .mockResolvedValueOnce(totals(199))
-      .mockResolvedValue(totals(249));
+    fixture.calculateTotals.mockResolvedValueOnce(totals(199)).mockResolvedValue(totals(249));
 
     await mountCashPayment();
     await act(async () => buttonWithText("Place Order")!.click());
@@ -454,9 +452,7 @@ describe("COD — refreshed total needs explicit acceptance", () => {
   });
 
   it("accepting the cash reprice applies the fresh bill so the rows and Grand Total agree", async () => {
-    fixture.calculateTotals
-      .mockResolvedValueOnce(totals(199))
-      .mockResolvedValue(totals(249));
+    fixture.calculateTotals.mockResolvedValueOnce(totals(199)).mockResolvedValue(totals(249));
 
     await mountCashPayment();
     await act(async () => buttonWithText("Place Order")!.click());

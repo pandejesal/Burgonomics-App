@@ -110,9 +110,7 @@ async function captureReceipt(
   document.body.appendChild(container);
   const root = createRoot(container);
   await act(async () => {
-    root.render(
-      <InvoiceDownloadButton order={order} refreshBeforePrint={refreshBeforePrint} />,
-    );
+    root.render(<InvoiceDownloadButton order={order} refreshBeforePrint={refreshBeforePrint} />);
   });
   const button = container.querySelector("button");
   expect(button).toBeTruthy();

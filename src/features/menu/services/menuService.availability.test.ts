@@ -69,9 +69,9 @@ describe("mapProductDoc availability mapping (consumer of the Petpooja sync)", (
     expect(mapProductDoc({ ...base, inStock: true, available: false }, "prod_x")!.inStock).toBe(
       false,
     );
-    expect(mapProductDoc({ ...base, inStock: true, priceAvailable: false }, "prod_x")!.inStock).toBe(
-      false,
-    );
+    expect(
+      mapProductDoc({ ...base, inStock: true, priceAvailable: false }, "prod_x")!.inStock,
+    ).toBe(false);
     expect(mapProductDoc({ ...base, inStock: true }, "prod_x")!.inStock).toBe(true);
   });
 });

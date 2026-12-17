@@ -88,7 +88,6 @@ async function mountRouter(router: ReturnType<typeof buildRouter>) {
 async function flushNav() {
   await act(async () => {
     for (let i = 0; i < 10; i += 1) {
-      // eslint-disable-next-line no-await-in-loop
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
   });

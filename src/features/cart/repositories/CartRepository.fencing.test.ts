@@ -87,7 +87,10 @@ describe("CartRepository mid-flight fencing", () => {
 
     let resolveMenu: (v: unknown) => void = () => undefined;
     menu.listProducts.mockImplementation(
-      () => new Promise((res) => { resolveMenu = res; }),
+      () =>
+        new Promise((res) => {
+          resolveMenu = res;
+        }),
     );
 
     const pending = cartRepository.validateCart();
@@ -99,9 +102,9 @@ describe("CartRepository mid-flight fencing", () => {
 
     // Basket replaced (store switch) while the store_1 catalogue is in flight.
     useCartStore.getState().reset("store_2");
-    useCartStore.getState().addLine(
-      line({ lineId: "l2", productId: "prod_2", storeId: "store_2", unitPrice: 555 }),
-    );
+    useCartStore
+      .getState()
+      .addLine(line({ lineId: "l2", productId: "prod_2", storeId: "store_2", unitPrice: 555 }));
 
     resolveMenu({
       success: true,
@@ -138,7 +141,10 @@ describe("CartRepository mid-flight fencing", () => {
 
     let resolveOffer: (v: unknown) => void = () => undefined;
     offers.apply.mockImplementation(
-      () => new Promise((res) => { resolveOffer = res; }),
+      () =>
+        new Promise((res) => {
+          resolveOffer = res;
+        }),
     );
 
     const pending = cartRepository.applyPromo("SAVE10");

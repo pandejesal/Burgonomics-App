@@ -903,7 +903,7 @@ export class OrderRepository {
     }
   }
   clearPendingOnlineOrder(orderId?: string): void {
-    let currentOrderId: string | null = null;
+    let currentOrderId: string | null;
     try {
       currentOrderId = orderId ? (readPendingOnlineDraft()?.orderId ?? null) : null;
     } catch {

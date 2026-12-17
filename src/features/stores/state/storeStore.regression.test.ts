@@ -80,7 +80,11 @@ afterEach(() => {
 
 describe("null fulfillment", () => {
   it("clearing the active store also clears the persisted fulfillment", () => {
-    store.setState({ activeStore: outlet("a"), fulfillment: "delivery", fulfillmentStatus: "selected" });
+    store.setState({
+      activeStore: outlet("a"),
+      fulfillment: "delivery",
+      fulfillmentStatus: "selected",
+    });
 
     store.getState().setActiveStore(null);
 

@@ -132,7 +132,9 @@ describe("firestoreService.getQuickReorder", () => {
     getDocsMock
       .mockRejectedValueOnce(new Error("index-missing"))
       .mockResolvedValueOnce(
-        snap([{ id: "o-legacy", data: { items: [{ name: "Legacy" }], total: 150, createdAt: ISO } }]) as never,
+        snap([
+          { id: "o-legacy", data: { items: [{ name: "Legacy" }], total: 150, createdAt: ISO } },
+        ]) as never,
       );
 
     const result = await firestoreService.getQuickReorder("uid-1");

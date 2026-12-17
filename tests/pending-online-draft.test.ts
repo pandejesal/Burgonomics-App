@@ -112,9 +112,9 @@ describe("server online draft retry identity", () => {
     expect(hasOnlineDraftLockSupport()).toBe(true);
     Object.defineProperty(navigator, "locks", { configurable: true, value: undefined });
     expect(hasOnlineDraftLockSupport()).toBe(false);
-    await expect(
-      claimPendingOnlineDraft("cust_a", "attempt_a", request()),
-    ).rejects.toMatchObject({ code: "ONLINE_DRAFT_LOCK_UNAVAILABLE" });
+    await expect(claimPendingOnlineDraft("cust_a", "attempt_a", request())).rejects.toMatchObject({
+      code: "ONLINE_DRAFT_LOCK_UNAVAILABLE",
+    });
     // Fail-closed: nothing is written, so two tabs cannot mint two orders.
     expect(readPendingOnlineDraft()).toBeNull();
   });

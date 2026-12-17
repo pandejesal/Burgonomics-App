@@ -85,14 +85,24 @@ const buildOrder = (overrides: Record<string, unknown> = {}) =>
     status: { code: "PLACED", label: "Order placed", kind: "upcoming", terminal: false },
     fulfillment: "delivery",
     store: { id: "s1", name: "Burgonomics CG Road", address: "Ahmedabad" },
-    items: [{ id: "p1", lineId: "l1", name: "Smashed Burger", quantity: 1, unitPrice: 299, customizations: [] }],
+    items: [
+      {
+        id: "p1",
+        lineId: "l1",
+        name: "Smashed Burger",
+        quantity: 1,
+        unitPrice: 299,
+        customizations: [],
+      },
+    ],
     totals: { subtotal: 299, taxes: 0, deliveryFee: 0, grandTotal: 299 },
     payment: { method: "online", label: "Paid Online", status: "paid" },
     placedAt: new Date().toISOString(),
     ...overrides,
   }) as unknown as Order;
 
-const Page = (Route as unknown as { options: { component: React.ComponentType } }).options.component;
+const Page = (Route as unknown as { options: { component: React.ComponentType } }).options
+  .component;
 
 async function mount() {
   const container = document.createElement("div");

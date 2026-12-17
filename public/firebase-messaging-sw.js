@@ -24,7 +24,7 @@
  * listener is registered BEFORE `firebase.messaging()` so it owns the tap and
  * opens the real notification-centre route.
  */
-/* eslint-disable no-undef */
+
 importScripts("https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js");
 importScripts("https://www.gstatic.com/firebasejs/10.8.0/firebase-messaging-compat.js");
 

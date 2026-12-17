@@ -340,14 +340,10 @@ function PaymentPage() {
   // amount together, so `needsRepriceAcceptance` stayed false and the gateway
   // could open on an amount the customer never saw.
   const lastAcceptedQuoteId = React.useRef<string | null>(null);
-  const acceptedQuoteId =
-    feesState.status === "ready" ? feesState.deliveryQuoteId ?? null : null;
+  const acceptedQuoteId = feesState.status === "ready" ? (feesState.deliveryQuoteId ?? null) : null;
   React.useEffect(() => {
     if (!acceptedQuoteId) return;
-    if (
-      lastAcceptedQuoteId.current !== null &&
-      lastAcceptedQuoteId.current !== acceptedQuoteId
-    ) {
+    if (lastAcceptedQuoteId.current !== null && lastAcceptedQuoteId.current !== acceptedQuoteId) {
       acceptedServerAmount.current = null;
       setAcceptedServerTotal(null);
     }
@@ -549,7 +545,14 @@ function PaymentPage() {
           });
           usePaymentStore
             .getState()
-            .setReconciliation(true, reason0, orderId, gatewayId, paidBasketHash ?? liveBasketHash, orderId);
+            .setReconciliation(
+              true,
+              reason0,
+              orderId,
+              gatewayId,
+              paidBasketHash ?? liveBasketHash,
+              orderId,
+            );
           setStatus("success");
           const message = `Order ${orderId} was already paid. Your cart still holds that basket, so it cannot be paid again — open your orders, then clear or change the cart to start fresh.`;
           setTerminalOrderId(orderId);
@@ -702,7 +705,16 @@ function PaymentPage() {
     // the uid/ref guards keep this to a single recheck per account, and
     // `recheckRequest` re-runs the SAME body when the recovery panel asks.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hydrated, isBootstrapped, isAuthenticated, user?.id, navigate, setStatus, setFailure, recheckRequest]);
+  }, [
+    hydrated,
+    isBootstrapped,
+    isAuthenticated,
+    user?.id,
+    navigate,
+    setStatus,
+    setFailure,
+    recheckRequest,
+  ]);
 
   // CUS-16: resume an abandoned unpaid order — bind this attempt to the id in
   // the URL so the gateway order, verification and finalize all name that
@@ -784,9 +796,7 @@ function PaymentPage() {
   // reprice gates all read this); before acceptance it is the verified
   // cart/order total. The breakdown reconciles the gap via `acceptedDelta`.
   const displayedBillTotal =
-    totals === null
-      ? undefined
-      : Math.max(0, acceptedServerTotal ?? totals.grandTotal);
+    totals === null ? undefined : Math.max(0, acceptedServerTotal ?? totals.grandTotal);
 
   // Owner decision 2026-11-26: delivery is Razorpay-only. A server-verified
   // zero-due delivery bill still uses the cash creator with `zeroDueOnly`; it
@@ -1415,11 +1425,7 @@ function PaymentPage() {
     // Delivery cash is refused at the action boundary, before recovery or any
     // repository call. A restored/stale cash choice or an in-place mode switch
     // cannot re-open a tender the owner retired for delivery orders.
-    if (
-      !resume &&
-      cashRetirementBlocked.current &&
-      usePaymentStore.getState().method === "cash"
-    ) {
+    if (!resume && cashRetirementBlocked.current && usePaymentStore.getState().method === "cash") {
       setStatus("idle");
       setPreflightIssue(
         "We couldn't safely switch payment method. Check your orders and try again.",
@@ -2230,7 +2236,11 @@ function PaymentPage() {
     terminalOrderId !== null ||
     payBlocked ||
     (!orderRepository.pendingCashAttempt() &&
-      (!fulfillmentSupported || !billVerified || grandTotal < 0 || !isOnline || !quoteView.payEnabled));
+      (!fulfillmentSupported ||
+        !billVerified ||
+        grandTotal < 0 ||
+        !isOnline ||
+        !quoteView.payEnabled));
   // The visible `title` reason, now also exposed through `aria-describedby`
   // so keyboard and touch AT can reach it. Same branches, same copy.
   const payBlockReason =

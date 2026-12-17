@@ -220,9 +220,9 @@ describe("CUS-09 — one orders/{id} and one Razorpay order per checkout", () =>
 
     expect(changed.success).toBe(true);
     expect(mocks.createOrder).toHaveBeenCalledTimes(2);
-    expect((mocks.createOrder.mock.calls[1][0] as { idempotencyKey: string }).idempotencyKey).not.toBe(
-      firstKey,
-    );
+    expect(
+      (mocks.createOrder.mock.calls[1][0] as { idempotencyKey: string }).idempotencyKey,
+    ).not.toBe(firstKey);
   });
 
   it("a coupon checkout re-authorizes server-side even when the response carried no pricing", async () => {

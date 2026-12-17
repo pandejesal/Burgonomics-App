@@ -33,54 +33,54 @@ function keyOf(input: { storeId?: string; fulfillment?: Fulfillment }) {
 export const useOffersStore = create<OffersState>((set, get) => {
   let loadSequence = 0;
   return {
-  status: "idle",
-  offers: [],
-  fetchedAt: null,
-  refreshIntervalMs: 5 * 60_000,
-  error: null,
-  contextKey: null,
+    status: "idle",
+    offers: [],
+    fetchedAt: null,
+    refreshIntervalMs: 5 * 60_000,
+    error: null,
+    contextKey: null,
 
-  async load(input, opts) {
-    const force = opts?.force === true;
-    const key = keyOf(input);
-    const s = get();
-    const fresh =
-      s.status === "ready" &&
-      s.contextKey === key &&
-      s.fetchedAt != null &&
-      Date.now() - s.fetchedAt < s.refreshIntervalMs;
-    if (!force && fresh) return;
+    async load(input, opts) {
+      const force = opts?.force === true;
+      const key = keyOf(input);
+      const s = get();
+      const fresh =
+        s.status === "ready" &&
+        s.contextKey === key &&
+        s.fetchedAt != null &&
+        Date.now() - s.fetchedAt < s.refreshIntervalMs;
+      if (!force && fresh) return;
 
-    set({
-      status: s.status === "ready" ? "refreshing" : "loading",
-      error: null,
-    });
-    const sequence = ++loadSequence;
-    const res = await offerRepository.list(input);
-    if (sequence !== loadSequence) return;
-    if (!res.success) {
-      set({ status: "error", error: res.error.message });
-      return;
-    }
-    const bundle: OfferBundle = res.data;
-    set({
-      status: bundle.offers.length === 0 ? "empty" : "ready",
-      offers: bundle.offers,
-      fetchedAt: Date.parse(bundle.fetchedAt) || Date.now(),
-      refreshIntervalMs: Math.max(30_000, bundle.refreshIntervalSeconds * 1000),
-      contextKey: key,
-    });
-  },
+      set({
+        status: s.status === "ready" ? "refreshing" : "loading",
+        error: null,
+      });
+      const sequence = ++loadSequence;
+      const res = await offerRepository.list(input);
+      if (sequence !== loadSequence) return;
+      if (!res.success) {
+        set({ status: "error", error: res.error.message });
+        return;
+      }
+      const bundle: OfferBundle = res.data;
+      set({
+        status: bundle.offers.length === 0 ? "empty" : "ready",
+        offers: bundle.offers,
+        fetchedAt: Date.parse(bundle.fetchedAt) || Date.now(),
+        refreshIntervalMs: Math.max(30_000, bundle.refreshIntervalSeconds * 1000),
+        contextKey: key,
+      });
+    },
 
-  reset() {
-    loadSequence += 1;
-    set({
-      status: "idle",
-      offers: [],
-      fetchedAt: null,
-      error: null,
-      contextKey: null,
-    });
-  },
+    reset() {
+      loadSequence += 1;
+      set({
+        status: "idle",
+        offers: [],
+        fetchedAt: null,
+        error: null,
+        contextKey: null,
+      });
+    },
   };
 });

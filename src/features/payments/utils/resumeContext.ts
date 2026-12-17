@@ -235,8 +235,7 @@ export function resumedOrderGstIsExclusive(order: Order | null, totals: CartTota
   if (totals.taxModel === "exclusive") return true;
   if (totals.taxModel === "inclusive") return false;
   const pricing = (order as unknown as Record<string, any> | null)?.pricing as
-    | Record<string, any>
-    | undefined;
+    Record<string, any> | undefined;
   if (pricing?.taxModel === "exclusive") return true;
   if (pricing?.taxModel === "inclusive") return false;
   // No stamp anywhere: legacy orders were priced GST-inclusive.

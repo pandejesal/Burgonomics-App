@@ -76,9 +76,7 @@ describe("paid basket guard release", () => {
   it("keeps blocking while the live cart is still the paid basket", () => {
     seedFinalizedGuard();
     expect(usePaymentStore.getState().reconciliationPending).toBe(true);
-    expect(
-      isPaidBasketGuardActive(loadPaymentReconciliation(UID), paidHash(), false),
-    ).toBe(true);
+    expect(isPaidBasketGuardActive(loadPaymentReconciliation(UID), paidHash(), false)).toBe(true);
     expect(releaseStalePaidBasketGuard(UID, paidHash(), false)).toBe(false);
     expect(loadPaymentReconciliation(UID)?.finalizedOrderId).toBe("ord_paid");
     expect(usePaymentStore.getState().reconciliationPending).toBe(true);

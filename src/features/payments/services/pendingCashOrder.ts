@@ -448,8 +448,7 @@ function validStampMs(value: unknown, nowMs: number): number | null {
  */
 function isPendingCashOrderExpired(record: PendingCashOrder, nowMs: number): boolean {
   if (typeof nowMs !== "number" || !Number.isFinite(nowMs)) return false;
-  const stamp =
-    validStampMs(record.createdAtMs, nowMs) ?? validStampMs(record.updatedAtMs, nowMs);
+  const stamp = validStampMs(record.createdAtMs, nowMs) ?? validStampMs(record.updatedAtMs, nowMs);
   if (stamp === null) return true;
   return nowMs >= stamp + PENDING_CASH_ORDER_TTL_MS;
 }
@@ -567,8 +566,7 @@ function newCashLockToken(): string {
 function readCashLockClaim(key: string): CashLockClaimRecord | null {
   let stored: CashLockClaimRecord | null = null;
   try {
-    const raw =
-      typeof window !== "undefined" ? window.localStorage.getItem(key) : null;
+    const raw = typeof window !== "undefined" ? window.localStorage.getItem(key) : null;
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<CashLockClaimRecord>;
       if (
@@ -633,11 +631,14 @@ function tryAcquireCashLockClaim(uid: string): (() => void) | null {
   if (confirmed?.token !== token) return null;
 
   let released = false;
-  const heartbeat = setInterval(() => {
-    const current = readCashLockClaim(key);
-    if (current?.token !== token) return;
-    writeCashLockClaim(key, { token, expiresAtMs: Date.now() + CASH_LOCK_CLAIM_TTL_MS });
-  }, Math.floor(CASH_LOCK_CLAIM_TTL_MS / 3));
+  const heartbeat = setInterval(
+    () => {
+      const current = readCashLockClaim(key);
+      if (current?.token !== token) return;
+      writeCashLockClaim(key, { token, expiresAtMs: Date.now() + CASH_LOCK_CLAIM_TTL_MS });
+    },
+    Math.floor(CASH_LOCK_CLAIM_TTL_MS / 3),
+  );
   // Never keep a Node/test process alive just for the heartbeat.
   (heartbeat as unknown as { unref?: () => void })?.unref?.();
 
@@ -686,16 +687,18 @@ export async function withCashLock<T>(
       }
     }
     const previous = cashLockQueues.get(uid) ?? Promise.resolve();
-    const run: Promise<T> = previous.catch(() => undefined).then(async () => {
-      cashLockInFlight.add(uid);
-      const release = await acquireCashLockClaimWaiting(uid);
-      try {
-        return await action();
-      } finally {
-        cashLockInFlight.delete(uid);
-        release();
-      }
-    });
+    const run: Promise<T> = previous
+      .catch(() => undefined)
+      .then(async () => {
+        cashLockInFlight.add(uid);
+        const release = await acquireCashLockClaimWaiting(uid);
+        try {
+          return await action();
+        } finally {
+          cashLockInFlight.delete(uid);
+          release();
+        }
+      });
     cashLockQueues.set(uid, run);
     try {
       return await run;
@@ -1108,10 +1111,7 @@ export function clearPendingCashOrder(): void {
   // Deleting only the current key reports a clear that did not happen, so the
   // stale receipt would block/replay forever. Remove both.
   try {
-    const legacyKey = scopedStorageKey(
-      LEGACY_PENDING_CASH_ORDER_BASE_KEY,
-      currentScopedUid(),
-    );
+    const legacyKey = scopedStorageKey(LEGACY_PENDING_CASH_ORDER_BASE_KEY, currentScopedUid());
     window.localStorage.removeItem(legacyKey);
   } catch {
     // storage unavailable: the in-memory guard still applies for this tab

@@ -144,16 +144,14 @@ export const useAppConfig = create<AppConfigState>()((set) => ({
         lastConfirmedOnline: isOnline,
       };
       const reconnected =
-        selectObservedOffline(state) &&
-        !selectObservedOffline({ ...state, ...next });
+        selectObservedOffline(state) && !selectObservedOffline({ ...state, ...next });
       return reconnected ? { ...next, reconnectEpoch: state.reconnectEpoch + 1 } : next;
     }),
   recordBrowserEvidence: (v) =>
     set((state) => {
       const next = { browserOnlineEvidence: v };
       const reconnected =
-        selectObservedOffline(state) &&
-        !selectObservedOffline({ ...state, ...next });
+        selectObservedOffline(state) && !selectObservedOffline({ ...state, ...next });
       return reconnected ? { ...next, reconnectEpoch: state.reconnectEpoch + 1 } : next;
     }),
   setOnlineFromBrowserEvidence: (isOnline) =>

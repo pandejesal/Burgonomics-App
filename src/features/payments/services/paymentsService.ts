@@ -128,7 +128,7 @@ async function backendPost<T>(path: string, body: unknown): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), appConfig.api.timeoutMs);
   let res: Response;
-  let text = "";
+  let text: string | undefined;
   try {
     res = await fetch(targetUrl, {
       method: "POST",

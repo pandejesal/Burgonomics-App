@@ -65,7 +65,9 @@ function normalizeSearchResult(result: unknown): NormalizedSearchResult {
     const errorText =
       typeof r.error === "string"
         ? r.error
-        : r.error && typeof r.error === "object" && typeof (r.error as { message?: unknown }).message === "string"
+        : r.error &&
+            typeof r.error === "object" &&
+            typeof (r.error as { message?: unknown }).message === "string"
           ? ((r.error as { message: string }).message as string)
           : typeof r.message === "string"
             ? r.message

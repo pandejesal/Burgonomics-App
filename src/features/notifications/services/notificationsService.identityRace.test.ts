@@ -40,12 +40,8 @@ vi.mock("@/features/auth/utils/scopedPersistence", () => {
     },
     scopedNamespacedStorage: () => memoryStorage(),
     browserOrMemoryStorage: () => memoryStorage(),
-    readScopedPersisted: (
-      _key: string,
-      _uid: string | null,
-      _parse: unknown,
-      empty: unknown,
-    ) => empty,
+    readScopedPersisted: (_key: string, _uid: string | null, _parse: unknown, empty: unknown) =>
+      empty,
   };
 });
 
@@ -171,10 +167,7 @@ describe("device-token unlink identity guard", () => {
     const fetchSpy = vi.fn(async () => ({ ok: true }));
     vi.stubGlobal("fetch", fetchSpy);
 
-    const outcome = await notificationsService.unlinkUserFromDeviceToken(
-      "A",
-      "token-1234567890",
-    );
+    const outcome = await notificationsService.unlinkUserFromDeviceToken("A", "token-1234567890");
 
     expect(outcome).toBe("failed");
     expect(fetchSpy).not.toHaveBeenCalled();

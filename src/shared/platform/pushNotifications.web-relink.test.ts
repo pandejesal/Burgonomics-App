@@ -57,7 +57,13 @@ vi.mock("@/features/notifications/services/pendingUnlink", () => ({
 
 vi.mock("@/features/notifications/utils/notificationRouting", () => ({
   NOTIFICATION_CENTRE_PATH: "/notifications",
-  parsePushPayload: vi.fn(() => ({ purpose: null, category: null, recipientUid: null, ref: null, rawCategory: null })),
+  parsePushPayload: vi.fn(() => ({
+    purpose: null,
+    category: null,
+    recipientUid: null,
+    ref: null,
+    rawCategory: null,
+  })),
   resolveInboxTarget: vi.fn(() => "/notifications"),
   resolvePublicTarget: vi.fn(() => "/notifications"),
 }));

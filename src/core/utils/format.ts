@@ -20,5 +20,4 @@ export const pluralize = (count: number, singular: string, plural = `${singular}
  * round through this function; six hand-rolled copies previously disagreed on
  * whether the epsilon was applied.
  */
-export const round2 = (value: number): number =>
-  Math.round((value + Number.EPSILON) * 100) / 100;
+export const round2 = (value: number): number => Math.round((value + Number.EPSILON) * 100) / 100;

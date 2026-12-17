@@ -543,11 +543,7 @@ function CartPage() {
   // payable. Neither a failed re-check nor a failed computation keeps the
   // previous figure on screen.
   const totalsReady =
-    pricesVerified &&
-    !totalsFailed &&
-    totals !== null &&
-    !promoRequoting &&
-    !promoQuoteStale;
+    pricesVerified && !totalsFailed && totals !== null && !promoRequoting && !promoQuoteStale;
 
   // The coupon chip is fed only engine-priced amounts: while a re-quote is
   // pending/stale (or no verified bill exists) the stored discount and its

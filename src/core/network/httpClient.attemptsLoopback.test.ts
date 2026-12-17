@@ -33,7 +33,10 @@ describe("attempts: 0 still makes one attempt", () => {
   it("fetches once before surfacing a retryable 500", async () => {
     const fetchMock = stubFetch(
       async () =>
-        new Response(JSON.stringify({}), { status: 500, headers: { "content-type": "application/json" } }),
+        new Response(JSON.stringify({}), {
+          status: 500,
+          headers: { "content-type": "application/json" },
+        }),
     );
     const err = await client(0)
       .get("/orders")
@@ -55,7 +58,9 @@ describe("shared dev-loopback cleartext allowance", () => {
 
   it("constructor still rejects remote cleartext bases", () => {
     expect(() => client(1, "http://10.0.0.5:8080")).toThrow(/Refusing cleartext API base URL/);
-    expect(() => client(1, "http://api.example.test:8080")).toThrow(/Refusing cleartext API base URL/);
+    expect(() => client(1, "http://api.example.test:8080")).toThrow(
+      /Refusing cleartext API base URL/,
+    );
   });
 
   it.each(["http://[::1]:5001/orders", "http://10.0.2.2:5001/orders"])(

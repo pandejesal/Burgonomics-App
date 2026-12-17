@@ -201,7 +201,9 @@ export class HttpClient {
         const backoffDelay = retryConfig.backoffMs * Math.pow(2, attempt);
         const retryAfterMs = retryAfterDelayMs(lastError);
         const delay =
-          retryAfterMs === null ? backoffDelay : Math.min(Math.max(backoffDelay, retryAfterMs), MAX_RETRY_AFTER_MS);
+          retryAfterMs === null
+            ? backoffDelay
+            : Math.min(Math.max(backoffDelay, retryAfterMs), MAX_RETRY_AFTER_MS);
         await sleep(delay);
       }
     }
@@ -289,7 +291,8 @@ export class HttpClient {
 
   private resolveUrl(url: string) {
     const base = this.options.baseUrl.replace(/\/$/, "");
-    const isAbsolute = /^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(url) || /^[a-z][a-z0-9+.-]*:/i.test(url);
+    const isAbsolute =
+      /^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(url) || /^[a-z][a-z0-9+.-]*:/i.test(url);
     if (!isAbsolute) return `${base}/${url.replace(/^\//, "")}`;
 
     // Request interceptors attach Authorization to every request. Absolute

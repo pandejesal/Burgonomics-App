@@ -65,9 +65,9 @@ describe("claimPendingOnlineDraft lock handling", () => {
 
   it("propagates a claim failure raised under the lock, not a lock error", async () => {
     stubLocks(async (cb) => cb());
-    await expect(
-      claimPendingOnlineDraft("uid_other", "attempt_1", request()),
-    ).rejects.toThrowError(/account changed/i);
+    await expect(claimPendingOnlineDraft("uid_other", "attempt_1", request())).rejects.toThrowError(
+      /account changed/i,
+    );
   });
 
   it("claims under a granted lock and persists only a notes digest", async () => {
@@ -90,10 +90,7 @@ describe("notes digest in draft context", () => {
     const base = minimalOnlineDraftRequest(request());
     expect(sameOnlineDraftContext(base, minimalOnlineDraftRequest(request()))).toBe(true);
     expect(
-      sameOnlineDraftContext(
-        base,
-        minimalOnlineDraftRequest(request({ notes: "do not ring" })),
-      ),
+      sameOnlineDraftContext(base, minimalOnlineDraftRequest(request({ notes: "do not ring" }))),
     ).toBe(false);
     expect(
       sameOnlineDraftContext(
@@ -113,14 +110,18 @@ describe("notes digest in draft context", () => {
 
   it("still matches when only order/attempt ids differ", () => {
     const a = minimalOnlineDraftRequest(request());
-    const b = minimalOnlineDraftRequest(
-      request({ orderId: "ord_2", attemptId: "attempt_2" }),
-    );
+    const b = minimalOnlineDraftRequest(request({ orderId: "ord_2", attemptId: "attempt_2" }));
     expect(sameOnlineDraftContext(a, b)).toBe(true);
   });
 
   it("never claims a legacy digest-less record matches a fresh request", () => {
-    const legacy = minimalOnlineDraftRequest(request({ notes: undefined, fulfillmentInstructions: undefined, items: [{ productId: "p1", quantity: 1 }] }));
+    const legacy = minimalOnlineDraftRequest(
+      request({
+        notes: undefined,
+        fulfillmentInstructions: undefined,
+        items: [{ productId: "p1", quantity: 1 }],
+      }),
+    );
     delete legacy.notesDigest;
     const fresh = minimalOnlineDraftRequest(request());
     expect(sameOnlineDraftContext(legacy, fresh)).toBe(false);

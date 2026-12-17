@@ -299,8 +299,7 @@ describe("AppButton — native form submission (B02 submit repair)", () => {
 describe("AppButton — loading accessible name & polite status (P1 a11y)", () => {
   /** Accessible name as AT computes it: aria-label wins, else text content. */
   const accessibleName = (button: HTMLButtonElement) =>
-    button.getAttribute("aria-label") ??
-    button.textContent?.trim().replace(/\s+/g, " ");
+    button.getAttribute("aria-label") ?? button.textContent?.trim().replace(/\s+/g, " ");
 
   it("keeps the pay label as the accessible name while loading (string children)", async () => {
     await mount(<AppButton loading>Pay ₹499</AppButton>);

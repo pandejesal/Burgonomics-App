@@ -69,7 +69,8 @@ vi.mock("@/shared/components/common/ConfirmDialog", () => ({
 
 import { Route } from "./profile.settings";
 
-const Page = (Route as unknown as { options: { component: React.ComponentType } }).options.component;
+const Page = (Route as unknown as { options: { component: React.ComponentType } }).options
+  .component;
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 let container: HTMLDivElement;
@@ -100,7 +101,9 @@ function trigger(): HTMLButtonElement {
       /^(Delete account|Deleting…)$/.test(b.textContent?.trim() ?? ""),
   );
   if (!button) {
-    throw new Error(`delete trigger not found; buttons=${JSON.stringify(buttons.map((b) => b.textContent))}`);
+    throw new Error(
+      `delete trigger not found; buttons=${JSON.stringify(buttons.map((b) => b.textContent))}`,
+    );
   }
   return button as HTMLButtonElement;
 }

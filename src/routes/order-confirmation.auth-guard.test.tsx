@@ -183,9 +183,7 @@ describe("order-confirmation auth guard", () => {
       expect(fixture.doc).not.toHaveBeenCalled();
       expect(fixture.onSnapshot).not.toHaveBeenCalled();
       // The guard sends the visitor to login instead of showing the receipt.
-      expect(fixture.navigate).toHaveBeenCalledWith(
-        expect.objectContaining({ to: "/auth/login" }),
-      );
+      expect(fixture.navigate).toHaveBeenCalledWith(expect.objectContaining({ to: "/auth/login" }));
     },
   );
 

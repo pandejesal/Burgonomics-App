@@ -82,8 +82,8 @@ describe("classifyResumableOrder (P2)", () => {
   });
 
   it("captured/completed order still reads paid", () => {
-    expect(
-      classifyResumableOrder(makeOrder({ payment: { status: "completed" } })),
-    ).toEqual({ kind: "paid" });
+    expect(classifyResumableOrder(makeOrder({ payment: { status: "completed" } }))).toEqual({
+      kind: "paid",
+    });
   });
 });

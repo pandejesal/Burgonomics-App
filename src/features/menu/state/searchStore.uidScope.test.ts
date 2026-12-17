@@ -52,7 +52,8 @@ const product = (id: string): Product =>
     veg: true,
     inStock: true,
   }) as Product;
-const pageResult = (ids: string[]) => ok({ items: ids.map(product), page: 1, pageSize: 20, total: ids.length });
+const pageResult = (ids: string[]) =>
+  ok({ items: ids.map(product), page: 1, pageSize: 20, total: ids.length });
 
 function deferred<T>() {
   let resolve!: (v: T) => void;

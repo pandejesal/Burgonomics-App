@@ -14,9 +14,7 @@ import type { TicketReadRow } from "@/features/support/services/ticketReads";
 const mocks = vi.hoisted(() => ({
   firebaseUser: null as { uid: string; getIdToken: () => Promise<string> } | null,
   uploadBytes: vi.fn(async () => ({ ref: {} })),
-  getDownloadURL: vi.fn(
-    async () => "https://firebasestorage.googleapis.com/v0/b/x/o/evidence.jpg",
-  ),
+  getDownloadURL: vi.fn(async () => "https://firebasestorage.googleapis.com/v0/b/x/o/evidence.jpg"),
   getStorage: vi.fn(() => ({})),
   ref: vi.fn(() => ({})),
 }));
@@ -154,7 +152,11 @@ describe("mergeServerTickets cache truth", () => {
 describe("legacy global cache key (shared-device PII)", () => {
   it("never reads the pre-scoping global key, but still reads uid-scoped cache", () => {
     const storage = localStorage as unknown as FakeStorage;
-    const valid = cachedTicket({ createdAt: "2026-01-01T00:00:00.000Z", photos: [], slaMinutes: null });
+    const valid = cachedTicket({
+      createdAt: "2026-01-01T00:00:00.000Z",
+      photos: [],
+      slaMinutes: null,
+    });
     storage.setItem(ticketsKeyFor(null), JSON.stringify([valid]));
     storage.setItem(ticketsKeyFor("uid_a"), JSON.stringify([valid]));
 
@@ -177,7 +179,10 @@ describe("photo upload gate", () => {
 
   it("fails typed without uploading non-image or oversize files", async () => {
     signedIn("uid_a");
-    for (const bad of [photo("evil.pdf", 10, "application/pdf"), photo("big.jpg", 6 * 1024 * 1024)]) {
+    for (const bad of [
+      photo("evil.pdf", 10, "application/pdf"),
+      photo("big.jpg", 6 * 1024 * 1024),
+    ]) {
       const res = await resolveTicketPhotoUrls({ photoFiles: [bad] });
       expect(res.ok).toBe(false);
       if (!res.ok) expect(res.error.code).toBe("PHOTO_UPLOAD_FAILED");

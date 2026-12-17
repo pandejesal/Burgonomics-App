@@ -33,9 +33,7 @@ import {
  * server write for A already landed either way; dropping the local apply
  * (and reporting AUTH_CHANGED) is the only correct outcome under B.
  */
-async function runForCurrentIdentity<T>(
-  op: () => Promise<ApiResult<T>>,
-): Promise<ApiResult<T>> {
+async function runForCurrentIdentity<T>(op: () => Promise<ApiResult<T>>): Promise<ApiResult<T>> {
   const identity = captureNotificationsIdentity();
   const res = await op();
   if (!res.success) return res;

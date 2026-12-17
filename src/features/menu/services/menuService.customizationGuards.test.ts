@@ -31,7 +31,10 @@ const storedDoc = (id: string, data: Record<string, unknown>) => ({
 
 beforeEach(() => {
   docsByCollection = new Map<string, Map<string, Record<string, unknown>>>([
-    ["stores", new Map<string, Record<string, unknown>>([["store_1", { petpoojaRestId: "rest_1" }]])],
+    [
+      "stores",
+      new Map<string, Record<string, unknown>>([["store_1", { petpoojaRestId: "rest_1" }]]),
+    ],
     [
       "products",
       new Map<string, Record<string, unknown>>([
@@ -95,10 +98,7 @@ describe("mapToCustomizationGroups malformed-entry guards", () => {
     if (!result.success) return;
     expect(result.data?.customizations?.map((g) => g.id)).toEqual(["bad_opts", "ok"]);
     expect(result.data?.customizations?.[0].options).toEqual([]);
-    expect(result.data?.customizations?.[1].options.map((o) => o.id)).toEqual([
-      "opt_s",
-      "opt_l",
-    ]);
+    expect(result.data?.customizations?.[1].options.map((o) => o.id)).toEqual(["opt_s", "opt_l"]);
     expect(result.data?.customizations?.[1].options[1]).toMatchObject({
       name: "Large",
       priceDelta: 40,

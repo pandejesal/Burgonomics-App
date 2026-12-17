@@ -355,10 +355,15 @@ describe("resumedOrderGstIsExclusive — the stamp decides, not the rows", () =>
         pricing: { taxModel: "exclusive" },
       } as never),
     );
-    expect(resumedOrderGstIsExclusive(
-      order({ totals: { subtotal: 100, grandTotal: 100 }, pricing: { taxModel: "exclusive" } } as never),
-      legacyTotals,
-    )).toBe(true);
+    expect(
+      resumedOrderGstIsExclusive(
+        order({
+          totals: { subtotal: 100, grandTotal: 100 },
+          pricing: { taxModel: "exclusive" },
+        } as never),
+        legacyTotals,
+      ),
+    ).toBe(true);
   });
 
   it("is inclusive for a legacy order with no stamp anywhere", () => {

@@ -279,7 +279,6 @@ function assertPathPackagesExist(text) {
 }
 assertPathPackagesExist(aggregatorText);
 
-
 // Deployment target normalisation is deferred until every constraint has been
 // validated, so a conflicting pin cannot leave a half-written tree behind.
 const normalisedAggregator = aggregatorText.replace(/\.iOS\(\.v15\)/g, ".iOS(.v16)");
@@ -349,7 +348,8 @@ const VENDOR_PATCHES = [
     package: "@capacitor/status-bar",
   },
   {
-    relative: "node_modules/@capacitor/status-bar/ios/Sources/StatusBarPlugin/StatusBarPlugin.swift",
+    relative:
+      "node_modules/@capacitor/status-bar/ios/Sources/StatusBarPlugin/StatusBarPlugin.swift",
     package: "@capacitor/status-bar",
   },
   {

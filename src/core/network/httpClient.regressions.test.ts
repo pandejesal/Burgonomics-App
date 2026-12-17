@@ -79,9 +79,9 @@ describe("HttpClient caller cancellation vs timeout", () => {
     const controller = new AbortController();
     controller.abort();
 
-    await expect(
-      client(3).get("/orders", { signal: controller.signal }),
-    ).rejects.toMatchObject({ name: "AbortError" });
+    await expect(client(3).get("/orders", { signal: controller.signal })).rejects.toMatchObject({
+      name: "AbortError",
+    });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -116,9 +116,9 @@ describe("mapTransportError precedence", () => {
   });
 
   it("maps 408 to TimeoutError", () => {
-    expect(
-      mapTransportError(Object.assign(new Error("HTTP 408"), { status: 408 })),
-    ).toBeInstanceOf(TimeoutError);
+    expect(mapTransportError(Object.assign(new Error("HTTP 408"), { status: 408 }))).toBeInstanceOf(
+      TimeoutError,
+    );
   });
 });
 
@@ -216,9 +216,7 @@ describe("setupHttpAuth token origin scope", () => {
     firebase.getIdToken.mockClear();
     const calls = captureFetch(() => jsonResponse(401, { code: "UNAUTHENTICATED" }));
 
-    const err = await httpClient
-      .get("https://evil.example/orders")
-      .catch((e: unknown) => e);
+    const err = await httpClient.get("https://evil.example/orders").catch((e: unknown) => e);
 
     expect(err).toBeInstanceOf(AuthenticationError);
     expect(calls).toHaveLength(1);

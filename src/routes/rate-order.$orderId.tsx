@@ -87,7 +87,8 @@ export function RateOrderPage() {
     const current = rating ?? 1;
     let next: number | null = null;
     if (event.key === "ArrowRight" || event.key === "ArrowUp") next = Math.min(5, current + 1);
-    else if (event.key === "ArrowLeft" || event.key === "ArrowDown") next = Math.max(1, current - 1);
+    else if (event.key === "ArrowLeft" || event.key === "ArrowDown")
+      next = Math.max(1, current - 1);
     else if (event.key === "Home") next = 1;
     else if (event.key === "End") next = 5;
     if (next === null) return;
@@ -105,7 +106,9 @@ export function RateOrderPage() {
     // the draft (sent:false) so the choice survives a reload/offline gap.
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       persistRating(orderId, { stars, tags, sent: false });
-      setError("You appear to be offline. Your rating is saved on this device — reconnect and submit again.");
+      setError(
+        "You appear to be offline. Your rating is saved on this device — reconnect and submit again.",
+      );
       return;
     }
 

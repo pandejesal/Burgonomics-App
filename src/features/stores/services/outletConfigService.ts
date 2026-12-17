@@ -157,8 +157,7 @@ export function parseCheckoutConfig(raw: unknown): CheckoutConfig | null {
     status: nonEmptyString(body.status),
     // Source-aware at the parse boundary (this shape carries no source
     // field): a legacy POS-sourced marker is not a staff close.
-    storeStatusOverride:
-      body.storeStatusOverride === true && body.storeStatusSource !== "petpooja",
+    storeStatusOverride: body.storeStatusOverride === true && body.storeStatusSource !== "petpooja",
   };
 }
 

@@ -59,12 +59,21 @@ test("the App Check plugin gets a package identity of its own", () => {
 });
 test("fresh clone fails closed when the plist is absent and no env supplies it", () => {
   const io = { exists: () => false, read: () => "", write: () => assert.fail("must not write") };
-  assert.throws(() => ensureGoogleServiceInfoPlist({}, "ios/App/App/GoogleService-Info.plist", io), /absent.*gitignored/);
+  assert.throws(
+    () => ensureGoogleServiceInfoPlist({}, "ios/App/App/GoogleService-Info.plist", io),
+    /absent.*gitignored/,
+  );
 });
 test("plist is generated from GOOGLE_SERVICE_INFO_PLIST_BASE64", () => {
   const plist = "<plist><dict><key>BUNDLE_ID</key></dict></plist>";
   let written = null;
-  const io = { exists: () => false, read: () => "", write: (p, s) => { written = s; } };
+  const io = {
+    exists: () => false,
+    read: () => "",
+    write: (p, s) => {
+      written = s;
+    },
+  };
   const env = { GOOGLE_SERVICE_INFO_PLIST_BASE64: Buffer.from(plist).toString("base64") };
   assert.equal(ensureGoogleServiceInfoPlist(env, "x.plist", io), "generated");
   assert.equal(written, plist);
@@ -73,5 +82,8 @@ test("non-plist env payload and non-plist existing file are refused", () => {
   const io = { exists: () => true, read: () => "not a plist", write: () => {} };
   assert.throws(() => ensureGoogleServiceInfoPlist({}, "x.plist", io), /not a plist/);
   const bad = { GOOGLE_SERVICE_INFO_PLIST_BASE64: Buffer.from("hello").toString("base64") };
-  assert.throws(() => ensureGoogleServiceInfoPlist(bad, "x.plist", { ...io, exists: () => false }), /must decode/);
+  assert.throws(
+    () => ensureGoogleServiceInfoPlist(bad, "x.plist", { ...io, exists: () => false }),
+    /must decode/,
+  );
 });

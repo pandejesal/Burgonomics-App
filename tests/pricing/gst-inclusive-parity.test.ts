@@ -69,7 +69,11 @@ describe("grand total adds taxable food + GST + packaging + packaging GST + deli
       // Free delivery at/above Rs.300 on the PRE-GST gross food subtotal.
       const delivery = food >= 300 ? 0 : DELIVERY;
       const expectedPaise =
-        paise(food) + paise(totals.foodGst) + paise(PACKAGING) + paise(totals.packagingGst) + paise(delivery);
+        paise(food) +
+        paise(totals.foodGst) +
+        paise(PACKAGING) +
+        paise(totals.packagingGst) +
+        paise(delivery);
       expect(totals.grandTotal).toBe(expectedPaise / 100);
       expect(toPaise(totals.grandTotal)).toBe(expectedPaise);
     }

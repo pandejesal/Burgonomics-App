@@ -67,9 +67,9 @@ describe("pending online draft recovery regressions", () => {
         },
       },
     });
-    await expect(
-      claimPendingOnlineDraft("cust_a", "attempt_a", request()),
-    ).rejects.toMatchObject({ code: "ONLINE_DRAFT_LOCK_UNAVAILABLE" });
+    await expect(claimPendingOnlineDraft("cust_a", "attempt_a", request())).rejects.toMatchObject({
+      code: "ONLINE_DRAFT_LOCK_UNAVAILABLE",
+    });
     expect(readPendingOnlineDraft()).toBeNull();
   });
 
@@ -82,16 +82,16 @@ describe("pending online draft recovery regressions", () => {
         },
       },
     });
-    await expect(
-      claimPendingOnlineDraft("cust_a", "attempt_a", request()),
-    ).rejects.toMatchObject({ code: "ONLINE_DRAFT_LOCK_UNAVAILABLE" });
+    await expect(claimPendingOnlineDraft("cust_a", "attempt_a", request())).rejects.toMatchObject({
+      code: "ONLINE_DRAFT_LOCK_UNAVAILABLE",
+    });
     expect(readPendingOnlineDraft()).toBeNull();
   });
 
   it("does not mask a claim failure raised under a granted lock", async () => {
-    await expect(
-      claimPendingOnlineDraft("cust_b", "attempt_a", request()),
-    ).rejects.toThrow(/account changed/);
+    await expect(claimPendingOnlineDraft("cust_b", "attempt_a", request())).rejects.toThrow(
+      /account changed/,
+    );
     expect(readPendingOnlineDraft()).toBeNull();
     expect(window.localStorage.getItem(keyFor("cust_a"))).toBeNull();
   });

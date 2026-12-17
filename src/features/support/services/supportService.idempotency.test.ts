@@ -109,16 +109,14 @@ describe("supportService idempotency keys", () => {
   });
 
   it("keeps the reply key across a transient failure and rotates it after success", async () => {
-    fetchMock
-      .mockResolvedValueOnce({ ok: false, status: 500 })
-      .mockResolvedValueOnce(
-        okResponse({
-          id: "msg_1",
-          message: "Any update?",
-          actorName: "Aarav",
-          timestamp: "2026-12-14T10:00:00.000Z",
-        }),
-      );
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 500 }).mockResolvedValueOnce(
+      okResponse({
+        id: "msg_1",
+        message: "Any update?",
+        actorName: "Aarav",
+        timestamp: "2026-12-14T10:00:00.000Z",
+      }),
+    );
 
     const failed = await supportService.replyToTicket({ ticketId: "tkt_1", text: "Any update?" });
     expect(failed.success).toBe(false);

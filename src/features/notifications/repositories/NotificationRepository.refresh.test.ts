@@ -35,12 +35,8 @@ vi.mock("@/features/auth/utils/scopedPersistence", () => {
     },
     scopedNamespacedStorage: () => memoryStorage(),
     browserOrMemoryStorage: () => memoryStorage(),
-    readScopedPersisted: (
-      _key: string,
-      _uid: string | null,
-      _parse: unknown,
-      empty: unknown,
-    ) => empty,
+    readScopedPersisted: (_key: string, _uid: string | null, _parse: unknown, empty: unknown) =>
+      empty,
   };
 });
 

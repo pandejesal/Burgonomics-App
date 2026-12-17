@@ -424,11 +424,9 @@ describe("checkout — unknown-outcome payment guards", () => {
     armOnline(async () => {
       throw new Error("verify must not run on the dismissal path");
     });
-    fixture.openCheckout.mockImplementation(
-      async (handlers: { onCancel: () => void }) => {
-        handlers.onCancel();
-      },
-    );
+    fixture.openCheckout.mockImplementation(async (handlers: { onCancel: () => void }) => {
+      handlers.onCancel();
+    });
     await mount();
     await act(async () => payButton().click());
     await act(async () => {});

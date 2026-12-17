@@ -114,20 +114,18 @@ beforeEach(() => {
     }
     return { exists: () => false, id: ref.id, data: () => undefined };
   });
-  firestore.getDocs.mockImplementation(
-    async (q: { constraints: Array<{ field: string }> }) => {
-      const isLegacyJoin = q.constraints.some((c) => c.field === "petpoojaItemId");
-      if (isLegacyJoin) {
-        const docs = [{ id: "doc_self", data: () => selfData }];
-        return {
-          empty: false,
-          docs,
-          forEach: (visit: (d: (typeof docs)[number]) => void) => docs.forEach(visit),
-        };
-      }
-      return catalogSnapshot();
-    },
-  );
+  firestore.getDocs.mockImplementation(async (q: { constraints: Array<{ field: string }> }) => {
+    const isLegacyJoin = q.constraints.some((c) => c.field === "petpoojaItemId");
+    if (isLegacyJoin) {
+      const docs = [{ id: "doc_self", data: () => selfData }];
+      return {
+        empty: false,
+        docs,
+        forEach: (visit: (d: (typeof docs)[number]) => void) => docs.forEach(visit),
+      };
+    }
+    return catalogSnapshot();
+  });
   outlet.getMenuScope.mockResolvedValue({ success: true, data: { restId: REST_ID } });
 });
 

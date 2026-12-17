@@ -88,8 +88,7 @@ export function RazorpayModalHandler({
         return;
       }
       const active = document.activeElement;
-      const focusInside =
-        active instanceof Node && dialog.contains(active);
+      const focusInside = active instanceof Node && dialog.contains(active);
       if (!focusInside) {
         event.preventDefault();
         (event.shiftKey ? lastElement : firstElement).focus();

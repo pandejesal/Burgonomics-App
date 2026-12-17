@@ -152,7 +152,10 @@ export async function clearPersistentFirestoreCache(): Promise<boolean> {
     persistentFirestoreCacheClear = (async () => {
       try {
         const fs: any = await import("firebase/firestore");
-        if (typeof fs.terminate !== "function" || typeof fs.clearIndexedDbPersistence !== "function") {
+        if (
+          typeof fs.terminate !== "function" ||
+          typeof fs.clearIndexedDbPersistence !== "function"
+        ) {
           return false;
         }
         await fs.terminate(db);

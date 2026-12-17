@@ -29,7 +29,7 @@ function deferred<T>() {
   let reject!: (reason?: unknown) => void;
   const promise = new Promise<T>((res, rej) => {
     resolve = res;
-    reject = reject;
+    reject = rej;
   });
   return { promise, resolve, reject };
 }
@@ -181,8 +181,7 @@ describe("auth fences regression", () => {
     const gate = deferred<void>();
     const originalSet = secureStorage.set.bind(secureStorage);
     vi.spyOn(secureStorage, "set").mockImplementation(async (key: string, value: string) => {
-      const isA =
-        value === "access_a" || value === "refresh_a" || value.includes(USER_A.id);
+      const isA = value === "access_a" || value === "refresh_a" || value.includes(USER_A.id);
       if (isA) {
         await gate.promise;
         throw new Error("quota exceeded");

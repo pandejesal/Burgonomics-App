@@ -279,7 +279,12 @@ export function CreateTicketForm({
       {/* 1. Order Selector */}
       {orders.length > 0 && (
         <div className="space-y-2">
-          <label htmlFor="support-related-order" className="block type-label-large text-text-secondary">Select related order</label>
+          <label
+            htmlFor="support-related-order"
+            className="block type-label-large text-text-secondary"
+          >
+            Select related order
+          </label>
           <select
             id="support-related-order"
             value={selectedOrderId}
@@ -377,7 +382,9 @@ export function CreateTicketForm({
       {/* 3. Description Field */}
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <label htmlFor="support-description" className="type-label-large text-text-secondary">Describe the problem</label>
+          <label htmlFor="support-description" className="type-label-large text-text-secondary">
+            Describe the problem
+          </label>
           <span
             id="support-description-counter"
             aria-live="polite"

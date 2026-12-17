@@ -153,7 +153,10 @@ export function buildOfferSections(offers: Offer[], nowMs: number = Date.now()):
   return result;
 }
 
-export function selectVisibleSections(sections: OfferSection[], activeFilter: string): OfferSection[] {
+export function selectVisibleSections(
+  sections: OfferSection[],
+  activeFilter: string,
+): OfferSection[] {
   return activeFilter === "all" ? sections : sections.filter((s) => s.key === activeFilter);
 }
 
@@ -462,7 +465,11 @@ function OffersPage() {
             matches (e.g. after a refresh) or every offer expired. */}
         {(status === "ready" || status === "refreshing") && visibleSections.length === 0 && (
           <OffersFilteredEmpty
-            onShowAll={effectiveFilter !== "all" && sections.length > 0 ? () => setActiveFilter("all") : undefined}
+            onShowAll={
+              effectiveFilter !== "all" && sections.length > 0
+                ? () => setActiveFilter("all")
+                : undefined
+            }
           />
         )}
         {(status === "ready" || status === "refreshing") &&

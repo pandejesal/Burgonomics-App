@@ -14,10 +14,7 @@
  * registered in `USER_SCOPED_CACHE_KEYS`; the dynamic `<orderId>` segment is
  * covered by the prefix sweep in `scopedPersistence`.
  */
-import {
-  currentScopedUid,
-  scopedStorageKey,
-} from "@/features/auth/utils/scopedPersistence";
+import { currentScopedUid, scopedStorageKey } from "@/features/auth/utils/scopedPersistence";
 
 export const RATINGS_CACHE_BASE = "burgonomics.ratings";
 
@@ -28,10 +25,7 @@ export interface SavedRating {
 }
 
 /** `burgonomics.ratings.<orderId>::<uid>` for a signed-in account. */
-export function ratingStorageKey(
-  orderId: string,
-  uid: string | null = currentScopedUid(),
-): string {
+export function ratingStorageKey(orderId: string, uid: string | null = currentScopedUid()): string {
   return scopedStorageKey(`${RATINGS_CACHE_BASE}.${orderId}`, uid);
 }
 

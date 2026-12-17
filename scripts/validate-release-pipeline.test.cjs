@@ -23,10 +23,18 @@ test("mac-build.sh: configure-ios-firebase runs after cap sync ios and before pa
 test("customer WKAppBoundDomains align with customer hosts (no partner host)", () => {
   const plist = read("ios/App/App/Info.plist");
   const block = plist.slice(plist.indexOf("WKAppBoundDomains"));
-  for (const host of ["burgonomics.com", "www.burgonomics.com", "burgonomics.netlify.app", "checkout.razorpay.com"]) {
+  for (const host of [
+    "burgonomics.com",
+    "www.burgonomics.com",
+    "burgonomics.netlify.app",
+    "checkout.razorpay.com",
+  ]) {
     assert.ok(block.includes(`<string>${host}</string>`), `${host} missing from WKAppBoundDomains`);
   }
-  assert.ok(!block.includes("<string>partner.burgonomics.com</string>"), "partner host must not be in the customer shell");
+  assert.ok(
+    !block.includes("<string>partner.burgonomics.com</string>"),
+    "partner host must not be in the customer shell",
+  );
   assert.ok(!/<string>fetch<\/string>/.test(plist), "customer must not declare background fetch");
 });
 
@@ -34,10 +42,14 @@ test("associated domains name exactly the hosts that serve an AASA (Android pari
   const entitlements = read("ios/App/App/App.entitlements");
   const start = entitlements.indexOf("<key>com.apple.developer.associated-domains</key>");
   const array = entitlements.slice(start, entitlements.indexOf("</array>", start));
-  const applinks = [...array.matchAll(/<string>applinks:([^<]+)<\/string>/g)].map((m) => m[1]).sort();
+  const applinks = [...array.matchAll(/<string>applinks:([^<]+)<\/string>/g)]
+    .map((m) => m[1])
+    .sort();
   const manifest = read("android/app/src/main/AndroidManifest.xml");
   const androidHosts = [
-    ...new Set([...manifest.matchAll(/android:scheme="https" android:host="([^"]+)"/g)].map((m) => m[1])),
+    ...new Set(
+      [...manifest.matchAll(/android:scheme="https" android:host="([^"]+)"/g)].map((m) => m[1]),
+    ),
   ].sort();
   assert.deepStrictEqual(applinks, androidHosts, "iOS and Android must claim the same link hosts");
   // The Firebase project domain serves the staging deploy, not this app's AASA.
@@ -52,7 +64,9 @@ test("AndroidManifest excludes backup/transfer and segments App Link paths to th
   assert.ok(manifest.includes('android:dataExtractionRules="@xml/data_extraction_rules"'));
   const rules = read("android/app/src/main/res/xml/data_extraction_rules.xml");
   assert.ok(rules.includes("<cloud-backup>") && rules.includes("<device-transfer>"));
-  const prefixes = [...new Set([...manifest.matchAll(/android:pathPrefix="([^"]+)"/g)].map((m) => m[1]))].sort();
+  const prefixes = [
+    ...new Set([...manifest.matchAll(/android:pathPrefix="([^"]+)"/g)].map((m) => m[1])),
+  ].sort();
   assert.deepEqual(prefixes, ["/menu/", "/orders/", "/profile/"]);
 });
 
@@ -63,8 +77,16 @@ test("capacitor.config.json (when generated) does not drift from capacitor.confi
   const jsonPath = path.join(ROOT, "capacitor.config.json");
   if (fs.existsSync(jsonPath)) {
     const json = JSON.parse(fs.readFileSync(jsonPath, "utf8"));
-    assert.strictEqual(json.appId, appId, "generated capacitor.config.json appId drifted from the .ts source");
-    assert.strictEqual(json.webDir, webDir, "generated capacitor.config.json webDir drifted from the .ts source");
+    assert.strictEqual(
+      json.appId,
+      appId,
+      "generated capacitor.config.json appId drifted from the .ts source",
+    );
+    assert.strictEqual(
+      json.webDir,
+      webDir,
+      "generated capacitor.config.json webDir drifted from the .ts source",
+    );
   }
 });
 
@@ -72,15 +94,24 @@ test("popup: file/content are not internal schemes and print-bridge detach is st
   const java = read("android/app/src/main/java/com/burgonomics/MainActivity.java");
   const internal = java.slice(java.indexOf("static boolean isInternalScheme"));
   const body = internal.slice(0, internal.indexOf("\n    }"));
-  assert.ok(!/case "file":/.test(body) && !/case "content":/.test(body), "file/content must not be internal schemes");
+  assert.ok(
+    !/case "file":/.test(body) && !/case "content":/.test(body),
+    "file/content must not be internal schemes",
+  );
   assert.ok(java.includes("printBridgeDetached"), "sticky detach flag missing");
-  assert.ok(java.includes('"file".equals(scheme)') && java.includes('"content".equals(scheme)'), "file/content must detach the print bridge");
+  assert.ok(
+    java.includes('"file".equals(scheme)') && java.includes('"content".equals(scheme)'),
+    "file/content must detach the print bridge",
+  );
 });
 
 test("customer Gradle fails closed on Release builds without google-services.json (debug unaffected)", () => {
   const gradle = read("android/app/build.gradle");
   assert.ok(gradle.includes("releaseRequested"), "release-task detection missing");
-  assert.ok(gradle.includes("refusing to build a Release artifact"), "fail-closed Release guard missing");
+  assert.ok(
+    gradle.includes("refusing to build a Release artifact"),
+    "fail-closed Release guard missing",
+  );
 });
 
 test("verify-release-cert.sh fails closed without a 64-hex pin", () => {
@@ -192,7 +223,10 @@ test("the Firebase pins equal the installed Capacitor plugins' own defaults", (t
       "node_modules/@capacitor-firebase/app-check/android/build.gradle",
       "firebaseAppCheckPlayIntegrityVersion",
     ],
-    ["node_modules/@capacitor-firebase/app-check/android/build.gradle", "firebaseAppCheckDebugVersion"],
+    [
+      "node_modules/@capacitor-firebase/app-check/android/build.gradle",
+      "firebaseAppCheckDebugVersion",
+    ],
   ];
   const available = expectations.filter(([relative]) => fs.existsSync(path.join(ROOT, relative)));
   if (available.length === 0) {
@@ -246,15 +280,22 @@ test("firebase-ios-sdk is an exact pin in the generator and the committed packag
   assert.ok(version, "configure-ios-firebase must export FIREBASE_IOS_SDK_VERSION");
   const generatorCode = codeLines(generator);
   assert.ok(
-    !/\.upToNextMajor\(from: "/.test(generatorCode) && !/\.upToNextMinor\(from: "/.test(generatorCode),
+    !/\.upToNextMajor\(from: "/.test(generatorCode) &&
+      !/\.upToNextMinor\(from: "/.test(generatorCode),
     "the generator must not write a floating major/minor Firebase requirement",
   );
   const spm = read("ios/App/CapApp-SPM/Package.swift");
   const exact = new RegExp(
     `firebase-ios-sdk\\.git", \\.exact\\("${version.replace(/\./g, "\\.")}"\\)`,
   );
-  assert.ok(exact.test(spm), `committed Package.swift must pin firebase-ios-sdk .exact("${version}")`);
-  assert.ok(!/firebase-ios-sdk\.git", \.upToNextMajor/.test(spm), "no floating Firebase range may ship");
+  assert.ok(
+    exact.test(spm),
+    `committed Package.swift must pin firebase-ios-sdk .exact("${version}")`,
+  );
+  assert.ok(
+    !/firebase-ios-sdk\.git", \.upToNextMajor/.test(spm),
+    "no floating Firebase range may ship",
+  );
 
   const sibling = path.resolve(ROOT, "..", "burgonomics-partner");
   const siblingGenerator = path.join(sibling, "scripts", "configure-ios-firebase.mjs");
@@ -331,18 +372,31 @@ const javaSources = (relativeDir) => {
 
 test("androidTest asserts the published application id, not the Capacitor template's", () => {
   const appId = /appId:\s*"([^"]+)"/.exec(read("capacitor.config.ts"))?.[1];
-  const gradleAppId = /applicationId\s+"([^"]+)"/.exec(codeLines(read("android/app/build.gradle")))?.[1];
+  const gradleAppId = /applicationId\s+"([^"]+)"/.exec(
+    codeLines(read("android/app/build.gradle")),
+  )?.[1];
   assert.ok(appId, "capacitor.config.ts must declare appId");
-  assert.strictEqual(gradleAppId, appId, "the Gradle applicationId must equal capacitor.config.ts appId");
+  assert.strictEqual(
+    gradleAppId,
+    appId,
+    "the Gradle applicationId must equal capacitor.config.ts appId",
+  );
 
   const files = javaSources("android/app/src/androidTest/java");
   assert.ok(files.length > 0, "no instrumented test sources found");
   for (const file of files) {
     const source = fs.readFileSync(file, "utf8");
     const relative = path.relative(ROOT, file).split(path.sep).join("/");
-    assert.ok(!source.includes("com.getcapacitor.app"), `${relative} still asserts the template id`);
+    assert.ok(
+      !source.includes("com.getcapacitor.app"),
+      `${relative} still asserts the template id`,
+    );
     const pkg = /^package\s+([\w.]+);/m.exec(source)?.[1];
-    assert.strictEqual(pkg, appId, `${relative} declares package ${pkg}, but the app publishes ${appId}`);
+    assert.strictEqual(
+      pkg,
+      appId,
+      `${relative} declares package ${pkg}, but the app publishes ${appId}`,
+    );
     assert.ok(source.includes(`"${appId}"`), `${relative} must assert the real package name`);
   }
 });
@@ -350,8 +404,14 @@ test("androidTest asserts the published application id, not the Capacitor templa
 test("host unit tests are real assertions, not the 2 + 2 template", () => {
   for (const file of javaSources("android/app/src/test/java")) {
     const source = fs.readFileSync(file, "utf8");
-    assert.ok(!/assertEquals\(4,\s*2\s*\+\s*2\)/.test(source), `${file} is still the Capacitor template test`);
-    assert.ok(!/^package com\.getcapacitor\./m.test(source), `${file} still uses the template package`);
+    assert.ok(
+      !/assertEquals\(4,\s*2\s*\+\s*2\)/.test(source),
+      `${file} is still the Capacitor template test`,
+    );
+    assert.ok(
+      !/^package com\.getcapacitor\./m.test(source),
+      `${file} still uses the template package`,
+    );
   }
 });
 
@@ -363,7 +423,11 @@ test("host unit tests are real assertions, not the 2 + 2 template", () => {
 
 test("release stays unminified and declares no dead proguardFiles entry", () => {
   const code = codeLines(read("android/app/build.gradle"));
-  assert.match(code, /minifyEnabled\s+false/, "R8 stays off until a device-verified release build exists");
+  assert.match(
+    code,
+    /minifyEnabled\s+false/,
+    "R8 stays off until a device-verified release build exists",
+  );
   assert.match(code, /shrinkResources\s+false/);
   assert.ok(
     !/proguardFiles/.test(code),
@@ -380,7 +444,9 @@ test("release stays unminified and declares no dead proguardFiles entry", () => 
 test("Android colorPrimary is the brand green the splash is painted with", () => {
   const colors = read("android/app/src/main/res/values/colors.xml");
   const primary = /<color name="colorPrimary">(#[0-9A-Fa-f]{6})<\/color>/.exec(colors)?.[1];
-  const splash = /SplashScreen:\s*\{[^}]*?backgroundColor:\s*"([^"]+)"/s.exec(read("capacitor.config.ts"))?.[1];
+  const splash = /SplashScreen:\s*\{[^}]*?backgroundColor:\s*"([^"]+)"/s.exec(
+    read("capacitor.config.ts"),
+  )?.[1];
   assert.ok(primary, "values/colors.xml must define colorPrimary");
   assert.ok(splash, "capacitor.config.ts must declare SplashScreen.backgroundColor");
   assert.strictEqual(
@@ -432,8 +498,10 @@ test("verify-release-cert.sh picks the newest apksigner and never keytools an AP
     "keytool does not verify APK signature schemes; no APK fallback",
   );
   const aabCase = code.slice(code.indexOf("*.aab)"));
-  assert.match(aabCase, /keytool -printcert -jarfile/, "the JAR-signed AAB is verified with keytool");
+  assert.match(
+    aabCase,
+    /keytool -printcert -jarfile/,
+    "the JAR-signed AAB is verified with keytool",
+  );
   assert.match(code, /unsupported release artifact type/, "an unknown extension must fail closed");
 });
-
-

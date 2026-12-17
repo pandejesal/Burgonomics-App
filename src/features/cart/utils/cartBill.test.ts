@@ -68,7 +68,12 @@ describe("cartBillView — a usable quote makes the fees known", () => {
   it("keeps takeaway packaging known and drops the delivery row", () => {
     const view = cartBillView({
       ...base,
-      checkoutFees: ready({ orderType: "takeaway", deliveryFee: 0, deliveryQuoteId: null, expiresAt: null }),
+      checkoutFees: ready({
+        orderType: "takeaway",
+        deliveryFee: 0,
+        deliveryQuoteId: null,
+        expiresAt: null,
+      }),
       fulfillment: "takeaway",
     });
 
@@ -144,7 +149,12 @@ describe("cartBillView — hidden fees never carry their GST", () => {
   it("does not bill packaging GST on a dine-in bill whose packaging row is hidden", () => {
     const view = cartBillView({
       ...base,
-      checkoutFees: ready({ orderType: "dinein", deliveryFee: 0, deliveryQuoteId: null, expiresAt: null }),
+      checkoutFees: ready({
+        orderType: "dinein",
+        deliveryFee: 0,
+        deliveryQuoteId: null,
+        expiresAt: null,
+      }),
       fulfillment: "dinein",
     });
 

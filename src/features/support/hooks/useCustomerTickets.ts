@@ -70,10 +70,7 @@ export interface CreateTicketParams {
 }
 
 export type CreateTicketFailureCode =
-  | "VALIDATION_FAILED"
-  | "PHOTO_UPLOAD_FAILED"
-  | "BRANCH_UNRESOLVED"
-  | "SUBMIT_FAILED";
+  "VALIDATION_FAILED" | "PHOTO_UPLOAD_FAILED" | "BRANCH_UNRESOLVED" | "SUBMIT_FAILED";
 
 export interface CreateTicketError {
   code: CreateTicketFailureCode;
@@ -271,8 +268,7 @@ function persistTickets(storageKey: string, tickets: CustomerTicket[]) {
 }
 
 export type PhotoResolution =
-  | { ok: true; photoUrls: string[] }
-  | { ok: false; error: CreateTicketError };
+  { ok: true; photoUrls: string[] } | { ok: false; error: CreateTicketError };
 
 /**
  * Resolve the evidence URLs for a ticket submission. Uploads `photoFiles`
@@ -298,8 +294,7 @@ export async function resolveTicketPhotoUrls(args: {
   const gateFailed =
     files.length > 3 - existing.length ||
     files.some(
-      (f) =>
-        typeof f.type !== "string" || !f.type.startsWith("image/") || f.size > 5 * 1024 * 1024,
+      (f) => typeof f.type !== "string" || !f.type.startsWith("image/") || f.size > 5 * 1024 * 1024,
     );
   const uploadedUrls = gateFailed
     ? null

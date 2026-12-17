@@ -27,8 +27,7 @@ vi.mock("@/features/support/services/supportService", () => ({
 
 import { resolveTicketPhotoUrls } from "./useCustomerTickets";
 
-const photo = (name: string) =>
-  ({ name, type: "image/jpeg", size: 1 }) as unknown as File;
+const photo = (name: string) => ({ name, type: "image/jpeg", size: 1 }) as unknown as File;
 
 const uploadFailure = {
   success: false as const,

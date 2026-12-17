@@ -21,6 +21,7 @@ function isSafeAppPath(url: string): boolean {
   // Raw form: single leading slash only, no whitespace/control/backslash
   // anywhere (browsers strip tabs/newlines and treat `\` as `/`).
   if (!url.startsWith("/") || url.startsWith("//")) return false;
+  // eslint-disable-next-line no-control-regex -- rejecting control characters is the security check
   if (/[\u0000-\u001F\u007F\s\\]/.test(url)) return false;
 
   const rawPath = url.split(/[?#]/)[0] ?? "";
@@ -40,6 +41,7 @@ function isSafeAppPath(url: string): boolean {
   // Double-encoding (`%252f`): after one decode an encoded separator must
   // not still be lurking in the path for a second decode downstream.
   if (/%2f|%5c/i.test(decodedPath)) return false;
+  // eslint-disable-next-line no-control-regex -- rejecting control characters is the security check
   if (/[\u0000-\u001F\u007F\s]/.test(decodedPath)) return false;
   if (decodedPath.split("/").some((segment) => segment === "." || segment === "..")) return false;
 

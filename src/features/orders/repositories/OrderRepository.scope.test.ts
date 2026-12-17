@@ -180,7 +180,9 @@ describe("OrderRepository — completion scope binding", () => {
 
     expect(result.success).toBe(true);
     // Request was built from the p1 snapshot...
-    const posted = cash.createCashOrderOnServer.mock.calls[0][0] as { items: Array<{ productId: string }> };
+    const posted = cash.createCashOrderOnServer.mock.calls[0][0] as {
+      items: Array<{ productId: string }>;
+    };
     expect(posted.items[0].productId).toBe("p1");
     // ...so no completion scope may authorise clearing the p9 cart.
     expect(cashSubmissionScope()).toBeNull();

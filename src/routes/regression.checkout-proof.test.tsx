@@ -258,10 +258,7 @@ vi.mock("@/features/checkout/services/checkoutQuote", () => ({
 }));
 
 import { useCheckoutStore } from "@/features/checkout";
-import {
-  loadPaymentReconciliation,
-  usePaymentStore,
-} from "@/features/payments/state/paymentStore";
+import { loadPaymentReconciliation, usePaymentStore } from "@/features/payments/state/paymentStore";
 import { Route as CheckoutRoute } from "./checkout";
 
 const CheckoutPage = (CheckoutRoute as unknown as { options: { component: React.ComponentType } })

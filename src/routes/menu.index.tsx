@@ -167,7 +167,6 @@ function MenuPage() {
     const unsubscribe = subscribeToLiveMenu(store.id);
     return () => unsubscribe();
     // reconnectEpoch: refetch + resubscribe after a genuine reconnect.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isHydrated, store, load, subscribeToLiveMenu, navigate, reconnectEpoch]);
 
   const measureChromeMargin = React.useCallback((): number | null => {
