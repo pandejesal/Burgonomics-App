@@ -127,16 +127,17 @@ describe("checkout and cart readability", () => {
         gstAmount={6172.8}
         packagingFee={20}
         deliveryFee={40}
+        toPay={129588.8}
         {...({ tipAmount: 20 } as object)}
         fulfillment="delivery"
       />,
     );
 
-    expect(html).toContain("Inclusive of all taxes (5% GST)");
+    expect(html).toContain("GST added at checkout (5%)");
     expect(html).toContain(formatINR(123456));
-    // Owner decision 2026-11-25 (#1): 123456 - 100 + 20 + 40 = 123416, the
-    // retired tip contributes nothing.
-    expect(html).toContain(formatINR(123416));
+    // 123456 - 100 + 20 + 40 + 6172.80 GST = 129588.80; the retired tip
+    // contributes nothing.
+    expect(html).toContain(formatINR(129588.8));
     expect(html).toMatch(/To Pay<\/span><span[^>]*class="[^"]*whitespace-nowrap[^"]*"/);
     expect(html).not.toContain("truncate");
   });

@@ -7,7 +7,19 @@ import {
   indexedDBLocalPersistence,
   initializeAuth,
 } from "firebase/auth";
-import { initializeFirestore, type FirestoreSettings } from "firebase/firestore";
+import {
+  getFirestore,
+  initializeFirestore,
+  memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  type FirestoreSettings,
+} from "firebase/firestore";
+import {
+  buildFirestoreSettings,
+  resolveFirestoreCacheKind,
+  type FirestoreCacheKind,
+} from "./firestoreCache";
 
 const requiredFirebaseKeys = [
   "VITE_FIREBASE_API_KEY",
@@ -82,12 +94,82 @@ const auth = Capacitor.isNativePlatform()
  * CUS-06: order reads/updates still carry optional leaves. Keep the SDK's
  * undefined-key compatibility for those paths; order creation itself is now
  * server-only and never relies on a client Firestore write.
+ *
+ * Offline persistence: IndexedDB-backed persistent cache where the platform
+ * offers it (browsers/WebViews), memory cache elsewhere (Node/jsdom tests,
+ * IDB-locked WebViews). See firestoreCache.ts for the shared-device
+ * sign-out residual (`clearIndexedDbPersistence` is not wired yet).
+ * Factories are typeof-guarded so partial `firebase/firestore` test doubles
+ * that omit these exports degrade to SDK defaults instead of throwing.
  */
-export const firestoreSettings: FirestoreSettings = { ignoreUndefinedProperties: true };
+const hasIndexedDB = typeof indexedDB !== "undefined";
+export const firestoreCacheKind: FirestoreCacheKind = resolveFirestoreCacheKind(hasIndexedDB);
+export const firestoreSettings: FirestoreSettings = buildFirestoreSettings({
+  hasIndexedDB,
+  persistentCache: () =>
+    typeof persistentLocalCache === "function"
+      ? persistentLocalCache({
+          ...(typeof persistentMultipleTabManager === "function"
+            ? { tabManager: persistentMultipleTabManager() }
+            : {}),
+        })
+      : undefined,
+  memoryCache: () => (typeof memoryLocalCache === "function" ? memoryLocalCache() : undefined),
+}).settings;
 
-const db = initializeFirestore(app, firestoreSettings);
+// `initializeFirestore` throws if a Firestore instance was already created for
+// this app with different options — which happens when this module is
+// re-evaluated (HMR, `vi.resetModules`, or a second bundle chunk) while the
+// shared Firebase registry survives. Reuse the existing instance instead of
+// crashing boot; settings still apply on the first (real app) initialization.
+let db: ReturnType<typeof initializeFirestore>;
+try {
+  db = initializeFirestore(app, firestoreSettings);
+} catch (err: any) {
+  if (String(err?.message || err).includes("already been called")) {
+    db = getFirestore(app);
+  } else {
+    throw err;
+  }
+}
 
 export { app, auth, db };
+
+let persistentFirestoreCacheClear: Promise<boolean> | null = null;
+
+/**
+ * Terminate the Firestore client and clear the IndexedDB persistent cache.
+ *
+ * Firebase requires `terminate(db)` before `clearIndexedDbPersistence(db)` (the
+ * latter rejects with failed-precondition while the instance is running) and,
+ * once cleared/terminated, the module-level `db` instance cannot be reused —
+ * callers must reload the page (sign-out / expiry / error-boundary reset).
+ * Memory-cache environments (Node, jsdom, locked-down WebViews) no-op.
+ */
+export async function clearPersistentFirestoreCache(): Promise<boolean> {
+  if (firestoreCacheKind !== "persistent" || typeof window === "undefined") return false;
+  if (!persistentFirestoreCacheClear) {
+    persistentFirestoreCacheClear = (async () => {
+      try {
+        const fs: any = await import("firebase/firestore");
+        if (typeof fs.terminate !== "function" || typeof fs.clearIndexedDbPersistence !== "function") {
+          return false;
+        }
+        await fs.terminate(db);
+        await fs.clearIndexedDbPersistence(db);
+        return true;
+      } catch (err: any) {
+        persistentFirestoreCacheClear = null;
+        console.warn(
+          "[Firebase] persistent Firestore cache clear failed:",
+          err?.message || String(err),
+        );
+        return false;
+      }
+    })();
+  }
+  return persistentFirestoreCacheClear;
+}
 
 let appCheckInstance: import("firebase/app-check").AppCheck | null = null;
 let appCheckInitPromise: Promise<boolean> | null = null;

@@ -17,6 +17,61 @@ import {
 } from "@/features/auth/utils/scopedPersistence";
 import { fail } from "@/core/network/http";
 
+/** Authored copy for a dead session — shown on the login screen (allow-listed in userMessages). */
+export const SESSION_EXPIRED_ERROR = "Your session expired. Please sign in again.";
+
+const SESSION_EXPIRED_NOTICE_KEY = "burgonomics.session_expired_notice";
+
+/** One-shot notice restored after a persistent-cache clear reload on expiry. */
+function restoreSessionExpiredNotice(): string | null {
+  try {
+    if (typeof sessionStorage === "undefined") return null;
+    if (sessionStorage.getItem(SESSION_EXPIRED_NOTICE_KEY) === "1") {
+      sessionStorage.removeItem(SESSION_EXPIRED_NOTICE_KEY);
+      return SESSION_EXPIRED_ERROR;
+    }
+  } catch {
+    /* storage unavailable — no notice */
+  }
+  return null;
+}
+
+/**
+ * Purge the per-device Firestore persistent cache when a signed-in identity
+ * ends (logout, expiry, deletion). Terminating the client makes the module
+ * `db` unusable, so a real clear reloads the page; memory-cache/test
+ * environments return false and keep the current SPA session untouched.
+ */
+async function clearPersistentFirestoreCacheAfterIdentityExit(options?: {
+  expiredNotice?: boolean;
+}): Promise<void> {
+  try {
+    if (options?.expiredNotice && typeof sessionStorage !== "undefined") {
+      try {
+        sessionStorage.setItem(SESSION_EXPIRED_NOTICE_KEY, "1");
+      } catch {
+        /* notice is best-effort */
+      }
+    }
+    const mod: any = await import("@/core/config/firebase");
+    const clear = mod?.clearPersistentFirestoreCache;
+    if (typeof clear !== "function") return;
+    const cleared = await clear();
+    if (cleared && typeof window !== "undefined" && typeof window.location?.reload === "function") {
+      window.location.reload();
+    }
+  } catch {
+    /* never block sign-out/expiry cleanup on cache purge */
+  }
+}
+
+function guestExitPatch(): Pick<AuthState, "status" | "isBootstrapped"> & { error?: string } {
+  const expiredNotice = restoreSessionExpiredNotice();
+  return expiredNotice
+    ? { status: "session_expired", isBootstrapped: true, error: expiredNotice }
+    : { status: "guest", isBootstrapped: true };
+}
+
 export type AuthStatus =
   | "idle" // initial, pre-bootstrap
   | "guest" // browsing without an account (default post-bootstrap)
@@ -464,7 +519,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             return;
           }
           if (stale()) return;
-          set({ status: "guest", isBootstrapped: true });
+          // Non-auth exit: never let a previous account's persisted profile
+          // survive into a guest session on this device.
+          profileRepository.clearCache();
+          set(guestExitPatch());
           return;
         }
 
@@ -483,7 +541,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           if (stale()) return;
           await clearPersistedSession();
           if (stale()) return;
-          set({ status: "guest", isBootstrapped: true });
+          profileRepository.clearCache();
+          set(guestExitPatch());
+          await clearPersistentFirestoreCacheAfterIdentityExit();
           return;
         }
 
@@ -495,7 +555,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           if (stale()) return;
           await clearPersistedSession();
           if (stale()) return;
-          set({ status: "guest", isBootstrapped: true });
+          profileRepository.clearCache();
+          set(guestExitPatch());
+          await clearPersistentFirestoreCacheAfterIdentityExit();
           return;
         }
 
@@ -550,16 +612,24 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           if (stale()) return;
           await clearPersistedSession();
           if (stale()) return;
+          profileRepository.clearCache();
           set({
             status: "session_expired",
             user: null,
             accessToken: null,
             refreshToken: null,
             isBootstrapped: true,
+            // Authored copy so the login screen can explain WHY instead of
+            // leaving the customer at an unexplained sign-in form.
+            error: SESSION_EXPIRED_ERROR,
           });
+          await clearPersistentFirestoreCacheAfterIdentityExit({ expiredNotice: true });
         }
       } catch {
-        if (!stale()) set({ status: "guest", isBootstrapped: true });
+        if (!stale()) {
+          profileRepository.clearCache();
+          set({ status: "guest", isBootstrapped: true });
+        }
       }
     })();
 
@@ -807,6 +877,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       challenge: null,
       error: null,
     });
+    // Shared-device hygiene: drop the previous account's IndexedDB document
+    // cache before the next person signs in (no-op in memory-cache/test envs).
+    await clearPersistentFirestoreCacheAfterIdentityExit();
   },
 
   clearError() {
@@ -836,8 +909,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       accessToken: null,
       refreshToken: null,
       challenge: null,
-      error: null,
+      // Authored copy (allow-listed in userMessages): the login screen
+      // displays it instead of a silent form after a forced expiry.
+      error: SESSION_EXPIRED_ERROR,
     });
+    await clearPersistentFirestoreCacheAfterIdentityExit({ expiredNotice: true });
     return true;
   },
 }));

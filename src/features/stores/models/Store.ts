@@ -61,6 +61,12 @@ export interface Store {
    */
   storeStatusOverride?: boolean;
   /**
+   * Who stamped {@link storeStatusOverride} (`"manual"` staff close vs
+   * `"petpooja"` POS-owned marker). The ordering gate treats a
+   * petpooja-sourced marker as NOT a staff close, mirroring the server.
+   */
+  storeStatusSource?: string;
+  /**
    * Open-state as the store doc states it. `undefined` when the doc carries
    * neither an `isOpen` boolean nor `status: "CLOSED"` — unknown is modelled
    * explicitly so no reader can present it as "open" (or "closed") without

@@ -50,23 +50,79 @@ describe("pricingEngine — all-in unit price contract", () => {
     expect(computeItemUnitPrice(null as unknown as PricingLineItem)).toBe(0);
   });
 
-  it("keeps subtotal free of a second GST pass - grandTotal adds fees only", () => {
+  it("adds 5% GST on top of the pre-GST subtotal - grandTotal includes taxes", () => {
     const totals = calculateOrderTotals({
       items: [customized],
       fulfillment: "delivery",
       config: DEFAULT_PRICING_CONFIG,
     });
 
-    // GST is inclusive: subtotal is the GST-inclusive line amount, and the
-    // grand total adds packaging + delivery but never `taxes` again.
+    // GST is EXCLUSIVE: subtotal is the pre-GST line amount, and the grand
+    // total adds food GST + packaging + delivery (+ packaging GST, 0 here).
     expect(totals.subtotal).toBe(798);
-    expect(totals.grandTotal).toBe(
-      Math.round(
-        (798 + DEFAULT_PRICING_CONFIG.packagingFee + DEFAULT_PRICING_CONFIG.deliveryFee) * 100,
-      ) / 100,
-    );
-    expect(totals.grandTotal).toBeGreaterThanOrEqual(totals.subtotal);
-    expect(totals.taxes).toBeGreaterThan(0);
+    expect(totals.foodGst).toBe(39.9); // 5% of 798
+    expect(totals.packagingGst).toBe(0);
+    expect(totals.taxes).toBe(39.9);
+    expect(totals.taxModel).toBe("exclusive");
+    expect(totals.grandTotal).toBe(837.9);
+    expect(totals.grandTotal).toBeGreaterThan(totals.subtotal);
+  });
+
+  it("matches the server vector: 100 food + 15 packaging - 10 discount, delivery 0", () => {
+    const totals = calculateOrderTotals({
+      items: [{ unitPrice: 100, price: 100, quantity: 1 } as PricingLineItem],
+      fulfillment: "delivery",
+      promoDiscount: 10,
+      config: { ...DEFAULT_PRICING_CONFIG, packagingFee: 15, deliveryFee: 0 },
+    });
+
+    expect(totals.subtotal).toBe(100);
+    expect(totals.foodGst).toBe(4.5); // 5% of (100 - 10)
+    expect(totals.packagingGst).toBe(0.75); // 5% of 15
+    expect(totals.taxes).toBe(5.25);
+    expect(totals.grandTotal).toBe(110.25);
+    // CGST + SGST reconcile to the paise.
+    const paise = (v: number) => Math.round(v * 100);
+    expect(paise(totals.cgst) + paise(totals.sgst)).toBe(paise(totals.taxes));
+    expect(totals.cgst).toBe(2.63);
+    expect(totals.sgst).toBe(2.62);
+  });
+
+  it("zeroes GST and total when a coupon covers the whole basket", () => {
+    const totals = calculateOrderTotals({
+      items: [{ unitPrice: 100, price: 100, quantity: 1 } as PricingLineItem],
+      fulfillment: "takeaway",
+      promoDiscount: 100,
+      config: { ...DEFAULT_PRICING_CONFIG, packagingFee: 0, deliveryFee: 0 },
+    });
+
+    expect(totals.foodGst).toBe(0);
+    expect(totals.taxes).toBe(0);
+    expect(totals.grandTotal).toBe(0);
+  });
+
+  it("splits a single paisa of tax exactly between CGST and SGST", () => {
+    const totals = calculateOrderTotals({
+      items: [{ unitPrice: 0.2, price: 0.2, quantity: 1 } as PricingLineItem],
+      fulfillment: "takeaway",
+      config: { ...DEFAULT_PRICING_CONFIG, packagingFee: 0, deliveryFee: 0 },
+    });
+
+    expect(totals.taxes).toBe(0.01);
+    expect(Math.round(totals.cgst * 100) + Math.round(totals.sgst * 100)).toBe(1);
+    expect(totals.grandTotal).toBe(0.21);
+  });
+
+  it("measures free delivery on the PRE-GST subtotal, not the taxed amount", () => {
+    const config = { ...DEFAULT_PRICING_CONFIG, deliveryFee: 40 };
+    // 286 pre-GST is below Rs.300 even though 286 + 5% GST (300.30) crosses it.
+    const totals = calculateOrderTotals({
+      items: [{ unitPrice: 286, price: 286, quantity: 1 } as PricingLineItem],
+      fulfillment: "delivery",
+      config,
+    });
+
+    expect(totals.deliveryFee).toBe(40);
   });
 
   it("waives delivery at Rs.300 of gross food and charges it below", () => {
@@ -77,7 +133,8 @@ describe("pricingEngine — all-in unit price contract", () => {
       config,
     });
     expect(paid.deliveryFee).toBe(40);
-    expect(paid.grandTotal).toBe(240); // 200 + 40 (packaging is 0 here)
+    // 200 + 40 delivery + 10 food GST (packaging is 0 here).
+    expect(paid.grandTotal).toBe(250);
 
     const free = calculateOrderTotals({
       items: [{ unitPrice: 300, price: 300, quantity: 1 } as PricingLineItem],
@@ -85,7 +142,7 @@ describe("pricingEngine — all-in unit price contract", () => {
       config,
     });
     expect(free.deliveryFee).toBe(0);
-    expect(free.grandTotal).toBe(300);
+    expect(free.grandTotal).toBe(315); // 300 + 15 food GST
   });
 
   it("uses the server-resolved outlet threshold instead of the Rs.300 default", () => {

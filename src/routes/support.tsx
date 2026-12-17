@@ -32,6 +32,7 @@ import { TicketListAccordion } from "@/features/support/components/TicketListAcc
 import { useOrdersStore } from "@/features/orders";
 import { useAuthStore, selectIsAuthenticated } from "@/features/auth/state/authStore";
 import { useStoreSelection } from "@/features/stores/state/storeStore";
+import { useAppConfig } from "@/core/state/appConfigStore";
 import type { Order } from "@/features/orders";
 import type { FaqItem, IssueCategory, SupportChannel } from "@/features/support/models";
 import { toast } from "sonner";
@@ -110,6 +111,17 @@ function Page() {
 
   const { tickets, createTicket, replyToTicket, isSubmitting, listError, refresh } =
     useCustomerTickets();
+
+  // Refetch tickets after a genuine reconnect (epoch bumps only on an
+  // observed-offline → online transition) instead of serving the stale
+  // offline list until remount.
+  const reconnectEpoch = useAppConfig((s) => s.reconnectEpoch);
+  const seenReconnectEpochRef = React.useRef(reconnectEpoch);
+  React.useEffect(() => {
+    if (seenReconnectEpochRef.current === reconnectEpoch) return;
+    seenReconnectEpochRef.current = reconnectEpoch;
+    void refresh();
+  }, [reconnectEpoch, refresh]);
   // NOTE: never subscribe with selectAllOrders here — it derives a fresh
   // array per snapshot, which never stabilizes getSnapshot and loops
   // React into error #185. Subscribe to the stable `ids` ref instead.
@@ -504,13 +516,18 @@ function FeedbackForm({ onSubmitted }: { onSubmitted: () => void }) {
     (id) => setRating(Number(id)),
   );
 
+  // Synchronous guard: `busy` flips only on re-render, so a same-tick
+  // double submit must not post the same feedback twice.
+  const submittingRef = React.useRef(false);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     setError(null);
     if (rating < 1) {
       setError("Please tap a star to rate your experience.");
       return;
     }
+    submittingRef.current = true;
     setBusy(true);
     try {
       const res = await supportRepository.submitFeedback({
@@ -536,6 +553,7 @@ function FeedbackForm({ onSubmitted }: { onSubmitted: () => void }) {
       console.error("[support] feedback submit failed:", err);
       setError(toUserMessage(err));
     } finally {
+      submittingRef.current = false;
       setBusy(false);
     }
   };

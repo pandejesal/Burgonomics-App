@@ -44,16 +44,14 @@ export function FulfillmentPanel({ order, etaMinutes }: Props) {
                   {order.deliveryPartner.vehicleNumber}
                 </Text>
               )}
-              {order.deliveryPartner.phone && (
-                <AppButton
-                  size="sm"
-                  variant="outlined"
-                  className="mt-2"
-                  iconLeft={<Phone className="h-4 w-4" aria-hidden />}
-                  onClick={() => callPhone(order.deliveryPartner?.phone)}
+              {order.deliveryPartner.phone && isSafeTelNumber(order.deliveryPartner.phone) && (
+                <a
+                  href={`tel:${order.deliveryPartner.phone}`}
+                  className="mt-2 inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-medium)] border border-divider px-3.5 py-2 text-sm font-semibold text-text transition-colors hover:bg-bg-secondary"
                 >
+                  <Phone className="h-4 w-4" aria-hidden />
                   Call partner
-                </AppButton>
+                </a>
               )}
             </>
           ) : (
@@ -152,16 +150,14 @@ function StoreContact({ order, address }: { order: Order; address?: boolean }) {
           Restaurant details unavailable
         </Text>
       )}
-      {storePhone && (
-        <AppButton
-          size="sm"
-          variant="outlined"
-          className="mt-2"
-          iconLeft={<Phone className="h-4 w-4" aria-hidden />}
-          onClick={() => callPhone(storePhone)}
+      {storePhone && isSafeTelNumber(storePhone) && (
+        <a
+          href={`tel:${storePhone}`}
+          className="mt-2 inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-medium)] border border-divider px-3.5 py-2 text-sm font-semibold text-text transition-colors hover:bg-bg-secondary"
         >
+          <Phone className="h-4 w-4" aria-hidden />
           Call store
-        </AppButton>
+        </a>
       )}
     </Section>
   );
@@ -231,10 +227,7 @@ function Section({
   );
 }
 
-function callPhone(phone?: string | null) {
-  // Loop 19/120: order-doc phones are staff-entered — dial only sane shapes.
-  if (!phone || !isSafeTelNumber(phone)) return;
-  if (typeof window !== "undefined") {
-    window.open(`tel:${phone}`, "_blank");
-  }
-}
+// Call actions are real <a href="tel:…"> anchors (like RiderContactCard):
+// window.open('tel:…') opens a blank popup/tab on Android WebViews. Only
+// sane phone shapes (isSafeTelNumber) become links; anything else renders
+// no call action at all.

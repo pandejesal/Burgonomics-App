@@ -55,6 +55,8 @@ vi.mock("@/shared/components/feedback/PetpoojaSyncPlaceholder", () => ({
 }));
 vi.mock("@/shared/hooks/useOnlineStatus", () => ({ useOnlineStatus: () => true }));
 vi.mock("@/core/state/appConfigStore", () => ({
+  selectObservedOffline: (s: { isOnline: boolean; connectionStatusKnown?: boolean; browserOnlineEvidence?: boolean | null }) =>
+    !s.isOnline && (s.connectionStatusKnown === true || s.browserOnlineEvidence === false),
   useAppConfig: (select: (state: { isOnline: boolean }) => unknown) => select({ isOnline: true }),
 }));
 vi.mock("@/features/home", () => ({

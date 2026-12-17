@@ -8,7 +8,7 @@ import { AppShell } from "@/shared/layouts/AppShell";
 import { Skeleton } from "@/shared/components/feedback/Skeleton";
 import { EmptyState } from "@/shared/components/feedback/EmptyState";
 import { useHydrated } from "@/shared/hooks/useHydrated";
-import { useAppConfig } from "@/core/state/appConfigStore";
+import { selectObservedOffline, useAppConfig } from "@/core/state/appConfigStore";
 import { toUserMessage } from "@/core/errors/userMessages";
 
 import {
@@ -40,7 +40,10 @@ const PAGE_SIZE = 10;
 function OrderHistoryPage() {
   const navigate = useNavigate();
   const hydrated = useHydrated();
-  const isOnline = useAppConfig((s) => s.isOnline);
+  // Observed-offline only — the raw flag is false during an unconfirmed
+  // native cold start, which must not claim "You're offline".
+  const observedOffline = useAppConfig(selectObservedOffline);
+  const reconnectEpoch = useAppConfig((s) => s.reconnectEpoch);
 
   const [bucket, setBucket] = React.useState<OrderHistoryBucket>("ongoing");
   // L1: no sort control is rendered, so the list order is fixed. Keep the key
@@ -195,6 +198,8 @@ function OrderHistoryPage() {
     applyListResult,
     isCurrentRequest,
     clearLoadingForFinishedRequest,
+    // Refetch page 1 after a genuine reconnect (epoch bump).
+    reconnectEpoch,
   ]);
 
   const loadMore = React.useCallback(async () => {
@@ -314,8 +319,8 @@ function OrderHistoryPage() {
         }
       >
         <div className="mx-auto max-w-[540px] space-y-5 px-4 pb-24 pt-4 select-none">
-          {/* Offline Banner */}
-          {!isOnline && (
+          {/* Offline Banner — observed offline only */}
+          {observedOffline && (
             <div className="flex items-center gap-2.5 rounded-2xl border border-warning/30 bg-warning/10 p-4 text-sm font-medium text-warning">
               <WifiOff className="h-4 w-4 shrink-0" aria-hidden />
               <span>You're offline. Displaying cached orders.</span>
@@ -324,7 +329,7 @@ function OrderHistoryPage() {
 
           {/* A6-c11 item 4: the refresh failed but these rows are real. Never
               replace a usable list with the empty-error state. */}
-          {refreshDegraded && isOnline && (
+          {refreshDegraded && !observedOffline && (
             <div
               role="status"
               className="flex items-center justify-between gap-3 rounded-2xl border border-divider bg-bg-secondary p-3.5 text-sm font-medium text-text-secondary"

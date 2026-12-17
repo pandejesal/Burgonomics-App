@@ -1,74 +1,130 @@
+/**
+ * Cart route bill specification — the numbers the cart actually charges.
+ *
+ * These tests used to re-implement the formula locally (including a retired
+ * loyalty-coin term and a static ₹349 free-delivery threshold that the app does
+ * not have). They now exercise the REAL single source, `cartBillView`, so a
+ * change to the equation cannot leave a green test asserting a fiction.
+ */
 import { describe, it, expect } from "vitest";
+import { cartBillView } from "@/features/cart/utils/cartBill";
+import { calculateOrderTotals } from "@/shared/pricing/pricingEngine";
+import type { CartTotals } from "@/features/cart/models";
+
+const NOW = Date.now();
 
 describe("Cart Route & Financial Calculations Specification Suite", () => {
   describe("1. 5% GST Restaurant Tax Breakdown", () => {
-    it("computes 5% composite GST with accurate 2.5% CGST and 2.5% SGST splits", () => {
-      const subtotal = 349;
-      const gst = Math.round(subtotal * 0.05); // 17.45 -> 17
-      expect(gst).toBe(17);
+    it("computes 5% composite GST added at checkout with an exact half split", () => {
+      const totals = calculateOrderTotals({
+        items: [{ unitPrice: 349, quantity: 1 }],
+        fulfillment: "takeaway",
+        config: { gstRate: 0.05, packagingFee: 0, deliveryFee: 0, minOrderAmount: 0 },
+      });
 
-      const cgst = gst / 2;
-      const sgst = gst / 2;
-      expect(cgst + sgst).toBe(gst);
+      // Exclusive GST: 5% on 349 = 17.45, paise-exact.
+      expect(totals.foodGst).toBe(17.45);
+      expect(totals.taxModel).toBe("exclusive");
+      const gstPaise = Math.round(totals.foodGst * 100);
+      const cgstPaise = Math.round(gstPaise / 2);
+      const sgstPaise = gstPaise - cgstPaise;
+      expect((cgstPaise + sgstPaise) / 100).toBe(totals.foodGst);
     });
   });
 
-  describe("2. Tiered Delivery & Packaging Charges", () => {
-    it("offers free delivery above ₹349 threshold", () => {
-      const isFreeDelivery = (subtotal: number) => subtotal >= 349;
-      expect(isFreeDelivery(349)).toBe(true);
-      expect(isFreeDelivery(350)).toBe(true);
-      expect(isFreeDelivery(348)).toBe(false);
+  describe("2. Packaging is server-decided, never a static client fee", () => {
+    it("carries the engine packaging fee into To Pay when a quote is usable", () => {
+      const engine = calculateOrderTotals({
+        items: [{ unitPrice: 400, quantity: 1 }],
+        fulfillment: "takeaway",
+        config: { gstRate: 0.05, packagingFee: 20, deliveryFee: 0, minOrderAmount: 0 },
+      });
+      // The engine returns `packagingFee`; the cart DTO (`CartTotals`) names the
+      // same figure `packingFee`. The repository maps one to the other.
+      const totals = { ...engine, packingFee: engine.packagingFee } as unknown as CartTotals;
+
+      const view = cartBillView({
+        totals,
+        checkoutFees: {
+          status: "ready",
+          orderType: "takeaway",
+          packagingFee: 20,
+          deliveryFee: 0,
+          deliveryQuoteId: null,
+          provider: null,
+          expiresAt: null,
+        },
+        fulfillment: "takeaway",
+        subtotal: 400,
+        discountAmount: 0,
+        now: NOW,
+      });
+
+      expect(view.packagingKnown).toBe(true);
+      expect(view.packagingFee).toBe(20);
+      // 400 + 20 packaging + 5% GST on both = 441.
+      expect(view.toPay).toBe(441);
     });
 
-    it("applies ₹20 packaging charge for delivery and takeaway, waived for dine-in", () => {
-      const getPackaging = (fulfillment: string) => (fulfillment === "dine_in" ? 0 : 20);
-      expect(getPackaging("delivery")).toBe(20);
-      expect(getPackaging("takeaway")).toBe(20);
-      expect(getPackaging("dine_in")).toBe(0);
+    it("waives the packaging row for dine-in", () => {
+      const view = cartBillView({
+        totals: null,
+        checkoutFees: { status: "idle" },
+        fulfillment: "dinein",
+        subtotal: 400,
+        discountAmount: 0,
+        now: NOW,
+      });
+      expect(view.packagingKnown).toBe(false);
+      expect(view.packagingFee).toBe(0);
+      expect(view.toPay).toBe(420); // 400 + 5% food GST only
     });
   });
 
-  describe("3. Global Grill Coins Redemption Capping", () => {
-    it("enforces a maximum 20% discount ceiling from loyalty coins (server cap)", () => {
-      const subtotal = 600;
-      const userCoins = 500;
+  describe("3. Loyalty redemption is retired", () => {
+    it("has no coin term in the payable", () => {
+      const view = cartBillView({
+        totals: null,
+        checkoutFees: { status: "idle" },
+        fulfillment: "delivery",
+        subtotal: 600,
+        discountAmount: 0,
+        now: NOW,
+      });
 
-      const redeemCoins = (available: number, sub: number) => {
-        return Math.min(available, Math.floor(sub * 0.2));
-      };
-
-      const redeemed = redeemCoins(userCoins, subtotal);
-      expect(redeemed).toBe(120); // 20% of 600
+      // Owner decision 2026-11-20: loyalty/coins are gone. Nothing may deduct
+      // them — the payable is food + GST only while fees are unquoted.
+      expect(Object.keys(view)).not.toContain("coinsRedeemed");
+      expect(view.toPay).toBe(630);
     });
   });
 
   describe("4. Final 'To Pay' Precision & Non-Negative Clamp", () => {
-    it("accurately calculates total payable amount (GST is already inside the subtotal)", () => {
-      const subtotal = 400;
-      const discount = 50;
-      const coins = 100;
-      const packaging = 20;
-      const delivery = 0; // >= 349
-      const tip = 20;
+    it("charges the discounted food plus exclusive GST", () => {
+      const view = cartBillView({
+        totals: null,
+        checkoutFees: { status: "idle" },
+        fulfillment: "delivery",
+        subtotal: 400,
+        discountAmount: 50,
+        now: NOW,
+      });
 
-      // MT-09: menu prices are GST-inclusive (5% already sits inside the 400),
-      // so the tax must NOT be added on top — that double-charges it. The old
-      // additive formula billed 310 for this basket.
-      const toPay = Math.max(0, subtotal - discount - coins + packaging + delivery + tip);
-
-      // 400 - 50 - 100 + 20 + 0 + 20 = 290
-      expect(toPay).toBe(290);
+      // (400 - 50) + 5% = 367.50, no tip, no coins.
+      expect(view.toPay).toBe(367.5);
     });
 
-    it("clamps the payable at zero when discounts exceed the bill", () => {
-      const subtotal = 100;
-      const discount = 80;
-      const coins = 60;
-      const packaging = 20;
+    it("clamps the payable at zero when the discount exceeds the bill", () => {
+      const view = cartBillView({
+        totals: null,
+        checkoutFees: { status: "idle" },
+        fulfillment: "delivery",
+        subtotal: 100,
+        discountAmount: 120,
+        now: NOW,
+      });
 
-      const toPay = Math.max(0, subtotal - discount - coins + packaging);
-      expect(toPay).toBe(0);
+      expect(view.toPay).toBe(0);
     });
   });
 });

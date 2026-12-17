@@ -25,6 +25,7 @@ const settingsRepositoryMock = vi.hoisted(() => ({
 
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: Record<string, unknown>) => ({ options }),
+  useNavigate: () => vi.fn(async () => undefined),
 }));
 vi.mock("@/features/auth/components/ProtectedRoute", () => ({
   ProtectedRoute: ({ children }: { children: React.ReactNode }) => <>{children}</>,

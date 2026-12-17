@@ -66,14 +66,26 @@ export interface AppliedPromo {
 
 export interface CartTotals {
   /**
-   * Sum of all line totals, GST-INCLUSIVE. The 5% GST is already inside this
-   * number — it is never added on top (see `calculateOrderTotals`).
+   * Sum of all line totals, PRE-GST. Menu prices exclude GST; 5% is added
+   * at checkout on top of the discounted amount (see `calculateOrderTotals`).
    */
   subtotal: Money;
   itemDiscount: Money;
   promoDiscount: Money;
-  /** CGST + SGST embedded in `subtotal`. Informational — a breakdown, not an addition. */
+  /**
+   * 5% GST added at checkout (`foodGst + packagingGst`) — an addition to
+   * the discounted subtotal and part of `grandTotal`.
+   */
   taxes: Money;
+  /** GST added on the discounted food amount. Absent on legacy stored orders. */
+  foodGst?: Money;
+  /** GST added on the packaging fee. Absent on legacy stored orders. */
+  packagingGst?: Money;
+  /**
+   * `"exclusive"` when GST was added on top (all engine-computed totals).
+   * Absent on legacy stored orders, whose prices were GST-inclusive.
+   */
+  taxModel?: "exclusive" | "inclusive";
   /** Central GST half of `taxes`. */
   cgst: Money;
   /** State GST half of `taxes`. */

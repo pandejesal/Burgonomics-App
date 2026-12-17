@@ -292,7 +292,8 @@ describe("stale totals — another context's fee quote must not price this baske
       // The checkout Delivery Fee row renders `deliveryFee`; "To Pay" renders
       // `grandTotal`. Both come from this one calculation.
       expect(res.data.deliveryFee).toBe(57);
-      expect(res.data.grandTotal).toBe(422); // 350 + 15 packaging + 57
+      // 350 + 17.50 food GST + 15 packaging + 0.75 packaging GST + 57 delivery.
+      expect(res.data.grandTotal).toBe(440.25);
     }
   });
 
@@ -317,7 +318,8 @@ describe("stale totals — another context's fee quote must not price this baske
     expect(res.success).toBe(true);
     if (res.success) {
       expect(res.data.deliveryFee).toBe(0);
-      expect(res.data.grandTotal).toBe(515); // 500 + 15 packaging
+      // 500 + 25 food GST + 15 packaging + 0.75 packaging GST.
+      expect(res.data.grandTotal).toBe(540.75);
     }
   });
 
@@ -341,7 +343,8 @@ describe("stale totals — another context's fee quote must not price this baske
     expect(res.success).toBe(true);
     if (res.success) {
       expect(res.data.deliveryFee).toBe(0);
-      expect(res.data.grandTotal).toBe(365);
+      // 350 + 17.50 food GST + 15 packaging + 0.75 packaging GST.
+      expect(res.data.grandTotal).toBe(383.25);
     }
   });
 });

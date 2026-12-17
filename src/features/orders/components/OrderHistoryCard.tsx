@@ -17,6 +17,7 @@ import { orderRepository } from "../repositories/OrderRepository";
 import { ReorderDialogs } from "./ReorderDialogs";
 import { useReorderItems } from "../hooks/useReorderItems";
 import { displayOrderStatus, orderPaymentState } from "../utils/paymentState";
+import { persistRating, readSavedRating } from "../utils/ratingCache";
 import type { Order } from "../models";
 
 interface OrderHistoryCardProps {
@@ -54,31 +55,9 @@ export function OrderHistoryCard({ order }: OrderHistoryCardProps) {
   // Ratings are server-owned (POST /orders/rate). The on-device entry is only
   // an offline/optimistic cache: a fresh device drafts stars/tags into the
   // form, and ONLY a real 2xx flips the entry to sent — the visible success
-  // copy must never claim the store received a rating that never left.
-  const ratingKey = `burgonomics.ratings.${order.id}`;
-  const readSavedRating = (): { stars: number; tags: string[]; sent: boolean } | null => {
-    try {
-      const raw = localStorage.getItem(ratingKey);
-      if (!raw) return null;
-      const parsed: unknown = JSON.parse(raw);
-      if (typeof parsed !== "object" || parsed === null) return null;
-      const { stars, tags, sent } = parsed as {
-        stars?: unknown;
-        tags?: unknown;
-        sent?: unknown;
-      };
-      if (typeof stars !== "number" || !Number.isInteger(stars) || stars < 1 || stars > 5) {
-        return null;
-      }
-      const cleanTags = Array.isArray(tags)
-        ? tags.filter((tag): tag is string => typeof tag === "string")
-        : [];
-      return { stars, tags: cleanTags, sent: sent === true };
-    } catch {
-      return null;
-    }
-  };
-  const savedRating = readSavedRating();
+  // copy must never claim the store received a rating that never left. The
+  // key is uid-scoped and shared with the rate-order route (utils/ratingCache).
+  const savedRating = readSavedRating(order.id);
   const [rating, setRating] = useState<number | null>(savedRating?.stars ?? null);
   const [selectedTags, setSelectedTags] = useState<string[]>(savedRating?.tags ?? []);
   const [ratingSubmitted, setRatingSubmitted] = useState(savedRating?.sent === true);
@@ -128,11 +107,7 @@ export function OrderHistoryCard({ order }: OrderHistoryCardProps) {
       .submitRating({ orderId: order.id, stars, tags })
       .then((result) => {
         if (result.success) {
-          try {
-            localStorage.setItem(ratingKey, JSON.stringify({ stars, tags, sent: true }));
-          } catch {
-            // Private mode: still show the server-confirmed success for this view.
-          }
+          persistRating(order.id, { stars, tags, sent: true });
           setRatingSubmitted(true);
         } else {
           // Honest failure: no success copy, the form stays so the customer

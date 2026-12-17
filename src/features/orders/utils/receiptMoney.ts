@@ -14,7 +14,8 @@
  * stale client total, a tipped cart or a mismatched breakdown can never drive
  * the figure the receipt prints.
  */
-import { includedGst } from "@/shared/pricing/pricingEngine";
+import { round2 } from "@/core/utils/format";
+import { addedGst, includedGst } from "@/shared/pricing/pricingEngine";
 import type { Order } from "../models";
 import { cancelledOrFailedKind } from "./paymentState";
 
@@ -25,7 +26,10 @@ export interface ReceiptRow {
   label: string;
   /** Signed rupees; negative values are discounts. */
   amount: number;
-  /** Inclusive GST is informational and never added. */
+  /**
+   * Legacy inclusive GST is informational and never added. Exclusive GST
+   * (`taxModel: "exclusive"`) is a real added charge, so it stays additive.
+   */
   informational?: boolean;
 }
 
@@ -52,7 +56,6 @@ interface ServerEvidence {
   by: "server";
 }
 
-const round2 = (value: number): number => Math.round((value + Number.EPSILON) * 100) / 100;
 const rupees = (value: unknown): number =>
   typeof value === "number" && Number.isFinite(value) ? round2(value) : 0;
 const toPaise = (value: number): number => Math.round(value * 100);
@@ -61,6 +64,27 @@ const integerPaise = (value: unknown, allowZero: boolean): number | null =>
   typeof value === "number" && Number.isInteger(value) && (allowZero ? value >= 0 : value > 0)
     ? value
     : null;
+
+/**
+ * The GST model stamped on the order document.
+ *
+ * `"exclusive"` = GST was ADDED at checkout (menu prices exclude it); anything
+ * else — including a server-priced document with no stamp at all — is a legacy
+ * order whose prices already carried GST. Decided from the STAMP, never from
+ * whether a breakdown row happens to be present (rows can be withheld when they
+ * do not reconcile).
+ */
+export function orderTaxModel(order: Pick<Order, "totals">): "exclusive" | "inclusive" {
+  const raw = order as unknown as Record<string, any>;
+  const pricing = (raw?.pricing ?? {}) as Record<string, any>;
+  const totalsModel = order.totals?.taxModel;
+  if (totalsModel === "exclusive" || pricing?.taxModel === "exclusive") return "exclusive";
+  if (totalsModel === "inclusive" || pricing?.taxModel === "inclusive") return "inclusive";
+  if (typeof order.totals?.foodGst === "number" || typeof pricing?.foodGst === "number") {
+    return "exclusive";
+  }
+  return "inclusive";
+}
 
 /** Only a server-written stamp can corroborate a Paid/Collected claim. */
 function serverEvidence(order: Order): ServerEvidence | null {
@@ -93,7 +117,19 @@ function serverRows(pricing: Record<string, any>, couponCode: string): ReceiptRo
   if (packaging > 0) rows.push({ label: "Packaging Fee", amount: packaging });
   const delivery = rupees(pricing.deliveryFee);
   if (delivery > 0) rows.push({ label: "Delivery Fee", amount: delivery });
-  rows.push({ label: "Incl. GST (5%)", amount: rupees(pricing.gst), informational: true });
+  // Exclusive orders (menu prices exclude GST) carry GST as an ADDED charge —
+  // the row sum must reconcile to `grandTotal`. Orders stamped before the
+  // switch have no `taxModel`; their GST was inside the prices, so it stays
+  // an informational row that never joins the sum.
+  const gstTotal =
+    typeof pricing.gst === "number" && Number.isFinite(pricing.gst)
+      ? pricing.gst
+      : round2(rupees(pricing.foodGst) + rupees(pricing.packagingGst));
+  if (pricing.taxModel === "exclusive") {
+    rows.push({ label: "GST (5%)", amount: rupees(gstTotal) });
+  } else {
+    rows.push({ label: "Incl. GST (5%)", amount: rupees(gstTotal), informational: true });
+  }
   return rows;
 }
 
@@ -166,16 +202,29 @@ function legacyReceiptMoney(order: Order): ReceiptMoney {
     (typeof raw.couponCode === "string" ? raw.couponCode : "") || order.promo?.code || "";
   const packing = order.totals?.packingFee || 0;
   const delivery = order.totals?.deliveryFee || 0;
+  // Exclusive orders (GST added on top) are identified by the stamp the
+  // engine/server wrote; anything without it is a legacy inclusive order.
+  const rawPricing = (raw?.pricing ?? {}) as Record<string, any>;
+  const exclusive = orderTaxModel(order) === "exclusive";
   const subtotal =
     typeof order.totals?.subtotal === "number"
       ? order.totals.subtotal
-      : round2(grandTotal + itemDiscount + promoDiscount - packing - delivery);
+      : round2(
+          grandTotal +
+            itemDiscount +
+            promoDiscount -
+            packing -
+            delivery -
+            (exclusive ? (order.totals?.taxes ?? 0) : 0),
+        );
   // Owner decision 2026-11-25 (#1): the delivery tip is hidden at launch and is
   // part of NO billed figure. A legacy order that stored one still prints only
   // what was actually charged: the server total as recorded, no tip row and no
   // tip added on top.
   const netFood = round2(Math.max(0, subtotal - itemDiscount - promoDiscount));
-  const taxes = order.totals?.taxes ?? includedGst(netFood);
+  const taxes =
+    order.totals?.taxes ??
+    (exclusive ? round2(addedGst(netFood) + addedGst(packing)) : includedGst(netFood));
 
   const rows: ReceiptRow[] = [{ label: "Subtotal", amount: subtotal }];
   if (itemDiscount > 0) rows.push({ label: "Item discount", amount: -itemDiscount });
@@ -187,7 +236,11 @@ function legacyReceiptMoney(order: Order): ReceiptMoney {
   }
   if (packing > 0) rows.push({ label: "Packaging Fee", amount: packing });
   if (delivery > 0) rows.push({ label: "Delivery Fee", amount: delivery });
-  rows.push({ label: "Incl. GST (5%)", amount: taxes, informational: true });
+  if (exclusive) {
+    rows.push({ label: "GST (5%)", amount: taxes });
+  } else {
+    rows.push({ label: "Incl. GST (5%)", amount: taxes, informational: true });
+  }
 
   const total = round2(grandTotal);
   // Item prices are only safe when the WHOLE legacy bill reconciles. A stale

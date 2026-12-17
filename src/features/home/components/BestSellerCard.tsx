@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { formatINR } from "@/core/utils/format";
 import { HapticService } from "@/core/services/haptics";
 import { SafeImage } from "@/shared/components/common/SafeImage";
+import { MENU_CARD_VARIANT_WIDTHS, menuImageSrcSet } from "@/features/menu/services/menuImageMap";
 import { VegIndicator } from "@/shared/components/common/VegIndicator";
 import { useCartStore } from "@/features/cart/state/cartStore";
 import { cartRepository } from "@/features/cart/repositories/CartRepository";
@@ -110,6 +111,8 @@ export function BestSellerCard({ product, className, onCardClick }: BestSellerCa
     product.badges?.some((b) => b.label.toLowerCase().includes("bestseller")) ||
     product.tags?.includes("popular");
 
+  const cardSrcSet = menuImageSrcSet(product.imageUrl, MENU_CARD_VARIANT_WIDTHS);
+
   return (
     <div
       className={cn(
@@ -132,6 +135,10 @@ export function BestSellerCard({ product, className, onCardClick }: BestSellerCa
         <SafeImage
           src={product.imageUrl}
           fallbackSrc={product.fallbackImageUrl}
+          // The rail card is a fixed 200px column, so the slot width is exact:
+          // 384 for 1x, 768 for retina.
+          srcSet={cardSrcSet ?? undefined}
+          sizes={cardSrcSet ? "200px" : undefined}
           alt={product.name}
           loading="lazy"
           decoding="async"

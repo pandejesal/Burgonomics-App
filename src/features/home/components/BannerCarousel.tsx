@@ -3,9 +3,41 @@ import { useNavigate } from "@tanstack/react-router";
 import { cn } from "@/lib/utils";
 import type { Banner } from "@/features/home/models";
 import { SafeImage } from "@/shared/components/common/SafeImage";
+import { MENU_CARD_VARIANT_WIDTHS, menuImageSrcSet } from "@/features/menu/services/menuImageMap";
 import { HapticService } from "@/core/services/haptics";
 
 const AUTOPLAY_MS = 5000;
+
+/**
+ * Promo posters are repo-owned files (`/images/menu/banners/*.jpg`), so the
+ * generated 384/768 WebPs are honest candidates. The slide runs edge to edge
+ * inside Home's 520px column (its anchor keeps 16px padding), and without a
+ * `sizes` the browser would assume 100vw and pick the largest candidate.
+ */
+const BANNER_POSTER_SIZES = "(min-width: 560px) 490px, 100vw";
+
+/**
+ * One slide's photo layer. The first poster is the page's likely LCP so it
+ * loads eagerly at high priority; the rest wait until their slide is scrolled
+ * into view. SafeImage owns the fallback chain (candidates → plain `src` →
+ * fallbackSrc → bundled placeholder).
+ */
+function BannerPoster({ banner, eager }: { banner: Banner; eager: boolean }) {
+  const srcSet = menuImageSrcSet(banner.imageUrl, MENU_CARD_VARIANT_WIDTHS);
+  return (
+    <SafeImage
+      src={banner.imageUrl}
+      fallbackSrc={banner.fallbackImageUrl}
+      srcSet={srcSet ?? undefined}
+      sizes={srcSet ? BANNER_POSTER_SIZES : undefined}
+      alt=""
+      loading={eager ? "eager" : "lazy"}
+      decoding="async"
+      fetchPriority={eager ? "high" : undefined}
+      className="h-full w-full object-cover"
+    />
+  );
+}
 
 interface Props {
   banners: Banner[];
@@ -313,15 +345,7 @@ export function BannerCarousel({ banners, className }: Props) {
             >
               <div aria-hidden="true" className="absolute inset-0 overflow-hidden rounded-xl">
                 {b.imageUrl ? (
-                  <SafeImage
-                    src={b.imageUrl}
-                    fallbackSrc={b.fallbackImageUrl}
-                    alt=""
-                    loading={i === 0 ? "eager" : "lazy"}
-                    decoding="async"
-                    fetchPriority={i === 0 ? "high" : undefined}
-                    className="h-full w-full object-cover"
-                  />
+                  <BannerPoster banner={b} eager={i === 0} />
                 ) : (
                   <div
                     className="h-full w-full"

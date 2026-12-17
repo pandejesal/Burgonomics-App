@@ -49,9 +49,12 @@ describe("the in-app legal page renders the shared document", () => {
     const text = host.textContent ?? "";
     expect(text).toContain("Privacy Policy");
     expect(text).toContain("Data fiduciary and consent");
-    // Owner decision 2026-12-10: no separate Grievance Officer; the monitored
-    // mailbox is the statutory contact, so nothing on this page is marked.
-    expect(text).toContain("privacy@burgonomics.com");
+    // Owner decisions 2026-12-10 (no separate Grievance Officer) and
+    // 2026-12-16 (privacy/grievance/nodal requests route to support@ while
+    // dedicated mailboxes do not exist), so nothing on this page is marked.
+    expect(text).toContain("support@burgonomics.com");
+    expect(text).not.toContain("privacy@burgonomics.com");
+    expect(text).not.toContain("nodal@burgonomics.com");
     expect(text).not.toContain("[TO BE SUPPLIED:");
     expect(text).not.toContain("Grievance Officer");
     expect(host.querySelector('[data-testid="legal-placeholder-banner"]')).toBeNull();
@@ -86,7 +89,9 @@ describe("the in-app legal page renders the shared document", () => {
 
     const text = host.textContent ?? "";
     expect(text).toContain("Grievance Redressal");
-    expect(text).toContain("privacy@burgonomics.com");
+    expect(text).toContain("support@burgonomics.com");
+    expect(text).not.toContain("privacy@burgonomics.com");
+    expect(text).not.toContain("nodal@burgonomics.com");
     expect(text).toContain("Within 15 days");
     expect(text).not.toContain("[TO BE SUPPLIED:");
     expect(text).not.toContain("Grievance Officer");

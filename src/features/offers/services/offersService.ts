@@ -1,4 +1,5 @@
 import { fail, ok, type ApiResult } from "@/core/network/http";
+import { fetchWithTimeout } from "@/core/network/fetchWithTimeout";
 import { appConfig } from "@/core/config/env";
 import { FunctionsBaseNotConfiguredError, functionsApiRoot } from "@/core/config/functionsBase";
 import { secureStorage, SECURE_KEYS } from "@/core/storage/secureStorage";
@@ -102,7 +103,7 @@ async function request<T>(
   body?: unknown,
 ): Promise<{ status: number; payload: any }> {
   const base = apiBase();
-  const res = await fetch(`${base}${path}`, {
+  const res = await fetchWithTimeout(`${base}${path}`, {
     method,
     headers: await authHeaders(),
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),

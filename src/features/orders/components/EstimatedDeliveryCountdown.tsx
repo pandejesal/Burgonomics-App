@@ -8,6 +8,14 @@ interface EstimatedDeliveryCountdownProps {
   fulfillment: Fulfillment;
   status: OrderStatusMeta;
   estimatedMinutes?: number;
+  /**
+   * Absolute ETA timestamp (order.estimatedAt). When present it wins over
+   * the relative `estimatedMinutes` snapshot: remaining time is recomputed
+   * from `Date.parse(estimatedAt) - now` every tick, so a stale relative
+   * value (or a backgrounded tab) can never keep showing time remaining
+   * after the estimate has actually passed — that state reads "Overdue".
+   */
+  estimatedAt?: string | null;
   className?: string;
 }
 
@@ -22,33 +30,62 @@ export function EstimatedDeliveryCountdown({
   fulfillment,
   status,
   estimatedMinutes,
+  estimatedAt,
   className,
 }: EstimatedDeliveryCountdownProps) {
+  const estimatedAtMs =
+    typeof estimatedAt === "string" && estimatedAt ? Date.parse(estimatedAt) : NaN;
+  const hasAbsoluteEstimate = Number.isFinite(estimatedAtMs);
   // P1-3: no fabricated default — an unknown estimate renders as
   // "Estimate unavailable" instead of a confident ticking countdown.
-  const hasEstimate =
+  const hasRelativeEstimate =
     typeof estimatedMinutes === "number" &&
     Number.isFinite(estimatedMinutes) &&
     estimatedMinutes >= 0;
-  const [remainingSeconds, setRemainingSeconds] = React.useState(
-    hasEstimate ? (estimatedMinutes as number) * 60 : 0,
+  const hasEstimate = hasAbsoluteEstimate || hasRelativeEstimate;
+  // A delivered / picked-up / completed order must never keep ticking a
+  // countdown (or read "Overdue") when its receipt is reopened days later.
+  const isTerminal = status.terminal === true || status.kind === "completed";
+
+  const [nowMs, setNowMs] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    setNowMs(Date.now());
+  }, [estimatedAtMs]);
+
+  const [relativeRemainingSeconds, setRelativeRemainingSeconds] = React.useState(
+    hasRelativeEstimate ? (estimatedMinutes as number) * 60 : 0,
   );
 
   React.useEffect(() => {
-    setRemainingSeconds(hasEstimate ? (estimatedMinutes as number) * 60 : 0);
-  }, [estimatedMinutes, hasEstimate]);
+    setRelativeRemainingSeconds(hasRelativeEstimate ? (estimatedMinutes as number) * 60 : 0);
+  }, [estimatedMinutes, hasRelativeEstimate]);
 
   React.useEffect(() => {
-    if (!hasEstimate) return;
+    if (!hasEstimate || isTerminal) return;
     const timer = setInterval(() => {
-      setRemainingSeconds((prev) => Math.max(0, prev - 1));
+      setNowMs(Date.now());
+      setRelativeRemainingSeconds((prev) => Math.max(0, prev - 1));
     }, 1000);
     return () => clearInterval(timer);
-  }, [hasEstimate]);
+  }, [hasEstimate, isTerminal]);
+
+  // Absolute estimate: signed remaining seconds (negative = overdue).
+  const absoluteRemainingSeconds = hasAbsoluteEstimate
+    ? Math.round((estimatedAtMs - nowMs) / 1000)
+    : null;
+  const isOverdue = absoluteRemainingSeconds !== null && absoluteRemainingSeconds < 0;
+  const remainingSeconds =
+    absoluteRemainingSeconds !== null
+      ? Math.max(0, absoluteRemainingSeconds)
+      : relativeRemainingSeconds;
+  const overdueSeconds = isOverdue ? Math.abs(absoluteRemainingSeconds as number) : 0;
 
   const minutes = Math.floor(remainingSeconds / 60);
   const seconds = remainingSeconds % 60;
   const formattedCountdown = `${minutes}:${seconds.toString().padStart(2, "0")}`;
+  const overdueMinutes = Math.floor(overdueSeconds / 60);
+  const overdueRemainder = overdueSeconds % 60;
+  const formattedOverdue = `${overdueMinutes}:${overdueRemainder.toString().padStart(2, "0")}`;
 
   // Determine active stage index
   const statusKind = status.kind;
@@ -94,15 +131,33 @@ export function EstimatedDeliveryCountdown({
         </div>
 
         <div className="shrink-0 text-right">
-          {hasEstimate ? (
+          {isTerminal ? (
             <>
-              <span className="text-2xl font-semibold tabular-nums text-accent">
-                {formattedCountdown}
+              <span className="text-sm font-semibold text-success">
+                {status.label || (isDelivery ? "Delivered" : "Completed")}
               </span>
               <span className="block text-sm font-medium text-text-secondary">
-                Minutes remaining
+                This order is complete
               </span>
             </>
+          ) : hasEstimate ? (
+            isOverdue ? (
+              <>
+                <span className="text-2xl font-semibold tabular-nums text-error">Overdue</span>
+                <span className="block text-sm font-medium text-text-secondary tabular-nums">
+                  {formattedOverdue} past estimate
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="text-2xl font-semibold tabular-nums text-accent">
+                  {formattedCountdown}
+                </span>
+                <span className="block text-sm font-medium text-text-secondary">
+                  Time remaining
+                </span>
+              </>
+            )
           ) : (
             <span className="text-sm font-semibold text-text-secondary">Estimate unavailable</span>
           )}

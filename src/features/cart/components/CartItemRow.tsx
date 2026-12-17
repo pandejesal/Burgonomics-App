@@ -6,6 +6,7 @@ import { Text } from "@/shared/components/common/Text";
 import { VegIndicator } from "@/shared/components/common/VegIndicator";
 import { AppBadge } from "@/shared/components/common/AppBadge";
 import { SafeImage } from "@/shared/components/common/SafeImage";
+import { MENU_THUMB_VARIANT_WIDTHS, menuImageSrcSet } from "@/features/menu/services/menuImageMap";
 import { formatINR } from "@/core/utils/format";
 import type { CartLine } from "@/features/cart/models";
 import { computeLineTotal, computeLineUnitPrice } from "@/features/cart/services/cartService";
@@ -57,6 +58,9 @@ export const CartItemRow = React.memo(function CartItemRow({
     onRemove();
   };
 
+  // 5rem (80px) thumbnail in the cart line: 96 @1x, 192 @2x, 384 @3x.
+  const imageSrcSet = menuImageSrcSet(line.imageUrl, MENU_THUMB_VARIANT_WIDTHS);
+
   return (
     <motion.article
       layout
@@ -77,6 +81,8 @@ export const CartItemRow = React.memo(function CartItemRow({
             <SafeImage
               src={line.imageUrl}
               fallbackSrc={line.fallbackImageUrl}
+              srcSet={imageSrcSet ?? undefined}
+              sizes={imageSrcSet ? "80px" : undefined}
               alt={line.name}
               className="h-full w-full object-cover"
               loading="lazy"

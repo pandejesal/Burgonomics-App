@@ -3,11 +3,9 @@ import { persist, createJSONStorage } from "zustand/middleware";
 import type { AppliedPromo, CartLine, CartStatus } from "@/features/cart/models";
 import type { Product } from "@/features/menu/models";
 import { currentScopedUid, onAuthUidChange } from "@/features/auth/utils/scopedPersistence";
+import { round2 } from "@/core/utils/format";
 
 export const PRICE_LOCK_DURATION_MS = 10 * 60 * 1000; // 10 minutes
-
-/** Money rounding — 2 decimals, matching `pricingEngine`. */
-const round2 = (value: number): number => Math.round((value + Number.EPSILON) * 100) / 100;
 
 /**
  * Optional scope for `revalidateWithProducts`. When supplied, ONLY lines

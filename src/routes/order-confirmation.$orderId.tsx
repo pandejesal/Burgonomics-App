@@ -414,6 +414,71 @@ function OrderConfirmationContent() {
     );
   }
 
+  // A delivered / picked-up / completed order reopened here must not show
+  // "Order Placed Successfully! / Your order is being prepared." with confetti
+  // and a live countdown. The celebration belongs to the moment an order is
+  // placed; reopening the receipt later shows a read-only completion summary.
+  const TERMINAL_SUCCESS_CODES = new Set([
+    "DELIVERED",
+    "PICKED_UP",
+    "PICKEDUP",
+    "COMPLETED",
+    "READY_TO_SERVE",
+  ]);
+  const isTerminalSuccess =
+    statusKind === "completed" ||
+    TERMINAL_SUCCESS_CODES.has(statusCode?.toUpperCase() ?? "") ||
+    order.status?.terminal === true;
+  if (isTerminalSuccess) {
+    const completionLabel = order.status?.label || (order.fulfillment === "delivery" ? "Delivered" : "Completed");
+    return (
+      <AppShell title="Order summary" showTabs={false} showTopBar>
+        <div className="mx-auto max-w-[560px] space-y-5 px-4 pb-12 pt-8 sm:px-6">
+          <section
+            aria-label="Completed order summary"
+            className="space-y-4 rounded-2xl border border-divider bg-surface p-5 shadow-xs"
+          >
+            <div className="flex items-start gap-3">
+              <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-success" aria-hidden />
+              <div className="min-w-0">
+                <h1 className="text-xl font-semibold text-text">{completionLabel}</h1>
+                <p className="text-sm leading-relaxed text-text-secondary">
+                  Order {order.shortCode} is complete. This is your read-only receipt — the kitchen is
+                  not preparing this order again.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 border-t border-divider pt-4">
+              <OrderStatusBadge status={order.status} />
+              <span className="type-caption text-text-secondary">
+                {order.items.length} {order.items.length === 1 ? "item" : "items"}
+              </span>
+            </div>
+
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              <AppButton
+                variant="cta"
+                onClick={() =>
+                  void navigate({ to: "/orders/$orderId", params: { orderId: order.id } })
+                }
+              >
+                View order details
+              </AppButton>
+              <button
+                type="button"
+                onClick={() => void navigate({ to: "/orders" })}
+                className="min-h-11 rounded-xl border border-divider bg-surface px-4 py-3 text-sm font-semibold text-text transition-colors hover:border-primary"
+              >
+                View all orders
+              </button>
+            </div>
+          </section>
+        </div>
+      </AppShell>
+    );
+  }
+
   const eta = order.estimatedAt
     ? Math.max(0, Math.round((+new Date(order.estimatedAt) - Date.now()) / 60_000))
     : undefined;
@@ -515,6 +580,7 @@ function OrderConfirmationContent() {
           fulfillment={order.fulfillment}
           status={order.status}
           estimatedMinutes={eta}
+          estimatedAt={order.estimatedAt}
         />
 
         {/* Loop 65/120: earned-card REMOVED — it celebrated phantom points

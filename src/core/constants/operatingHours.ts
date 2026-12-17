@@ -306,9 +306,14 @@ export function resolveOutletOpenState(docs: OutletHoursDocuments = {}): Kitchen
     }
   }
 
+  // A POS-sourced marker is POS-owned, not a staff close (the server's
+  // `staffCloseOverrideInForce` distinction): a legacy
+  // `{storeStatusOverride: true, storeStatusSource: "petpooja"}` left by an
+  // older POS close must not hold the outlet closed after a POS reopen set
+  // `isOpen: true`. A marker with no recorded source stays a staff close.
   const closedByStaff =
-    store?.storeStatusOverride === true ||
-    branch?.storeStatusOverride === true ||
+    (store?.storeStatusOverride === true && store?.storeStatusSource !== "petpooja") ||
+    (branch?.storeStatusOverride === true && branch?.storeStatusSource !== "petpooja") ||
     store?.isOpen === false;
 
   let minutesUntilOpen = 0;

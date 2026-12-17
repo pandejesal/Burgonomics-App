@@ -1,9 +1,9 @@
 /**
  * CartService — Pure pricing calculation engine and cart validation logic.
  *
- * Encapsulates all line item calculations, order-level fees, the GST already
- * embedded in menu prices, and promo evaluation via the canonical pricing
- * engine. Fee schedules are never built here — they come from
+ * Encapsulates all line item calculations, order-level fees, the 5% GST
+ * added at checkout on menu prices (which exclude GST), and promo evaluation
+ * via the canonical pricing engine. Fee schedules are never built here — they come from
  * `resolvePricingConfig` (see CartRepository), so the cart, the checkout
  * screen and the gateway all charge the same numbers.
  */
@@ -52,11 +52,11 @@ export interface CalculateInput {
 }
 
 /**
- * Calculates the complete order breakdown (subtotal, discounts, embedded GST,
- * packaging, delivery, grand total).
+ * Calculates the complete order breakdown (pre-GST subtotal, discounts, GST
+ * added at checkout, packaging, delivery, grand total).
  *
- * GST-inclusive: `taxes`/`cgst`/`sgst` describe money contained in
- * `subtotal` and are never added to the total.
+ * GST-exclusive: `taxes`/`cgst`/`sgst` are added on top of the discounted
+ * subtotal (and on the packaging fee) and are part of `grandTotal`.
  */
 export function calculateTotals(input: CalculateInput): CartTotals {
   const { lines = [], fulfillment, promo, storePricingOverride, deliveryQuoteFee, freeDeliveryThresholdPaise } = input;
@@ -88,6 +88,9 @@ export function calculateTotals(input: CalculateInput): CartTotals {
     itemDiscount: totals.itemDiscount,
     promoDiscount: totals.promoDiscount,
     taxes: totals.taxes,
+    foodGst: totals.foodGst,
+    packagingGst: totals.packagingGst,
+    taxModel: totals.taxModel,
     cgst: totals.cgst,
     sgst: totals.sgst,
     gstRate: totals.gstRate,

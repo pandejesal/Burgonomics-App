@@ -30,6 +30,9 @@ import {
   type ResponseInterceptor,
   type ErrorInterceptor,
 } from "./interceptors";
+import { parseRetryAfterMs, MAX_RETRY_AFTER_MS } from "./fetchWithTimeout";
+
+export { MAX_RETRY_AFTER_MS };
 
 export interface HttpClientOptions {
   baseUrl?: string;
@@ -191,8 +194,14 @@ export class HttpClient {
           throw mapTransportError(lastError);
         }
 
-        // Exponential backoff: backoffMs * 2^attempt (e.g. 400, 800, 1600…)
-        const delay = retryConfig.backoffMs * Math.pow(2, attempt);
+        // Exponential backoff: backoffMs * 2^attempt (e.g. 400, 800, 1600…).
+        // A 429/503 that carries Retry-After overrides the floor: never retry
+        // earlier than the server asked, but cap the wait so a hostile or
+        // absurd header cannot park the caller indefinitely.
+        const backoffDelay = retryConfig.backoffMs * Math.pow(2, attempt);
+        const retryAfterMs = retryAfterDelayMs(lastError);
+        const delay =
+          retryAfterMs === null ? backoffDelay : Math.min(Math.max(backoffDelay, retryAfterMs), MAX_RETRY_AFTER_MS);
         await sleep(delay);
       }
     }
@@ -268,6 +277,7 @@ export class HttpClient {
         throw Object.assign(new Error(`HTTP ${raw.status}`), {
           status: raw.status,
           response,
+          retryAfterMs: parseRetryAfterMs(raw.headers?.get?.("Retry-After")),
         });
       }
 
@@ -311,6 +321,22 @@ export class HttpClient {
 }
 
 /**
+ * Capped Retry-After delay carried by a status error, if the server sent a
+ * usable one (429/503 only — other statuses ignore the header here).
+ */
+function retryAfterDelayMs(err: unknown): number | null {
+  if (!err || typeof err !== "object") return null;
+  const status = Number((err as { status?: unknown }).status);
+  if (status !== 429 && status !== 503) return null;
+  const direct = (err as { retryAfterMs?: unknown }).retryAfterMs;
+  if (typeof direct === "number" && Number.isFinite(direct) && direct > 0) {
+    return Math.min(direct, MAX_RETRY_AFTER_MS);
+  }
+  const headers = (err as { response?: { headers?: Headers } }).response?.headers;
+  return parseRetryAfterMs(headers?.get?.("Retry-After"));
+}
+
+/**
  * Determines if an error is transient (network flake, 5xx) and worth retrying.
  */
 function isTransientError(err: unknown): boolean {
@@ -318,14 +344,17 @@ function isTransientError(err: unknown): boolean {
   if (err instanceof TypeError) return true;
   // Timeout (AbortError).
   if (err instanceof Error && err.name === "AbortError") return true;
-  // Server errors (5xx) — excluding 503 (maintenance) which maps to
+  // Server errors (5xx) — excluding a bare 503 (maintenance) which maps to
   // MaintenanceError (retryable: false). Retrying a maintenance window
-  // wastes backoff time without improving the outcome. 408 (request
+  // wastes backoff time without improving the outcome. A 503 that DOES
+  // carry Retry-After is a directed "come back then" signal and retries
+  // once per attempt budget, waiting the capped header delay. 408 (request
   // timeout) and 429 (rate limited) are transient by definition: a later
   // attempt after backoff can succeed, unlike other 4xx refusals.
   if (err && typeof err === "object" && "status" in err) {
     const status = Number((err as { status: unknown }).status);
-    return status === 408 || status === 429 || (status >= 500 && status !== 503);
+    if (status === 503) return retryAfterDelayMs(err) !== null;
+    return status === 408 || status === 429 || status >= 500;
   }
   return false;
 }

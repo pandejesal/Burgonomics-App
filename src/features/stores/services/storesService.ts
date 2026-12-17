@@ -81,6 +81,8 @@ export function mapStoreDoc(
     isOpen:
       typeof data.isOpen === "boolean" ? data.isOpen : data.status === "CLOSED" ? false : undefined,
     storeStatusOverride: data.storeStatusOverride === true,
+    storeStatusSource:
+      typeof data.storeStatusSource === "string" ? data.storeStatusSource : undefined,
     isBusy: Boolean(data.isBusy),
     isRecentlyOpened: Boolean(data.isRecentlyOpened),
     // Deny by default: a fulfillment mode is offered only when the doc grants

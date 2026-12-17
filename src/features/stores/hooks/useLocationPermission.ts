@@ -22,7 +22,17 @@ export type PermissionStatus =
 export interface Coords {
   lat: number;
   lng: number;
+  /** Epoch ms when this fix was cached. Absent on legacy rows (see TTL note). */
+  savedAt?: number;
 }
+
+/**
+ * Cached-fix TTL: a GPS fix older than this is dropped on read instead of
+ * being presented as the customer's current location indefinitely. Legacy
+ * rows written before `savedAt` existed carry no timestamp and are kept
+ * (they expire as soon as a fresh fix rewrites the row with one).
+ */
+export const COORDS_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 async function requestNative(): Promise<{
   status: PermissionStatus;
@@ -185,9 +195,28 @@ function readInitialLocationState(): InitialLocationState {
       Number.isFinite((parsed as Coords).lat) &&
       Number.isFinite((parsed as Coords).lng)
     ) {
+      const savedAt = (parsed as Coords).savedAt;
+      // Stale fix (timestamped rows only): expire silently to "no cache"
+      // rather than hydrating an old position as current.
+      if (
+        typeof savedAt === "number" &&
+        Number.isFinite(savedAt) &&
+        Date.now() - savedAt > COORDS_CACHE_TTL_MS
+      ) {
+        try {
+          window.localStorage.removeItem(resolvedKey);
+        } catch {
+          // ignore storage errors
+        }
+        return idle;
+      }
       return {
         status: "idle",
-        coords: { lat: (parsed as Coords).lat, lng: (parsed as Coords).lng },
+        coords: {
+          lat: (parsed as Coords).lat,
+          lng: (parsed as Coords).lng,
+          ...(typeof savedAt === "number" && Number.isFinite(savedAt) ? { savedAt } : {}),
+        },
         error: null,
       };
     }
@@ -231,7 +260,24 @@ export function readCachedCoords(): Coords | null {
       Number.isFinite((parsed as Coords).lat) &&
       Number.isFinite((parsed as Coords).lng)
     ) {
-      return { lat: (parsed as Coords).lat, lng: (parsed as Coords).lng };
+      const savedAt = (parsed as Coords).savedAt;
+      if (
+        typeof savedAt === "number" &&
+        Number.isFinite(savedAt) &&
+        Date.now() - savedAt > COORDS_CACHE_TTL_MS
+      ) {
+        try {
+          window.localStorage.removeItem(coordsStorageKey());
+        } catch {
+          // ignore storage errors
+        }
+        return null;
+      }
+      return {
+        lat: (parsed as Coords).lat,
+        lng: (parsed as Coords).lng,
+        ...(typeof savedAt === "number" && Number.isFinite(savedAt) ? { savedAt } : {}),
+      };
     }
   } catch {
     // Unparseable cache — treat as "no position".
@@ -277,10 +323,20 @@ export function useLocationPermission() {
               },
               (position, err) => {
                 if (isCancelled) return;
+                if (err) {
+                  // Native watch errors were previously swallowed: surface
+                  // them (sampled) instead of silently keeping stale coords.
+                  const message =
+                    (err as { message?: string })?.message || "Location watch failed.";
+                  setError(message);
+                  noteWatchError((err as { code?: unknown })?.code, message);
+                  return;
+                }
                 if (position) {
                   const newCoords = {
                     lat: position.coords.latitude,
                     lng: position.coords.longitude,
+                    savedAt: Date.now(),
                   };
                   setCoords(newCoords);
                   window.localStorage.setItem(coordsStorageKey(), JSON.stringify(newCoords));
@@ -294,6 +350,7 @@ export function useLocationPermission() {
                 const newCoords = {
                   lat: position.coords.latitude,
                   lng: position.coords.longitude,
+                  savedAt: Date.now(),
                 };
                 setCoords(newCoords);
                 window.localStorage.setItem(coordsStorageKey(), JSON.stringify(newCoords));
@@ -349,8 +406,9 @@ export function useLocationPermission() {
     setStatus(result.status);
 
     if (result.status === "granted" && result.coords) {
-      setCoords(result.coords);
-      window.localStorage.setItem(coordsStorageKey(), JSON.stringify(result.coords));
+      const stamped = { ...result.coords, savedAt: Date.now() };
+      setCoords(stamped);
+      window.localStorage.setItem(coordsStorageKey(), JSON.stringify(stamped));
       setError(null);
     } else {
       setError(result.error || "Unable to acquire location.");

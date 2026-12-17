@@ -168,6 +168,46 @@ export interface RouterHistoryLike {
   back: () => void;
   canGoBack?: () => boolean;
   goHome: () => void;
+  /**
+   * Router navigation for native deep links / push taps. Must be TanStack
+   * `router.navigate`, never a raw `history.pushState({}, "", path)`: the
+   * app uses hash history, so a pathname-only push lands the router on
+   * Splash/Home instead of the target route.
+   */
+  navigateTo?: (path: string) => void;
+}
+
+/**
+ * Process-wide app navigator registered from boot.tsx (via
+ * `registerRouterHistory`). Deep-link and push-tap call sites live in
+ * modules that must not import the router (import cycles), so they reach
+ * the router through this bridge instead of touching window.history.
+ */
+let appNavigator: ((path: string) => void) | null = null;
+
+export function registerAppNavigator(navigateTo: ((path: string) => void) | null): void {
+  appNavigator = navigateTo;
+}
+
+/**
+ * Navigates to an in-app path through the registered router navigator.
+ * Falls back to a HASH-aware push (`#${path}`) when no router is registered
+ * yet — the hash form is what TanStack's hash history actually reads, so
+ * even the fallback cannot strand the user on Splash/Home.
+ */
+export function navigateToAppPath(path: string, win: Window = window): boolean {
+  const target = path.startsWith("/") ? path : `/${path}`;
+  if (appNavigator) {
+    try {
+      appNavigator(target);
+      return true;
+    } catch {
+      // Fall through to the hash push below.
+    }
+  }
+  win.history.pushState({}, "", `#${target}`);
+  win.dispatchEvent(new (win as WindowWithEvents).PopStateEvent("popstate"));
+  return true;
 }
 
 /** Minimal `@capacitor/app` surface. */

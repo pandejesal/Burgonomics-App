@@ -25,6 +25,13 @@
  * Firestore still wins when a product carries its own non-fallback `imageUrl`
  * (see `resolveItemImage`); this map is what the 13 null-image items and any
  * product without a usable upstream URL fall back to.
+ *
+ * 4. **Responsive variants are generated, not authored.** Every photo this map
+ *    can return has WebP variants at 96/192/384/768 in `/images/menu/web/`
+ *    (`menuImageSrcSet`). `public/images/menu` went from a single 900-1200px
+ *    JPEG per item — 149KB average — to a 96px thumbnail of ~2KB for the row
+ *    cards. Regenerate with `node scripts/compress-menu-images.mjs`; the test
+ *    asserts the files exist so a skipped run fails CI rather than the browser.
  */
 
 export const MENU_IMAGE_MAP: Record<string, string> = {
@@ -139,6 +146,35 @@ export const MENU_IMAGE_MAP: Record<string, string> = {
 /** Image used when a product has neither a usable URL nor a map entry. */
 const DEFAULT_IMAGE = "/images/menu/Hero burgr.jpg";
 
+/**
+ * The keyword-family photos `resolveItemImage` can answer with for names that
+ * have no map entry. They are *not* in `MENU_IMAGE_MAP` (different products map
+ * to them), but they render exactly like map photos and need the same variants.
+ */
+const KEYWORD_FALLBACK_IMAGES = {
+  brownie: "/images/menu/Chocolate Brownie.png",
+  shake: "/images/menu/Oreo.JPG",
+  coffee: "/images/menu/beverages/classic-cold-coffee.jpg",
+  pizza: "/images/menu/margherita pizza.png",
+  pasta: "/images/menu/White Sauce.png",
+  momos: "/images/menu/MOMOS.JPG",
+  fries: "/images/menu/Peri peri fries.JPG",
+} as const;
+
+/**
+ * Home promo posters. They are repo-owned files exactly like the product
+ * photos — the live banner documents point at these paths — but no *item* maps
+ * to them, so they are not in `MENU_IMAGE_MAP` and `variantSources()` would
+ * otherwise skip them. The carousel slot is a 2:1 poster up to ~490px wide,
+ * which was still downloading the 1200px JPEG.
+ */
+export const MENU_BANNER_IMAGE_SOURCES = [
+  "/images/menu/banners/hero-burger-banner.jpg",
+  "/images/menu/banners/big-bang-meal-banner.jpg",
+  "/images/menu/banners/myob-banner.jpg",
+  "/images/menu/banners/peri-peri-fries-banner.jpg",
+] as const;
+
 /** Upstream URLs that are chrome, not a product photo → never trust them. */
 function isFallbackImageUrl(url: string): boolean {
   const lower = url.toLowerCase();
@@ -191,14 +227,150 @@ export function resolveItemImage(name: string, rawImageUrl?: string): string {
 
   // Keyword-based fallback matching
   const normalized = name.trim().toLowerCase();
-  if (normalized.includes("brownie")) return "/images/menu/Chocolate Brownie.png";
-  if (normalized.includes("shake")) return "/images/menu/Oreo.JPG";
-  if (normalized.includes("coffee")) return "/images/menu/beverages/classic-cold-coffee.jpg";
-  if (normalized.includes("pizza")) return "/images/menu/margherita pizza.png";
-  if (normalized.includes("pasta")) return "/images/menu/White Sauce.png";
-  if (normalized.includes("momo")) return "/images/menu/MOMOS.JPG";
-  if (normalized.includes("fries")) return "/images/menu/Peri peri fries.JPG";
+  if (normalized.includes("brownie")) return KEYWORD_FALLBACK_IMAGES.brownie;
+  if (normalized.includes("shake")) return KEYWORD_FALLBACK_IMAGES.shake;
+  if (normalized.includes("coffee")) return KEYWORD_FALLBACK_IMAGES.coffee;
+  if (normalized.includes("pizza")) return KEYWORD_FALLBACK_IMAGES.pizza;
+  if (normalized.includes("pasta")) return KEYWORD_FALLBACK_IMAGES.pasta;
+  if (normalized.includes("momo")) return KEYWORD_FALLBACK_IMAGES.momos;
+  if (normalized.includes("fries")) return KEYWORD_FALLBACK_IMAGES.fries;
   if (normalized.includes("burger")) return DEFAULT_IMAGE;
 
   return DEFAULT_IMAGE;
+}
+
+// ---------------------------------------------------------------------------
+// Responsive variants
+// ---------------------------------------------------------------------------
+
+/**
+ * Widths `scripts/compress-menu-images.mjs` emits for every menu photo, into
+ * `public/images/menu/web/<base>-<width>.webp`.
+ *
+ * Why width descriptors and not `1x/2x/3x`: the cards already publish a `sizes`
+ * per slot (96px row thumb, 80px cart thumb, `33vw`/`50vw` grid), so the browser
+ * picks the candidate that matches its reported density itself. That also keeps
+ * one helper for every slot instead of a density table per breakpoint.
+ *
+ * These files are generated, never hand-written. Add an image to
+ * `MENU_IMAGE_MAP` and re-run the script; `menuImageMap.test.ts` fails if a
+ * mapped photo has no variants, so a forgotten run cannot reach production.
+ */
+export const MENU_IMAGE_VARIANT_WIDTHS = [96, 192, 384, 768] as const;
+
+const VARIANT_WIDTH_SET: ReadonlySet<number> = new Set<number>(MENU_IMAGE_VARIANT_WIDTHS);
+
+/** 96 @1x, 192 @2x, 384 @3x for the 96px row thumbnail. */
+export const MENU_THUMB_VARIANT_WIDTHS = [96, 192, 384] as const;
+
+/** 384 @1x, 768 @2x for grid cards, the best-seller rail and hero slots. */
+export const MENU_CARD_VARIANT_WIDTHS = [384, 768] as const;
+
+export interface MenuImageVariant {
+  /** CSS px width the candidate is encoded at. */
+  width: number;
+  url: string;
+}
+
+const MENU_VARIANT_DIR = "/images/menu/web/";
+const MENU_SOURCE_PREFIX = "/images/menu/";
+const IMAGE_FILE_EXT = /\.(jpe?g|png|webp)$/i;
+
+/**
+ * The variant filename stem, mirrored verbatim from `variantBase()` in
+ * `scripts/compress-menu-images.mjs`: path relative to `/images/menu/`, minus
+ * its extension, accents folded, lowercased, every non-alphanumeric run
+ * collapsed to `-`. Folder names are part of the stem so
+ * `pizza/tandoori-paneer-pizza.jpg` cannot collide with the root-level
+ * `Tandoori paneer pizza.png`.
+ */
+export function menuImageVariantBase(menuRelativePath: string): string {
+  return menuRelativePath
+    .replace(IMAGE_FILE_EXT, "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/**
+ * Sources known to have variants: everything `resolveItemImage` can return from
+ * the curated map plus its keyword fallbacks and the default photo, and the
+ * repo-owned home banners (which no item maps to). A product's own upstream URL
+ * (Firebase Storage, admin upload) is deliberately *not* here: those have never
+ * been through the script, so claiming variants for them would turn a working
+ * image into a 404.
+ */
+let knownVariantSources: Set<string> | null = null;
+function variantSources(): Set<string> {
+  if (!knownVariantSources) {
+    knownVariantSources = new Set([
+      ...Object.values(MENU_IMAGE_MAP),
+      ...Object.values(KEYWORD_FALLBACK_IMAGES),
+      ...MENU_BANNER_IMAGE_SOURCES,
+      DEFAULT_IMAGE,
+    ]);
+  }
+  return knownVariantSources;
+}
+
+/**
+ * Folded stem per source, memoised: the map is resolved once per menu load but
+ * `normalize()` + a global regex run is not free to repeat per card render.
+ */
+const variantBaseBySrc = new Map<string, string>();
+
+/**
+ * Responsive candidates for a menu photo, or `null` when this `src` has none
+ * (external URL, data URI, admin upload, or an image the script has not covered).
+ *
+ * Callers pass the widths their slot needs, and always keep `src` as the `src`
+ * fallback: the variants are an optimisation, and `SafeImage` strips `srcSet`
+ * when a candidate fails so the original still loads.
+ */
+export function menuImageVariants(
+  src?: string | null,
+  widths: readonly number[] = MENU_THUMB_VARIANT_WIDTHS,
+): MenuImageVariant[] | null {
+  if (!src || typeof src !== "string") return null;
+  if (!src.startsWith(MENU_SOURCE_PREFIX)) return null;
+  if (!IMAGE_FILE_EXT.test(src)) return null;
+
+  const relativePath = src.slice(MENU_SOURCE_PREFIX.length);
+  // Already a generated candidate (`-96.webp`): derive nothing from it.
+  if (relativePath.startsWith("web/") && /-(?:96|192|384|768)\.webp$/.test(relativePath))
+    return null;
+  if (!variantSources().has(src)) return null;
+
+  const base = memoisedVariantBase(src, relativePath);
+  if (!base) return null;
+
+  const candidates = widths
+    .filter((width) => VARIANT_WIDTH_SET.has(width))
+    .map((width) => ({ width, url: `${MENU_VARIANT_DIR}${base}-${width}.webp` }));
+
+  return candidates.length > 0 ? candidates : null;
+}
+
+function memoisedVariantBase(src: string, relativePath: string): string {
+  const cached = variantBaseBySrc.get(src);
+  if (cached !== undefined) return cached;
+  const base = menuImageVariantBase(relativePath);
+  variantBaseBySrc.set(src, base);
+  return base;
+}
+
+/**
+ * `srcSet` string for a menu photo (`"/…-96.webp 96w, …-192.webp 192w"`), or
+ * `null` when the photo has no generated variants. `sizes` is the caller's job:
+ * only the component knows how wide its slot renders.
+ */
+export function menuImageSrcSet(
+  src?: string | null,
+  widths: readonly number[] = MENU_THUMB_VARIANT_WIDTHS,
+): string | null {
+  const variants = menuImageVariants(src, widths);
+  if (!variants) return null;
+  return variants.map((variant) => `${variant.url} ${variant.width}w`).join(", ");
 }

@@ -52,6 +52,7 @@ describe("pricing constants — single source", () => {
     });
 
     expect(totals.deliveryFee).toBe(0);
-    expect(totals.grandTotal).toBe(200);
+    // 300 - 100 coupon = 200 taxable; 5% GST added = 10.
+    expect(totals.grandTotal).toBe(210);
   });
 });

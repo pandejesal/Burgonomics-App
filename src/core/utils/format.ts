@@ -10,3 +10,15 @@ export const formatINR = (value: number): string =>
 
 export const pluralize = (count: number, singular: string, plural = `${singular}s`) =>
   count === 1 ? singular : plural;
+
+/**
+ * Money rounding to 2 decimals — the ONE implementation.
+ *
+ * `Number.EPSILON` absorbs the binary representation error of values like
+ * 1.005 (`1.005 * 100 === 100.49999999999999`), so paise land on the amount a
+ * customer was quoted. Pricing, receipts, delivery quotes and the cart all
+ * round through this function; six hand-rolled copies previously disagreed on
+ * whether the epsilon was applied.
+ */
+export const round2 = (value: number): number =>
+  Math.round((value + Number.EPSILON) * 100) / 100;

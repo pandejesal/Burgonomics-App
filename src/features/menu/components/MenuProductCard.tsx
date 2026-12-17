@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
-import { Clock, Settings2, Plus, Minus } from "lucide-react";
+import { Clock, Settings2, Plus, Minus, ImageOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { motion, AnimatePresence } from "motion/react";
 
@@ -12,6 +12,11 @@ import { SafeImage } from "@/shared/components/common/SafeImage";
 import { formatINR } from "@/core/utils/format";
 import { FavoriteHeart } from "@/features/favorites/components/FavoriteHeart";
 import type { Product } from "@/features/menu/models";
+import {
+  MENU_CARD_VARIANT_WIDTHS,
+  MENU_THUMB_VARIANT_WIDTHS,
+  menuImageSrcSet,
+} from "@/features/menu/services/menuImageMap";
 
 import { useCartStore } from "@/features/cart/state/cartStore";
 import { cartRepository } from "@/features/cart/repositories/CartRepository";
@@ -193,6 +198,15 @@ export const MenuProductCard = React.memo(function MenuProductCard({
   // the clamped description stays in the DOM for browse mode either way.
   const linkAriaLabel = `${name}, ${formatINR(price)}${disabled ? ", sold out" : ""}`;
 
+  // Responsive photo: the row thumbnail is a hard 96px box, the grid cell is
+  // half of a 2-column grid (`MenuCategorySection` is always `grid-cols-2`),
+  // so 50vw is the honest slot width. `sizes` is what makes the browser pick
+  // 96/192/384 (or 384/768) instead of assuming 100vw and downloading the
+  // 900px original.
+  const imageWidths = isGrid ? MENU_CARD_VARIANT_WIDTHS : MENU_THUMB_VARIANT_WIDTHS;
+  const imageSizes = isGrid ? "50vw" : "96px";
+  const imageSrcSet = menuImageSrcSet(imageUrl, imageWidths);
+
   const image = (
     <div
       className={cn(
@@ -215,6 +229,8 @@ export const MenuProductCard = React.memo(function MenuProductCard({
           <SafeImage
             src={imageUrl}
             fallbackSrc={fallbackImageUrl}
+            srcSet={imageSrcSet ?? undefined}
+            sizes={imageSrcSet ? imageSizes : undefined}
             alt=""
             loading="lazy"
             onLoad={() => setLoaded(true)}
@@ -225,7 +241,15 @@ export const MenuProductCard = React.memo(function MenuProductCard({
           />
         </>
       ) : (
-        <div className="skeleton h-full w-full" aria-hidden />
+        // Imageless is a stable fact, not loading: static placeholder
+        // instead of an infinitely-pulsing skeleton.
+        <div
+          className="flex h-full w-full flex-col items-center justify-center gap-1 bg-bg-secondary text-text-secondary"
+          aria-hidden
+        >
+          <ImageOff className="h-6 w-6" />
+          <span className="px-2 text-center text-[11px] font-medium">No image</span>
+        </div>
       )}
       {typeof discountPercentage === "number" && discountPercentage > 0 && (
         <AppBadge

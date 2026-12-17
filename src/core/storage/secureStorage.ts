@@ -31,6 +31,12 @@ export const SECURE_KEYS = {
   // Retry-only copy of the FCM token for a failed logout unlink (F3/B2).
   // Registration never reads this key; only pendingUnlink.ts does.
   PENDING_UNLINK_TOKEN: "notifications.pendingUnlinkToken",
+  // The live FCM device token. Persisted here (native Keychain/Keystore;
+  // memory-only on web like the other token-class keys) instead of the
+  // legacy plaintext `burg.device_token` localStorage row, so a failed
+  // logout unlink can still retry with it without it sitting in the
+  // WebView's plaintext store on native.
+  DEVICE_TOKEN: "notifications.deviceToken",
   // UID-only marker for an SDK user left behind by a cancelled auth attempt.
   // Never stores a phone number, code, or token.
   AUTH_QUARANTINED_UID: "auth.quarantinedUid",
@@ -49,6 +55,7 @@ const TOKEN_CLASS_KEYS: ReadonlySet<string> = new Set([
   // Push tokens are not auth credentials, but a retry copy that silently
   // downgraded to plaintext on native would defeat the retry-only contract.
   SECURE_KEYS.PENDING_UNLINK_TOKEN,
+  SECURE_KEYS.DEVICE_TOKEN,
 ]);
 
 const isTokenClassKey = (key: string) => TOKEN_CLASS_KEYS.has(key);

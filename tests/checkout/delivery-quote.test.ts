@@ -560,10 +560,12 @@ describe("delivery quote state machine", () => {
     const totals = await cartRepository.calculateTotals();
     expect(totals.success).toBe(true);
     if (!totals.success) return;
-    // 299 food (discount 0) + server packaging 15 + quoted delivery 57.
+    // 299 pre-GST food + 14.95 food GST + server packaging 15 + 0.75 packaging
+    // GST + quoted delivery 57 (untaxed) = 386.70.
     expect(totals.data.deliveryFee).toBe(57);
     expect(totals.data.packingFee).toBe(15);
-    expect(totals.data.grandTotal).toBe(371);
+    expect(totals.data.taxes).toBe(15.7);
+    expect(totals.data.grandTotal).toBe(386.7);
   });
 
   it("treats an expired quote as unusable and schedules a re-quote", () => {

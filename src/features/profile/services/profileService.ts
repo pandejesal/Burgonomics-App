@@ -1,10 +1,16 @@
 /**
- * ProfileService — mock implementation of the future
- *   GET   /v1/profile
- *   PATCH /v1/profile
- * endpoints. Latency + validation only; state lives in the store.
+ * ProfileService — the customer profile channel.
+ *
+ *   read  → Firestore `users/{uid}` (me)
+ *   write → Firestore `users/{uid}` merge (update)
+ *   erase → POST {functionsApiRoot}/auth/deleteAccount (requestDeleteAccount)
+ *
+ * There is no `/v1/profile` REST route; the old header described a backend
+ * that was never built. Validation and the synthetic-email sanitizer live here;
+ * the store holds UI state.
  */
 import { delay, fail, ok, type ApiResult } from "@/core/network/http";
+import { fetchWithTimeout } from "@/core/network/fetchWithTimeout";
 import { FunctionsBaseNotConfiguredError, functionsApiRoot } from "@/core/config/functionsBase";
 import { logger } from "@/core/logging/logger";
 import type { ProfileInput, UserProfile } from "@/features/profile/models";
@@ -74,11 +80,10 @@ export const profileService = {
       );
       return ok(patch);
     } catch (error: any) {
+      // Raw Firestore text is telemetry only: it can carry document paths and
+      // internals. The customer gets a fixed, honest message.
       console.error("Firestore profile update error:", error);
-      return fail(
-        "SERVER_ERROR",
-        `Failed to update profile in database: ${error?.message || error}`,
-      );
+      return fail("SERVER_ERROR", "We couldn't save your profile. Please try again.");
     }
   },
 
@@ -107,7 +112,7 @@ export const profileService = {
       const apiBase = functionsApiRoot(appConfig.integrations.paymentsApiBaseUrl);
       const { getAppCheckToken } = await import("@/core/config/firebase");
       const appCheckToken = await getAppCheckToken();
-      const res = await fetch(`${apiBase}/auth/deleteAccount`, {
+      const res = await fetchWithTimeout(`${apiBase}/auth/deleteAccount`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

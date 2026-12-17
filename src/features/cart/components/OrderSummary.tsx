@@ -23,7 +23,7 @@ export function OrderSummary({ totals, itemCount, pricingSnapshot, isFallback }:
     { label: `Subtotal (${itemCount} item${itemCount === 1 ? "" : "s"})`, value: totals.subtotal },
     { label: "Item discounts", value: totals.itemDiscount, negative: true, hideIfZero: true },
     { label: "Promo discount", value: totals.promoDiscount, negative: true, hideIfZero: true },
-    { label: "Taxes", value: totals.taxes, hideIfZero: true },
+    { label: "GST (5%)", value: totals.taxes, hideIfZero: true },
     { label: "Packing charges", value: totals.packingFee, hideIfZero: true },
     { label: "Delivery fee", value: totals.deliveryFee, hideIfZero: true },
   ];
@@ -74,7 +74,7 @@ export function OrderSummary({ totals, itemCount, pricingSnapshot, isFallback }:
       )}
 
       <Text variant="caption" tone="secondary" className="mt-1 block">
-        Taxes and fees shown are estimates and will be finalised at checkout.
+        GST and fees shown are estimates and will be finalised at checkout.
       </Text>
     </section>
   );

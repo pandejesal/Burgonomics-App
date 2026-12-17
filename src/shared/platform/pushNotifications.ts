@@ -26,6 +26,8 @@ import {
   currentAuthUid,
 } from "@/features/notifications/services/notificationInbox";
 import { reconcilePendingUnlinkOnRegistration } from "@/features/notifications/services/pendingUnlink";
+import { secureStorage, SECURE_KEYS } from "@/core/storage/secureStorage";
+import { navigateToAppPath } from "./androidBackButton";
 import {
   NOTIFICATION_CENTRE_PATH,
   parsePushPayload,
@@ -35,24 +37,62 @@ import {
 
 let currentToken: string | null = null;
 let initialized = false;
+let initInFlight: Promise<void> | null = null;
+let legacyTokenMigrationAttempted = false;
+
+const LEGACY_DEVICE_TOKEN_KEY = "burg.device_token";
+
+function readLegacyDeviceToken(): string | null {
+  if (typeof window === "undefined" || !window.localStorage) return null;
+  try {
+    return window.localStorage.getItem(LEGACY_DEVICE_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function scrubLegacyDeviceToken(): void {
+  if (typeof window === "undefined" || !window.localStorage) return;
+  try {
+    window.localStorage.removeItem(LEGACY_DEVICE_TOKEN_KEY);
+  } catch {
+    /* restricted storage: nothing to scrub */
+  }
+}
+
+/**
+ * One-time migration of the legacy plaintext `burg.device_token` row into
+ * secureStorage. The token is adopted in-memory (so unlink/retry keeps
+ * working this session), persisted through the secure seam, and the
+ * plaintext row is scrubbed either way — on native it must not linger in
+ * the WebView store, and on web token-class values are memory-only.
+ */
+function migrateLegacyDeviceToken(): void {
+  if (legacyTokenMigrationAttempted) return;
+  legacyTokenMigrationAttempted = true;
+  const legacy = readLegacyDeviceToken();
+  if (!legacy) return;
+  if (!currentToken) currentToken = legacy;
+  scrubLegacyDeviceToken();
+  void Promise.resolve(secureStorage.set(SECURE_KEYS.DEVICE_TOKEN, legacy)).catch(() => undefined);
+}
 
 export function getCachedDeviceToken(): string | null {
   if (currentToken) return currentToken;
-  if (typeof window !== "undefined" && window.localStorage) {
-    return window.localStorage.getItem("burg.device_token");
-  }
-  return null;
+  migrateLegacyDeviceToken();
+  return currentToken;
 }
 
 function setCachedDeviceToken(token: string | null) {
   currentToken = token;
-  if (typeof window !== "undefined" && window.localStorage) {
-    if (token) {
-      window.localStorage.setItem("burg.device_token", token);
-    } else {
-      window.localStorage.removeItem("burg.device_token");
-    }
-  }
+  // The token lives in secureStorage now (native keystore; memory-only on
+  // web). The legacy plaintext row is scrubbed, never written.
+  scrubLegacyDeviceToken();
+  void Promise.resolve(
+    token
+      ? secureStorage.set(SECURE_KEYS.DEVICE_TOKEN, token)
+      : secureStorage.remove(SECURE_KEYS.DEVICE_TOKEN),
+  ).catch(() => undefined);
 }
 
 /**
@@ -68,8 +108,9 @@ function navigateToTarget(url: string): void {
   // future caller must not be able to turn this into an open redirect.
   const safe = sanitizeRedirectUrl(url, NOTIFICATION_CENTRE_PATH);
   if (!safe) return;
-  window.history.pushState({}, "", safe);
-  window.dispatchEvent(new PopStateEvent("popstate"));
+  // Through the router bridge (hash history): a pathname pushState lands
+  // on Splash/Home instead of the notification target.
+  navigateToAppPath(safe);
 }
 
 interface PushDisplay {
@@ -82,7 +123,9 @@ interface PushDisplay {
  * Applies the ownership gate and resolves the real target. Returns null when
  * the payload must be dropped before any UI side effect.
  */
-async function resolvePushDisplay(data: Record<string, unknown>): Promise<PushDisplay | null> {
+export async function resolvePushDisplay(
+  data: Record<string, unknown>,
+): Promise<PushDisplay | null> {
   const parsed = parsePushPayload(data);
   const uid = await currentAuthUid();
 
@@ -276,8 +319,20 @@ export async function initPushNotifications(): Promise<void> {
   // push registration paths; no token is ever minted while disabled.
   if (!appConfig.push.enabled) return;
   if (!isNative() || initialized) return;
-  initialized = true;
-  notifyPushStatus();
+  // Concurrent callers share one attempt instead of double-attaching
+  // listeners; `initialized` is latched only AFTER the listeners attach
+  // (below), so a failed attempt can be retried instead of poisoning
+  // push for the whole session (mirrors the partner app guard).
+  if (initInFlight) return initInFlight;
+  initInFlight = initPushNotificationsOnce();
+  try {
+    await initInFlight;
+  } finally {
+    initInFlight = null;
+  }
+}
+
+async function initPushNotificationsOnce(): Promise<void> {
 
   try {
     const pushModule: any = await import(/* @vite-ignore */ "@capacitor/push-notifications").catch(
@@ -350,14 +405,35 @@ export async function initPushNotifications(): Promise<void> {
       })();
     });
 
-    // Check existing permission state without prompting
-    const permStatus = await PushNotifications.checkPermissions();
-    nativePermission = mapNativePermission(permStatus?.receive);
+    // Listeners are attached: latch initialized only now, so any failure
+    // above (missing plugin module included) leaves a retry possible. Once
+    // latched, never reset on a later failure: retrying would attach a second
+    // duplicate set of listeners (resolved by the reviewer on wave 10).
+    initialized = true;
     notifyPushStatus();
-    if (permStatus?.receive === "granted") {
-      await PushNotifications.register();
+
+    // Check existing permission state without prompting. A failure here
+    // (transient plugin/FCM hiccup) must not clear the latch above or the
+    // next init would double-attach every listener; the explicit permission
+    // toggle path can still call register() again.
+    try {
+      const permStatus = await PushNotifications.checkPermissions();
+      nativePermission = mapNativePermission(permStatus?.receive);
+      notifyPushStatus();
+      if (permStatus?.receive === "granted") {
+        await PushNotifications.register();
+      }
+    } catch (tailErr: any) {
+      logger.warn("push.initTailFailed", {
+        message: tailErr?.message || String(tailErr),
+      });
     }
   } catch (err: any) {
+    // Only reached when listener attachment itself failed (or plugin import
+    // returned null before the latch): safe to reset so a later attempt can
+    // attach listeners for the first time.
+    initialized = false;
+    notifyPushStatus();
     logger.warn("push.initFailed", { message: err?.message || String(err) });
   }
 }

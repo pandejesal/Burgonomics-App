@@ -33,7 +33,7 @@ import { AudioService } from "@/core/services/audio";
 import { Skeleton } from "@/shared/components/feedback/Skeleton";
 import { Spinner } from "@/shared/components/feedback/Spinner";
 import { useHydrated } from "@/shared/hooks/useHydrated";
-import { formatINR } from "@/core/utils/format";
+import { formatINR, round2 } from "@/core/utils/format";
 import { PayableLiveTotal } from "@/shared/components/common/PayableLiveTotal";
 import { logger } from "@/core/logging/logger";
 import { toUserMessage } from "@/core/errors/userMessages";
@@ -101,6 +101,7 @@ import {
   isTerminalResumeRefusal,
 } from "@/features/payments/utils/resumeOrder";
 import {
+  resumedOrderGstIsExclusive,
   resumeContextFromOrder,
   resumeDisplayTotals,
 } from "@/features/payments/utils/resumeContext";
@@ -2178,8 +2179,12 @@ function PaymentPage() {
   // rows sum to the Grand Total / To Pay figure instead of disagreeing.
   const acceptedDelta =
     totals !== null && acceptedServerTotal !== null
-      ? Math.round((acceptedServerTotal - totals.grandTotal) * 100) / 100
+      ? round2(acceptedServerTotal - totals.grandTotal)
       : 0;
+  // GST is ADDED at checkout on an exclusive document; a legacy document (no
+  // taxModel) priced GST INSIDE its menu amounts, so its GST row is
+  // informational and must not be added to the total again.
+  const gstIsExclusive = totals !== null ? resumedOrderGstIsExclusive(resumeOrder, totals) : false;
   // Owner decision 2026-11-25 (#1): no tip anywhere — "To Pay" is the server's
   // (or the order document's) total, exactly.
   const finalPayable = grandTotal;
@@ -2606,7 +2611,15 @@ function PaymentPage() {
                   {totals.packingFee > 0 && (
                     <SummaryRow label="Store Packing Charges" value={totals.packingFee} />
                   )}
-                  <SummaryRow label="Incl. GST (5%)" value={totals.taxes} />
+                  {/* Exclusive: GST is ADDED on the discounted food and the
+                      packaging fee (already in `taxes`). Legacy: the prices
+                      carried GST, so the row is informational only and the
+                      stored inclusive Grand Total is printed as-is. */}
+                  {gstIsExclusive ? (
+                    <SummaryRow label="GST (5%)" value={totals.taxes} />
+                  ) : (
+                    <SummaryRow label="Incl. GST (5%)" value={totals.taxes} />
+                  )}
                   {acceptedDelta !== 0 && (
                     <SummaryRow
                       label="Price update"

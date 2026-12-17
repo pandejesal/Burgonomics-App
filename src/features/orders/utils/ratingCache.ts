@@ -1,0 +1,65 @@
+/**
+ * Per-order rating cache — the ONE place the on-device rating key is built and
+ * parsed.
+ *
+ * Ratings are server-owned (`POST /orders/rate`). This cache is only an
+ * offline/optimistic memory: a fresh device can redraft stars/tags, and the
+ * entry flips to `sent: true` only after a real 2xx. Two surfaces use it (the
+ * `rate-order` route and `OrderHistoryCard`), so the schema and the key live
+ * here instead of in two hand-kept copies.
+ *
+ * PRIVACY: the key is uid-scoped (`burgonomics.ratings.<orderId>::<uid>`).
+ * A device-global key let the next account on the same phone read the previous
+ * customer's rating, and account deletion could not sweep it. The base is
+ * registered in `USER_SCOPED_CACHE_KEYS`; the dynamic `<orderId>` segment is
+ * covered by the prefix sweep in `scopedPersistence`.
+ */
+import {
+  currentScopedUid,
+  scopedStorageKey,
+} from "@/features/auth/utils/scopedPersistence";
+
+export const RATINGS_CACHE_BASE = "burgonomics.ratings";
+
+export interface SavedRating {
+  stars: number;
+  tags: string[];
+  sent: boolean;
+}
+
+/** `burgonomics.ratings.<orderId>::<uid>` for a signed-in account. */
+export function ratingStorageKey(
+  orderId: string,
+  uid: string | null = currentScopedUid(),
+): string {
+  return scopedStorageKey(`${RATINGS_CACHE_BASE}.${orderId}`, uid);
+}
+
+export function readSavedRating(orderId: string): SavedRating | null {
+  try {
+    const raw = localStorage.getItem(ratingStorageKey(orderId));
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null) return null;
+    const { stars, tags, sent } = parsed as { stars?: unknown; tags?: unknown; sent?: unknown };
+    if (typeof stars !== "number" || !Number.isInteger(stars) || stars < 1 || stars > 5) {
+      return null;
+    }
+    return {
+      stars,
+      tags: Array.isArray(tags) ? tags.filter((t): t is string => typeof t === "string") : [],
+      sent: sent === true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function persistRating(orderId: string, rating: SavedRating): void {
+  try {
+    localStorage.setItem(ratingStorageKey(orderId), JSON.stringify(rating));
+  } catch {
+    // Private mode: the server result still drives the view; only the
+    // on-device draft/already-rated cache is lost.
+  }
+}

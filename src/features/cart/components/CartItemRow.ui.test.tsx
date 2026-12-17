@@ -80,4 +80,26 @@ describe("small Cart visual cleanup preserves line behaviour", () => {
     expect(actions.onRemove).toHaveBeenCalledOnce();
     expect(host.querySelector("textarea")).toBeNull();
   });
+
+  it("serves the 5rem thumbnail from 96/192/384 WebP candidates at sizes=80px", async () => {
+    await mount();
+    const img = host.querySelector("img")!;
+    expect(img.getAttribute("src")).toBe(line.imageUrl);
+    expect(img.getAttribute("srcset")).toBe(
+      "/images/menu/web/big-bang-burgers-cheese-burst-burger-96.webp 96w, " +
+        "/images/menu/web/big-bang-burgers-cheese-burst-burger-192.webp 192w, " +
+        "/images/menu/web/big-bang-burgers-cheese-burst-burger-384.webp 384w",
+    );
+    expect(img.getAttribute("sizes")).toBe("80px");
+    expect(img.getAttribute("loading")).toBe("lazy");
+    expect(img.getAttribute("decoding")).toBe("async");
+  });
+
+  it("keeps an unmapped cart photo on a plain src (no dead candidates)", async () => {
+    await mount({ ...line, imageUrl: "/images/menu/custom/own-photo.jpg" });
+    const img = host.querySelector("img")!;
+    expect(img.getAttribute("src")).toBe("/images/menu/custom/own-photo.jpg");
+    expect(img.hasAttribute("srcset")).toBe(false);
+    expect(img.hasAttribute("sizes")).toBe(false);
+  });
 });

@@ -95,10 +95,31 @@ export function setupHttpAuth(): void {
     // A 401 from off-origin must not trigger a token-refresh retry that
     // would attach the refreshed credential to that origin.
     if (!isAllowedApiUrl(req.url)) throw err;
-    if ((req.meta as Record<string, unknown> | undefined)?.__authRetried) throw err;
     const user = auth.currentUser;
     if (!user) throw err;
-    const token = await user.getIdToken(true);
+    // Terminal 401: the forced refresh failed, or the retried request was
+    // still rejected. The session is dead (revoked/disabled) — expire it
+    // locally through the same fence sessionWatch uses, instead of leaving
+    // the store believing it is authenticated while every call fails.
+    const expireTerminalSession = async () => {
+      try {
+        const { useAuthStore } = await import("@/features/auth/state/authStore");
+        await useAuthStore.getState().expireSession({ uid: user.uid });
+      } catch {
+        /* expiry is best-effort here; the original 401 still propagates */
+      }
+    };
+    if ((req.meta as Record<string, unknown> | undefined)?.__authRetried) {
+      await expireTerminalSession();
+      throw err;
+    }
+    let token: string;
+    try {
+      token = await user.getIdToken(true);
+    } catch {
+      await expireTerminalSession();
+      throw err;
+    }
     return httpClient.request({
       ...req,
       meta: { ...req.meta, __authRetried: true },

@@ -14,6 +14,8 @@ import type { Store } from "@/features/stores/models/Store";
 import type { CheckoutFeesState } from "@/features/checkout/state/checkoutFeesTypes";
 import { isCheckoutFeesUsable } from "@/features/checkout/state/checkoutFeesTypes";
 import type { Fulfillment } from "@/features/stores/models/Store";
+import { addedGst, asPricingFulfillment, toPaise } from "@/shared/pricing/pricingEngine";
+import { round2 } from "@/core/utils/format";
 
 export interface ResumePaymentContext {
   /** Outlet snapshot from the order document (display + storeId). */
@@ -52,6 +54,13 @@ function num(value: unknown, fallback = 0): number {
   if (value === null || value === undefined || value === "") return fallback;
   const n = typeof value === "number" ? value : Number(value);
   return Number.isFinite(n) ? n : fallback;
+}
+
+/** Optional stored amount: absent means the document does not carry it. */
+function optNum(value: unknown): number | undefined {
+  if (value === null || value === undefined || value === "") return undefined;
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) ? n : undefined;
 }
 
 /**
@@ -128,12 +137,38 @@ export function totalsFromOrder(order: Order): CartTotals {
   const promoDiscount = num(t.promoDiscount);
   const deliveryFee = num(t.deliveryFee);
   const packingFee = num(t.packingFee);
+  // The GST stamp the engine/server wrote. A document WITHOUT one is a legacy
+  // order whose menu prices already contained GST — never re-stamped as added.
+  const taxModel: CartTotals["taxModel"] =
+    t.taxModel === "exclusive" ? "exclusive" : t.taxModel === "inclusive" ? "inclusive" : undefined;
+  const foodGst = optNum(t.foodGst);
+  const packagingGst = optNum(t.packagingGst);
+  const storedTaxes = optNum(t.taxes);
+  // `taxes` is the ADDED GST on an exclusive document and the GST INCLUDED in
+  // the prices on a legacy one. Derive it from the components only when the
+  // document carries them but not the aggregate.
+  const taxes =
+    storedTaxes !== undefined
+      ? storedTaxes
+      : foodGst !== undefined || packagingGst !== undefined
+        ? round2((foodGst ?? 0) + (packagingGst ?? 0))
+        : 0;
   const stored = num(t.grandTotal, Number.NaN);
+  // Exclusive totals ADD the GST on top; legacy inclusive totals already carry
+  // it inside the pre-GST menu amount, so nothing is added there.
+  const taxable = Math.max(0, subtotal - itemDiscount - promoDiscount);
+  const derivedGrand =
+    taxModel === "exclusive"
+      ? taxable + packingFee + deliveryFee + (foodGst ?? 0) + (packagingGst ?? 0)
+      : taxable + packingFee + deliveryFee;
   return {
     subtotal,
     itemDiscount,
     promoDiscount,
-    taxes: num(t.taxes),
+    taxes,
+    foodGst,
+    packagingGst,
+    taxModel,
     cgst: num(t.cgst),
     sgst: num(t.sgst),
     gstRate: num(t.gstRate, 0.05),
@@ -141,12 +176,15 @@ export function totalsFromOrder(order: Order): CartTotals {
     packingFee,
     // R2: the shape of the total, so a document missing `grandTotal` still
     // produces the same arithmetic instead of a silent zero.
-    grandTotal: Number.isFinite(stored)
-      ? stored
-      : Math.round(
-          Math.max(0, subtotal - itemDiscount - promoDiscount + packingFee + deliveryFee) * 100,
-        ) / 100,
+    grandTotal: Number.isFinite(stored) ? stored : Math.max(0, round2(derivedGrand)),
     currency: "INR",
+    // Pass-through aliases some documents carry instead of the canonical keys.
+    ...(optNum(t.deliveryCharge) !== undefined ? { deliveryCharge: optNum(t.deliveryCharge) } : {}),
+    ...(optNum(t.discount) !== undefined ? { discount: optNum(t.discount) } : {}),
+    ...(optNum(t.packagingCharge) !== undefined
+      ? { packagingCharge: optNum(t.packagingCharge) }
+      : {}),
+    ...(optNum(t.tax) !== undefined ? { tax: optNum(t.tax) } : {}),
   };
 }
 
@@ -185,11 +223,36 @@ export function resumeContextFromOrder(order: Order | null): ResumePaymentContex
 }
 
 /**
+ * Whether a resumed document's GST is ADDED on top of the menu prices
+ * (`exclusive`) or already INCLUDED in them (legacy, no taxModel).
+ *
+ * The stored stamp decides — never the presence of a GST row: a document whose
+ * server pricing carries `taxModel: "exclusive"` is exclusive even when its
+ * breakdown rows are withheld, and a pre-switch document stays inclusive even
+ * when its informational GST row is visible.
+ */
+export function resumedOrderGstIsExclusive(order: Order | null, totals: CartTotals): boolean {
+  if (totals.taxModel === "exclusive") return true;
+  if (totals.taxModel === "inclusive") return false;
+  const pricing = (order as unknown as Record<string, any> | null)?.pricing as
+    | Record<string, any>
+    | undefined;
+  if (pricing?.taxModel === "exclusive") return true;
+  if (pricing?.taxModel === "inclusive") return false;
+  // No stamp anywhere: legacy orders were priced GST-inclusive.
+  return false;
+}
+
+/**
  * What to DISPLAY as this order's bill. The stored document is the base; when
  * the server has just re-quoted the delivery/packaging fee for this order, the
  * re-quoted figure is the one the server will charge, so it replaces the
  * stored one (the customer sees the price that will actually be taken, and the
  * existing acceptance dialog covers any remaining difference).
+ *
+ * Only the FEES move. Everything else on the stored bill — discounts, the
+ * legacy loyalty deduction, rounding — stays exactly as the server recorded
+ * it, so the resumed amount is `stored grandTotal + fee delta`.
  */
 export function resumeDisplayTotals(
   totals: CartTotals,
@@ -197,15 +260,56 @@ export function resumeDisplayTotals(
   fulfillment: Fulfillment,
   now: number = Date.now(),
 ): CartTotals {
+  // A quote may only re-price the order type it was issued for: a delivery
+  // fare must never move a takeaway/dine-in bill (and vice versa).
   if (!isCheckoutFeesUsable(fees, now) || fees.status !== "ready") return totals;
-  const packaging = fees.packagingFee;
-  const delivery = fulfillment === "delivery" ? fees.deliveryFee : 0;
-  const grandTotal =
-    Math.round(
-      Math.max(
-        0,
-        totals.subtotal - totals.itemDiscount - totals.promoDiscount + packaging + delivery,
-      ) * 100,
-    ) / 100;
-  return { ...totals, packingFee: packaging, deliveryFee: delivery, grandTotal };
+  const orderType = asPricingFulfillment(fulfillment);
+  if (asPricingFulfillment(fees.orderType) !== orderType) return totals;
+  const packaging = Number.isFinite(fees.packagingFee) ? Math.max(0, fees.packagingFee) : 0;
+  const quotedDelivery = Number.isFinite(fees.deliveryFee) ? Math.max(0, fees.deliveryFee) : 0;
+  // Delivery is untaxed and waived once the gross food subtotal met the outlet
+  // threshold — the quote records that decision, so honour it instead of
+  // resurrecting a courier fare the customer does not owe.
+  const delivery =
+    orderType === "delivery" ? (fees.freeDeliveryApplied === true ? 0 : quotedDelivery) : 0;
+
+  const storedPackaging = num(totals.packingFee);
+  const storedDelivery = num(totals.deliveryFee);
+  // No `taxModel` means a legacy document whose prices already included GST:
+  // only the fee change moves the total, and the informational GST is untouched.
+  const exclusive = totals.taxModel === "exclusive";
+  const gstRate = typeof totals.gstRate === "number" && totals.gstRate > 0 ? totals.gstRate : 0.05;
+  const storedPackagingGst = exclusive
+    ? typeof totals.packagingGst === "number" && Number.isFinite(totals.packagingGst)
+      ? totals.packagingGst
+      : addedGst(storedPackaging, gstRate)
+    : 0;
+  const nextPackagingGst = exclusive ? addedGst(packaging, gstRate) : 0;
+
+  const feeDeltaPaise = toPaise(packaging) - toPaise(storedPackaging);
+  const deliveryDeltaPaise = toPaise(delivery) - toPaise(storedDelivery);
+  const packagingGstDeltaPaise = toPaise(nextPackagingGst) - toPaise(storedPackagingGst);
+  const grandTotalPaise = Math.max(
+    0,
+    toPaise(num(totals.grandTotal)) + feeDeltaPaise + deliveryDeltaPaise + packagingGstDeltaPaise,
+  );
+
+  const taxesPaise = exclusive
+    ? Math.max(0, toPaise(num(totals.taxes)) + packagingGstDeltaPaise)
+    : toPaise(num(totals.taxes));
+  const cgstPaise = Math.round(taxesPaise / 2);
+
+  return {
+    ...totals,
+    packingFee: packaging,
+    deliveryFee: delivery,
+    // The GST row must move with the fee it was charged on: `taxes` on an
+    // exclusive document is foodGst + packagingGst, so a re-quoted packaging
+    // fee changes `taxes` by exactly its packaging GST delta.
+    taxes: taxesPaise / 100,
+    ...(exclusive ? { packagingGst: nextPackagingGst } : {}),
+    cgst: cgstPaise / 100,
+    sgst: (taxesPaise - cgstPaise) / 100,
+    grandTotal: grandTotalPaise / 100,
+  };
 }

@@ -70,7 +70,13 @@ describe("supportService.replyToTicket", () => {
     expect(url).toBe("http://localhost:5001/test-project/us-central1/api/tickets/message");
     expect(init.method).toBe("POST");
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
-    expect(body).toEqual({ ticketId: "tkt_1", text: "Any update on my order?" });
+    // Retry key (idempotency) rides along: the server derives the stored
+    // message id from it, so a retry after a lost response does not append a
+    // duplicate reply. Everything else stays exactly ticketId + text.
+    expect(body).toMatchObject({ ticketId: "tkt_1", text: "Any update on my order?" });
+    expect(typeof body.idempotencyKey).toBe("string");
+    expect(String(body.idempotencyKey).length).toBeGreaterThanOrEqual(8);
+    expect(Object.keys(body).sort()).toEqual(["idempotencyKey", "text", "ticketId"]);
     expect("visibility" in body).toBe(false);
     expect("senderId" in body).toBe(false);
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer id-token");

@@ -10,8 +10,6 @@ import { MotionConfig } from "motion/react";
 
 import { getRouter } from "./router";
 import { bootstrapNativePlatform, registerRouterHistory } from "./shared/platform/mobileBootstrap";
-import { initWebPush } from "./shared/platform/pushNotifications";
-import { initNotificationPrefsSync } from "./features/settings/state/notificationPrefsStore";
 import { initAppCheck } from "./core/config/firebase";
 
 import { GlobalErrorBoundary } from "./shared/components/feedback/GlobalErrorBoundary";
@@ -29,6 +27,12 @@ export function boot(rootEl: HTMLElement): void {
     // idx/key/__TSR_index fields, so the next BACK cannot pop router history.
     goHome: () => {
       void router.navigate({ to: "/home" });
+    },
+    // Native deep links / push taps: navigate through TanStack (hash
+    // history). A raw pushState without '#' never reaches the router and
+    // strands the user on Splash/Home.
+    navigateTo: (path: string) => {
+      void router.navigate({ to: path as never });
     },
   });
 
@@ -49,12 +53,19 @@ export function boot(rootEl: HTMLElement): void {
   // deep links and app lifecycle when running inside a Capacitor shell.
   void bootstrapNativePlatform();
 
-  // Web push: resumes only when permission was already granted (never prompts).
-  void initWebPush();
+  // Web push + notification prefs are off the first-paint path: load them
+  // dynamically AFTER the root render so their (Firebase/FCM) chunks never
+  // block the splash-to-Home paint. Web push resumes only when permission
+  // was already granted (never prompts).
+  void import("./shared/platform/pushNotifications")
+    .then((m) => m.initWebPush())
+    .catch(() => undefined);
 
   // Notification preferences: hydrate per uid, retry pending saves, and
   // reconcile multi-tab writes (never prompts for permission).
-  initNotificationPrefsSync();
+  void import("./features/settings/state/notificationPrefsStore")
+    .then((m) => m.initNotificationPrefsSync())
+    .catch(() => undefined);
 
   // App Check attestation (web only; no-op without VITE_RECAPTCHA_SITE_KEY).
   void initAppCheck();

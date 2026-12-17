@@ -3,11 +3,11 @@
  * mutate the current user's profile. Delegates persistence to
  * `useProfileStore` and validation/latency to `profileService`.
  *
- * Future backend integration points:
- *   - `refresh()`    → GET  /v1/profile
- *   - `update()`     → PATCH /v1/profile
- *   - `requestPhoneChange()` → POST /v1/profile/phone-change
- *   - `requestAccountDeletion()` → POST /v1/profile/deletion
+ * Real channels (no `/v1` REST layer exists):
+ *   - `refresh()`    → Firestore `users/{uid}` (profileService.me)
+ *   - `update()`     → Firestore `users/{uid}` merge (profileService.update)
+ *   - `requestPhoneChange()` → not implemented; returns a typed NOT_IMPLEMENTED
+ *   - `requestAccountDeletion()` → POST `/auth/deleteAccount` on the Functions base
  */
 import type { ApiResult } from "@/core/network/http";
 import { fail, ok } from "@/core/network/http";

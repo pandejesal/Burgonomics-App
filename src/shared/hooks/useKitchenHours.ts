@@ -51,6 +51,7 @@ export function outletHoursDocuments(
   const storefront = {
     isOpen: store.isOpen,
     storeStatusOverride: store.storeStatusOverride === true,
+    storeStatusSource: store.storeStatusSource,
   };
   const fromStorefront = store.hours && store.hoursSource !== "admin_store" ? store.hours : null;
   const mirrorHours =

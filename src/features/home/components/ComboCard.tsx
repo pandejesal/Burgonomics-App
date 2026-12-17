@@ -6,6 +6,7 @@ import { AppBadge } from "@/shared/components/common/AppBadge";
 import { Text } from "@/shared/components/common/Text";
 import { formatINR } from "@/core/utils/format";
 import { SafeImage } from "@/shared/components/common/SafeImage";
+import { MENU_CARD_VARIANT_WIDTHS, menuImageSrcSet } from "@/features/menu/services/menuImageMap";
 import type { Combo } from "@/features/home/models";
 
 interface Props {
@@ -26,6 +27,11 @@ export function ComboCard({ combo, className }: Props) {
       void navigate({ to: "/menu" });
     }
   };
+
+  // The rail card is a fixed 264px column, so the slot width is exact: 384 for
+  // 1x, 768 for retina. Sizes is what stops the browser assuming 100vw and
+  // pulling the 900px original into a 264px 4:3 tile.
+  const imageSrcSet = menuImageSrcSet(combo.imageUrl, MENU_CARD_VARIANT_WIDTHS);
 
   return (
     <button
@@ -58,6 +64,8 @@ export function ComboCard({ combo, className }: Props) {
             <SafeImage
               src={combo.imageUrl}
               fallbackSrc={combo.fallbackImageUrl}
+              srcSet={imageSrcSet ?? undefined}
+              sizes={imageSrcSet ? "264px" : undefined}
               alt={combo.name}
               loading="lazy"
               decoding="async"

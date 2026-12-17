@@ -36,6 +36,13 @@ interface AppConfigState {
    * browser evidence may disable `isOnline` without becoming truth.
    */
   lastConfirmedOnline: boolean | null;
+  /**
+   * Monotonic counter bumped ONLY on a genuine observed-offline → online
+   * transition. Screens whose data lives outside React Query (Home bundle,
+   * menu, order history, support tickets) subscribe to this epoch to refetch
+   * on reconnect, instead of staying stale until remount.
+   */
+  reconnectEpoch: number;
   setMaintenance: (v: boolean) => void;
   setForceUpdate: (v: boolean) => void;
   /** Authoritative evidence (plugin probe/event, or browser on web). */
@@ -126,11 +133,29 @@ export const useAppConfig = create<AppConfigState>()((set) => ({
   connectionStatusKnown: !nativeShell,
   browserOnlineEvidence: initialBrowserEvidence(),
   lastConfirmedOnline: nativeShell ? null : browserOnlineEvidence(),
+  reconnectEpoch: 0,
   setMaintenance: (maintenance) => set({ maintenance }),
   setForceUpdate: (forceUpdate) => set({ forceUpdate }),
   setOnline: (isOnline) =>
-    set({ isOnline, connectionStatusKnown: true, lastConfirmedOnline: isOnline }),
-  recordBrowserEvidence: (v) => set({ browserOnlineEvidence: v }),
+    set((state) => {
+      const next = {
+        isOnline,
+        connectionStatusKnown: true,
+        lastConfirmedOnline: isOnline,
+      };
+      const reconnected =
+        selectObservedOffline(state) &&
+        !selectObservedOffline({ ...state, ...next });
+      return reconnected ? { ...next, reconnectEpoch: state.reconnectEpoch + 1 } : next;
+    }),
+  recordBrowserEvidence: (v) =>
+    set((state) => {
+      const next = { browserOnlineEvidence: v };
+      const reconnected =
+        selectObservedOffline(state) &&
+        !selectObservedOffline({ ...state, ...next });
+      return reconnected ? { ...next, reconnectEpoch: state.reconnectEpoch + 1 } : next;
+    }),
   setOnlineFromBrowserEvidence: (isOnline) =>
     set((state) => {
       // A confirmed native `false` still owns the optimistic flag.
@@ -145,6 +170,9 @@ export const useAppConfig = create<AppConfigState>()((set) => ({
         state.lastConfirmedOnline === null &&
         !state.isOnline;
       if (legacyNegative) return { browserOnlineEvidence: isOnline };
-      return { isOnline, browserOnlineEvidence: isOnline };
+      const next = { isOnline, browserOnlineEvidence: isOnline };
+      const reconnected =
+        selectObservedOffline(state) && !selectObservedOffline({ ...state, ...next });
+      return reconnected ? { ...next, reconnectEpoch: state.reconnectEpoch + 1 } : next;
     }),
 }));

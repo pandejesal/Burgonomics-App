@@ -7,6 +7,7 @@ import { EmptyState } from "@/shared/components/feedback/EmptyState";
 import { AppCard } from "@/shared/components/common/AppCard";
 import { Text } from "@/shared/components/common/Text";
 import { SafeImage } from "@/shared/components/common/SafeImage";
+import { MENU_THUMB_VARIANT_WIDTHS, menuImageSrcSet } from "@/features/menu/services/menuImageMap";
 import { cn } from "@/lib/utils";
 import { useFavoritesStore } from "@/features/favorites/state/favoritesStore";
 import { favoritesRepository } from "@/features/favorites/repositories/FavoritesRepository";
@@ -41,6 +42,28 @@ const TABS: Array<{ id: FavoriteKind; label: string }> = [
   { id: "combo", label: "Combos" },
   { id: "category", label: "Categories" },
 ];
+
+/**
+ * Row thumbnail for a saved item. The tile is a hard 56px box, so 96/192/384
+ * covers 1x/2x/3x; without `sizes` the browser assumes 100vw and downloads the
+ * full-size menu original for a 56px square. A failed candidate costs only the
+ * candidates — SafeImage retries the stored URL before falling back.
+ */
+function FavoriteThumb({ favorite }: { favorite: Favorite }) {
+  const imageSrcSet = menuImageSrcSet(favorite.imageUrl, MENU_THUMB_VARIANT_WIDTHS);
+  return (
+    <SafeImage
+      src={favorite.imageUrl}
+      fallbackSrc={favorite.fallbackImageUrl}
+      srcSet={imageSrcSet ?? undefined}
+      sizes={imageSrcSet ? "56px" : undefined}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      className="h-full w-full object-cover"
+    />
+  );
+}
 
 function Body() {
   const navigate = useNavigate();
@@ -183,12 +206,7 @@ function Body() {
                       className="grid h-14 w-14 flex-none place-items-center overflow-hidden rounded-xl bg-primary/10 text-primary-text"
                     >
                       {fav.imageUrl ? (
-                        <SafeImage
-                          src={fav.imageUrl}
-                          fallbackSrc={fav.fallbackImageUrl}
-                          alt=""
-                          className="h-full w-full object-cover"
-                        />
+                        <FavoriteThumb favorite={fav} />
                       ) : (
                         <Heart className="h-5 w-5 fill-primary/20" aria-hidden />
                       )}

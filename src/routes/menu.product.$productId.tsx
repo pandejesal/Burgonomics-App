@@ -1,12 +1,23 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ShoppingBag, ArrowLeft, Clock, ShieldCheck, Plus, Minus, Check } from "lucide-react";
+import {
+  ShoppingBag,
+  ArrowLeft,
+  Clock,
+  ShieldCheck,
+  Plus,
+  Minus,
+  Check,
+  ImageOff,
+} from "lucide-react";
 import { toast } from "sonner";
 import { HapticService } from "@/core/services/haptics";
 import { toUserMessage } from "@/core/errors/userMessages";
 
 import { AppShell } from "@/shared/layouts/AppShell";
 import { SafeImage } from "@/shared/components/common/SafeImage";
+import { MENU_CARD_VARIANT_WIDTHS, menuImageSrcSet } from "@/features/menu/services/menuImageMap";
+import { VegIndicator } from "@/shared/components/common/VegIndicator";
 import { EmptyState } from "@/shared/components/feedback/EmptyState";
 import { FailureState } from "@/shared/components/feedback/FailureState";
 import { Skeleton } from "@/shared/components/feedback/Skeleton";
@@ -65,6 +76,11 @@ function ProductPage() {
   });
   const [qty, setQty] = useState(1);
   const [activeImage, setActiveImage] = useState(0);
+  // Double-tap guard (mirrors BestSellerCard's busy state): the CTA is
+  // disabled while an add is in flight AND a ref fences same-tick double
+  // taps that land before React commits the disabled state.
+  const [addingToCart, setAddingToCart] = useState(false);
+  const addInFlightRef = useRef(false);
 
   // Customization selections
   const [selections, setSelections] = useState<ModifierSelections>({});
@@ -113,6 +129,8 @@ function ProductPage() {
     setQty(1);
     setActiveImage(0);
     setSelections({});
+    addInFlightRef.current = false;
+    setAddingToCart(false);
     void load();
   }, [productId, store?.id]);
 
@@ -199,9 +217,14 @@ function ProductPage() {
   }
 
   const images = p.imageUrls && p.imageUrls.length ? p.imageUrls : p.imageUrl ? [p.imageUrl] : [];
+  // Hero photo: the page body is capped at 560px and the photo runs edge to
+  // edge below that, so 384 covers a phone-width 1x render and 768 the retina
+  // or desktop one. Falling back to the plain `src` stays SafeImage's job.
+  const heroSrcSet = menuImageSrcSet(images[activeImage], MENU_CARD_VARIANT_WIDTHS);
   const disabled = p.inStock === false;
 
   const handleAddToCart = async () => {
+    if (addInFlightRef.current) return;
     if (!store) {
       toast.error("Please select a store first");
       return;
@@ -238,26 +261,33 @@ function ProductPage() {
       });
     });
 
-    const res = await cartRepository.addItem({
-      storeId: store.id,
-      productId: p.id,
-      name: p.name,
-      unitPrice,
-      quantity: qty,
-      veg: p.veg,
-      imageUrl: p.imageUrl ?? (p.imageUrls && p.imageUrls[0]),
-      fallbackImageUrl: p.fallbackImageUrl,
-      modifiers: modifiersList.length ? modifiersList : undefined,
-    });
-    if (!res.success) {
-      toast.error("Couldn't add to cart", {
-        description: toUserMessage(res),
+    addInFlightRef.current = true;
+    setAddingToCart(true);
+    try {
+      const res = await cartRepository.addItem({
+        storeId: store.id,
+        productId: p.id,
+        name: p.name,
+        unitPrice,
+        quantity: qty,
+        veg: p.veg,
+        imageUrl: p.imageUrl ?? (p.imageUrls && p.imageUrls[0]),
+        fallbackImageUrl: p.fallbackImageUrl,
+        modifiers: modifiersList.length ? modifiersList : undefined,
       });
-      return;
-    }
+      if (!res.success) {
+        toast.error("Couldn't add to cart", {
+          description: toUserMessage(res),
+        });
+        return;
+      }
 
-    // No success toast: /menu shows FloatingCartBar, which confirms the add.
-    void navigate({ to: "/menu" });
+      // No success toast: /menu shows FloatingCartBar, which confirms the add.
+      void navigate({ to: "/menu" });
+    } finally {
+      addInFlightRef.current = false;
+      setAddingToCart(false);
+    }
   };
 
   return (
@@ -310,11 +340,12 @@ function ProductPage() {
             {/* Add to Cart CTA */}
             <button
               type="button"
-              disabled={disabled || !isValidationPassed}
+              disabled={disabled || !isValidationPassed || addingToCart}
+              aria-busy={addingToCart || undefined}
               onClick={handleAddToCart}
               className={cn(
                 "flex flex-1 items-center justify-between rounded-xl px-5 py-3.5 text-accent-foreground shadow-lg transition-all active:scale-[0.98] cursor-pointer",
-                disabled || !isValidationPassed
+                disabled || !isValidationPassed || addingToCart
                   ? "bg-zinc-700 opacity-60 cursor-not-allowed"
                   : "bg-accent hover:bg-[var(--accent-hover)] dark:bg-[var(--accent-hover)]",
               )}
@@ -324,9 +355,11 @@ function ProductPage() {
                 <span>
                   {disabled
                     ? "Sold Out"
-                    : isValidationPassed
-                      ? "Add To Cart"
-                      : "Choose Required Options"}
+                    : addingToCart
+                      ? "Adding…"
+                      : isValidationPassed
+                        ? "Add To Cart"
+                        : "Choose Required Options"}
                 </span>
               </span>
               <span className="font-mono text-sm font-black">{formatINR(totalPrice)}</span>
@@ -342,7 +375,7 @@ function ProductPage() {
             type="button"
             onClick={() => void navigate({ to: "/menu" })}
             aria-label="Back to menu"
-            className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-full bg-surface/90 text-text shadow-md backdrop-blur-sm active:scale-95 transition cursor-pointer border border-divider"
+            className="pointer-events-auto flex h-11 w-11 min-h-11 min-w-11 items-center justify-center rounded-full bg-surface/90 text-text shadow-md backdrop-blur-sm active:scale-95 transition cursor-pointer border border-divider"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
@@ -354,20 +387,32 @@ function ProductPage() {
             <SafeImage
               src={images[activeImage]}
               fallbackSrc={p.fallbackImageUrl}
+              srcSet={heroSrcSet ?? undefined}
+              sizes={heroSrcSet ? "(min-width: 560px) 560px, 100vw" : undefined}
               alt={p.name}
               className="h-full w-full object-cover"
             />
           ) : (
-            <div className="skeleton h-full w-full" />
+            // No photo is a stable fact, not a loading state: a static
+            // placeholder instead of an infinitely-pulsing skeleton.
+            <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-bg-secondary text-text-secondary">
+              <ImageOff className="h-10 w-10" aria-hidden />
+              <span className="text-sm font-medium">No image available</span>
+            </div>
           )}
 
           {/* Only label dietary status when the catalog establishes it. */}
           {typeof p.veg === "boolean" && (
             <div className="absolute bottom-4 left-4 z-10 flex items-center gap-1.5 rounded-full bg-surface/95 px-3 py-1 shadow-md backdrop-blur-sm border border-divider">
-              <span className="flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border border-emerald-600 p-[1.5px]">
-                <span className="h-2 w-2 rounded-full bg-emerald-600" />
-              </span>
-              <span className="text-xs font-bold text-emerald-800 dark:text-emerald-400 tracking-wider">
+              <VegIndicator veg={p.veg} />
+              <span
+                className={cn(
+                  "text-xs font-bold tracking-wider",
+                  p.veg
+                    ? "text-emerald-800 dark:text-emerald-400"
+                    : "text-red-800 dark:text-red-400",
+                )}
+              >
                 {p.veg ? "100% PURE VEG" : "NON-VEG"}
               </span>
             </div>

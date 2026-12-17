@@ -155,7 +155,10 @@ export function parseCheckoutConfig(raw: unknown): CheckoutConfig | null {
     isOpen:
       typeof body.isOpen === "boolean" ? body.isOpen : body.status === "CLOSED" ? false : undefined,
     status: nonEmptyString(body.status),
-    storeStatusOverride: body.storeStatusOverride === true,
+    // Source-aware at the parse boundary (this shape carries no source
+    // field): a legacy POS-sourced marker is not a staff close.
+    storeStatusOverride:
+      body.storeStatusOverride === true && body.storeStatusSource !== "petpooja",
   };
 }
 

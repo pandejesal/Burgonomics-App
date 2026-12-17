@@ -260,7 +260,7 @@ describe("M8 r2 — verified money beats stale totals", () => {
     const root = createRoot(container);
     await act(async () => root.render(<OrderHistoryCard order={cancelled} />));
     const button = Array.from(container.querySelectorAll("button")).find((b) =>
-      (b.textContent ?? "").includes("Download Invoice"),
+      (b.textContent ?? "").includes("Download receipt"),
     );
     expect(button).toBeTruthy();
     await act(async () => button!.click());

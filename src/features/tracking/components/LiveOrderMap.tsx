@@ -286,7 +286,7 @@ export function LiveOrderMap({
 
         {/* Courier unconfirmed badge */}
         {courierUnconfirmed && (
-          <div className="pointer-events-none absolute bottom-3 left-1/2 z-[1000] -translate-x-1/2 whitespace-nowrap rounded-full border border-divider bg-surface/90 px-3.5 py-1.5 text-xs font-medium text-text-secondary shadow-md backdrop-blur-md">
+          <div className="pointer-events-none absolute bottom-3 left-1/2 z-[1000] w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-2xl border border-divider bg-surface/90 px-3.5 py-1.5 text-center text-xs font-medium text-text-secondary shadow-md backdrop-blur-md">
             {awaitingCourier === true
               ? "Packed & awaiting courier"
               : "Out for delivery — courier details appear after dispatch"}

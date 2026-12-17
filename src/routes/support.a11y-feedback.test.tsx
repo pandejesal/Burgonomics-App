@@ -43,7 +43,7 @@ vi.mock("@/features/support/repositories/SupportRepository", () => ({
         {
           id: "faq-gst",
           question: "Do the prices include GST?",
-          answer: "Yes, prices are GST-inclusive.",
+          answer: "No, prices exclude GST; 5% GST is added at checkout.",
           category: "Billing",
         },
       ],
@@ -114,7 +114,7 @@ describe("FAQ disclosure a11y wiring", () => {
     expect(panel!.getAttribute("role")).toBe("region");
     expect(panel!.getAttribute("aria-labelledby")).toBe(button!.id);
     expect(button!.id).toBeTruthy();
-    expect(panel!.textContent).toContain("GST-inclusive");
+    expect(panel!.textContent).toContain("added at checkout");
   });
 });
 

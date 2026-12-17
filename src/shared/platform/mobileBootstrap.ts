@@ -8,7 +8,12 @@
 import { isNative, getPlatform } from "./platform";
 import { initPushNotifications } from "./pushNotifications";
 import { toast } from "@/shared/components/feedback/AppToaster";
-import { initAndroidBackButton, type RouterHistoryLike } from "./androidBackButton";
+import {
+  initAndroidBackButton,
+  navigateToAppPath,
+  registerAppNavigator,
+  type RouterHistoryLike,
+} from "./androidBackButton";
 import {
   applyStatusBarChrome,
   readResolvedTheme,
@@ -201,8 +206,10 @@ export async function bootstrapNativePlatform(): Promise<void> {
         try {
           const safe = resolveAppUrl(event.url);
           if (safe) {
-            window.history.pushState({}, "", safe);
-            window.dispatchEvent(new PopStateEvent("popstate"));
+            // Router navigation (hash history), never a pathname pushState:
+            // `pushState({}, "", "/orders")` leaves the hash route untouched
+            // and the user stranded on Splash/Home.
+            navigateToAppPath(safe);
           }
         } catch {
           /* ignore malformed deep link */
@@ -285,6 +292,9 @@ let routerHistory: RouterHistoryLike | null = null;
 
 export function registerRouterHistory(history: RouterHistoryLike | null): void {
   routerHistory = history;
+  // Publish the router navigator for deep-link / push-tap call sites that
+  // cannot import this module (pushNotifications is imported BY it).
+  registerAppNavigator(history?.navigateTo ?? null);
 }
 
 function historyForRouter(): RouterHistoryLike {
@@ -298,6 +308,10 @@ function historyForRouter(): RouterHistoryLike {
       // boot.tsx registers router.navigate before bootstrap runs. Never fall
       // back to pushState: that would erase the router's history state.
       routerHistory?.goHome();
+    },
+    navigateTo: (path: string) => {
+      if (routerHistory?.navigateTo) routerHistory.navigateTo(path);
+      else navigateToAppPath(path);
     },
   };
 }

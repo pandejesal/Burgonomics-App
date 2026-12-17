@@ -54,7 +54,7 @@ export function CouponInput({ onSubmit, busy = false, error, success, onClearMes
               setCode("");
               onClearMessage?.();
             }}
-            className="grid h-9 w-9 place-items-center rounded-full text-text-secondary hover:bg-bg-secondary"
+            className="grid h-11 w-11 min-h-11 min-w-11 place-items-center rounded-full text-text-secondary hover:bg-bg-secondary"
           >
             <X className="h-4 w-4" aria-hidden />
           </button>

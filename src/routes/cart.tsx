@@ -16,7 +16,7 @@ import { formatINR } from "@/core/utils/format";
 import { PayableLiveTotal } from "@/shared/components/common/PayableLiveTotal";
 import type { ApiResult } from "@/core/network/http";
 import { toUserMessage } from "@/core/errors/userMessages";
-import { includedGst } from "@/shared/pricing/pricingEngine";
+import { cartBillView } from "@/features/cart/utils/cartBill";
 
 import {
   cartRepository,
@@ -64,6 +64,9 @@ function CartPage() {
   const selectedAddress = useAddressStore(selectSelectedAddress);
   const isAuthenticated = useAuthStore(selectIsAuthenticated);
   const uid = useAuthStore((s) => s.user?.id ?? null);
+  // A ready checkout quote (returning from /checkout) prices the packaging and
+  // courier fee this basket will actually be charged, so the cart may print them.
+  const checkoutFees = useCheckoutStore((s) => s.checkoutFees);
 
   const [totals, setTotals] = React.useState<CartTotals | null>(null);
   const [computing, setComputing] = React.useState(false);
@@ -387,7 +390,7 @@ function CartPage() {
     if (promoQuotePendingRef.current || promoQuoteStaleRef.current) return;
     if (promoRef.current && quotedFulfillmentRef.current !== fulfillment) return;
     void recompute();
-  }, [hydrated, pricesVerified, lines, fulfillment, promo, recompute]);
+  }, [hydrated, pricesVerified, lines, fulfillment, promo, checkoutFees, recompute]);
 
   if (!hydrated) return <CartSkeleton />;
 
@@ -519,23 +522,23 @@ function CartPage() {
   // than the discounted basket, even if a totals payload arrives uncapped.
   const discountCap = Math.max(0, subtotal - Math.max(0, totals?.itemDiscount ?? 0));
   const discountAmount = Math.min(Math.max(0, totals?.promoDiscount ?? 0), discountCap);
-  // R8/P2: the cart cannot know the courier fare or the outlet's packaging
-  // charge, so it prints neither. Both rows read "Calculated at checkout" and
-  // the estimate total omits them. GST is the inclusive share of the
-  // discounted food value (R1) — never added.
-  const taxableFallback = Math.max(0, subtotal - discountAmount);
-  const deliveryFee = 0;
-  const packagingFee = 0;
-  const gst = totals?.taxes ?? totals?.tax ?? includedGst(taxableFallback);
-  // MT-09 / BillBreakdown contract: menu prices are GST-INCLUSIVE, so `gst` is
-  // display-only. The sticky total used to add it on top, showing a Grand Total
-  // ₹X higher than the Bill Details "To Pay" right underneath it.
-  //
+  // R8/P2: when a ready checkout quote for THIS order type is on hand the cart
+  // prints the server's packaging/courier figures and adds their GST; without
+  // one both rows read "Calculated at checkout" and only the FOOD GST is added
+  // (a packaging GST must never be charged behind a hidden packaging row).
+  const bill = cartBillView({
+    totals,
+    checkoutFees,
+    fulfillment,
+    subtotal,
+    discountAmount,
+  });
+  const { packagingFee, packagingKnown, deliveryFee, deliveryFeeKnown, gstAmount: gst } = bill;
   // D31–D33: loyalty redemption withdrew from the customer app, so the cart
   // contributes zero points discount here and in the payloads.
   // Owner decision 2026-11-25 (#1): the delivery tip is hidden at launch and is
-  // part of NO total — "To Pay" is food + packaging + delivery only.
-  const finalToPay = Math.max(0, subtotal - discountAmount + packagingFee + deliveryFee);
+  // part of NO total — "To Pay" is food + GST + packaging + delivery only.
+  const finalToPay = bill.toPay;
   // Only a total computed from VERIFIED line prices may be presented as
   // payable. Neither a failed re-check nor a failed computation keeps the
   // previous figure on screen.
@@ -611,7 +614,9 @@ function CartPage() {
                     ? "Re-checking your coupon for this order type…"
                     : totalsFailed || repriceFailed || promoQuoteStale
                       ? "Bill unavailable — checkout is paused"
-                      : "Packaging and delivery fee calculated at checkout"}
+                      : packagingKnown || deliveryFeeKnown
+                        ? "Packaging and delivery fee included"
+                        : "Packaging and delivery fee calculated at checkout"}
               </p>
             </div>
             <button
@@ -795,12 +800,12 @@ function CartPage() {
           <BillBreakdown
             subtotal={subtotal}
             discountAmount={discountAmount}
-            coinsRedeemed={0}
             deliveryFee={deliveryFee}
-            deliveryFeeKnown={false}
-            packagingKnown={false}
+            deliveryFeeKnown={deliveryFeeKnown}
+            packagingKnown={packagingKnown}
             packagingFee={packagingFee}
             gstAmount={gst}
+            toPay={finalToPay}
             fulfillment={fulfillment ?? undefined}
           />
         ) : (

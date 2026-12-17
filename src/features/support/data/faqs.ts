@@ -10,7 +10,9 @@
  * in the app, the question is not here. Notably ABSENT (deliberately):
  *  - delivery areas or serviceable pin codes (the app only says delivery is
  *    unavailable when no courier can serve the address)
- *  - delivery time estimates (no promised timeline exists anywhere)
+ *  - any GUARANTEED delivery time (outlets publish `etaMinutes` /
+ *    `pickupEtaMinutes` from their own config; the app shows that figure as an
+ *    estimate and never promises it)
  *  - any promised refund turnaround beyond what Terms already says
  *  - phone / WhatsApp / support hours (no such values exist in app config)
  */
@@ -23,8 +25,8 @@ export const LOCAL_FAQS: FaqItem[] = [
     question: "Do the prices include GST?",
     // Source: terms.tsx §2 "Pricing, Taxes & Delivery".
     answer:
-      "Yes. All prices are in Indian Rupees and already include GST at 5% (CGST 2.5% + SGST 2.5%). " +
-      "GST appears on your bill for information and is never added on top.",
+      "No. Menu prices are in Indian Rupees and exclude GST. GST at 5% (CGST 2.5% + SGST 2.5%) " +
+      "is added at checkout — including on the packaging fee — and shown on your bill before you pay.",
   },
   {
     id: "faq-charges-breakup",
@@ -34,9 +36,8 @@ export const LOCAL_FAQS: FaqItem[] = [
     // packaging and delivery fee is what you pay.
     answer:
       "Checkout shows the full breakup before you pay: your item total, less any coupon discount, " +
-      "plus packaging and any delivery fee — that is the " +
-      "amount you pay. GST is already inside the item prices and is never added on top. " +
-      "The packaging charge is set by the outlet.",
+      "plus packaging and any delivery fee, plus GST at 5% added at checkout (including on the " +
+      "packaging fee) — that is the amount you pay. The packaging charge is set by the outlet.",
   },
   {
     id: "faq-delivery-fee",
@@ -58,6 +59,18 @@ export const LOCAL_FAQS: FaqItem[] = [
       "Burgonomics delivers within India only — there is no international shipping. Deliveries are handled " +
       "by a delivery partner, so availability depends on whether a partner can serve your address; the app " +
       "tells you at checkout if delivery is not available for it.",
+  },
+  {
+    id: "faq-delivery-time",
+    category: "Delivery",
+    question: "How long will my order take?",
+    // Source: StoreCard publishes etaMinutes / pickupEtaMinutes from the
+    // outlet's own configuration (src/features/stores). The app presents that
+    // number as an estimate — it is never a guaranteed promise.
+    answer:
+      "Outlets publish an estimated preparation and delivery time from their own settings, and the app shows " +
+      "that figure as an estimate — not a guaranteed promise. Once your order is accepted you can follow its " +
+      "live progress under Orders; if updates pause, the screen says it is showing the last known status.",
   },
   {
     id: "faq-track-order",
@@ -139,8 +152,9 @@ export const LOCAL_FAQS: FaqItem[] = [
     id: "faq-veg",
     category: "Food",
     question: "Is everything vegetarian?",
-    // Source: terms.tsx §2b and APP.vegPromise.
+    // Source: terms.tsx §2b and APP.vegPromise ("100% Pure Veg").
     answer:
-      "Yes — items are labelled veg or non-veg on the menu card, and food is prepared in our vegetarian kitchens.",
+      "Yes — Burgonomics is 100% Pure Veg. Every item on the menu is vegetarian and carries the green veg " +
+      "mark, and all food is prepared in our pure-veg kitchens.",
   },
 ];

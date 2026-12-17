@@ -27,6 +27,11 @@ vi.mock("@/features/orders/repositories/OrderRepository", () => ({
   orderRepository: repo,
 }));
 
+import {
+  configureAuthUidSource,
+  scopedStorageKey,
+} from "@/features/auth/utils/scopedPersistence";
+
 const { Route } = await import("./rate-order.$orderId");
 const Page = (Route as unknown as { component: React.ComponentType }).component;
 type OrderStatus = { code: string; label: string; kind: string; terminal: boolean };
@@ -72,6 +77,7 @@ afterEach(async () => {
   roots = [];
   document.body.innerHTML = "";
   localStorage.clear();
+  configureAuthUidSource({ getUid: () => null, subscribe: () => () => {} });
 });
 
 describe("rate-order route — edge cases", () => {
@@ -158,5 +164,28 @@ describe("rate-order route — edge cases", () => {
     });
     expect(star(host, 5).getAttribute("aria-checked")).toBe("true");
     expect(document.activeElement).toBe(star(host, 5));
+  });
+
+  it("groups the rating tags so their label is announced", async () => {
+    const host = await mount();
+    const group = host.querySelector('[role="group"][aria-label="Rating tags (optional)"]');
+    expect(group).toBeTruthy();
+  });
+
+  it("stores the rating under a uid-scoped key, never the device-global one", async () => {
+    configureAuthUidSource({ getUid: () => "uid_rater", subscribe: () => () => {} });
+    repo.submitRating.mockResolvedValue({ success: true, data: { ok: true } });
+    const host = await mount();
+    await act(async () => star(host, 5).click());
+    await act(async () => submitBtn(host)!.click());
+    await act(async () => {});
+
+    const scoped = scopedStorageKey("burgonomics.ratings.ord_1", "uid_rater");
+    expect(JSON.parse(localStorage.getItem(scoped) ?? "null")).toMatchObject({
+      stars: 5,
+      sent: true,
+    });
+    // Another account on the same device must not read it.
+    expect(localStorage.getItem("burgonomics.ratings.ord_1")).toBeNull();
   });
 });

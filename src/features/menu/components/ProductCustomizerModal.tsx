@@ -257,7 +257,7 @@ export function ProductCustomizerModal({
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         tabIndex={-1}
-        className="relative w-full max-w-[560px] max-h-[92vh] bg-surface rounded-t-3xl sm:rounded-3xl border border-divider shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-8 sm:slide-in-from-bottom-0 duration-(--duration-sheet) outline-none"
+        className="relative w-full max-w-[560px] max-h-[92dvh] bg-surface rounded-t-3xl sm:rounded-3xl border border-divider shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-8 sm:slide-in-from-bottom-0 duration-(--duration-sheet) outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -287,7 +287,7 @@ export function ProductCustomizerModal({
         </div>
 
         {/* Scrollable Modifier Content */}
-        <div className="p-4 sm:p-6 space-y-6 overflow-y-auto max-h-[calc(92vh-140px)] no-scrollbar">
+        <div className="p-4 sm:p-6 space-y-6 overflow-y-auto max-h-[calc(92dvh-140px)] no-scrollbar">
           {/* Always-present dialog description (visible copy when the product
               has one, otherwise an sr-only instruction). */}
           <p

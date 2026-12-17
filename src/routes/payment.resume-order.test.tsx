@@ -272,6 +272,10 @@ vi.mock("@/features/payments/adapters/razorpayAdapter", () => ({
 
 import { Route as PaymentRoute } from "./payment";
 import { usePaymentStore } from "@/features/payments/state/paymentStore";
+// The REAL checkout store (the barrel is mocked for this route): the payment
+// repository reads the quote synchronously through this module, so its fee
+// state must match the mocked screen's quote.
+import { useCheckoutStore as useRealCheckoutStore } from "@/features/checkout/state/checkoutStore";
 import type { Order } from "@/features/orders/models";
 
 const PaymentPage = (PaymentRoute as unknown as { options: { component: React.ComponentType } })
@@ -348,6 +352,19 @@ beforeEach(() => {
   fixture.authEpoch = 0;
   localStorage.clear();
   usePaymentStore.getState().reset();
+  // Keep the payment repository's own quote state identical to the mocked
+  // screen quote: a ready takeaway quote with no fees.
+  useRealCheckoutStore.setState({
+    checkoutFees: {
+      status: "ready",
+      orderType: "takeaway",
+      packagingFee: 0,
+      deliveryFee: 0,
+      deliveryQuoteId: null,
+      provider: null,
+      expiresAt: null,
+    },
+  });
   sessionStorage.clear();
   fixture.order = unpaidOrder();
   fixture.getOrderResult = null;
@@ -419,6 +436,56 @@ describe("CUS-16 — an unpaid order is paid from the ORDER, with an empty cart"
     expect(text).not.toContain("cart is empty");
     // The cart was never consulted for a bill.
     expect(fixture.calculateTotals).not.toHaveBeenCalled();
+  });
+
+  it("labels the GST row as ALREADY INCLUDED on a legacy resumed order", async () => {
+    // This fixture has no `taxModel`: its menu prices already carried GST.
+    await mount();
+
+    const labels = Array.from(container.querySelectorAll("dt")).map((node) =>
+      node.textContent?.trim(),
+    );
+    expect(labels).toContain("Incl. GST (5%)");
+    // It is informational only — never the additive "GST (5%)" row.
+    expect(labels).not.toContain("GST (5%)");
+  });
+
+  it("shows an ADDED GST row for an exclusive resumed order", async () => {
+    // New-order shape: ₹100 food + ₹15 packaging, GST exclusive → ₹120.75.
+    fixture.order = unpaidOrder({
+      totals: {
+        subtotal: 100,
+        itemDiscount: 0,
+        promoDiscount: 0,
+        taxes: 5.75,
+        foodGst: 5,
+        packagingGst: 0.75,
+        taxModel: "exclusive",
+        cgst: 2.88,
+        sgst: 2.87,
+        gstRate: 0.05,
+        deliveryFee: 0,
+        packingFee: 15,
+        grandTotal: 120.75,
+        currency: "INR",
+      },
+    } as never);
+    await mount();
+
+    const labels = Array.from(container.querySelectorAll("dt")).map((node) =>
+      node.textContent?.trim(),
+    );
+    expect(labels).toContain("GST (5%)");
+    expect(labels).not.toContain("Incl. GST (5%)");
+
+    // The ready takeaway quote prices packaging at ₹0, so the resumed bill
+    // keeps only the food and its food GST: 100 + 5.00 = ₹105.00.
+    expect(container.textContent).toContain("105.00");
+
+    await act(async () => buttonWithText("Pay Online")!.click());
+    await act(async () => {});
+    const sent = fixture.createOrder.mock.calls[0][0] as { amount: number };
+    expect(sent.amount).toBe(105);
   });
 
   it("opens the gateway bound to THAT order for the server's amount, creating no order", async () => {

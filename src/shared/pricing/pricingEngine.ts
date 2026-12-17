@@ -2,24 +2,27 @@
  * Canonical Pricing Engine
  * Shared between client application and serverless execution environments.
  *
- * Strict-Mode: Calculates authoritative order subtotals, the GST already
- * embedded in those subtotals, packaging fees, delivery fees, promo
- * discounts, and the grand total according to the launch pricing schedule.
+ * Strict-Mode: Calculates authoritative order subtotals, the 5% GST added
+ * at checkout on the discounted food amount and on the packaging fee,
+ * delivery fees, promo discounts, and the grand total according to the
+ * launch pricing schedule.
  *
  * Two rules the whole app depends on:
  *
- *  1. MENU PRICES ARE GST-INCLUSIVE. Every price on the menu already carries
- *     5% GST (CGST 2.5% + SGST 2.5%). The engine therefore REPORTS the tax
- *     as a component of the subtotal — it is never added on top. The old
- *     `subtotal + taxes + fees` formula made a ₹299 burger cost ₹313.90.
+ *  1. MENU PRICES EXCLUDE GST (owner decision). The engine therefore ADDS
+ *     5% GST (CGST 2.5% + SGST 2.5%) at checkout: `foodGst` on the
+ *     discounted food amount and `packagingGst` on the packaging fee.
+ *     The delivery fee is untaxed. `subtotal` is the PRE-GST menu amount;
+ *     `taxes` (`foodGst + packagingGst`) is an addition to it and part of
+ *     `grandTotal`. This matches the server formula exactly.
  *
  *  2. Fees are per-ORDER and per-FULFILLMENT, never per-item. See
  *     `resolvePricingConfig` — the only place a fee schedule is built.
  */
+import { round2 } from "@/core/utils/format";
 
-/** Total GST rate embedded in every menu price. */
-export const GST_RATE = 0.05;
-/** Central GST half of `GST_RATE` — intra-state supply. */
+/** Total GST rate added on menu prices (and packaging) at checkout. */
+export const GST_RATE = 0.05;/** Central GST half of `GST_RATE` — intra-state supply. */
 export const CGST_RATE = GST_RATE / 2;
 /** State GST half of `GST_RATE` — intra-state supply. */
 export const SGST_RATE = GST_RATE / 2;
@@ -27,7 +30,7 @@ export const SGST_RATE = GST_RATE / 2;
 export type PricingFulfillment = "delivery" | "takeaway" | "dinein";
 
 export interface PricingConfig {
-  /** GST rate already contained in `subtotal`. */
+  /** GST rate added on top of the discounted food amount and packaging fee. */
   gstRate: number;
   /** Flat packaging charge for the whole order (₹), by fulfillment mode. */
   packagingFee: number;
@@ -114,17 +117,23 @@ export interface PricingCalculationInput {
 
 export interface CalculatedOrderTotals {
   /**
-   * Sum of all line totals. GST-INCLUSIVE — the 5% is already inside this
-   * number and must not be added again.
+   * Sum of all line totals, PRE-GST. Menu prices exclude GST; 5% is added
+   * at checkout on top of the discounted amount (see `taxes`).
    */
   subtotal: number;
   itemDiscount: number;
   promoDiscount: number;
   /**
-   * GST attributable to the discounted amount. Informational only: it is a
-   * breakdown OF `subtotal`, never an addition to it.
+   * 5% GST added at checkout: `foodGst + packagingGst`. It is an addition
+   * to the discounted subtotal and part of `grandTotal`.
    */
   taxes: number;
+  /** GST added on the discounted food amount (5% of taxable food). */
+  foodGst: number;
+  /** GST added on the packaging fee (5% of `packagingFee`). */
+  packagingGst: number;
+  /** Always `"exclusive"` for engine-computed totals: GST is added, not embedded. */
+  taxModel: "exclusive";
   cgst: number;
   sgst: number;
   /** Rate `cgst`/`sgst` were computed at (0.05 = 5%). */
@@ -152,8 +161,6 @@ export function asPricingFulfillment(
   return "delivery";
 }
 
-const round2 = (value: number): number => Math.round(value * 100) / 100;
-
 /**
  * R1: the GST already contained in an inclusive amount.
  * `includedGst(105) === 5` — the old `105 * 0.05` reported 5.25, i.e. tax on
@@ -175,6 +182,22 @@ export function includedGst(inclusiveAmount: number, rate: number = GST_RATE): n
 export function toPaise(rupees: number): number {
   const value = Number(rupees);
   return Number.isFinite(value) ? Math.round(value * 100) : 0;
+}
+
+/**
+ * GST ADDED on top of a pre-GST amount — the exclusive-tax counterpart of
+ * `includedGst`, and the server's per-component formula exactly:
+ * `Math.round(toPaise(amount) * rate) / 100`. Used for the discounted food
+ * amount and for the packaging fee. `includedGst` remains exported only
+ * for legacy (pre-change) receipt fallbacks.
+ */
+export function addedGst(amount: number, rate: number = GST_RATE): number {
+  const value = Number(amount);
+  const gstRate = Number(rate);
+  if (!Number.isFinite(value) || value <= 0 || !Number.isFinite(gstRate) || gstRate <= 0) {
+    return 0;
+  }
+  return Math.round(toPaise(value) * gstRate) / 100;
 }
 
 /**
@@ -338,9 +361,12 @@ export function computeItemLineTotal(item: PricingLineItem): number {
 /**
  * Calculates the complete order breakdown with strict rounding.
  *
- * GST is INCLUSIVE: `cgst`/`sgst`/`taxes` describe money that is already
- * inside `subtotal`. `grandTotal` therefore adds only the order-level fees
- * (packaging + delivery) on top of the discounted item amount.
+ * GST is EXCLUSIVE: menu prices (and the packaging fee) carry no GST, so
+ * the engine ADDS 5% on the discounted food amount (`foodGst`) and on the
+ * packaging fee (`packagingGst`). `taxes` is their sum; `cgst`/`sgst` are
+ * the paise-exact split of that total. The delivery fee is untaxed.
+ * `grandTotal` is built in paise:
+ * `taxable + foodGst + packagingFee + packagingGst + deliveryFee`.
  */
 export function calculateOrderTotals(input: PricingCalculationInput): CalculatedOrderTotals {
   const { items = [], fulfillment, promoDiscount = 0, itemDiscount = 0, config } = input;
@@ -370,22 +396,27 @@ export function calculateOrderTotals(input: PricingCalculationInput): Calculated
     Math.max(0, round2(subtotal - validItemDiscount)),
   );
 
-  // Discounts are applied against the GST-inclusive amount, so the GST we
-  // report afterwards is exactly the tax embedded in what is being charged.
+  // Discounts come off the PRE-GST menu amount; GST is added afterwards on
+  // what remains, so a coupon reduces the tax it also reduces.
   const taxableAmount = round2(Math.max(0, subtotal - validItemDiscount - validPromoDiscount));
 
   const gstRate = typeof config.gstRate === "number" ? config.gstRate : GST_RATE;
-  // GST is INCLUSIVE (R1): the share embedded in an inclusive amount is
-  // `amount * rate / (1 + rate)`, never `amount * rate`. The old maths
-  // reported ₹5.25 on a ₹105 bill where the true share is exactly ₹5.00.
-  const taxes = includedGst(taxableAmount, gstRate);
-  // CGST is the rounded half; SGST takes the remainder so the two always sum
-  // back to `taxes` exactly (to the paisa) — no lost or invented paisa.
-  const cgst = round2(taxes / 2);
-  const sgst = round2(taxes - cgst);
 
   const packagingFee =
     hasItems && typeof config.packagingFee === "number" ? config.packagingFee : 0;
+
+  // GST is EXCLUSIVE (owner decision), computed per component in paise
+  // exactly as the server does: food GST on the discounted food amount,
+  // packaging GST on the packaging fee. Delivery stays untaxed.
+  const foodGst = addedGst(taxableAmount, gstRate);
+  const packagingGst = addedGst(packagingFee, gstRate);
+  const taxes = round2(foodGst + packagingGst);
+  // CGST/SGST split the TOTAL tax paise: CGST is the rounded half, SGST
+  // takes the remainder, so the two always sum back to `taxes` exactly.
+  const taxesPaise = toPaise(taxes);
+  const cgstPaise = Math.round(taxesPaise / 2);
+  const cgst = cgstPaise / 100;
+  const sgst = (taxesPaise - cgstPaise) / 100;
   const isDelivery = asPricingFulfillment(fulfillment) === "delivery";
   // Free delivery at/above the OUTLET's gross-food threshold. The threshold is
   // resolved server-side and travels in the pricing config; the Rs.300
@@ -403,13 +434,22 @@ export function calculateOrderTotals(input: PricingCalculationInput): Calculated
       ? config.deliveryFee
       : 0;
 
-  const grandTotal = round2(Math.max(0, taxableAmount + packagingFee + deliveryFee));
+  const grandTotalPaise =
+    toPaise(taxableAmount) +
+    toPaise(foodGst) +
+    toPaise(packagingFee) +
+    toPaise(packagingGst) +
+    toPaise(deliveryFee);
+  const grandTotal = Math.max(0, grandTotalPaise) / 100;
 
   return {
     subtotal,
     itemDiscount: validItemDiscount,
     promoDiscount: validPromoDiscount,
     taxes,
+    foodGst,
+    packagingGst,
+    taxModel: "exclusive",
     cgst,
     sgst,
     gstRate,

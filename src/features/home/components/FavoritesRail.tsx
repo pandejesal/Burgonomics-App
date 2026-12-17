@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Heart } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SafeImage } from "@/shared/components/common/SafeImage";
+import { MENU_CARD_VARIANT_WIDTHS, menuImageSrcSet } from "@/features/menu/services/menuImageMap";
 import { useFavoritesStore } from "@/features/favorites/state/favoritesStore";
 import type { Favorite } from "@/features/favorites/models";
 import { HorizontalRail } from "./HorizontalRail";
@@ -30,6 +31,10 @@ const CARD_CLASS =
  * SafeImage substitutes a placeholder graphic that would read as a real photo.
  */
 function FavoriteCardBody({ favorite }: { favorite: Favorite }) {
+  // The rail card is a fixed 136px column, so the square photo slot is exact:
+  // 384 for 1x, 768 for retina. A favourite shared with the menu therefore
+  // downloads a card-sized WebP instead of the full-size original.
+  const imageSrcSet = menuImageSrcSet(favorite.imageUrl, MENU_CARD_VARIANT_WIDTHS);
   return (
     <>
       <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-primary/10">
@@ -37,6 +42,8 @@ function FavoriteCardBody({ favorite }: { favorite: Favorite }) {
           <SafeImage
             src={favorite.imageUrl}
             fallbackSrc={favorite.fallbackImageUrl}
+            srcSet={imageSrcSet ?? undefined}
+            sizes={imageSrcSet ? "136px" : undefined}
             alt=""
             loading="lazy"
             decoding="async"

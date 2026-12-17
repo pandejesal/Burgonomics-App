@@ -11,42 +11,45 @@ listing can point at a real URL.
 
 Two things must be true before those pages go to a store:
 
-1. **No page may still show a `[TO BE SUPPLIED: …]` mark.** Those marks are facts only the owner
-   can supply, listed below as **M1-M0**. While any mark is on a page,
-   the page itself says so in a banner and **the release checklist blocks**.
-2. **Every fact printed but never verified must be confirmed** — listed below as
+1. **No page may still show a `[TO BE SUPPLIED: …]` mark.** None remain: every statutory value the pages reference is supplied, so
+   the missing-fact inventory is **none** (Part 1 below has no entries).
+2. **Every release-blocking fact printed but never verified must be confirmed** — listed below as
    **C1-C2**. Those print as ordinary values, so a wrong one is
-   silent, which is exactly why they block the release too.
+   silent. One of them blocks the release;
+   the remainder are operational monitoring notes.
 
 Both lists are generated from
 `burgonomics-foundation-core/src/features/legal/content/legalContent.ts`
 (`LEGAL_PLACEHOLDERS` and `LEGAL_FACTS_TO_CONFIRM`), the same module that renders the pages, so
 the copy a customer reads and the list the owner works from cannot drift apart.
 
-**Status today: 0 facts missing, 2 facts unverified.**
-This is not a prediction: the pages currently render those marks, and `tests/legal-pages.test.ts`
-pins that they do.
+**Status today: 0 facts missing, 2 facts unverified (1 release-blocking).**
+This is not a prediction: no page carries a `[TO BE SUPPLIED: …]` mark today, and
+`tests/legal-pages.test.ts` pins that none reappears.
 
 ---
 
 ## Part 1 — missing facts (rendered as `[TO BE SUPPLIED: …]`)
 
+_No missing facts — every statutory placeholder has been supplied and the pages carry no `[TO BE SUPPLIED: …]` mark._
 
 ---
 
-## Part 2 — printed but unverified (no mark on the page, still blocking)
+## Part 2 — printed but unverified (no mark on the page; 1 release-blocking)
 
-### C1. Grievance / privacy mailbox — printed today as: privacy@burgonomics.com, nodal@burgonomics.com
+### C1. Privacy / grievance / nodal contact (temporary support mailbox) — printed today as: support@burgonomics.com (temporary legal contact; dedicated privacy@ and nodal@ mailboxes not printed)
 
 - **Token id:** `grievance-mailbox`
+- **Release impact:** Operational monitoring note — not a release blocker.
 - **Who confirms it:** Owner / Burgonomics team
-- **Why it is needed:** A data-deletion or grievance request that quietly bounces is the exact failure the DPDP Act penalises. No evidence exists that any of these mailboxes is created.
-- **Where it lands in code:** src/core/constants/app.ts - grievanceEmail, nodalEmail
-- **Done when:** A test email sent from outside the organisation to both addresses is received and answered, and the fact is recorded with its date.
+- **Why it is needed:** Owner decision 2026-12-16: while dedicated privacy@ and nodal@ mailboxes do not exist, every printed privacy, grievance and nodal request routes to the monitored support mailbox. A data-deletion or grievance request that quietly bounces is the exact failure the DPDP Act penalises, so support@ must stay monitored and answer within the printed timelines. This is an operational check, not the FSSAI release blocker.
+- **Where it lands in code:** src/core/constants/app.ts — grievanceEmail and nodalEmail both currently point at support@burgonomics.com
+- **Done when:** support@burgonomics.com is monitored and answers privacy, grievance and nodal email within the printed timelines (acknowledge within 24 hours, resolve within 15 days), recorded with its date; dedicated privacy@ and nodal@ mailboxes are created later and the constants/pages updated.
 
 ### C2. FSSAI licence number for each outlet — printed today as: Not configured (the masked constant is not printed)
 
 - **Token id:** `fssai-per-outlet`
+- **Release impact:** **BLOCKS store submission until confirmed.**
 - **Who confirms it:** Owner / Burgonomics team
 - **Why it is needed:** Indian food law requires the licence of the kitchen that prepares the food to be displayed. There is one number per outlet. A customer-facing Terms page must not print a placeholder, so the row is omitted until this is supplied; the release gate still blocks on it.
 - **Where it lands in code:** src/core/constants/app.ts — fssaiLicense currently holds the masked 1072XXXXXXXXXX value
@@ -59,13 +62,18 @@ pins that they do.
 - Mirror both lists into the release checklist at
   `client-handover/STORE_SUBMISSION_CHECKLIST.md` (section "Legal facts — BLOCKING"). That section
   already exists; keep it in step.
-- Do **not** submit either app to Google Play or the App Store while Part 1 is non-empty. A legal
-  page carrying a visible placeholder is a rejection risk and, worse, an unenforceable disclosure.
-- Do **not** treat Part 1 as engineering's job. The FSSAI licences and the
-  mailbox confirmations need the owner. The CIN question is resolved: the GST
-  REG-06 names a partnership firm, so no CIN applies. A named Grievance Officer
-  is not required (owner decision 2026-12-10): complaints route through the
-  monitored grievance mailbox printed on the page.
+- Do **not** submit either app to Google Play or the App Store while Part 1 is non-empty or any
+  release-blocking fact in Part 2 is unconfirmed. A legal page carrying a visible placeholder is a
+  rejection risk and, worse, an unenforceable disclosure.
+- Do **not** treat Part 1 as engineering's job. The FSSAI licences need the owner. The CIN question
+  is resolved: the GST REG-06 names a partnership firm, so no CIN applies. A named Grievance Officer
+  is not required (owner decision 2026-12-10): complaints route through the monitored mailbox printed
+  on the page.
+- **Privacy / grievance / nodal contact (owner decision 2026-12-16):** the pages print the temporary
+  monitored `support@burgonomics.com` address because dedicated privacy/nodal mailboxes do not
+  exist yet. Keep it monitored and answer within the printed timelines; create the dedicated
+  mailboxes later and regenerate this file and the pages. This is an operational note, not the
+  FSSAI release blocker.
 
 ## How to verify the pages are clean
 

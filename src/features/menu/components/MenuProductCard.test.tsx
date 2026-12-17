@@ -329,6 +329,76 @@ describe("B04: MenuProductCard touch floors, roles and reflow tokens", () => {
     );
   });
 });
+/**
+ * Responsive photos — the row card is a 96px box that used to download a
+ * 900-1200px JPEG. `sizes` is part of the fix, not decoration: without it the
+ * browser assumes 100vw and keeps picking the largest candidate.
+ */
+describe("responsive menu photos", () => {
+  const product: Product = {
+    id: "prod_hero",
+    categoryId: "cat_burgers",
+    name: "Hero Burger",
+    description: "Double patty, cheddar & pickles",
+    price: 299,
+    veg: true,
+    inStock: true,
+    imageUrl: "/images/menu/classic-burgers/hero-burger.jpg",
+  };
+
+  const render = (ui: React.ReactElement): HTMLElement => {
+    const host = document.createElement("div");
+    host.innerHTML = renderToStaticMarkup(ui);
+    document.body.append(host);
+    return host;
+  };
+
+  afterEach(() => {
+    useCartStore.setState({ lines: [] });
+    document.body.innerHTML = "";
+  });
+
+  it("row thumbnail advertises 96/192/384 and sizes=96px", () => {
+    const host = render(<MenuProductCard product={product} layout="row" />);
+    const img = host.querySelector("img")!;
+    expect(img.getAttribute("src")).toBe(product.imageUrl);
+    expect(img.getAttribute("srcset")).toBe(
+      [
+        "/images/menu/web/classic-burgers-hero-burger-96.webp 96w",
+        "/images/menu/web/classic-burgers-hero-burger-192.webp 192w",
+        "/images/menu/web/classic-burgers-hero-burger-384.webp 384w",
+      ].join(", "),
+    );
+    expect(img.getAttribute("sizes")).toBe("96px");
+    // The payload win only holds if loading stays deferred.
+    expect(img.getAttribute("loading")).toBe("lazy");
+    expect(img.getAttribute("decoding")).toBe("async");
+  });
+
+  it("grid card advertises the 384/768 pair at the half-width grid slot", () => {
+    const host = render(<MenuProductCard product={product} layout="grid" />);
+    const img = host.querySelector("img")!;
+    expect(img.getAttribute("srcset")).toBe(
+      "/images/menu/web/classic-burgers-hero-burger-384.webp 384w, /images/menu/web/classic-burgers-hero-burger-768.webp 768w",
+    );
+    // `MenuCategorySection` is a 2-column grid at every breakpoint — 50vw is
+    // the slot, not 33vw.
+    expect(img.getAttribute("sizes")).toBe("50vw");
+  });
+
+  it("leaves a photo with no generated variants on a plain src", () => {
+    const host = render(
+      <MenuProductCard
+        product={{ ...product, imageUrl: "/img/upstream-photo.png" }}
+        layout="row"
+      />,
+    );
+    const img = host.querySelector("img")!;
+    expect(img.getAttribute("src")).toBe("/img/upstream-photo.png");
+    expect(img.hasAttribute("srcset")).toBe(false);
+    expect(img.hasAttribute("sizes")).toBe(false);
+  });
+});
 
 /**
  * P1-12 — the prep-time badge is a fact or it is absent. Nothing may invent a

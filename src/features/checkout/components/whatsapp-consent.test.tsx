@@ -50,13 +50,17 @@ const totals: CartTotals = {
   subtotal: 100,
   itemDiscount: 0,
   promoDiscount: 0,
-  taxes: 4.76,
-  cgst: 2.38,
-  sgst: 2.38,
+  // Exclusive GST: 5.00 food GST + 0.75 packaging GST = 5.75 on top.
+  taxes: 5.75,
+  foodGst: 5,
+  packagingGst: 0.75,
+  taxModel: "exclusive",
+  cgst: 2.88,
+  sgst: 2.87,
   gstRate: 0.05,
   deliveryFee: 0,
   packingFee: 15,
-  grandTotal: 119,
+  grandTotal: 120.75,
   currency: "INR",
 };
 
@@ -84,13 +88,13 @@ beforeEach(() => {
       replayed: false,
       paymentMethod: "cod",
       paymentChannel: "cash",
-      cashDuePaise: 11900,
+      cashDuePaise: 12075,
       totals: {},
       status: { code: "PLACED", label: "Order placed", kind: "upcoming", terminal: false },
     }),
   );
   draft.createOnlineDraftOnServer.mockImplementation(async (request: { orderId: string }) =>
-    ok({ orderId: request.orderId, amountPaise: 11900, replayed: false }),
+    ok({ orderId: request.orderId, amountPaise: 12075, replayed: false }),
   );
   service.getOrder.mockResolvedValue(ok({ id: "ord_wa" }));
   useCartStore.setState({

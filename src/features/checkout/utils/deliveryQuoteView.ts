@@ -91,7 +91,7 @@ export function deliveryQuoteView(input: {
   if (!isDelivery) {
     // CUS-18: non-delivery needs no courier, so a packaging quote that has not
     // landed yet (or failed) must never blind the whole bill. The item total
-    // and its included GST are already known and are shown; only packaging is
+    // and the GST added on it are already known and are shown; only packaging is
     // still unpriced, and Pay stays disabled until the server prices it. The
     // screen labels that pending packaging so the figure is never read as the
     // final amount.

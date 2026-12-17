@@ -155,12 +155,15 @@ function OtpScreen() {
           onChange={setCode}
           onComplete={(completedCode) => void submit(completedCode)}
           error={Boolean(serverError)}
+          invalid={Boolean(serverError)}
+          errorId={serverError ? "otp-error" : undefined}
           autoFocus
           disabled={isVerifying}
         />
 
         {serverError && (
           <div
+            id="otp-error"
             role="alert"
             className="rounded-[var(--radius-medium)] border border-error/40 bg-error/10 px-4 py-3"
           >

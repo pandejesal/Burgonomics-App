@@ -16,6 +16,7 @@ export function resolveStoreOpenState(store: Store) {
       hours: store.hours,
       isOpen: store.isOpen,
       storeStatusOverride: store.storeStatusOverride,
+      storeStatusSource: store.storeStatusSource,
     },
     adminStore: store.adminStoreHours ? { hours: store.adminStoreHours } : undefined,
   });

@@ -8,6 +8,10 @@ export interface OTPInputGridProps {
   onChange: (value: string) => void;
   onComplete?: (code: string) => void;
   error?: boolean;
+  /** Explicit invalid state; falls back to `error` when omitted. */
+  invalid?: boolean;
+  /** Id of the element describing the error (wired via aria-describedby). */
+  errorId?: string;
   success?: boolean;
   autoFocus?: boolean;
   disabled?: boolean;
@@ -39,11 +43,14 @@ export function OTPInputGrid({
   onChange,
   onComplete,
   error,
+  invalid,
+  errorId,
   success,
   autoFocus = true,
   disabled = false,
   ariaLabel = "One-time passcode",
 }: OTPInputGridProps) {
+  const isInvalid = invalid ?? Boolean(error);
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
   const [slots, setSlots] = useState<string[]>(() => toSlots(value, length));
   const slotsRef = useRef<string[]>(slots);
@@ -71,6 +78,18 @@ export function OTPInputGrid({
     slotsRef.current = next;
     setSlots(next);
   }, [value, length]);
+
+  // On a failed verification the parent clears the code and the error state
+  // flips on: return focus to the first box so the customer (keyboard or
+  // screen reader) lands at the start of the fresh entry, not stranded on a
+  // cleared last box. Transition-only, so a persistent error never yanks
+  // focus away from wherever the customer is typing.
+  const prevInvalidRef = useRef(isInvalid);
+  useEffect(() => {
+    const becameInvalid = isInvalid && !prevInvalidRef.current;
+    prevInvalidRef.current = isInvalid;
+    if (becameInvalid) inputRefs.current[0]?.focus();
+  }, [isInvalid]);
 
   const emit = (next: string[]): string => {
     slotsRef.current = next;
@@ -198,7 +217,7 @@ export function OTPInputGrid({
       {Array.from({ length }).map((_, idx) => {
         const digit = slots[idx] ?? "";
         const isFilled = Boolean(digit);
-        const borderClass = error
+        const borderClass = isInvalid
           ? "border-error focus:border-error ring-1 ring-error/20"
           : success
             ? "border-success focus:border-success ring-1 ring-success/20"
@@ -217,6 +236,8 @@ export function OTPInputGrid({
             pattern="[0-9]*"
             autoComplete="one-time-code"
             aria-label={`Box ${idx + 1} of ${length}`}
+            aria-invalid={isInvalid || undefined}
+            aria-describedby={isInvalid && errorId ? errorId : undefined}
             maxLength={1}
             value={digit}
             disabled={disabled}

@@ -7,6 +7,11 @@ import { AppShell } from "@/shared/layouts/AppShell";
 import { useHydrated } from "@/shared/hooks/useHydrated";
 import { toUserMessage } from "@/core/errors/userMessages";
 import { orderRepository } from "@/features/orders/repositories/OrderRepository";
+import {
+  persistRating,
+  readSavedRating,
+  type SavedRating,
+} from "@/features/orders/utils/ratingCache";
 import type { Order } from "@/features/orders/models";
 
 export const Route = createFileRoute("/rate-order/$orderId")({
@@ -21,39 +26,6 @@ export const Route = createFileRoute("/rate-order/$orderId")({
 
 const RATING_TAGS = ["Hot & Fresh", "Crispy Buns", "Fast Delivery", "Great Packaging"] as const;
 const STARS = [1, 2, 3, 4, 5] as const;
-
-interface SavedRating {
-  stars: number;
-  tags: string[];
-  sent: boolean;
-}
-
-function readSavedRating(orderId: string): SavedRating | null {
-  try {
-    const raw = localStorage.getItem(`burgonomics.ratings.${orderId}`);
-    if (!raw) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null) return null;
-    const { stars, tags, sent } = parsed as { stars?: unknown; tags?: unknown; sent?: unknown };
-    if (typeof stars !== "number" || !Number.isInteger(stars) || stars < 1 || stars > 5) return null;
-    return {
-      stars,
-      tags: Array.isArray(tags) ? tags.filter((t): t is string => typeof t === "string") : [],
-      sent: sent === true,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function persistRating(orderId: string, rating: SavedRating): void {
-  try {
-    localStorage.setItem(`burgonomics.ratings.${orderId}`, JSON.stringify(rating));
-  } catch {
-    // Private mode: the server result still drives this view; only the
-    // on-device draft/already-rated cache is lost.
-  }
-}
 
 export function RateOrderPage() {
   const { orderId } = Route.useParams();
@@ -255,7 +227,7 @@ export function RateOrderPage() {
           </button>
         ))}
       </div>
-      <div className="flex flex-wrap gap-1.5" aria-label="Rating tags (optional)">
+      <div role="group" className="flex flex-wrap gap-1.5" aria-label="Rating tags (optional)">
         {RATING_TAGS.map((tag) => (
           <button
             key={tag}

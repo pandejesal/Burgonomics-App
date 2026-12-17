@@ -1,3 +1,6 @@
+/** The monitored customer support mailbox. */
+const SUPPORT_EMAIL = "support@burgonomics.com";
+
 export const APP = {
   name: "BURGONOMICS",
   // Single-sourced display version — settings/about footers render
@@ -5,11 +8,16 @@ export const APP = {
   version: "1.0.0",
   tagline: "The House of DAMN GOOD BURGERS!!",
   vegPromise: "100% Pure Veg",
-  supportEmail: "support@burgonomics.com",
+  supportEmail: SUPPORT_EMAIL,
   // Official franchise-deck support line (+91 63576 80401).
   supportWhatsApp: "+91 63576 80401",
-  grievanceEmail: "privacy@burgonomics.com",
-  nodalEmail: "nodal@burgonomics.com",
+  // Owner decision 2026-12-16: dedicated privacy@/nodal@ mailboxes do not
+  // exist yet, so every printed privacy, grievance and nodal request routes
+  // to the monitored support mailbox. Keep the keys distinct here — legal
+  // surfaces read them by role — and swap the values when the dedicated
+  // mailboxes are created. Never print an unmonitored address.
+  grievanceEmail: SUPPORT_EMAIL,
+  nodalEmail: SUPPORT_EMAIL,
   currency: "INR",
   locale: "en-IN",
   // Registration IDs: populate with the real filings when available. Values

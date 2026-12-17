@@ -54,8 +54,9 @@ describe("InvoiceDownloadButton — seller identity comes from APP", () => {
       root.render(<InvoiceDownloadButton order={buildOrder()} />);
     });
 
-    // Render assertion: the visible action label.
-    expect(container.textContent).toContain("Download Invoice");
+    // Render assertion: the visible action label matches what the document is.
+    expect(container.textContent).toContain("Download receipt");
+    expect(container.textContent).not.toContain("Download Invoice");
 
     const button = container.querySelector("button");
     expect(button).toBeTruthy();
@@ -72,6 +73,9 @@ describe("InvoiceDownloadButton — seller identity comes from APP", () => {
     // A masked registration number is unset, never printed as filler.
     expect(written).not.toContain(APP.fssaiLicense);
     expect(written).toContain("not a GST tax invoice");
+    expect(written).toContain("Order Receipt");
+    expect(written).toContain("Receipt &amp; Order:");
+    expect(written).not.toContain("Invoice &amp; Order:");
 
     await act(async () => {
       root.unmount();

@@ -24,7 +24,7 @@ import { HomeSkeleton } from "@/features/home/components/HomeSkeleton";
 import { HomeAnnouncements } from "@/features/home/components/HomeAnnouncements";
 import { FavoritesRail } from "@/features/home/components/FavoritesRail";
 import { FloatingCartBar } from "@/features/cart/components/FloatingCartBar";
-import { useAppConfig } from "@/core/state/appConfigStore";
+import { selectObservedOffline, useAppConfig } from "@/core/state/appConfigStore";
 import type { Product } from "@/features/menu/models";
 
 export const Route = createFileRoute("/home")({
@@ -43,7 +43,10 @@ export const Route = createFileRoute("/home")({
 
 function HomePage() {
   const navigate = useNavigate();
-  const online = useAppConfig((s) => s.isOnline);
+  // Observed-offline only: a native cold start's unconfirmed `isOnline:
+  // false` must not flash a false "You are offline" strip.
+  const observedOffline = useAppConfig(selectObservedOffline);
+  const reconnectEpoch = useAppConfig((s) => s.reconnectEpoch);
   const store = useStoreSelection((s) => s.activeStore);
   const isHydrated = useStoreSelection((s) => s.isHydrated);
 
@@ -63,12 +66,15 @@ function HomePage() {
     }
   }, [isHydrated, store, navigate]);
 
-  // Load / reload on store change.
+  // Load / reload on store change and on reconnect (epoch bump after a
+  // genuine observed-offline period) so cached Home content refreshes.
   useEffect(() => {
     if (store) {
       void load(store.id, user?.id);
     }
-  }, [store, user?.id, load]);
+    // reconnectEpoch is the refetch trigger; load/store/user are the args.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [store, user?.id, load, reconnectEpoch]);
 
   const handleCardClick = useCallback(
     (productId: string) => {
@@ -143,8 +149,8 @@ function HomePage() {
         {/* Category entrances live in the two-column grid below; the pill strip
             duplicated them on Home and is intentionally removed. */}
 
-        {/* Offline strip */}
-        {!online && (
+        {/* Offline strip — observed offline only, never unconfirmed */}
+        {observedOffline && (
           <div className="mt-4 px-4">
             <div
               role="status"

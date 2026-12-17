@@ -31,6 +31,30 @@ export function EditProfileForm({ profile, onCancel, onSaved }: Props) {
   );
   const [dateOfBirth, setDateOfBirth] = React.useState(profile.dateOfBirth ?? "");
   const [gender, setGender] = React.useState<Gender | undefined>(profile.gender);
+
+  // Re-sync when the async profile refresh lands after mount (the form
+  // otherwise keeps showing the stale bootstrap snapshot forever). Field
+  // identity is the profile's values, so unrelated parent re-renders with
+  // the same profile do not reset in-progress edits.
+  const syncedProfileRef = React.useRef(profile);
+  React.useEffect(() => {
+    const previous = syncedProfileRef.current;
+    if (
+      previous.id === profile.id &&
+      previous.fullName === profile.fullName &&
+      previous.email === profile.email &&
+      previous.dateOfBirth === profile.dateOfBirth &&
+      previous.gender === profile.gender
+    ) {
+      return;
+    }
+    syncedProfileRef.current = profile;
+    setFullName(profile.fullName ?? "");
+    setEmail(profile.email && !isSyntheticEmail(profile.email) ? profile.email : "");
+    setDateOfBirth(profile.dateOfBirth ?? "");
+    setGender(profile.gender);
+  }, [profile]);
+
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
 

@@ -11,9 +11,9 @@ const fixture = vi.hoisted(() => {
     id: "ord_edge",
     shortCode: "SUR-EDGE-1",
     whatsappOptIn: false,
-    fulfillment: "delivery" as const,
+    fulfillment: "delivery" as string,
     estimatedAt: null,
-    status: "preparing",
+    status: "preparing" as unknown,
     petpoojaStatus: null,
     store: { name: "Vesu Outlet", address: "1 Main Road, Vesu" },
     payment: { label: "UPI", status: "paid" },
@@ -114,6 +114,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   fixture.orders = [fixture.order];
   fixture.paymentState = "paid";
+  fixture.order.status = "preparing";
+  fixture.order.fulfillment = "delivery";
   fixture.getOrder.mockResolvedValue({ success: true, data: fixture.order });
   container = document.createElement("div");
   document.body.append(container);
@@ -175,5 +177,41 @@ describe("order-confirmation edge states", () => {
     expect(cancel.disabled).toBe(false);
     expect(cancel.textContent).not.toMatch(/cancelling/i);
     expect(fixture.toastError).toHaveBeenCalled();
+  });
+
+  it("renders a completion summary — not the placed celebration — when a delivered order is reopened", async () => {
+    fixture.order.status = {
+      code: "DELIVERED",
+      label: "Delivered",
+      kind: "completed",
+      terminal: true,
+    };
+    await mount();
+    const text = container.textContent ?? "";
+    // The reopened receipt is read-only: no "being prepared" claim, no
+    // WhatsApp/tracking CTA that belongs to a live order.
+    expect(text).toMatch(/is complete/i);
+    expect(text).toMatch(/read-only receipt/i);
+    expect(text).not.toMatch(/being prepared/i);
+    expect(text).not.toMatch(/Track your order/i);
+    expect(text).not.toMatch(/Send updates via WhatsApp/i);
+    // It offers the real navigation paths instead.
+    expect(text).toMatch(/View order details/i);
+    expect(text).toMatch(/View all orders/i);
+  });
+
+  it("renders a completion summary for a picked-up takeaway order", async () => {
+    fixture.order.status = {
+      code: "PICKED_UP",
+      label: "Picked up",
+      kind: "completed",
+      terminal: true,
+    };
+    fixture.order.fulfillment = "takeaway";
+    await mount();
+    const text = container.textContent ?? "";
+    expect(text).toMatch(/Picked up/i);
+    expect(text).not.toMatch(/being prepared/i);
+    expect(text).not.toMatch(/Counter pickup token/i);
   });
 });

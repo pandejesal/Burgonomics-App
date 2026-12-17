@@ -135,14 +135,15 @@ describe("delivery tip is hidden (owner decision 2026-11-25 #1)", () => {
         gstAmount={20}
         packagingFee={20}
         deliveryFee={0}
+        toPay={390}
         {...({ tipAmount: 20 } as object)}
         fulfillment="delivery"
       />,
     );
 
     expect(html).not.toMatch(/delivery partne?r tip/i);
-    // 400 - 50 + 20 + 0 = 370: the extra ₹20 must not be added.
-    expect(toPayAmount(html)).toBe(formatINR(370));
+    // 400 - 50 + 20 packaging + 0 + 20 GST = 390: the extra ₹20 tip must not be added.
+    expect(toPayAmount(html)).toBe(formatINR(390));
   });
 
   it("defaults the checkout tip to zero and never restores a legacy amount", () => {

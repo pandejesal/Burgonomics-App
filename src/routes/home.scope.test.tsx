@@ -31,6 +31,8 @@ vi.mock("@/shared/layouts/AppShell", () => ({
 }));
 vi.mock("@/shared/hooks/useOnlineStatus", () => ({ useOnlineStatus: vi.fn() }));
 vi.mock("@/core/state/appConfigStore", () => ({
+  selectObservedOffline: (s: { isOnline: boolean; connectionStatusKnown?: boolean; browserOnlineEvidence?: boolean | null }) =>
+    !s.isOnline && (s.connectionStatusKnown === true || s.browserOnlineEvidence === false),
   useAppConfig: (selector: (state: { isOnline: boolean }) => unknown) =>
     selector({ isOnline: true }),
 }));

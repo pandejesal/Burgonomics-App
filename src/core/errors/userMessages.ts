@@ -129,6 +129,7 @@ const FIREBASE_AUTH_CODE_RE = /\bauth\/[a-z0-9-]+/;
  */
 const AUTHORED_AUTH_COPY = new Set<string>([
   // authStore — store-authored guard copy
+  "Your session expired. Please sign in again.", // authStore SESSION_EXPIRED_ERROR (expireSession/bootstrap)
   "Please request an OTP first.", // authStore.ts:218
   "No active OTP request.", // authStore.ts:243
   // authService — curated fallbacks when Firebase supplies no code

@@ -150,6 +150,30 @@ describe("FavoritesRail — bounded, navigation-only favourites lane", () => {
     expect(images[0].getAttribute("src")).toBe(productFav.imageUrl);
     // Decorative: the card already carries the name as its accessible text.
     expect(images[0].getAttribute("alt")).toBe("");
+    // The card is a fixed 136px column: 384 @1x, 768 @2x, never the 900px
+    // original the same photo used to be served as.
+    expect(images[0].getAttribute("srcset")).toBe(
+      "/images/menu/web/classic-burgers-hero-burger-384.webp 384w, " +
+        "/images/menu/web/classic-burgers-hero-burger-768.webp 768w",
+    );
+    expect(images[0].getAttribute("sizes")).toBe("136px");
+    expect(images[0].getAttribute("decoding")).toBe("async");
+  });
+
+  it("keeps a favourite's plain src when the photo has no generated variants", async () => {
+    useFavoritesStore.getState().add({
+      ...productFav,
+      imageUrl: "https://firebasestorage.googleapis.com/v0/b/bucket/o/saved.jpg",
+    });
+
+    const el = await renderRail();
+    const img = el.querySelector("img")!;
+
+    expect(img.getAttribute("src")).toBe(
+      "https://firebasestorage.googleapis.com/v0/b/bucket/o/saved.jpg",
+    );
+    expect(img.hasAttribute("srcset")).toBe(false);
+    expect(img.hasAttribute("sizes")).toBe(false);
   });
 
   it("never substitutes a placeholder image when the favourite stores none", async () => {

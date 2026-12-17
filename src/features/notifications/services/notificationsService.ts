@@ -1,4 +1,5 @@
 import { fail, ok, type ApiResult } from "@/core/network/http";
+import { fetchWithTimeout } from "@/core/network/fetchWithTimeout";
 import { auth } from "@/core/config/firebase";
 import { FunctionsBaseNotConfiguredError, functionsApiRoot } from "@/core/config/functionsBase";
 import {
@@ -155,7 +156,7 @@ export async function getNotificationPreferences(
   const path = `/notifications/preferences?installationId=${encodeURIComponent(installationId)}`;
   try {
     const base = await resolveApiBase();
-    const response = await fetch(`${base}${path}`, {
+    const response = await fetchWithTimeout(`${base}${path}`, {
       method: "GET",
       headers: { Authorization: `Bearer ${idToken}` },
     });
@@ -234,7 +235,7 @@ export async function updateNotificationPreferences(
   const path = "/notifications/preferences";
   try {
     const base = await resolveApiBase();
-    const response = await fetch(`${base}${path}`, {
+    const response = await fetchWithTimeout(`${base}${path}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -597,7 +598,7 @@ export const notificationsService = {
       // would create a cycle (same pattern as the firebase/env imports above).
       const { getInstallationId } =
         await import("@/features/settings/state/notificationPrefsStore");
-      const res = await fetch(`${base}/notifications/registerToken`, {
+      const res = await fetchWithTimeout(`${base}/notifications/registerToken`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -685,7 +686,7 @@ export const notificationsService = {
         return "failed";
       }
       const base = await resolveApiBase();
-      const res = await fetch(`${base}/notifications/unregisterToken`, {
+      const res = await fetchWithTimeout(`${base}/notifications/unregisterToken`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

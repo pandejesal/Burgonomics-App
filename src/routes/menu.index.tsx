@@ -29,7 +29,7 @@ import { MenuSkeleton } from "@/features/menu/components/MenuSkeleton";
 import { ProductCustomizerModal } from "@/features/menu/components/ProductCustomizerModal";
 import { useRootHeightVar } from "@/shared/hooks/useRootHeightVar";
 import { KitchenClosedBanner } from "@/shared/components/feedback/KitchenClosedBanner";
-import { useAppConfig } from "@/core/state/appConfigStore";
+import { selectObservedOffline, useAppConfig } from "@/core/state/appConfigStore";
 import { cn } from "@/lib/utils";
 
 interface MenuSearchSchema {
@@ -77,7 +77,9 @@ export const Route = createFileRoute("/menu/")({
 function MenuPage() {
   const navigate = useNavigate();
   const searchParams = Route.useSearch();
-  const online = useAppConfig((s) => s.isOnline);
+  // Observed-offline only (never the unconfirmed native cold-start false).
+  const observedOffline = useAppConfig(selectObservedOffline);
+  const reconnectEpoch = useAppConfig((s) => s.reconnectEpoch);
   const store = useStoreSelection((s) => s.activeStore);
   const isHydrated = useStoreSelection((s) => s.isHydrated);
 
@@ -164,7 +166,9 @@ function MenuPage() {
     void load(store.id);
     const unsubscribe = subscribeToLiveMenu(store.id);
     return () => unsubscribe();
-  }, [isHydrated, store, load, subscribeToLiveMenu, navigate]);
+    // reconnectEpoch: refetch + resubscribe after a genuine reconnect.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isHydrated, store, load, subscribeToLiveMenu, navigate, reconnectEpoch]);
 
   const measureChromeMargin = React.useCallback((): number | null => {
     const rail = stickyRef.current;
@@ -572,7 +576,7 @@ function MenuPage() {
       }
     >
       <div className="mx-auto max-w-[720px] pb-36">
-        {!online && (
+        {observedOffline && (
           <div className="px-4 pt-3">
             <div
               role="status"
@@ -583,7 +587,7 @@ function MenuPage() {
           </div>
         )}
 
-        {online && stale && categories.length > 0 && (
+        {!observedOffline && stale && categories.length > 0 && (
           <div className="px-4 pt-3">
             <div
               role="status"

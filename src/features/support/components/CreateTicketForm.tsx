@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type { TicketCategory, CreateTicketResult } from "../hooks/useCustomerTickets";
+import { createSupportIdempotencyKey } from "../services/supportService";
 import type { Order } from "@/features/orders";
 
 interface CreateTicketFormProps {
@@ -43,6 +44,13 @@ interface CreateTicketFormProps {
     branchId?: string;
     /** Picked store (no active store, no order branch) for the hook to resolve. */
     storeId?: string;
+    /**
+     * Retry key for this draft. The form owns it: one key per draft, reused by
+     * every attempt, rotated only once the server confirms the ticket. The
+     * backend derives the ticket id from it, so a retried submit after a lost
+     * response returns the same ticket instead of a duplicate.
+     */
+    idempotencyKey?: string;
   }) => Promise<CreateTicketResult | void> | void;
   onCancel?: () => void;
 }
@@ -113,6 +121,21 @@ export function CreateTicketForm({
   // Set only when the hook rejects a submit for PHOTO_UPLOAD_FAILED: the
   // form (text + files) is retained and the user chooses retry vs. proceed.
   const [photoUploadFailed, setPhotoUploadFailed] = useState(false);
+
+  /**
+   * ONE retry key per DRAFT (idempotency).
+   *
+   * A submit whose response was lost (timeout, dropped connection, app
+   * backgrounded) used to look like "nothing happened", so the next attempt
+   * posted the same draft again and the server minted a second ticket. The key
+   * is created once for this draft, sent on every attempt, and rotated ONLY
+   * after the server confirms the ticket — so every retry of the same draft is
+   * the SAME submission to the backend.
+   */
+  const idempotencyKeyRef = React.useRef<string | null>(null);
+  if (idempotencyKeyRef.current === null) {
+    idempotencyKeyRef.current = createSupportIdempotencyKey();
+  }
 
   // Revoke object URLs only on unmount. Revoking on every previews change
   // killed URLs that were still rendered (adding B revoked A's live preview;
@@ -188,16 +211,37 @@ export function CreateTicketForm({
       // store (shown only when no active store exists).
       branchId: orderBranchId,
       storeId: needsStorePicker && effectiveStoreId ? effectiveStoreId : undefined,
+      // Same draft, same key, however many times it is retried.
+      idempotencyKey: idempotencyKeyRef.current ?? undefined,
     };
   };
 
   // Returns true when the submit is known to have failed only on photos,
   // so the retained form can offer the explicit proceed-without-photos path.
-  const submitTicket = async (submitWithoutPhotos: boolean): Promise<boolean> => {
-    const res = await onSubmit(buildPayload(submitWithoutPhotos));
-    const photoFailed = res?.success === false && res.error?.code === "PHOTO_UPLOAD_FAILED";
-    setPhotoUploadFailed(photoFailed);
-    return photoFailed;
+  // Synchronous in-flight guard: `isSubmitting` only flips after the parent
+  // re-renders, so a second submit in the same tick (double-tap / Enter
+  // repeat) must join the running submission instead of posting twice.
+  const submitInFlightRef = React.useRef<Promise<boolean> | null>(null);
+  const submitTicket = (submitWithoutPhotos: boolean): Promise<boolean> => {
+    if (submitInFlightRef.current) return submitInFlightRef.current;
+    const run = (async (): Promise<boolean> => {
+      const res = await onSubmit(buildPayload(submitWithoutPhotos));
+      const photoFailed = res?.success === false && res.error?.code === "PHOTO_UPLOAD_FAILED";
+      setPhotoUploadFailed(photoFailed);
+      // Rotate the retry key only on a CONFIRMED ticket. A failure (or an
+      // unknown/void result) keeps it: the next attempt of this draft must
+      // resolve to the same ticket if the failed request actually committed.
+      if (res?.success === true) {
+        idempotencyKeyRef.current = createSupportIdempotencyKey();
+      }
+      return photoFailed;
+    })();
+    submitInFlightRef.current = run;
+    const release = () => {
+      if (submitInFlightRef.current === run) submitInFlightRef.current = null;
+    };
+    void run.then(release, release);
+    return run;
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -375,7 +419,7 @@ export function CreateTicketForm({
                 type="button"
                 onClick={() => handleRemovePhoto(index)}
                 aria-label={`Remove attachment ${index + 1}`}
-                className="absolute right-1 top-1 rounded-full bg-black/80 p-1 text-white transition-colors hover:bg-error cursor-pointer"
+                className="absolute right-1 top-1 grid min-h-11 min-w-11 place-items-center rounded-full bg-black/80 p-1 text-white transition-colors hover:bg-error cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" aria-hidden />
               </button>

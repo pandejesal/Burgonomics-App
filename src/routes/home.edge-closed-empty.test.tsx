@@ -48,6 +48,8 @@ vi.mock("@/features/home", () => ({
   useHomeStore: (select: (s: typeof fixture.home) => unknown) => select(fixture.home),
 }));
 vi.mock("@/core/state/appConfigStore", () => ({
+  selectObservedOffline: (s: { isOnline: boolean; connectionStatusKnown?: boolean; browserOnlineEvidence?: boolean | null }) =>
+    !s.isOnline && (s.connectionStatusKnown === true || s.browserOnlineEvidence === false),
   useAppConfig: (select: (s: { isOnline: boolean }) => unknown) => select({ isOnline: true }),
 }));
 vi.mock("@/features/home/components/BrandHeader", () => ({ BrandHeader: () => null }));

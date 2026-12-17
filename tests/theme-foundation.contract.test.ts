@@ -138,7 +138,9 @@ describe("theme foundation contract", () => {
     expect(rootSource).toContain("watchSystemTheme");
     expect(rootSource).toContain("suppressHydrationWarning");
     expect(rootSource).toContain("/fonts/MontserratVariable.woff2");
-    expect(rootSource).toContain("/fonts/MonstroSolid.woff2");
+    // Body font preloads; the display-only MonstroSolid wordmark does not.
+    expect(rootSource).toContain("/fonts/InterVariable.woff2");
+    expect(rootSource).not.toContain("/fonts/MonstroSolid.woff2");
     expect(rootSource).not.toContain("fonts.googleapis.com");
     expect(rootSource).not.toContain("fonts.gstatic.com");
   });

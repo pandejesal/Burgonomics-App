@@ -122,6 +122,8 @@ vi.mock("@/shared/components/feedback/KitchenClosedBanner", () => ({
 }));
 vi.mock("@/shared/hooks/useOnlineStatus", () => ({ useOnlineStatus: () => true }));
 vi.mock("@/core/state/appConfigStore", () => ({
+  selectObservedOffline: (s: { isOnline: boolean; connectionStatusKnown?: boolean; browserOnlineEvidence?: boolean | null }) =>
+    !s.isOnline && (s.connectionStatusKnown === true || s.browserOnlineEvidence === false),
   useAppConfig: (select: (state: unknown) => unknown) => select({ isOnline: true }),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));

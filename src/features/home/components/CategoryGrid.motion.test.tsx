@@ -196,7 +196,14 @@ describe("Home shortcut image flips", () => {
     expect(observations).toHaveLength(0);
     await act(async () => photos[1].dispatchEvent(new Event("load")));
     act(() => intersect("Burgers", true));
+    // A failed responsive candidate costs the candidates, not the photo: the
+    // face retries its plain src once and only then counts as failed.
     await act(async () => photos[1].dispatchEvent(new Event("error")));
+    expect(button("Burgers").querySelectorAll("img")).toHaveLength(2);
+    expect(button("Burgers").querySelectorAll("img")[1].hasAttribute("srcset")).toBe(false);
+    await act(async () =>
+      button("Burgers").querySelectorAll("img")[1].dispatchEvent(new Event("error")),
+    );
     act(() => vi.advanceTimersByTime(5_000));
     expect(frame("Burgers").dataset.flipped).toBe("false");
     expect(button("Burgers").querySelectorAll("img")).toHaveLength(1);

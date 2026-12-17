@@ -6,6 +6,7 @@ import { Text } from "./Text";
 import { SafeImage } from "./SafeImage";
 import { formatINR } from "@/core/utils/format";
 import { cn } from "@/lib/utils";
+import { MENU_CARD_VARIANT_WIDTHS, menuImageSrcSet } from "@/features/menu/services/menuImageMap";
 
 export interface ProductCardProps {
   id: string;
@@ -36,6 +37,11 @@ export function ProductCard({
   onClickCard,
   className,
 }: ProductCardProps) {
+  // Square tile in a 2-up (mobile) / 3-up (>=768px) grid; the same card is also
+  // used by the category shortcuts. 384 covers 1x, 768 the 2x retina tile.
+  const imageSrcSet = menuImageSrcSet(imageUrl, MENU_CARD_VARIANT_WIDTHS);
+  const imageSizes = "(min-width: 768px) 33vw, 50vw";
+
   return (
     <AppCard
       elevation="low"
@@ -53,6 +59,8 @@ export function ProductCard({
           <SafeImage
             src={imageUrl}
             fallbackSrc={fallbackImageUrl}
+            srcSet={imageSrcSet ?? undefined}
+            sizes={imageSrcSet ? imageSizes : undefined}
             alt={name}
             loading="lazy"
             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"

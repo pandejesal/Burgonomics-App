@@ -29,10 +29,11 @@
  *     `[[PLACEHOLDER:…]]` token that renderers turn into a visibly marked
  *     "[TO BE SUPPLIED: …]" value, and the release checklist blocks on it.
  *   - `LEGAL_FACTS_TO_CONFIRM` - facts the app DOES print but nobody has
- *     verified against a document (currently the mailbox only; GSTIN, registered
- *     address and the partnership/no-CIN fact were confirmed against the GST
- *     REG-06 certificate on 2026-11-30). The page prints them; the checklist
- *     still blocks until the owner confirms each one.
+ *     verified against a document (the temporary support mailbox monitoring
+ *     check, and the per-outlet FSSAI licence; GSTIN, registered address and
+ *     the partnership/no-CIN fact were confirmed against the GST REG-06
+ *     certificate on 2026-11-30). The FSSAI item blocks release; the support
+ *     mailbox monitoring item is operational (owner decision 2026-12-16).
  * Both lists are mirrored in `LEGAL-FACTS-NEEDED.md`.
  */
 import { APP, isUnsetRegistrationValue, legalEntityProse } from "@/core/constants/app";
@@ -85,23 +86,34 @@ export interface LegalConfirmation {
   codeLocation: string;
   /** The concrete evidence that closes this item. */
   doneWhen: string;
+  /**
+   * Whether an unconfirmed value blocks store submission. Defaults to true;
+   * the temporary support-mailbox monitoring check is operational, while the
+   * per-outlet FSSAI licence remains a statutory release blocker.
+   */
+  blocking?: boolean;
 }
 
 /**
  * Facts the app DOES print but nobody has verified. These are not marked as
  * placeholders on the page (a value exists), yet the release checklist blocks
- * until the owner confirms each one against the underlying document.
+ * on every `blocking` item until the owner confirms it against the underlying
+ * document. Owner decision 2026-12-16: the privacy/grievance/nodal contact is
+ * the monitored support mailbox; its monitoring is an operational note, not a
+ * submission blocker. The FSSAI licence stays the open blocker.
  */
 export const LEGAL_FACTS_TO_CONFIRM: LegalConfirmation[] = [
   {
     id: "grievance-mailbox",
-    label: "Grievance / privacy mailbox",
-    currentValue: `${APP.grievanceEmail}, ${APP.nodalEmail}`,
+    label: "Privacy / grievance / nodal contact (temporary support mailbox)",
+    currentValue: `${APP.grievanceEmail} (temporary legal contact; dedicated privacy@ and nodal@ mailboxes not printed)`,
     owner: "Owner / Burgonomics team",
-    why: "A data-deletion or grievance request that quietly bounces is the exact failure the DPDP Act penalises. No evidence exists that any of these mailboxes is created.",
-    codeLocation: "src/core/constants/app.ts - grievanceEmail, nodalEmail",
+    why: "Owner decision 2026-12-16: while dedicated privacy@ and nodal@ mailboxes do not exist, every printed privacy, grievance and nodal request routes to the monitored support mailbox. A data-deletion or grievance request that quietly bounces is the exact failure the DPDP Act penalises, so support@ must stay monitored and answer within the printed timelines. This is an operational check, not the FSSAI release blocker.",
+    codeLocation:
+      "src/core/constants/app.ts — grievanceEmail and nodalEmail both currently point at support@burgonomics.com",
     doneWhen:
-      "A test email sent from outside the organisation to both addresses is received and answered, and the fact is recorded with its date.",
+      "support@burgonomics.com is monitored and answers privacy, grievance and nodal email within the printed timelines (acknowledge within 24 hours, resolve within 15 days), recorded with its date; dedicated privacy@ and nodal@ mailboxes are created later and the constants/pages updated.",
+    blocking: false,
   },
   {
     id: "fssai-per-outlet",
@@ -188,7 +200,7 @@ export const PRIVACY_POLICY: LegalDocument = {
             },
             { label: "CIN", value: LEGAL_IDENTITY.cin },
             { label: "GSTIN", value: LEGAL_IDENTITY.gstin },
-            { label: "Grievance email", value: APP.grievanceEmail },
+            { label: "Privacy, grievance and nodal contact", value: APP.grievanceEmail },
           ],
         },
       ],
@@ -281,7 +293,7 @@ export const PRIVACY_POLICY: LegalDocument = {
       blocks: [
         {
           kind: "paragraph",
-          text: "Under the DPDP Act you may access your data, correct it from Profile → Edit Profile, nominate another person to exercise your rights in the event of death or incapacity, and request erasure. You can delete your account from Profile → Settings → Delete Account, or by writing to our Data Protection Officer. Deletion is immediate except where the law requires retention — GST invoices are kept for 8 years and then anonymised.",
+          text: "Under the DPDP Act you may access your data, correct it from Profile → Edit Profile, nominate another person to exercise your rights in the event of death or incapacity, and request erasure. You can delete your account from Profile → Settings → Delete Account, or by writing to the monitored privacy contact below. Deletion is immediate except where the law requires retention — GST invoices are kept for 8 years and then anonymised.",
         },
       ],
     },
@@ -308,10 +320,15 @@ export const PRIVACY_POLICY: LegalDocument = {
         {
           kind: "facts",
           rows: [
-            { label: "Grievance email", value: APP.grievanceEmail },
+            {
+              label: "Privacy, grievance and nodal contact",
+              value: APP.grievanceEmail,
+            },
             { label: "Address", value: APP.registeredAddress },
-            { label: "Nodal contact (law-enforcement coordination)", value: APP.nodalEmail },
-            { label: "Data Protection Officer", value: APP.grievanceEmail },
+            // No Data Protection Officer is appointed; the owner decision
+            // (2026-12-16) routes privacy and data-protection queries to the
+            // monitored support mailbox. Never print an officer title.
+            { label: "Privacy & data protection queries", value: APP.grievanceEmail },
             {
               label: "Service level",
               value:
@@ -352,7 +369,7 @@ export const TERMS_OF_USE: LegalDocument = {
       blocks: [
         {
           kind: "paragraph",
-          text: "All prices are in Indian Rupees and already include GST at 5% (CGST 2.5% + SGST 2.5%). GST is shown on your bill for information and is never added on top. Checkout shows the full breakup: item total, less any coupon discount, plus packaging and any delivery fee — that is the amount you pay. The packaging charge is set by the outlet. The delivery fee is a live price from our delivery partner for your address and order, shown before you pay. If no delivery partner can serve your address, delivery is not available for that order. We deliver within India only.",
+          text: "All prices are in Indian Rupees and exclude GST. GST at 5% (CGST 2.5% + SGST 2.5%) is added at checkout, including on the packaging fee, and is shown in the bill breakup before you pay. Checkout shows the full breakup: item total, less any coupon discount, plus packaging and any delivery fee, plus GST — that is the amount you pay. The packaging charge is set by the outlet. The delivery fee is a live price from our delivery partner for your address and order, shown before you pay. If no delivery partner can serve your address, delivery is not available for that order. We deliver within India only.",
         },
       ],
     },
@@ -537,10 +554,12 @@ export const GRIEVANCE_POLICY: LegalDocument = {
         {
           kind: "facts",
           rows: [
-            { label: "Email", value: APP.grievanceEmail },
+            {
+              label: "Email (privacy, grievance and nodal contact)",
+              value: APP.grievanceEmail,
+            },
             { label: "Address", value: APP.registeredAddress },
-            { label: "Data Protection Officer", value: APP.grievanceEmail },
-            { label: "Nodal contact (law-enforcement coordination)", value: APP.nodalEmail },
+            { label: "Privacy & data protection queries", value: APP.grievanceEmail },
           ],
         },
       ],
@@ -572,7 +591,7 @@ export const GRIEVANCE_POLICY: LegalDocument = {
             {
               label: "If unresolved",
               value:
-                "You may escalate in writing to the Nodal contact above; the complaint and its history move with it.",
+                "You may escalate in writing to the contact above; the complaint and its history move with it.",
             },
             {
               label: "Data Protection Board escalation",

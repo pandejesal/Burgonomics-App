@@ -196,6 +196,9 @@ export const USER_SCOPED_CACHE_KEYS = [
   "burg.notifPrefs.v1", // per-account notification consent (dot-scoped: `.uid`)
   "burgonomics:payment_reconciliation", // payment reconciliation guard (colon-scoped: `:uid`)
   "burgonomics:payment_gateway_return", // pending gateway return (colon-scoped: `:uid`)
+  "burg.search", // recent-search terms (scoped `burg.search::<uid>`)
+  "burgonomics.ratings", // per-order rating cache (`burgonomics.ratings.<orderId>::<uid>`)
+  "burgonomics.payment_verify_claim.v1", // verify-claim guard: keys are `${base}:${uid}:${scope}` (prefix-swept below)
 ] as const;
 
 /**
@@ -302,18 +305,74 @@ function scopedKeyForms(baseKey: string, uid: string): string[] {
   ];
 }
 
+/**
+ * Every stored key belonging to `uid` under `baseKeys`, including
+ * PREFIX-scoped rows the exact suffix forms miss — e.g. the payment
+ * verify-claim guard writes `${base}:${uid}:${scope}`, so only a prefix
+ * sweep (`${base}:${uid}:…`) catches its per-scope rows. A following
+ * separator (`:`, `.`, `;`) is required so another uid that merely starts
+ * with this uid string is never swept.
+ *
+ * DYNAMIC-SUBKEY family: some per-account caches put a per-record segment
+ * between the base and the uid (`burgonomics.ratings.<orderId>::<uid>`).
+ * Those end with `::<uid>` but their prefix is not the bare base, so they are
+ * matched by "starts with `${base}.` AND ends with `::<uid>`".
+ */
+function collectScopedSweepKeys(uid: string, baseKeys: readonly string[]): string[] {
+  const exact = new Set<string>();
+  for (const baseKey of baseKeys) for (const form of scopedKeyForms(baseKey, uid)) exact.add(form);
+  const prefixes: string[] = [];
+  for (const baseKey of baseKeys) {
+    prefixes.push(`${baseKey}:${uid}`, `${baseKey}::${uid}`, `${baseKey}.${uid}`, `${baseKey};${uid}`);
+  }
+  const dynamicBases = baseKeys.map((baseKey) => `${baseKey}.`);
+  const uidSuffix = `::${uid}`;
+  const keys: string[] = [];
+  try {
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const rawKey = window.localStorage.key(i);
+      if (rawKey === null) continue;
+      if (exact.has(rawKey)) {
+        keys.push(rawKey);
+        continue;
+      }
+      let matched = false;
+      for (const prefix of prefixes) {
+        if (
+          rawKey.startsWith(`${prefix}:`) ||
+          rawKey.startsWith(`${prefix}.`) ||
+          rawKey.startsWith(`${prefix};`)
+        ) {
+          keys.push(rawKey);
+          matched = true;
+          break;
+        }
+      }
+      if (matched) continue;
+      if (
+        rawKey.endsWith(uidSuffix) &&
+        dynamicBases.some((base) => rawKey.startsWith(base) && rawKey.length > base.length + uidSuffix.length)
+      ) {
+        keys.push(rawKey);
+      }
+    }
+  } catch {
+    // Unreadable storage: fall back to the exact forms collected so far.
+    for (const form of exact) keys.push(form);
+  }
+  return keys;
+}
+
 function removeScopedKeys(uid: string, baseKeys: readonly string[]): string[] {
   const removed: string[] = [];
-  for (const baseKey of baseKeys) {
-    for (const key of scopedKeyForms(baseKey, uid)) {
-      try {
-        if (window.localStorage.getItem(key) === null) continue;
-        window.localStorage.removeItem(key);
-        removed.push(key);
-      } catch {
-        // Restricted/quota-frozen storage: the pending-purge marker (if the
-        // write landed) keeps this uid queued for the next-boot retry.
-      }
+  for (const key of collectScopedSweepKeys(uid, baseKeys)) {
+    try {
+      if (window.localStorage.getItem(key) === null) continue;
+      window.localStorage.removeItem(key);
+      removed.push(key);
+    } catch {
+      // Restricted/quota-frozen storage: the pending-purge marker (if the
+      // write landed) keeps this uid queued for the next-boot retry.
     }
   }
   return removed;
@@ -325,12 +384,9 @@ function removeScopedKeys(uid: string, baseKeys: readonly string[]): string[] {
  */
 function hasRemainingScopedCaches(uid: string, baseKeys: readonly string[]): boolean {
   try {
-    for (const baseKey of baseKeys) {
-      for (const key of scopedKeyForms(baseKey, uid)) {
-        if (window.localStorage.getItem(key) !== null) return true;
-      }
-    }
-    return false;
+    return collectScopedSweepKeys(uid, baseKeys).some(
+      (key) => window.localStorage.getItem(key) !== null,
+    );
   } catch {
     return true;
   }

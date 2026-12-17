@@ -54,6 +54,8 @@ vi.mock("@/features/orders", () => ({
   }),
 }));
 vi.mock("@/core/state/appConfigStore", () => ({
+  selectObservedOffline: (s: { isOnline: boolean; connectionStatusKnown?: boolean; browserOnlineEvidence?: boolean | null }) =>
+    !s.isOnline && (s.connectionStatusKnown === true || s.browserOnlineEvidence === false),
   useAppConfig: (select: (state: unknown) => unknown) => select({ isOnline: true }),
 }));
 vi.mock("@/shared/hooks/useHydrated", () => ({ useHydrated: () => true }));
@@ -139,7 +141,11 @@ describe("M6 - support content is local, so it can never fail or spin", () => {
       a.getAttribute("href"),
     );
     expect(mailHrefs).toContain("mailto:support@burgonomics.com");
-    expect(mailHrefs).toContain("mailto:privacy@burgonomics.com");
+    // Owner decision 2026-12-16: privacy/grievance requests route to the
+    // monitored support mailbox; a dedicated privacy@ address is not created
+    // and must not be exposed as a contact channel.
+    expect(mailHrefs).not.toContain("mailto:privacy@burgonomics.com");
+    expect(mailHrefs).not.toContain("mailto:nodal@burgonomics.com");
   });
 
   it("renders FAQs with no skeleton and no error state", async () => {

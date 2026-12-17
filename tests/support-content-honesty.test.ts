@@ -39,13 +39,16 @@ const byId = (id: string) => {
 
 describe("FAQ answers are grounded in the app's own statements", () => {
   it("GST/pricing answer matches what terms.tsx states", () => {
-    // Source text must really say 5% and CGST/SGST and "never added on top".
+    // Source text must really say 5% and CGST/SGST and "added at checkout".
     expect(termsSrc).toContain("GST at 5%");
-    expect(termsSrc).toContain("never added on top");
+    expect(termsSrc).toContain("added at checkout");
+    expect(termsSrc).not.toContain("never added on top");
     const a = byId("faq-pricing-gst").answer;
+    expect(a).toContain("exclude GST");
     expect(a).toContain("5%");
     expect(a).toContain("CGST 2.5%");
-    expect(a).toContain("never added on top");
+    expect(a).toContain("added at checkout");
+    expect(a).toContain("packaging");
   });
 
   it("fee-breakup answer matches the checkout formula in the legal content", () => {
@@ -114,8 +117,24 @@ describe("FAQ answers are grounded in the app's own statements", () => {
     expect(termsSrc).toContain("Vegetarian items");
     const a = byId("faq-veg").answer;
     expect(a).toMatch(/vegetarian/i);
-    expect(a).toMatch(/labelled veg or non-veg/i);
+    // The menu is 100% Pure Veg: a veg/non-veg label claim contradicts it.
+    expect(a).not.toMatch(/non-veg/i);
+    expect(a).toMatch(/100% Pure Veg/i);
+    expect(a).toMatch(/green veg mark/i);
     expect(APP.vegPromise).toBe("100% Pure Veg");
+  });
+
+  it("the delivery-time answer states the outlet estimate is not a promise", () => {
+    // StoreCard publishes etaMinutes from the outlet config, so the help
+    // centre may not claim that no delivery timeline exists anywhere.
+    const storeCard = read("../src/features/stores/components/StoreCard.tsx");
+    expect(storeCard).toMatch(/etaMinutes/);
+    const a = byId("faq-delivery-time").answer;
+    expect(a).toMatch(/estimate/i);
+    expect(a).toMatch(/not a guaranteed promise/i);
+    expect(a).toMatch(/outlet/i);
+    // Still no invented numeric window.
+    expect(a).not.toMatch(/\b\d+\s*(?:-|–|to)?\s*\d*\s*(?:minutes?|mins?|hours?)\b/i);
   });
 });
 

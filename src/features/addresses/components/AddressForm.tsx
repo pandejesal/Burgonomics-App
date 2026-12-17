@@ -31,6 +31,7 @@ import { useLocationPermission } from "@/features/stores/hooks/useLocationPermis
 import { HapticService } from "@/core/services/haptics";
 import { toast } from "sonner";
 import { sanitizePhone } from "@/features/auth/utils/validators";
+import { fetchWithTimeout } from "@/core/network/fetchWithTimeout";
 
 // Leaflet imports
 import "leaflet/dist/leaflet.css";
@@ -177,6 +178,15 @@ export function AddressForm({ initial, onCancel, onSaved }: Props) {
   // invocation captures the current token and bails before any setState if a
   // newer invocation has since incremented it.
   const geocodeTokenRef = useRef(0);
+  // Cancels the previous reverse-geocode request when a newer pin lands (or
+  // the form unmounts) instead of letting stale responses race the token.
+  const geocodeAbortRef = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      geocodeAbortRef.current?.abort();
+    },
+    [],
+  );
   // Field-level dirty guards, checked *at response time*: an async pin/GPS
   // reverse-geocode may only fill fields the customer has not typed into.
   // Editing a saved address starts every field dirty so loaded values are
@@ -188,9 +198,14 @@ export function AddressForm({ initial, onCancel, onSaved }: Props) {
 
   const reverseGeocode = useCallback(async (lat: number, lng: number) => {
     const token = ++geocodeTokenRef.current;
+    geocodeAbortRef.current?.abort();
+    const controller = new AbortController();
+    geocodeAbortRef.current = controller;
     try {
-      const response = await fetch(
+      const response = await fetchWithTimeout(
         `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`,
+        {},
+        { signal: controller.signal, timeoutMs: 8_000 },
       );
       const data = await response.json();
       if (token !== geocodeTokenRef.current) return;
@@ -224,6 +239,8 @@ export function AddressForm({ initial, onCancel, onSaved }: Props) {
         }
       }
     } catch (err) {
+      // Superseded/unmounted aborts are expected cancellation, not failures.
+      if (err instanceof Error && err.name === "AbortError") return;
       console.warn("Reverse geocoding failed", err);
     }
   }, []);

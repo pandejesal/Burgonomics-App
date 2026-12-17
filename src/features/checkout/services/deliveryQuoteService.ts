@@ -13,6 +13,7 @@
  * responses are `{ packagingFee, deliveryFee: 0 }` with no provider call.
  */
 import { fail, ok, type ApiResult } from "@/core/network/http";
+import { round2 } from "@/core/utils/format";
 import { httpClient } from "@/core/network/httpClient";
 import { FunctionsBaseNotConfiguredError, defaultFunctionsBase } from "@/core/config/functionsBase";
 import { logger } from "@/core/logging/logger";
@@ -163,7 +164,7 @@ function finiteFee(value: unknown): number | null {
   if (typeof value === "string" && value.trim() === "") return null;
   const n = typeof value === "string" ? Number(value) : typeof value === "number" ? value : NaN;
   if (!Number.isFinite(n) || n < 0) return null;
-  return Math.round(n * 100) / 100;
+  return round2(n);
 }
 
 /** Epoch expiry (ms or seconds) → epoch ms. Non-positive epochs are dead quotes. */

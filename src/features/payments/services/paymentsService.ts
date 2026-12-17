@@ -128,6 +128,7 @@ async function backendPost<T>(path: string, body: unknown): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), appConfig.api.timeoutMs);
   let res: Response;
+  let text = "";
   try {
     res = await fetch(targetUrl, {
       method: "POST",
@@ -135,6 +136,19 @@ async function backendPost<T>(path: string, body: unknown): Promise<T> {
       body: JSON.stringify(body),
       signal: controller.signal,
     });
+    // Keep the timer armed until the BODY resolves (matching httpClient):
+    // clearing it on headers alone let a server that stalls mid-body hang
+    // the payment indefinitely. An abort-driven body failure is a timeout,
+    // never an empty-body success.
+    try {
+      text = await res.text();
+    } catch (err) {
+      if (!controller.signal.aborted) throw err;
+      throw new Error(
+        "Payment request timed out. Check your connection before retrying — a payment may already be in progress.",
+        { cause: err },
+      );
+    }
   } catch (err) {
     if (controller.signal.aborted) {
       throw new Error(
@@ -147,9 +161,9 @@ async function backendPost<T>(path: string, body: unknown): Promise<T> {
     clearTimeout(timeout);
   }
 
-  // Read the body once so both success and error paths can use it. Some
-  // servers answer with an empty body; treat that as an empty object.
-  const text = await res.text().catch(() => "");
+  // The body was read once above (under the timeout) so both success and
+  // error paths can use it. Some servers answer with an empty body; treat
+  // that as an empty object.
   let payload: unknown = null;
   if (text) {
     try {

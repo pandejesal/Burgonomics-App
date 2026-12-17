@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Download, FileText, CheckCircle2, Printer } from "lucide-react";
 import { formatINR } from "@/core/utils/format";
 import { APP, isUnsetRegistrationValue } from "@/core/constants/app";
-import { resolveReceiptMoney } from "../utils/receiptMoney";
+import { orderTaxModel, resolveReceiptMoney } from "../utils/receiptMoney";
 import { invoicePrintButtonOnClick, invoicePrintScript } from "../utils/invoicePrint";
 import type { Order } from "../models";
 
@@ -158,7 +158,7 @@ export function InvoiceDownloadButton({
 
         <div class="meta-grid">
           <div>
-            <strong>Invoice & Order:</strong> #${esc(shortOrder)}<br>
+            <strong>Receipt &amp; Order:</strong> #${esc(shortOrder)}<br>
             <strong>Date & Time:</strong> ${esc(dateFormatted)}<br>
             <strong>Fulfillment:</strong> ${esc(currentOrder.fulfillment).toUpperCase()}<br>
             <strong>Payment Mode:</strong> ${currentOrder.payment?.method ? esc(currentOrder.payment.method.toUpperCase()) : "—"}
@@ -190,7 +190,15 @@ export function InvoiceDownloadButton({
             <span>${esc(money.totalLabel)}:</span>
             <span>${money.total === null ? "—" : formatINR(money.total)}</span>
           </div>
-          <div class="tax-note">GST is already included in item prices and is not added again.</div>
+          <div class="tax-note">${
+            // The note describes the ORDER's tax model, not whether a row was
+            // printed: an exclusive order (added GST) keeps that note even when
+            // its breakdown rows are withheld as unverified, and a legacy
+            // inclusive order never claims GST was added.
+            orderTaxModel(currentOrder) === "exclusive"
+              ? "GST (5%) is added at checkout, including on the packaging fee."
+              : "GST is already included in item prices and is not added again."
+          }</div>
         </div>
 
         <div class="footer">
@@ -259,7 +267,7 @@ export function InvoiceDownloadButton({
         className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-divider bg-surface px-4 py-2 text-sm font-semibold text-text transition-colors hover:bg-bg-secondary cursor-pointer disabled:opacity-50 ${className}`}
       >
         <FileText className="h-3.5 w-3.5 text-primary-text" aria-hidden />
-        <span>{isGenerating ? "Preparing Invoice..." : "Download Invoice"}</span>
+        <span>{isGenerating ? "Preparing receipt…" : "Download receipt"}</span>
       </button>
       {errorNotice}
     </>

@@ -18,6 +18,7 @@
  * are preserved: only the all-in price has to stay finite and non-negative.
  */
 import type { CartLine, CartModifier } from "@/features/cart/models";
+import { round2 } from "@/core/utils/format";
 import type { CustomizationGroup, ProductDetails } from "@/features/menu/models";
 
 export type ReorderRejectionCode =
@@ -66,8 +67,6 @@ export interface ReorderPlan {
 
 /** The cart cannot hold more than 99 of one line; a snapshot above that is corrupt. */
 const MAX_LINE_QUANTITY = 99;
-
-const round2 = (value: number): number => Math.round((value + Number.EPSILON) * 100) / 100;
 
 function resolveProductId(line: CartLine): string | undefined {
   const productId = (line as { productId?: unknown }).productId;

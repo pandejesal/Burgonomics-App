@@ -60,6 +60,13 @@ export interface CreateTicketParams {
    * server-owned branchId via checkout-config — never sent as the branchId.
    */
   storeId?: string;
+  /**
+   * Retry key for this submission, minted by the form (CreateTicketForm) and
+   * kept across retries of the same draft. The server derives the ticket id
+   * from it, so a retry after a lost response returns the ticket it already
+   * wrote instead of creating a second one. Absent = the service derives one.
+   */
+  idempotencyKey?: string;
 }
 
 export type CreateTicketFailureCode =
@@ -415,6 +422,11 @@ export function useCustomerTickets() {
   // instead of posting the same message twice (same pattern as authStore's
   // request/verify owners).
   const replyInFlightRef = useRef(new Map<string, Promise<ApiResult<TicketMessage>>>());
+  // One in-flight creation per identical intent (category + order +
+  // description): a double submit before `isSubmitting` re-renders must not
+  // upload photos twice or POST two tickets. Released on settle so a
+  // deliberate retry after failure still works.
+  const createInFlightRef = useRef(new Map<string, Promise<CreateTicketResult>>());
 
   // Invalidate any in-flight refresh on unmount.
   useEffect(
@@ -479,7 +491,7 @@ export function useCustomerTickets() {
     setTickets(readCachedTickets(storageKey));
   }, [storageKey]);
 
-  const createTicket = useCallback(
+  const runCreateTicket = useCallback(
     async (params: CreateTicketParams): Promise<CreateTicketResult> => {
       if (!params.category) {
         const message = "Please select an issue category";
@@ -585,6 +597,7 @@ export function useCustomerTickets() {
           subject: CATEGORY_LABELS[params.category],
           description: params.description.trim(),
           attachments: photoUrls,
+          idempotencyKey: params.idempotencyKey,
         });
         if (!res.success) {
           // P1-8: log only the failure code — server messages may echo
@@ -650,6 +663,22 @@ export function useCustomerTickets() {
       }
     },
     [storageKey],
+  );
+
+  const createTicket = useCallback(
+    (params: CreateTicketParams): Promise<CreateTicketResult> => {
+      const key = `${params.category}|${params.orderId ?? ""}|${params.description?.trim() ?? ""}`;
+      const existing = createInFlightRef.current.get(key);
+      if (existing) return existing;
+      const run = runCreateTicket(params);
+      createInFlightRef.current.set(key, run);
+      const release = () => {
+        if (createInFlightRef.current.get(key) === run) createInFlightRef.current.delete(key);
+      };
+      void run.then(release, release);
+      return run;
+    },
+    [runCreateTicket],
   );
 
   /**

@@ -233,4 +233,78 @@ describe("quote binding / amount source regression", () => {
     // Same document id, new quote: the old key would resolve to the old intent.
     expect(sent.idempotencyKey).not.toBe(firstKey);
   });
+
+  it("charges a resumed EXCLUSIVE order its stored GST-inclusive total, adding only a fee delta on re-quote", async () => {
+    // ₹100 food + ₹15 packaging, GST added at checkout: 100 + 15 + 5.00 + 0.75.
+    const exclusiveOrder = {
+      ...(resumeOrder as unknown as Record<string, unknown>),
+      id: "ord_resume_exclusive",
+      fulfillment: "takeaway",
+      totals: {
+        subtotal: 100,
+        itemDiscount: 0,
+        promoDiscount: 0,
+        taxes: 5.75,
+        foodGst: 5,
+        packagingGst: 0.75,
+        taxModel: "exclusive",
+        cgst: 2.88,
+        sgst: 2.87,
+        gstRate: 0.05,
+        deliveryFee: 0,
+        packingFee: 15,
+        grandTotal: 120.75,
+        currency: "INR",
+      },
+    } as never;
+    const takeawayFees = (packagingFee: number) => ({
+      status: "ready" as const,
+      orderType: "takeaway" as const,
+      packagingFee,
+      deliveryFee: 0,
+      deliveryQuoteId: null,
+      provider: null,
+      expiresAt: null,
+    });
+
+    useCheckoutStore.setState({ checkoutFees: takeawayFees(15) });
+    const repo = new PaymentRepository();
+    const first = await repo.createPaymentOrder({
+      resumeOrderId: "ord_resume_exclusive",
+      resumeOrder: exclusiveOrder,
+    });
+    expect(first.success).toBe(true);
+    const sent = mocks.createOrder.mock.calls[0][0] as {
+      amount: number;
+      checkoutSnapshot: { totals: Record<string, unknown> };
+    };
+    // The dropped GST was the finding: the charge must be the stored ₹120.75.
+    expect(sent.amount).toBe(120.75);
+    expect(sent.checkoutSnapshot.totals).toMatchObject({
+      grandTotal: 120.75,
+      taxModel: "exclusive",
+      foodGst: 5,
+      packagingGst: 0.75,
+      packingFee: 15,
+    });
+
+    // A re-quoted ₹20 packaging fee moves the total by the fee AND its GST:
+    // 120.75 + 5.00 + 0.25 = 126.00.
+    useCheckoutStore.setState({ checkoutFees: takeawayFees(20) });
+    const second = await repo.createPaymentOrder({
+      resumeOrderId: "ord_resume_exclusive",
+      resumeOrder: exclusiveOrder,
+    });
+    expect(second.success).toBe(true);
+    const resent = mocks.createOrder.mock.calls[1][0] as {
+      amount: number;
+      checkoutSnapshot: { totals: Record<string, unknown> };
+    };
+    expect(resent.amount).toBe(126);
+    expect(resent.checkoutSnapshot.totals).toMatchObject({
+      grandTotal: 126,
+      taxes: 6,
+      packagingGst: 1,
+    });
+  });
 });

@@ -138,8 +138,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         crossOrigin: "anonymous",
       },
       {
+        // Inter carries body/UI text on every screen — preload the real
+        // variable file. The MonstroSolid wordmark is display-only and is
+        // deliberately NOT preloaded (it competed with Inter for bandwidth).
         rel: "preload",
-        href: "/fonts/MonstroSolid.woff2",
+        href: "/fonts/InterVariable.woff2",
         as: "font",
         type: "font/woff2",
         crossOrigin: "anonymous",

@@ -101,4 +101,27 @@ describe("purgeScopedLocalCaches (F10)", () => {
     expect(window.localStorage.getItem("burg.device_token")).toBe("fcm-token");
     expect(window.localStorage.getItem("burg.dpdp_consent_granted")).toBe("true");
   });
+
+  it("sweeps dynamic-subkey rating rows for the deleted uid only", () => {
+    // Ratings key on the order id BETWEEN the base and the uid:
+    // `burgonomics.ratings.<orderId>::<uid>`.
+    const mine = `burgonomics.ratings.ord_1::${UID_A}`;
+    const mineTwo = `burgonomics.ratings.ord_2::${UID_A}`;
+    const theirs = `burgonomics.ratings.ord_1::${UID_B}`;
+    // A uid that merely starts with ours must not be swept.
+    const lookalike = `burgonomics.ratings.ord_1::${UID_A}2`;
+    window.localStorage.setItem(mine, JSON.stringify({ stars: 5, tags: [], sent: true }));
+    window.localStorage.setItem(mineTwo, JSON.stringify({ stars: 4, tags: [], sent: false }));
+    window.localStorage.setItem(theirs, JSON.stringify({ stars: 3, tags: [], sent: true }));
+    window.localStorage.setItem(lookalike, JSON.stringify({ stars: 1, tags: [], sent: true }));
+
+    const removed = purgeScopedLocalCaches(UID_A);
+
+    expect(removed).toContain(mine);
+    expect(removed).toContain(mineTwo);
+    expect(window.localStorage.getItem(mine)).toBeNull();
+    expect(window.localStorage.getItem(mineTwo)).toBeNull();
+    expect(window.localStorage.getItem(theirs)).not.toBeNull();
+    expect(window.localStorage.getItem(lookalike)).not.toBeNull();
+  });
 });

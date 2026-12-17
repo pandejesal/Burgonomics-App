@@ -202,7 +202,7 @@ describe("FloatingCartBar compact shell", () => {
   });
 
   it("leaves the tax statement to the bill instead of a third line", async () => {
-    // BillBreakdown states "Inclusive of all taxes (5% GST)" on cart and
+    // BillBreakdown states "GST added at checkout (5%)" on cart and
     // checkout, so GST stays visible wherever the customer commits to a total.
     const root = await mount();
     const link = document.body.querySelector<HTMLAnchorElement>('a[href="/cart"]')!;

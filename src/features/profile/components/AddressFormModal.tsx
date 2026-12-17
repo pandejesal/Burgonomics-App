@@ -9,6 +9,7 @@ import { toUserMessage } from "@/core/errors/userMessages";
 import { addressRepository } from "@/features/addresses/repositories/AddressRepository";
 import type { Address, AddressLabel } from "@/features/addresses/models";
 import { useLocationPermission } from "@/features/stores/hooks/useLocationPermission";
+import { fetchWithTimeout } from "@/core/network/fetchWithTimeout";
 
 // Leaflet imports
 import "leaflet/dist/leaflet.css";
@@ -222,6 +223,14 @@ export function AddressFormModal({
   // invocation captures the current token and bails before any setState if a
   // newer invocation (or a modal reset) has started since.
   const geocodeTokenRef = React.useRef(0);
+  // Cancels the previous reverse-geocode request when a newer pin lands.
+  const geocodeAbortRef = React.useRef<AbortController | null>(null);
+  React.useEffect(
+    () => () => {
+      geocodeAbortRef.current?.abort();
+    },
+    [],
+  );
   // Field-level dirty guards, checked *at response time*: an async pin/GPS
   // reverse-geocode may only fill fields the customer has not typed into.
   // Editing an existing address marks every field dirty on load so saved
@@ -250,9 +259,14 @@ export function AddressFormModal({
 
   const reverseGeocode = React.useCallback(async (lat: number, lng: number) => {
     const token = ++geocodeTokenRef.current;
+    geocodeAbortRef.current?.abort();
+    const controller = new AbortController();
+    geocodeAbortRef.current = controller;
     try {
-      const response = await fetch(
+      const response = await fetchWithTimeout(
         `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`,
+        {},
+        { signal: controller.signal, timeoutMs: 8_000 },
       );
       const data = await response.json();
       if (token !== geocodeTokenRef.current) return;
@@ -291,6 +305,8 @@ export function AddressFormModal({
         baselineValuesRef.current = nextBaseline;
       }
     } catch (err) {
+      // Superseded/unmounted aborts are expected cancellation, not failures.
+      if (err instanceof Error && err.name === "AbortError") return;
       console.warn("Reverse geocoding failed", err);
     }
   }, []);

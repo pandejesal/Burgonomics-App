@@ -55,14 +55,14 @@
  * Remaining limit: a brand-new first address is still auto-defaulted by the
  * store without a server mirror (unchanged behaviour, outside this packet).
  *
- * Future backend integration points:
- *   - `hydrate()` - keep in sync with GET /v1/addresses (paged) when the
- *     endpoint lands; call it from any screen that needs server truth.
- *   - mutations â€” call the corresponding endpoint, then mirror the
- *     server response into the store to keep offline reads snappy.
- *   - `listDeliveryInstructionPresets()` â€” repository-driven so the
- *     backend can localise / A-B the quick-picks without a mobile
- *     release.
+ * Backend channel:
+ *   - Reads/writes go through `addressService` -> Firestore
+ *     `users/{uid}/addresses` (the only address store; there is no /v1 HTTP
+ *     endpoint). Mutations mirror the confirmed write into the store.
+ *   - `hydrate()` keeps the in-memory list in sync with that Firestore
+ *     subcollection when a screen needs server truth.
+ *   - `listDeliveryInstructionPresets()` is repository-driven so presets can
+ *     change without a mobile release.
  */
 import { fail, ok, type ApiFailure, type ApiResult } from "@/core/network/http";
 import { currentScopedUid } from "@/features/auth/utils/scopedPersistence";

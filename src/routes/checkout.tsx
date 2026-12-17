@@ -27,7 +27,7 @@ import { useKitchenHours } from "@/shared/hooks/useKitchenHours";
 import { KitchenClosedBanner } from "@/shared/components/feedback/KitchenClosedBanner";
 import { kitchenClosedMessage } from "@/core/constants/operatingHours";
 import { logger } from "@/core/logging/logger";
-import { formatINR } from "@/core/utils/format";
+import { formatINR, round2 } from "@/core/utils/format";
 import { PayableLiveTotal } from "@/shared/components/common/PayableLiveTotal";
 import { ConfirmDialog } from "@/shared/components/common/ConfirmDialog";
 import { needsRepriceAcceptance } from "@/features/checkout/utils/repriceAcceptance";
@@ -655,6 +655,13 @@ function CheckoutPage() {
   // amount both the CTA and the gateway charge. The old code only used it in
   // the sticky bar, so the button and bill kept the superseded figure.
   const finalPayable = Math.max(0, acceptedServerTotal ?? rawGrandTotal);
+  // Gap between the accepted server total and the itemised rows (which price
+  // the local bill). It is rendered as its own row so the breakdown reconciles
+  // to the To Pay figure instead of showing a superseded subtotal sum.
+  const acceptedDelta =
+    totals !== null && acceptedServerTotal !== null
+      ? round2(acceptedServerTotal - totals.grandTotal)
+      : 0;
   // No amount may be presented, and no payment may start, until the bill is
   // computed from VERIFIED line prices and the computation itself succeeded.
   const billBlocked = totals === null || totalsFailed || repriceFailed || !pricesVerified;
@@ -2831,7 +2838,7 @@ function CheckoutPage() {
               </span>
             </div>
             <div className="flex items-start justify-between gap-3 text-text-secondary">
-              <span>Incl. GST (5%)</span>
+              <span>GST (5%)</span>
               <span className="type-price shrink-0 whitespace-nowrap text-right text-text-primary">
                 {totals ? (
                   formatINR(totals.taxes)
@@ -2893,6 +2900,19 @@ function CheckoutPage() {
                 </span>
               </div>
             ) : null}
+
+            {/* Accepted reprice (CUS-11): the customer accepted the SERVER's
+                total, so the local rows are reconciled to it here instead of
+                leaving a superseded sum above an authoritative To Pay. */}
+            {acceptedDelta !== 0 && (
+              <div className="flex items-start justify-between gap-3 text-text-secondary">
+                <span>Price update</span>
+                <span className="type-price shrink-0 whitespace-nowrap text-right">
+                  {acceptedDelta < 0 ? "-" : ""}
+                  {formatINR(Math.abs(acceptedDelta))}
+                </span>
+              </div>
+            )}
 
             <div className="flex items-start justify-between gap-3 border-t border-divider pt-3 type-title-medium text-text-primary">
               <span>{quoteView.packagingPending ? "Total so far" : "To Pay"}</span>

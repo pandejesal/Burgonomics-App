@@ -73,7 +73,17 @@ export class GlobalErrorBoundary extends React.Component<Props, State> {
     window.location.reload();
   };
 
-  handleResetStorage = () => {
+  handleResetStorage = async () => {
+    // Persistent Firestore cache lives in IndexedDB, not localStorage: clear
+    // it too (terminate + clear; the navigation/reload below recreates the
+    // client). Dynamic import so partial test doubles of firebase are safe.
+    try {
+      const mod: any = await import("@/core/config/firebase");
+      const clear = mod?.clearPersistentFirestoreCache;
+      if (typeof clear === "function") await clear();
+    } catch {
+      /* best-effort cache purge; local storage reset still runs */
+    }
     try {
       window.localStorage.clear();
       window.sessionStorage.clear();

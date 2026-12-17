@@ -1,13 +1,13 @@
 /**
- * R1/R2 parity vectors (owner pricing decision, 31 October 2026).
+ * Exclusive-GST parity vectors (owner pricing decision: menu prices EXCLUDE
+ * 5% GST, added at checkout; 5% GST is also added on the packaging fee).
  *
- * Menu prices are GST-INCLUSIVE. The GST share of an inclusive amount is
- * `amount * rate / (1 + rate)` — never `amount * rate` (which reports 5.25 on a
- * ₹105 bill where the true share is exactly ₹5.00). The backend asserts the
- * same four vectors; those numbers are the contract between the repos.
- *
- * Vectors: food 100, 105, 333, 1109, each with and without a ₹21 discount.
- * Fees are outside the GST base and are never taxed again.
+ * Per component, in paise exactly as the server computes:
+ * `foodGst = Math.round(toPaise(taxable) * 0.05) / 100` and
+ * `packagingGst = Math.round(toPaise(packagingFee) * 0.05) / 100`;
+ * `taxes = foodGst + packagingGst`; the delivery fee is untaxed. CGST/SGST
+ * split the total tax paise exactly. Vectors: food 100, 105, 333, 1109, each
+ * with and without a ₹21 discount.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -38,43 +38,47 @@ function totalsFor(food: number, discount = 0, fulfillment: "delivery" | "takeaw
 /** CGST + SGST must equal the reported GST to the paisa. */
 const paise = (rupees: number) => Math.round(rupees * 100);
 
-describe("R1 — GST is the inclusive share, never 5% on top", () => {
-  const vectors: Array<{ food: number; discount: number; gst: number }> = [
-    { food: 100, discount: 0, gst: 4.76 },
-    { food: 105, discount: 0, gst: 5 },
-    { food: 333, discount: 0, gst: 15.86 },
-    { food: 1109, discount: 0, gst: 52.81 },
-    { food: 100, discount: 21, gst: 3.76 },
-    { food: 105, discount: 21, gst: 4 },
-    { food: 333, discount: 21, gst: 14.86 },
-    { food: 1109, discount: 21, gst: 51.81 },
+describe("GST is added at 5% on discounted food and on packaging", () => {
+  const vectors: Array<{ food: number; discount: number; foodGst: number; taxes: number }> = [
+    { food: 100, discount: 0, foodGst: 5, taxes: 5.75 },
+    { food: 105, discount: 0, foodGst: 5.25, taxes: 6 },
+    { food: 333, discount: 0, foodGst: 16.65, taxes: 17.4 },
+    { food: 1109, discount: 0, foodGst: 55.45, taxes: 56.2 },
+    { food: 100, discount: 21, foodGst: 3.95, taxes: 4.7 },
+    { food: 105, discount: 21, foodGst: 4.2, taxes: 4.95 },
+    { food: 333, discount: 21, foodGst: 15.6, taxes: 16.35 },
+    { food: 1109, discount: 21, foodGst: 54.4, taxes: 55.15 },
   ];
 
   for (const v of vectors) {
-    it(`reports ₹${v.gst} GST on ₹${v.food} food with ₹${v.discount} off`, () => {
+    it(`adds ₹${v.foodGst} food GST (₹${v.taxes} total tax) on ₹${v.food} food with ₹${v.discount} off`, () => {
       const totals = totalsFor(v.food, v.discount);
-      expect(totals.taxes).toBe(v.gst);
+      expect(totals.taxModel).toBe("exclusive");
+      expect(totals.foodGst).toBe(v.foodGst);
+      expect(totals.packagingGst).toBe(0.75); // 5% of the ₹15 packaging fee
+      expect(totals.taxes).toBe(v.taxes);
       expect(paise(totals.cgst) + paise(totals.sgst)).toBe(paise(totals.taxes));
-      // 105 is the documented regression: the old 5%-on-top maths said 5.25.
-      if (v.food === 105 && v.discount === 0) expect(totals.taxes).not.toBe(5.25);
     });
   }
 });
 
-describe("R2 — grand total adds fees only, and the paise match", () => {
-  it("never adds GST on top and rounds to paise exactly", () => {
+describe("grand total adds taxable food + GST + packaging + packaging GST + delivery", () => {
+  it("builds the grand total in paise exactly", () => {
     for (const food of [100, 105, 333, 1109]) {
       const totals = totalsFor(food);
-      // Free delivery at/above Rs.300 gross food.
+      // Free delivery at/above Rs.300 on the PRE-GST gross food subtotal.
       const delivery = food >= 300 ? 0 : DELIVERY;
-      expect(totals.grandTotal).toBe(Math.round((food + PACKAGING + delivery) * 100) / 100);
-      expect(toPaise(totals.grandTotal)).toBe(Math.round((food + PACKAGING + delivery) * 100));
+      const expectedPaise =
+        paise(food) + paise(totals.foodGst) + paise(PACKAGING) + paise(totals.packagingGst) + paise(delivery);
+      expect(totals.grandTotal).toBe(expectedPaise / 100);
+      expect(toPaise(totals.grandTotal)).toBe(expectedPaise);
     }
   });
 
   it("keeps the same total for takeaway without a delivery fee", () => {
     const totals = totalsFor(333, 0, "takeaway");
     expect(totals.deliveryFee).toBe(0);
-    expect(totals.grandTotal).toBe(348);
+    // 333 + 16.65 food GST + 15 packaging + 0.75 packaging GST.
+    expect(totals.grandTotal).toBe(365.4);
   });
 });

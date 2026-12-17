@@ -206,12 +206,13 @@ export function StoreCard({
     openDirections(store.name, store.lat, store.lng, origin?.lat, origin?.lng);
   };
 
+  // Loop 19/120: directory phones are staff-entered — dial only sane shapes.
+  // The call action is a real <a href="tel:…"> (like RiderContactCard):
+  // window.open('tel:…') opens a blank popup/tab on Android WebViews.
+  const safeStorePhone = store.phone && isSafeTelNumber(store.phone) ? store.phone : undefined;
   const handleCall = (e?: React.MouseEvent) => {
     e?.stopPropagation();
-    // Loop 19/120: directory phones are staff-entered — dial only sane shapes.
-    if (store.phone && isSafeTelNumber(store.phone)) {
-      window.open(`tel:${store.phone}`, "_blank");
-    } else {
+    if (!safeStorePhone) {
       toast.error("Phone number not available for this store");
     }
   };
@@ -524,7 +525,17 @@ export function StoreCard({
                 <Navigation className="h-4 w-4" />
                 <span>Directions</span>
               </button>
-              {store.phone ? (
+              {store.phone && safeStorePhone ? (
+                <a
+                  href={`tel:${safeStorePhone}`}
+                  onClick={(e) => handleCall(e)}
+                  aria-label={`Call ${store.name} at ${safeStorePhone}`}
+                  className="flex flex-col items-center justify-center gap-1.5 rounded-[var(--radius-medium)] bg-bg-secondary p-3 text-xs font-medium text-text-secondary hover:bg-primary/10 hover:text-primary transition-colors cursor-pointer"
+                >
+                  <Phone className="h-4 w-4" />
+                  <span>Call Store</span>
+                </a>
+              ) : store.phone ? (
                 <button
                   type="button"
                   onClick={handleCall}

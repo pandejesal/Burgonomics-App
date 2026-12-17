@@ -8,6 +8,7 @@
  * change records the account-scoped state.
  */
 import { fail, ok, type ApiResult } from "@/core/network/http";
+import { fetchWithTimeout } from "@/core/network/fetchWithTimeout";
 import { functionsApiRoot } from "@/core/config/functionsBase";
 
 export type ConsentPurpose =
@@ -41,7 +42,7 @@ export async function recordConsent(
     const apiBase = functionsApiRoot(appConfig.integrations.paymentsApiBaseUrl);
     const appCheckToken = await getAppCheckToken();
 
-    const res = await fetch(`${apiBase}/consent/record`, {
+    const res = await fetchWithTimeout(`${apiBase}/consent/record`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

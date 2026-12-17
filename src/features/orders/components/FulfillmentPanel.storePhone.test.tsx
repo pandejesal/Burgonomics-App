@@ -94,10 +94,13 @@ describe("order details 'Call store' survives a blank snapshot phone", () => {
     const { host, root } = await mount(<FulfillmentPanel order={order("")} />);
 
     expect(byId).toHaveBeenCalledWith("store_satellite");
-    const call = [...host.querySelectorAll("button")].find((b) =>
+    // Real tel: anchor (not a window.open button): window.open('tel:…')
+    // opens a blank popup on Android WebViews.
+    const call = [...host.querySelectorAll("a")].find((b) =>
       (b.textContent ?? "").includes("Call store"),
     );
     expect(call, "Call store renders when the directory knows the number").toBeTruthy();
+    expect(call?.getAttribute("href")).toBe("tel:+919812345678");
     await act(async () => root.unmount());
   });
 

@@ -1,11 +1,11 @@
 /**
- * AddressService — CRUD implementation. The public shape mirrors the
- * future backend contract:
- *   GET    /v1/addresses           → list
- *   POST   /v1/addresses           → create
- *   PATCH  /v1/addresses/:id       → update
- *   DELETE /v1/addresses/:id       → remove
- *   POST   /v1/addresses/:id/default → setDefault
+ * AddressService — CRUD over the signed-in customer's Firestore subcollection:
+ *   users/{uid}/addresses            → list
+ *   users/{uid}/addresses/{id}       → create / update / remove
+ *   users/{uid}/addresses/{id}       → setDefault (batch: clear old default)
+ *
+ * There is no `/v1/addresses` REST route; the old header described a backend
+ * that was never built. Every mutation is an account-scoped Firestore write.
  *
  * Persistence contract (repair R02, audit 02 F9/F11):
  *  - Every mutation returns an explicit typed failure instead of a false
@@ -24,8 +24,8 @@
  *    which the profile-addresses and checkout routes call on mount — see the
  *    repository header for that documented hydration path.
  *
- * State is held inside the addressStore; this file only encapsulates
- * validation so the swap to HTTP is a body-only change per method.
+ * State is held inside the addressStore; this file performs the Firestore
+ * writes and mirrors the validated result back through the repository.
  */
 import { fail, ok, type ApiFailure, type ApiResult } from "@/core/network/http";
 import type { Address, AddressInput } from "@/features/addresses/models";

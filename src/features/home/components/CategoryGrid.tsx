@@ -3,8 +3,17 @@ import { useNavigate } from "@tanstack/react-router";
 import { cn } from "@/lib/utils";
 import { HapticService } from "@/core/services/haptics";
 import type { MenuCategory } from "@/features/menu/services/menuService";
+import { MENU_CARD_VARIANT_WIDTHS, menuImageSrcSet } from "@/features/menu/services/menuImageMap";
 import { resolveHomeMenuShortcuts } from "@/features/home/utils/menuShortcuts";
 import "./CategoryGrid.css";
+
+/**
+ * Square tile in a 2-column grid inside Home's 520px-max column (the grid still
+ * runs edge to edge on a phone). 384 covers a 1x tile, 768 the 2x retina tile —
+ * the same width set every other menu card slot uses, so the 96px row
+ * thumbnail is never stretched across a ~240px tile.
+ */
+const SHORTCUT_TILE_SIZES = "(min-width: 560px) 240px, 50vw";
 
 interface Props {
   categories: MenuCategory[];
@@ -92,6 +101,8 @@ function ShortcutPhoto({
   const frame = React.useRef<HTMLDivElement>(null);
   const [failed, setFailed] = React.useState<string[]>([]);
   const [loaded, setLoaded] = React.useState<string[]>([]);
+  // Per-photo: the responsive candidates were dropped once after a failure.
+  const [srcSetDropped, setSrcSetDropped] = React.useState<string[]>([]);
   const images = [imageUrl, alternateImageUrl].filter(
     (url, position, all): url is string =>
       !!url && all.indexOf(url) === position && !failed.includes(url),
@@ -99,18 +110,36 @@ function ShortcutPhoto({
   const canFlip = images.length === 2 && images.every((url) => loaded.includes(url));
   const flipped = usePhotoFlip(frame, canFlip, index);
 
-  const photo = (url: string, back = false) => (
-    <img
-      key={url}
-      src={url}
-      alt=""
-      loading="lazy"
-      decoding="async"
-      onLoad={() => setLoaded((current) => (current.includes(url) ? current : [...current, url]))}
-      onError={() => setFailed((current) => (current.includes(url) ? current : [...current, url]))}
-      className={cn("home-shortcut-photo__face", back && "home-shortcut-photo__face--back")}
-    />
-  );
+  // A candidate can 404 (a slot width the generator never emitted, a stale
+  // deploy) while the original photo is perfectly fine, so a failing face
+  // retries the plain `src` once before the tile gives up on its photo.
+  const faceErrored = (url: string) => {
+    if (!srcSetDropped.includes(url)) {
+      setSrcSetDropped((current) => (current.includes(url) ? current : [...current, url]));
+      return;
+    }
+    setFailed((current) => (current.includes(url) ? current : [...current, url]));
+  };
+
+  const photo = (url: string, back = false) => {
+    const srcSet = srcSetDropped.includes(url)
+      ? null
+      : menuImageSrcSet(url, MENU_CARD_VARIANT_WIDTHS);
+    return (
+      <img
+        key={url}
+        src={url}
+        srcSet={srcSet ?? undefined}
+        sizes={srcSet ? SHORTCUT_TILE_SIZES : undefined}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        onLoad={() => setLoaded((current) => (current.includes(url) ? current : [...current, url]))}
+        onError={() => faceErrored(url)}
+        className={cn("home-shortcut-photo__face", back && "home-shortcut-photo__face--back")}
+      />
+    );
+  };
 
   return (
     <div

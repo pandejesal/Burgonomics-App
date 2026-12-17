@@ -23,6 +23,7 @@ vi.mock("@/features/menu/state/menuStore", () => ({
 }));
 
 import { CategoryGrid } from "./CategoryGrid";
+import { menuImageVariantBase } from "@/features/menu/services/menuImageMap";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -127,6 +128,17 @@ describe("Home's available photographed menu shortcuts", () => {
       "/images/menu/thick-shakes/oreo-shake.jpg",
     );
 
+    // A failing candidate costs the candidates, not the photo: the tile retries
+    // its plain src once before it declares the photo unavailable.
+    await act(async () => {
+      for (const image of host!.querySelectorAll("img")) image.dispatchEvent(new Event("error"));
+    });
+    expect(host!.querySelectorAll("img")).toHaveLength(6);
+    for (const image of host!.querySelectorAll("img")) {
+      expect(image.hasAttribute("srcset")).toBe(false);
+      expect(image.hasAttribute("sizes")).toBe(false);
+    }
+
     await act(async () => {
       for (const image of host!.querySelectorAll("img")) image.dispatchEvent(new Event("error"));
     });
@@ -136,6 +148,26 @@ describe("Home's available photographed menu shortcuts", () => {
       expect(shortcut(label).textContent).toContain("Photo unavailable");
     }
     expect(host!.querySelector('[aria-label="Wraps"]')).toBeNull();
+  });
+
+  it("serves 384/768 WebP candidates at the real square tile width", async () => {
+    await mount();
+    // Two faces per photographed tile (the flip pair), each carries its own
+    // candidate set. 96px row thumbnails would be wrong for a ~240px tile.
+    expect(host!.querySelectorAll("img")).toHaveLength(6);
+    for (const image of host!.querySelectorAll("img")) {
+      const src = image.getAttribute("src") ?? "";
+      const srcSet = image.getAttribute("srcset") ?? "";
+      // Folder-relative stem, exactly as the generator names the file:
+      // `/images/menu/fries/salted-fries.jpg` → `fries-salted-fries`.
+      const stem = menuImageVariantBase(src.replace("/images/menu/", ""));
+      expect(srcSet).toBe(
+        `/images/menu/web/${stem}-384.webp 384w, /images/menu/web/${stem}-768.webp 768w`,
+      );
+      expect(image.getAttribute("sizes")).toBe("(min-width: 560px) 240px, 50vw");
+      expect(image.getAttribute("loading")).toBe("lazy");
+      expect(image.getAttribute("decoding")).toBe("async");
+    }
   });
 
   it("does not turn a loaded Wraps name into a primary tile without a verified photograph", async () => {

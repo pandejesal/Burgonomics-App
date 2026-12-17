@@ -366,3 +366,76 @@ describe("paymentsService.cancel / getStatus — no server contract, no fake suc
     }
   });
 });
+
+describe("paymentsService.createOrder - stalled response body times out", () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("aborts when the server stalls mid-body instead of hanging on res.text()", async () => {
+    vi.useFakeTimers();
+    let textCalls = 0;
+    fetchMock.mockImplementationOnce(
+      (_url: unknown, init?: RequestInit) =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          headers: { get: () => null },
+          // Headers arrive instantly; the BODY never does. The timeout must
+          // stay armed across res.text() (pre-fix it was cleared on headers
+          // and this await hung the payment forever).
+          text: () => {
+            textCalls += 1;
+            return new Promise<string>((_resolve, reject) => {
+              init?.signal?.addEventListener(
+                "abort",
+                () => {
+                  const err = new Error("The operation was aborted");
+                  err.name = "AbortError";
+                  reject(err);
+                },
+                { once: true },
+              );
+            });
+          },
+        } as unknown as Response),
+    );
+
+    const promise = paymentsService.createOrder(VALID_INPUT);
+    void promise.catch(() => undefined);
+    //Let the request reach the body read, then blow past any configured timeout.
+    await vi.advanceTimersByTimeAsync(0);
+    expect(textCalls).toBe(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    const res = await promise;
+    expect(res.success).toBe(false);
+    if (!res.success) {
+      expect(res.error.code).toBe("GATEWAY_ERROR");
+      expect(res.error.retryable).toBe(true);
+      expect(res.error.message).toContain("timed out");
+    }
+  });
+
+  it("still succeeds when the body resolves inside the timeout", async () => {
+    fetchMock.mockResolvedValueOnce(
+      makeResponse(200, {
+        razorpayOrderId: "order_abc123",
+        amountPaise: 19900,
+        keyId: "rzp_test_key",
+      }),
+    );
+    const res = await paymentsService.createOrder(VALID_INPUT);
+    expect(res.success).toBe(true);
+    if (res.success) {
+      expect(res.data.orderId).toBe("order_abc123");
+    }
+  });
+});

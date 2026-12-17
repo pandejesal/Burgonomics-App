@@ -23,6 +23,7 @@
  *   Base64 data-URLs are never produced or persisted by this module.
  */
 import { fail, ok, type ApiResult } from "@/core/network/http";
+import { fetchWithTimeout } from "@/core/network/fetchWithTimeout";
 import { auth } from "@/core/config/firebase";
 import { FunctionsBaseNotConfiguredError, defaultFunctionsBase } from "@/core/config/functionsBase";
 import { logger } from "@/core/logging/logger";
@@ -169,6 +170,12 @@ export interface LiveTicketReplyInput {
   ticketId: string;
   /** Message text only. Visibility is server-defaulted to "customer". */
   text: string;
+  /**
+   * Optional retry key. When omitted the service derives a stable one for this
+   * intent (see supportWriteIdempotencyKey), so a retry after a timeout still
+   * converges on the same stored message.
+   */
+  idempotencyKey?: string;
 }
 
 /** The stored customer-visible message a successful reply returns. */
@@ -198,9 +205,145 @@ export interface LiveTicketSubmitInput {
   subject: string;
   description: string;
   attachments?: string[];
+  /**
+   * Optional retry key. When omitted the service derives a stable one for this
+   * intent (see supportWriteIdempotencyKey), so a retry after a timeout still
+   * converges on the same ticket instead of creating a second one.
+   */
+  idempotencyKey?: string;
 }
 
-export const supportService = {
+/**
+ * In-flight dedupe for the three server-write routes (feedback, ticket
+ * create, ticket reply). While an identical write is already running, a
+ * second caller (double-tap, double-invoke) joins the same request instead
+ * of posting a duplicate. The entry releases on settle, so a deliberate
+ * retry after a failure still goes through.
+ *
+ * RESIDUAL CLOSED BY THE KEY BELOW: in-flight dedupe only covers two requests
+ * whose lifetimes overlap. A request that COMMITTED but whose response was lost
+ * (fetch timeout, dropped connection, app backgrounded) released the entry on
+ * settle, so the user's retry posted the same intent a SECOND time and the
+ * server minted a second ticket / reply / feedback row. The idempotency key
+ * below (plus the server's keyed doc ids) closes that gap.
+ */
+const supportWriteInFlight = new Map<string, Promise<unknown>>();
+
+function dedupeSupportWrite<T>(key: string, run: () => Promise<T>): Promise<T> {
+  const existing = supportWriteInFlight.get(key) as Promise<T> | undefined;
+  if (existing) return existing;
+  const promise = run();
+  supportWriteInFlight.set(key, promise);
+  const release = () => {
+    if (supportWriteInFlight.get(key) === promise) supportWriteInFlight.delete(key);
+  };
+  void promise.then(release, release);
+  return promise;
+}
+
+/**
+ * IDEMPOTENCY KEYS (retry-safe support writes).
+ *
+ * The server derives the document id of a keyed write from
+ * sha256(uid + ":" + key) — same key, same document; different user, different
+ * document. The client's job is therefore simple: use ONE key per submission
+ * INTENT and keep using it until the server confirms the write.
+ *
+ * Lifecycle (see supportWriteIdempotencyKey / forgetSupportWriteIdempotencyKey):
+ * - first attempt: no cached key -> generate one and remember it;
+ * - timeout / network failure / 5xx: the key STAYS cached, so every retry of
+ *   the same intent reuses it (a retry that already wrote the document gets
+ *   that same document back instead of a duplicate);
+ * - success: the key is forgotten, so a genuinely NEW submission (or the same
+ *   feedback filed again tomorrow) gets a fresh one.
+ *
+ * The remembered-key table is bounded: it is a retry window, not a submission
+ * log. `SUPPORT_IDEMPOTENCY_WINDOW_MS` expires stale entries, and the oldest
+ * entries are evicted past `SUPPORT_IDEMPOTENCY_MAX_KEYS`.
+ */
+export const SUPPORT_IDEMPOTENCY_WINDOW_MS = 10 * 60 * 1000;
+const SUPPORT_IDEMPOTENCY_MAX_KEYS = 50;
+
+const supportWriteKeys = new Map<string, { key: string; createdAt: number }>();
+
+/** A UUID-shaped key on every platform (crypto.randomUUID when available). */
+export function createSupportIdempotencyKey(): string {
+  const webCrypto = typeof globalThis !== "undefined" ? globalThis.crypto : undefined;
+  if (webCrypto && typeof webCrypto.randomUUID === "function") {
+    try {
+      return webCrypto.randomUUID();
+    } catch {
+      // Fall through: some webviews expose randomUUID but refuse it without a
+      // secure context.
+    }
+  }
+  if (webCrypto && typeof webCrypto.getRandomValues === "function") {
+    try {
+      const bytes = new Uint8Array(16);
+      webCrypto.getRandomValues(bytes);
+      const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+      return `rk_${hex}`;
+    } catch {
+      // Fall through to the Math.random fallback.
+    }
+  }
+  // Last resort (no Web Crypto at all): still random enough to tell two
+  // submissions apart, and the server only requires 8-128 URL-safe chars.
+  return `rk_${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`.slice(
+    0,
+    40,
+  );
+}
+
+function pruneSupportWriteKeys(now: number): void {
+  for (const [signature, entry] of supportWriteKeys) {
+    if (now - entry.createdAt > SUPPORT_IDEMPOTENCY_WINDOW_MS) {
+      supportWriteKeys.delete(signature);
+    }
+  }
+  while (supportWriteKeys.size > SUPPORT_IDEMPOTENCY_MAX_KEYS) {
+    const oldest = [...supportWriteKeys.entries()].sort((a, b) => a[1].createdAt - b[1].createdAt)[0];
+    if (!oldest) break;
+    supportWriteKeys.delete(oldest[0]);
+  }
+}
+
+/**
+ * The key for this submission intent. Returns the cached key when a previous
+ * attempt of the SAME signature has not been confirmed yet (retry), otherwise
+ * mints a new one and caches it until a success forgets it.
+ */
+export function supportWriteIdempotencyKey(namespace: string, signature: string): string {
+  const now = Date.now();
+  pruneSupportWriteKeys(now);
+  const cacheKey = `${namespace}:${signature}`;
+  const entry = supportWriteKeys.get(cacheKey);
+  if (entry) return entry.key;
+  const key = createSupportIdempotencyKey();
+  supportWriteKeys.set(cacheKey, { key, createdAt: now });
+  return key;
+}
+
+/** The server confirmed this intent: the next submission needs a fresh key. */
+export function forgetSupportWriteIdempotencyKey(namespace: string, signature: string): void {
+  supportWriteKeys.delete(`${namespace}:${signature}`);
+}
+
+/** Test seam: drop every remembered key (never used by production code). */
+export function resetSupportWriteIdempotencyKeys(): void {
+  supportWriteKeys.clear();
+}
+
+/**
+ * Intent signature: what makes two requests "the same submission". Volatile
+ * fields stay OUT on purpose — photo evidence URLs are re-uploaded to fresh
+ * paths on every attempt, so including them would defeat the whole point.
+ */
+function intentSignature(parts: unknown[]): string {
+  return JSON.stringify(parts);
+}
+
+const supportServiceImpl = {
   /**
    * ROUTE AUDIT: no HTTP route lists a customer's tickets either.
    *
@@ -283,13 +426,28 @@ export const supportService = {
    * and auth/App Check header approach as submitTicketToLiveBackend, and only
    * reports success on a real 2xx.
    */
-  async submitFeedback(input: FeedbackInput): Promise<ApiResult<FeedbackRecord>> {
+  async submitFeedback(
+    input: FeedbackInput,
+    options?: { idempotencyKey?: string },
+  ): Promise<ApiResult<FeedbackRecord>> {
     if (!Number.isFinite(input.rating) || input.rating < 1 || input.rating > 5) {
       return fail("INVALID_RATING", "Please select a rating between 1 and 5.");
     }
+    // Same intent = same rating/comment/order. A retry after a lost response
+    // reuses the remembered key, so the server answers with the row it already
+    // wrote instead of recording a second one.
+    const signature = intentSignature([
+      Math.round(input.rating),
+      input.comment?.trim() ?? "",
+      input.suggestion?.trim() ?? "",
+      input.orderId ?? "",
+    ]);
+    const idempotencyKey = options?.idempotencyKey?.trim()
+      ? options.idempotencyKey.trim()
+      : supportWriteIdempotencyKey("feedback", signature);
     try {
       const headers = await liveCallHeaders();
-      const res = await fetch(`${liveFunctionsBase()}/support/feedback`, {
+      const res = await fetchWithTimeout(`${liveFunctionsBase()}/support/feedback`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...headers },
         body: JSON.stringify({
@@ -308,10 +466,14 @@ export const supportService = {
                   .join("\n\n"),
               }
             : {}),
+          // Retry key (optional server-side; an older backend strips it).
+          idempotencyKey,
         }),
       });
       if (!res.ok) {
         // Status only: the response body may echo submitted comment PII.
+        // The key is NOT forgotten: a 5xx/timeout may have committed, so the
+        // retry must reuse it.
         return fail(
           "FEEDBACK_SUBMIT_FAILED",
           `Feedback was not recorded (HTTP ${res.status}).`,
@@ -324,6 +486,8 @@ export const supportService = {
         // claim the feedback was saved.
         return fail("FEEDBACK_SUBMIT_FAILED", "Feedback service returned no confirmation.", true);
       }
+      // Confirmed: the next submission is a new intent and needs a new key.
+      forgetSupportWriteIdempotencyKey("feedback", signature);
       return ok({
         id: data.id,
         createdAt: Date.now(),
@@ -357,9 +521,26 @@ export const supportService = {
   ): Promise<
     ApiResult<{ id: string; ticketNumber?: string; status?: string; createdAt?: string | number }>
   > {
+    // Same intent = same caller/order/branch/category/subject/description.
+    // Attachments are EXCLUDED on purpose: evidence is re-uploaded to fresh
+    // storage paths on every attempt, so a retry's URLs always differ while the
+    // ticket it is retrying is the same one.
+    const signature = intentSignature([
+      input.customerName ?? "",
+      input.customerPhone ?? "",
+      input.orderId ?? "",
+      input.branchId ?? "",
+      input.category,
+      input.priority ?? "",
+      input.subject ?? "",
+      input.description ?? "",
+    ]);
+    const idempotencyKey = input.idempotencyKey?.trim()
+      ? input.idempotencyKey.trim()
+      : supportWriteIdempotencyKey("ticket-create", signature);
     try {
       const headers = await liveCallHeaders();
-      const res = await fetch(`${liveFunctionsBase()}/tickets/create`, {
+      const res = await fetchWithTimeout(`${liveFunctionsBase()}/tickets/create`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...headers },
         body: JSON.stringify({
@@ -372,10 +553,13 @@ export const supportService = {
           subject: input.subject,
           description: input.description,
           attachments: input.attachments ?? [],
+          // Retry key (optional server-side; an older backend strips it).
+          idempotencyKey,
         }),
       });
       if (!res.ok) {
         // Status only: the response body may echo submitted phone/description PII.
+        // The key is NOT forgotten: a timeout/5xx may have committed.
         return fail(
           "TICKET_SUBMIT_FAILED",
           `Ticket service refused the request (HTTP ${res.status}).`,
@@ -390,6 +574,8 @@ export const supportService = {
       if (typeof data.id !== "string" || !data.id) {
         return fail("TICKET_SUBMIT_FAILED", "Ticket service returned no ticket id.");
       }
+      // Confirmed: a new submission is a new intent and gets a new key.
+      forgetSupportWriteIdempotencyKey("ticket-create", signature);
       return ok({
         id: data.id,
         ticketNumber: data.ticketNumber,
@@ -437,14 +623,21 @@ export const supportService = {
     if (text.length > 2000) {
       return fail("TICKET_MESSAGE_TOO_LONG", "Replies are limited to 2000 characters.");
     }
+    // Same ticket + same text = the same reply. A retry after a lost response
+    // reuses the key, so the server finds the stored message instead of
+    // appending (and push-notifying) a duplicate.
+    const signature = intentSignature([ticketId, text]);
+    const idempotencyKey = input.idempotencyKey?.trim()
+      ? input.idempotencyKey.trim()
+      : supportWriteIdempotencyKey("ticket-reply", signature);
     try {
       const headers = await liveCallHeaders();
-      const res = await fetch(`${liveFunctionsBase()}/tickets/message`, {
+      const res = await fetchWithTimeout(`${liveFunctionsBase()}/tickets/message`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...headers },
-        // Only the message text: identity comes from the verified token and
-        // visibility from the server default ("customer").
-        body: JSON.stringify({ ticketId, text }),
+        // Only the message text (+ retry key): identity comes from the verified
+        // token and visibility from the server default ("customer").
+        body: JSON.stringify({ ticketId, text, idempotencyKey }),
       });
       if (!res.ok) {
         // Status only: the response body may echo submitted message text.
@@ -460,6 +653,8 @@ export const supportService = {
         actorName?: unknown;
         timestamp?: unknown;
       };
+      // Confirmed: the same text sent again later is a NEW reply.
+      forgetSupportWriteIdempotencyKey("ticket-reply", signature);
       const atMs = typeof data.timestamp === "string" ? Date.parse(data.timestamp) : NaN;
       return ok({
         // A 2xx means the message committed; a local key only keeps the React
@@ -486,4 +681,20 @@ export const supportService = {
       return fail("TICKET_MESSAGE_FAILED", "Could not send your reply. Please try again.", true);
     }
   },
+};
+
+export const supportService = {
+  ...supportServiceImpl,
+  submitFeedback: (input: FeedbackInput, options?: { idempotencyKey?: string }) =>
+    dedupeSupportWrite(`feedback:${JSON.stringify(input)}`, () =>
+      supportServiceImpl.submitFeedback(input, options),
+    ),
+  submitTicketToLiveBackend: (input: LiveTicketSubmitInput) =>
+    dedupeSupportWrite(`ticket-create:${JSON.stringify(input)}`, () =>
+      supportServiceImpl.submitTicketToLiveBackend(input),
+    ),
+  replyToTicket: (input: LiveTicketReplyInput) =>
+    dedupeSupportWrite(`ticket-reply:${input.ticketId?.trim() ?? ""}:${input.text?.trim() ?? ""}`, () =>
+      supportServiceImpl.replyToTicket(input),
+    ),
 };

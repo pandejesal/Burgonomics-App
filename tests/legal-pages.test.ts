@@ -90,18 +90,24 @@ describe("2. placeholders are declared, used, and visibly marked", () => {
     }
   });
 
-  it("the privacy and grievance pages carry the mailbox, not an officer placeholder", () => {
-    // Owner decision 2026-12-10: no separate named Grievance Officer. The
-    // monitored mailbox is the statutory contact, so neither page may print a
-    // marked gap or resurrect the old "Manager — Legal" job-title stand-in.
+  it("the privacy and grievance pages carry the monitored support mailbox, not an officer placeholder", () => {
+    // Owner decisions 2026-12-10 (no separate named Grievance Officer) and
+    // 2026-12-16 (privacy/grievance/nodal requests route to support@ while
+    // dedicated mailboxes do not exist). Neither page may print a marked gap,
+    // an uncreated dedicated address, or the old "Manager — Legal" stand-in.
     const privacy = renderedText(rendered[0]);
     const grievance = renderedText(rendered[3]);
     for (const text of [privacy, grievance]) {
-      expect(text).toContain("privacy@burgonomics.com");
+      expect(text).toContain("support@burgonomics.com");
+      expect(text).not.toContain("privacy@burgonomics.com");
+      expect(text).not.toContain("nodal@burgonomics.com");
       expect(text).not.toContain("[TO BE SUPPLIED:");
       expect(text).not.toContain("Grievance Officer");
       expect(text).not.toContain("Manager — Legal");
       expect(text).not.toContain("Manager - Legal");
+      // No DPO is appointed; the monitored mailbox is labelled as a contact,
+      // never as an officer title.
+      expect(text).not.toContain("Data Protection Officer");
     }
   });
 
@@ -118,6 +124,12 @@ describe("2. placeholders are declared, used, and visibly marked", () => {
       "grievance-mailbox",
       "fssai-per-outlet",
     ]);
+    // Owner decision 2026-12-16: the temporary support mailbox is an
+    // operational monitoring note; the per-outlet FSSAI licence is the only
+    // release-blocking fact.
+    expect(
+      LEGAL_FACTS_TO_CONFIRM.filter((fact) => fact.blocking !== false).map((fact) => fact.id),
+    ).toEqual(["fssai-per-outlet"]);
   });
 });
 
@@ -174,8 +186,9 @@ describe("3b. the bill the terms promise is the bill the cart computes", () => {
     expect(terms).not.toMatch(/Item Total \+ Packaging \+ Delivery Fee/i);
   });
 
-  it("never promises a tax that is added on top of the item total", () => {
-    expect(terms).toMatch(/never added on top/i);
+  it("states menu prices exclude GST, which is added at checkout", () => {
+    expect(terms).toMatch(/exclude GST/i);
+    expect(terms).toMatch(/added at checkout/i);
     expect(terms).toMatch(/GST at 5%/);
   });
 });
@@ -214,11 +227,31 @@ describe("4. the public HTML is generated and matches the app", () => {
     // real per-outlet number exists — a customer never sees "[TO BE SUPPLIED]".
     expect(privacyHtml).not.toContain("[TO BE SUPPLIED:");
     expect(privacyHtml).not.toContain("Grievance Officer");
+    expect(privacyHtml).not.toContain("Data Protection Officer");
     expect(grievanceHtml).not.toContain("[TO BE SUPPLIED:");
     expect(grievanceHtml).toContain("Within 15 days");
     expect(read("../public/legal/terms/index.html")).not.toContain("[TO BE SUPPLIED:");
     expect(read("../public/legal/terms/index.html")).not.toContain("FSSAI licence");
     expect(refundHtml).toContain("before a rider has been assigned");
+  });
+
+  it("prints only the monitored support mailbox, never an uncreated dedicated address", () => {
+    // Owner decision 2026-12-16: support@ is the temporary privacy/grievance/
+    // nodal contact. A dedicated privacy@/nodal@ address must not appear on a
+    // served page until it exists and is monitored.
+    for (const path of [
+      "../public/legal/index.html",
+      "../public/legal/privacy/index.html",
+      "../public/legal/terms/index.html",
+      "../public/legal/refund-policy/index.html",
+      "../public/legal/grievance/index.html",
+      "../public/legal/delete-account/index.html",
+    ]) {
+      const html = read(path);
+      expect(html, `${path} must carry the support mailbox`).toContain("support@burgonomics.com");
+      expect(html, `${path} must not print privacy@`).not.toContain("privacy@burgonomics.com");
+      expect(html, `${path} must not print nodal@`).not.toContain("nodal@burgonomics.com");
+    }
   });
 
   it("prints the verified GSTIN and partnership/no-CIN fact in the served HTML", () => {
@@ -314,8 +347,17 @@ describe("6. LEGAL-FACTS-NEEDED.md is generated from the same module", () => {
       expect(markdown).toContain(placeholder.codeLocation);
       expect(markdown).toContain(placeholder.doneWhen);
     }
+    const blockingCount = LEGAL_FACTS_TO_CONFIRM.filter((fact) => fact.blocking !== false).length;
     expect(markdown).toContain(`**Status today: ${LEGAL_PLACEHOLDERS.length} facts missing`);
-    expect(markdown).toContain(`${LEGAL_FACTS_TO_CONFIRM.length} facts unverified.**`);
+    expect(markdown).toContain(
+      `${LEGAL_FACTS_TO_CONFIRM.length} facts unverified (${blockingCount} release-blocking).**`,
+    );
+    // C1 is the temporary support mailbox (operational), C2 the FSSAI blocker.
+    expect(markdown).toContain("Operational monitoring note — not a release blocker.");
+    expect(markdown).toContain("**BLOCKS store submission until confirmed.**");
+    expect(markdown).toContain("support@burgonomics.com");
+    expect(markdown).not.toContain("privacy@burgonomics.com");
+    expect(markdown).not.toContain("nodal@burgonomics.com");
   });
 
   it("blocks the release in words the non-developer owner can act on", () => {
@@ -323,6 +365,21 @@ describe("6. LEGAL-FACTS-NEEDED.md is generated from the same module", () => {
     expect(markdown).toContain("Do **not** submit either app");
     expect(markdown).toContain("STORE_SUBMISSION_CHECKLIST.md");
     expect(markdown).toContain("npm run legal:facts -- --check");
+  });
+
+  it("never prints an empty range or claims marks that no page renders", () => {
+    const markdown = renderLegalFactsMarkdown();
+    // With an empty placeholder inventory the range label is "none", never
+    // "M1-M0", and the status sentence cannot claim the pages render marks.
+    expect(markdown).not.toContain("M1-M0");
+    expect(markdown).not.toContain("C1-C0");
+    if (LEGAL_PLACEHOLDERS.length === 0) {
+      expect(markdown).toMatch(/missing-fact inventory is\s+\*\*none\*\*/);
+      expect(markdown).not.toContain("the pages currently render those marks");
+      expect(markdown).toContain("No missing facts");
+    } else {
+      expect(markdown).toContain(`**M1-M${LEGAL_PLACEHOLDERS.length}**`);
+    }
   });
 });
 

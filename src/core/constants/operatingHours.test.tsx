@@ -197,6 +197,22 @@ export const TEST_VECTORS = [
     expected: { isOpen: false, source: "staff", openLabel: "08:00 AM", closedByStaff: true },
   },
   {
+    // A legacy marker the POS itself stamped is POS-owned, not a staff close:
+    // after a POS reopen (`isOpen: true`) it must not hold the outlet shut.
+    name: "legacy petpooja-sourced marker is not a staff close",
+    now: "2026-11-26T05:35:00.000Z",
+    docs: {
+      store: {
+        isOpen: true,
+        storeStatusOverride: true,
+        storeStatusSource: "petpooja",
+        hours: { open: "08:00 AM", close: "11:00 PM" },
+      },
+      branch: { storeStatusOverride: true, storeStatusSource: "petpooja" },
+    },
+    expected: { isOpen: true, source: "store", openLabel: "08:00 AM", closedByStaff: false },
+  },
+  {
     name: "admin_stores hours are used when stores has none",
     now: "2026-11-26T04:35:00.000Z",
     docs: {

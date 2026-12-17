@@ -146,6 +146,29 @@ export function parseStoredNotificationTarget(target: string): TrayNavigation | 
   ) {
     return null;
   }
+  // Hostile stored strings: whitespace/control or a backslash anywhere is
+  // reinterpreted by URL parsers (tab/newline stripping, `\` as `/`), and an
+  // encoded separator in the path (`%2f`/`%5c`) reappears after one decode
+  // downstream. None of those are legitimately stored targets.
+  if (/[\u0000-\u001F\u007F\s\\]/.test(target)) return null;
+  const rawPath = target.split(/[?#]/)[0] ?? "";
+  if (/%2f|%5c/i.test(rawPath)) return null;
+  // Raw dot segments must be refused BEFORE `new URL(...)`: the URL parser
+  // silently resolves `.`/`..` (raw or `%2e`-encoded) away, so checking only
+  // the parsed pathname would let `/./support?...` canonicalise into a valid
+  // target instead of being rejected as hostile.
+  if (
+    rawPath.split("/").some((segment) => {
+      try {
+        const decoded = decodeURIComponent(segment);
+        return decoded === "." || decoded === "..";
+      } catch {
+        return true;
+      }
+    })
+  ) {
+    return null;
+  }
   let url: URL;
   try {
     url = new URL(target, STORED_TARGET_ORIGIN);
@@ -153,6 +176,20 @@ export function parseStoredNotificationTarget(target: string): TrayNavigation | 
     return null;
   }
   if (url.origin !== STORED_TARGET_ORIGIN) return null;
+  // Dot segments (raw or encoded, e.g. `%2e%2e`) must never survive into a
+  // structured target: decode each segment and refuse `.`/`..` outright.
+  if (
+    url.pathname.split("/").some((segment) => {
+      try {
+        const decoded = decodeURIComponent(segment);
+        return decoded === "." || decoded === "..";
+      } catch {
+        return true;
+      }
+    })
+  ) {
+    return null;
+  }
 
   if (url.pathname === "/support") {
     const ticketId = safeNotificationId(url.searchParams.get("ticketId"));

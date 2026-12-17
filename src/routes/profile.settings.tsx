@@ -1,5 +1,5 @@
 import * as React from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { ProtectedRoute } from "@/features/auth/components/ProtectedRoute";
 import { AppShell } from "@/shared/layouts/AppShell";
 import { ConfirmDialog } from "@/shared/components/common/ConfirmDialog";
@@ -34,9 +34,16 @@ function Page() {
 }
 
 function Body() {
+  const navigate = useNavigate();
   const settings = useSettingsStore();
   const notificationPrefs = useNotificationPrefsStore();
   const [confirmDelete, setConfirmDelete] = React.useState(false);
+  // In-flight flag: a second confirm (the dialog can be reopened) used to fire
+  // a second DELETE and then toast a false failure after the first succeeded.
+  // The ref is the synchronous guard — React state lands after the tick, so two
+  // clicks in the same frame would both pass a `deleting` state check.
+  const [deleting, setDeleting] = React.useState(false);
+  const deletingRef = React.useRef(false);
   const [actionError, setActionError] = React.useState<string | null>(null);
   const [reauthNeeded, setReauthNeeded] = React.useState(false);
   const [themeError, setThemeError] = React.useState<string | null>(null);
@@ -50,26 +57,40 @@ function Body() {
   });
 
   const requestDelete = async () => {
+    if (deletingRef.current) return;
+    deletingRef.current = true;
+    setDeleting(true);
     setActionError(null);
     setReauthNeeded(false);
-    const res = await profileRepository.requestAccountDeletion();
-    if (res.success) {
-      // No timer: purge synchronously (marker-first, so an interrupted purge
-      // retries at next boot) BEFORE logout triggers navigation away.
-      const { useAuthStore } = await import("@/features/auth/state/authStore");
-      const uid = useAuthStore.getState().user?.id;
-      if (uid) purgeScopedLocalCaches(uid);
-      toast.success("Account deleted. Order history anonymized, all personal data removed.");
-      await useAuthStore.getState().logout({ purgeLocalCaches: true });
-    } else if (res.error.code === "REAUTH_REQUIRED") {
-      // The server requires auth_time inside 5 minutes; a token refresh does
-      // not move it. Signing out and back in is the re-authentication.
-      setActionError("For your security, sign in again before deleting your account.");
-      setReauthNeeded(true);
-    } else {
-      // Raw exception goes to the console only — never to the customer.
-      console.error("Account deletion request failed:", res.error.message);
+    try {
+      const res = await profileRepository.requestAccountDeletion();
+      if (res.success) {
+        // No timer: purge synchronously (marker-first, so an interrupted purge
+        // retries at next boot) BEFORE logout triggers navigation away.
+        const { useAuthStore } = await import("@/features/auth/state/authStore");
+        const uid = useAuthStore.getState().user?.id;
+        if (uid) purgeScopedLocalCaches(uid);
+        // State only what the server actually confirmed. The old copy claimed
+        // "Order history anonymized, all personal data removed" from the
+        // client, before any server-side scrub could be observed.
+        toast.success("Deletion confirmed by the server.");
+        await useAuthStore.getState().logout({ purgeLocalCaches: true });
+      } else if (res.error.code === "REAUTH_REQUIRED") {
+        // The server requires auth_time inside 5 minutes; a token refresh does
+        // not move it. Signing out and back in is the re-authentication.
+        setActionError("For your security, sign in again before deleting your account.");
+        setReauthNeeded(true);
+      } else {
+        // Raw exception goes to the console only — never to the customer.
+        console.error("Account deletion request failed:", res.error.message);
+        setActionError("Couldn't delete your account. Please try again.");
+      }
+    } catch (err) {
+      console.error("Account deletion request failed:", err);
       setActionError("Couldn't delete your account. Please try again.");
+    } finally {
+      deletingRef.current = false;
+      setDeleting(false);
     }
   };
 
@@ -81,7 +102,10 @@ function Body() {
     // own the account (and might abandon the deletion after signing back in).
     // Only the successful-deletion path purges.
     await useAuthStore.getState().logout({ purgeLocalCaches: false });
-    window.location.assign("/auth/login");
+    // Router navigation, not window.location.assign("/auth/login"): the
+    // app is hash-routed, so a pathname assign reloads outside the hash
+    // route on native and dead-ends the re-auth flow on Splash/Home.
+    await navigate({ to: "/auth/login", replace: true });
   };
 
   const changeNotification = async (
@@ -283,10 +307,14 @@ function Body() {
           </h2>
           <button
             type="button"
-            onClick={() => setConfirmDelete(true)}
-            className="min-h-[44px] rounded-[var(--radius-medium)] border border-error/30 bg-error/10 px-4 py-2 type-button-sm text-error transition-colors hover:bg-error/15"
+            onClick={() => {
+              if (!deleting) setConfirmDelete(true);
+            }}
+            disabled={deleting}
+            aria-busy={deleting}
+            className="min-h-[44px] rounded-[var(--radius-medium)] border border-error/30 bg-error/10 px-4 py-2 type-button-sm text-error transition-colors hover:bg-error/15 disabled:cursor-wait disabled:opacity-60"
           >
-            Delete account
+            {deleting ? "Deleting…" : "Delete account"}
           </button>
           <p className="type-caption text-text-secondary">
             Permanently deletes your account and removes personal profile data. Order records are

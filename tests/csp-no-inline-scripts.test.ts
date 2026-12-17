@@ -36,4 +36,19 @@ describe("index.html stays compatible with the hosting CSP", () => {
     );
     expect(external).toEqual([]);
   });
+
+  it("meta CSP does not re-open what the hosting header forbids", () => {
+    // The meta policy must not be laxer than the deployed header: no
+    // 'unsafe-inline' or 'unsafe-eval' in script-src. Inline <style> blocks and
+    // React style attributes still need 'unsafe-inline' in style-src.
+    const meta = html.match(/http-equiv="Content-Security-Policy"[\s\S]*?content="([^"]+)"/);
+    expect(meta).toBeTruthy();
+    const policy = meta![1];
+    const scriptSrc = /script-src ([^;]+)/.exec(policy)?.[1] ?? "";
+    expect(scriptSrc).toContain("'self'");
+    expect(scriptSrc).not.toContain("'unsafe-inline'");
+    expect(scriptSrc).not.toContain("'unsafe-eval'");
+    // Razorpay checkout must stay allowed by name.
+    expect(scriptSrc).toContain("https://checkout.razorpay.com");
+  });
 });
