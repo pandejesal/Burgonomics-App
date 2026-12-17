@@ -6,19 +6,28 @@
 	<string>production</string>
 	<key>aps-environment</key>
 	<string>production</string>
-	<!-- Associated domains: exactly the Android manifest's autoVerify hosts
-	     (burgonomics.com, www.burgonomics.com, burgonomics.netlify.app), so both
-	     platforms claim the same links. Only a host that can serve an AASA for
-	     this app ID belongs here. Third-party hosts never will, and the Firebase
-	     project domain (burgonomics-7faa8.firebaseapp.com) serves the staging
-	     deploy rather than the production link surface. That host stays in
-	     WKAppBoundDomains (Info.plist), which is a navigation allowlist, a
-	     different capability. -->
+	<!-- Associated domains: exactly the Android manifest's autoVerify host
+	     (burgonomics.web.app), so both platforms claim the same links. Only a
+	     host that actually serves an AASA for this app ID belongs here, and
+	     burgonomics.web.app is the one verified host — it also serves our
+	     assetlinks.json with the pinned com.burgonomics fingerprint. The three
+	     hosts this list used to name were wrong: burgonomics.com (and www) is
+	     not attached and serves no association document, and
+	     burgonomics.netlify.app publishes a different package's files. The
+	     Firebase project domains (burgonomics-7faa8.firebaseapp.com and
+	     burgonomics-prod.firebaseapp.com) stay in WKAppBoundDomains
+	     (Info.plist), which is a navigation allowlist, a different
+	     capability.
+
+	     Deployment status: the AASA itself still needs the real TEAM_ID
+	     (scripts/generate-aasa.mjs) and is generated at build time; the live
+	     burgonomics.web.app document is currently the empty placeholder
+	     (`{"applinks":{"apps":[],"details":[]}}`) until a deploy runs with
+	     APPLE_TEAM_ID. That is an external release blocker, not a reason to
+	     declare a host that cannot serve the file. -->
 	<key>com.apple.developer.associated-domains</key>
 	<array>
-		<string>applinks:burgonomics.com</string>
-		<string>applinks:www.burgonomics.com</string>
-		<string>applinks:burgonomics.netlify.app</string>
+		<string>applinks:burgonomics.web.app</string>
 	</array>
 </dict>
 </plist>

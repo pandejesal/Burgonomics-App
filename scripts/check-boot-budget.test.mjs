@@ -14,6 +14,7 @@ import path from "node:path";
 import {
   BOOT_BASELINE_DEFAULT_ALLOWANCE_BYTES,
   BOOT_BASELINE_GROWTH_TOLERANCE_BYTES,
+  BOOT_DEFAULT_DIST_RELATIVE_PATH,
   BOOT_GZIP_BUDGET_BYTES,
   collectBootClosure,
   effectiveToleranceBytes,
@@ -23,6 +24,7 @@ import {
   extractStaticSpecifiers,
   main,
   measureChunkClosure,
+  normalizeDistOption,
   parseBootBaseline,
   parseBootHtml,
   parseBudgetArgs,
@@ -352,21 +354,52 @@ test("a new chunk within the default allowance passes, one byte over fails as un
 });
 
 test("parseCliArgs only turns on baseline writing when asked explicitly", () => {
-  assert.deepEqual(parseCliArgs([]), { budget: BOOT_GZIP_BUDGET_BYTES, writeBaseline: false });
+  assert.deepEqual(parseCliArgs([]), {
+    budget: BOOT_GZIP_BUDGET_BYTES,
+    writeBaseline: false,
+    dist: BOOT_DEFAULT_DIST_RELATIVE_PATH,
+  });
   assert.deepEqual(parseCliArgs(["--write-baseline"]), {
     budget: BOOT_GZIP_BUDGET_BYTES,
     writeBaseline: true,
+    dist: BOOT_DEFAULT_DIST_RELATIVE_PATH,
   });
-  assert.deepEqual(parseCliArgs(["--budget=1"]), { budget: 1, writeBaseline: false });
+  assert.deepEqual(parseCliArgs(["--budget=1"]), {
+    budget: 1,
+    writeBaseline: false,
+    dist: BOOT_DEFAULT_DIST_RELATIVE_PATH,
+  });
   assert.throws(() => parseCliArgs(["--write-baselines"]), /unknown argument/);
 });
 
+test("parseCliArgs --dist selects the measured artifact and refuses to leave the repo", () => {
+  // Production hosting publishes dist/mobile, not dist: the guard must be able
+  // to measure either, with dist remaining the default.
+  assert.deepEqual(parseCliArgs(["--dist=dist/mobile", "--budget=7"]), {
+    budget: 7,
+    writeBaseline: false,
+    dist: "dist/mobile",
+  });
+  assert.equal(normalizeDistOption("dist\\mobile"), "dist/mobile", "Windows separators normalise");
+  assert.equal(normalizeDistOption("./dist/mobile/"), "dist/mobile");
+
+  for (const value of ["", "/abs/dist", "C:\\abs\\dist", "../outside", "dist/../../outside"]) {
+    assert.throws(() => normalizeDistOption(value), /--dist/, `"${value}" must be rejected`);
+  }
+  assert.throws(() => parseCliArgs(["--dist="]), /--dist/);
+  assert.throws(
+    () => parseCliArgs(["--dist=dist/mobile", "--nope"]),
+    /unknown argument --nope; expected --budget=<bytes>, --dist=<dir> or --write-baseline/,
+  );
+});
+
 /** Write a minimal dist/ + scripts/ tree so `main` can run without a real build. */
-function makeFixtureRepo(root) {
+function makeFixtureRepo(root, distDir = "dist") {
   const files = {
-    "dist/index.html": '<script type="module" src="/assets/entry-AAAA1111.js"></script>\n',
-    "dist/assets/entry-AAAA1111.js": 'import "./vendor-BBBB2222.js";\nexport const entry = 1;\n',
-    "dist/assets/vendor-BBBB2222.js": "export const vendor = 1;\n",
+    [`${distDir}/index.html`]: '<script type="module" src="/assets/entry-AAAA1111.js"></script>\n',
+    [`${distDir}/assets/entry-AAAA1111.js`]:
+      'import "./vendor-BBBB2222.js";\nexport const entry = 1;\n',
+    [`${distDir}/assets/vendor-BBBB2222.js`]: "export const vendor = 1;\n",
   };
   for (const [relative, content] of Object.entries(files)) {
     const absolute = path.join(root, relative);
@@ -449,6 +482,54 @@ test("the check fails closed when the committed baseline is missing", () => {
     assert.throws(
       () => main([], { repoRoot: root, env: {}, log: () => {}, warn: () => {} }),
       /is missing — regenerate it/,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("--dist measures the shipped artifact (dist/mobile) against the same baseline", () => {
+  const root = makeFixtureRepo(mkdtempSync(path.join(tmpdir(), "boot-mobile-")));
+  const previousExitCode = process.exitCode;
+  process.exitCode = undefined;
+  try {
+    main(["--write-baseline"], { repoRoot: root, env: {}, log: () => {}, warn: () => {} });
+    // The mobile config emits the same graph into dist/mobile; the guard must
+    // gate that artifact too, which is what production hosting publishes.
+    makeFixtureRepo(root, "dist/mobile");
+
+    const { result, lines } = checkFixture(root, ["--dist=dist/mobile"]);
+    assert.equal(result.pass, true, "the mobile artifact passes against the dist baseline");
+    assert.ok(
+      lines.some((line) => line.startsWith("Boot closure (dist/mobile):")),
+      `the measured directory must be named; saw:\n${lines.join("\n")}`,
+    );
+
+    // One baseline covers both configs only while it is the canonical dist/
+    // measurement, so a mobile-based regeneration must be refused.
+    assert.throws(
+      () => checkFixture(root, ["--write-baseline", "--dist=dist/mobile"]),
+      /refuses --dist/,
+    );
+  } finally {
+    process.exitCode = previousExitCode;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("--dist fails closed, naming the directory, when that artifact was not built", () => {
+  const root = makeFixtureRepo(mkdtempSync(path.join(tmpdir(), "boot-mobile-missing-")));
+  try {
+    assert.throws(
+      () =>
+        main(["--dist=dist/mobile"], { repoRoot: root, env: {}, log: () => {}, warn: () => {} }),
+      /dist\/mobile\/index\.html is missing/,
+      "a missing mobile build must abort the guard, not silently measure dist/",
+    );
+    assert.throws(
+      () => main(["--dist=../escape"], { repoRoot: root, env: {}, log: () => {}, warn: () => {} }),
+      /--dist/,
+      "an escaping directory must be rejected before any filesystem read",
     );
   } finally {
     rmSync(root, { recursive: true, force: true });

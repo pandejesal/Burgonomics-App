@@ -3,11 +3,14 @@ import { releaseConfigGuard } from "./scripts/release-config";
  * Mobile / Capacitor build config.
  *
  * Static SPA in `dist/mobile` (with `index.html`) for `npx cap sync`
- * into Android + iOS shells. Separate output from `vite.config.ts`
- * (web → `dist` for Netlify) so the two deployments never share a folder.
+ * into Android + iOS shells, and the directory production hosting publishes
+ * (repository-root firebase.json, hosting target `burgonomics-app`, root
+ * deploy-hosting workflow). Separate output from `vite.config.ts`, whose `dist`
+ * is a CI-only compile/boot-budget artifact so the two never share a folder.
  *
  *   npm run build:mobile   # emits dist/mobile/index.html + hashed assets
  *   npx cap sync           # copies dist/mobile into android/ + ios/
+ *   node scripts/check-boot-budget.mjs --dist=dist/mobile   # gate the artifact
  */
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";

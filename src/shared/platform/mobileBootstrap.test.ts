@@ -1,10 +1,10 @@
-import { readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { APP_ROUTE_HOSTS, resolveAppUrl } from "./mobileBootstrap";
+import { APP_LINK_HOSTS, APP_ROUTE_HOSTS, resolveAppUrl } from "./mobileBootstrap";
 
 /**
  * Regression for native deep links: a custom-scheme URL puts the first route
@@ -36,9 +36,9 @@ describe("resolveAppUrl", () => {
     ["burgonomics://menu", "/menu"],
     ["burgonomics://orders/ord_1?x=1#frag", "/orders/ord_1?x=1#frag"],
     ["burgonomics:///orders/ord_1", "/orders/ord_1"],
-    ["https://burgonomics.com/orders/ord_1", "/orders/ord_1"],
-    ["https://www.burgonomics.com/menu?tab=all", "/menu?tab=all"],
-    ["https://burgonomics.netlify.app/offers", "/offers"],
+    ["https://burgonomics.web.app/orders/ord_1", "/orders/ord_1"],
+    ["https://BURGONOMICS.WEB.APP/menu?tab=all", "/menu?tab=all"],
+    ["https://burgonomics.web.app/offers", "/offers"],
   ])("maps %s to %s", (input, expected) => {
     expect(resolveAppUrl(input)).toBe(expected);
   });
@@ -48,12 +48,57 @@ describe("resolveAppUrl", () => {
     "https://burgonomics.com.evil.example/orders",
     "https://checkout.razorpay.com/pay",
     "https://partner.burgonomics.com/kds",
+    // The hosts the manifest/entitlements used to declare. Neither serves OUR
+    // association files: burgonomics.com rewrites every path to the SPA shell,
+    // burgonomics.netlify.app publishes a different package's assetlinks.json.
+    // An OS-delivered link from them must never route into this app.
+    "https://burgonomics.com/orders/ord_1",
+    "https://www.burgonomics.com/menu",
+    "https://burgonomics.netlify.app/offers",
     "javascript:alert(1)",
     "not a url",
     "burgonomics://",
     "burgonomics:////evil.com/phish",
   ])("rejects %s", (input) => {
     expect(resolveAppUrl(input)).toBeNull();
+  });
+});
+
+describe("resolveAppUrl universal-link host allowlist", () => {
+  it("accepts exactly the host that serves our association files", () => {
+    expect([...APP_LINK_HOSTS]).toEqual(["burgonomics.web.app"]);
+    for (const host of APP_LINK_HOSTS) {
+      expect(resolveAppUrl(`https://${host}/orders/ord_1`)).toBe("/orders/ord_1");
+    }
+  });
+
+  // Three layers declare the same link surface: the Android autoVerify hosts,
+  // the iOS associated domains and this in-app allowlist. Drift between them is
+  // how a host that serves nothing stayed "declared" for months, so the files
+  // are read here and compared as sets rather than trusted by comment.
+  it("matches the Android manifest and iOS entitlements host sets", () => {
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+    const manifest = readFileSync(
+      path.join(repoRoot, "android/app/src/main/AndroidManifest.xml"),
+      "utf8",
+    );
+    const androidHosts = [
+      ...new Set(
+        [...manifest.matchAll(/android:scheme="https"\s+android:host="([^"]+)"/g)].map(
+          (match) => match[1],
+        ),
+      ),
+    ].sort();
+
+    const entitlements = readFileSync(path.join(repoRoot, "ios/App/App/App.entitlements"), "utf8");
+    const start = entitlements.indexOf("<key>com.apple.developer.associated-domains</key>");
+    const block = entitlements.slice(start, entitlements.indexOf("</array>", start));
+    const applinks = [...block.matchAll(/<string>applinks:([^<]+)<\/string>/g)]
+      .map((match) => match[1])
+      .sort();
+
+    expect(androidHosts).toEqual([...APP_LINK_HOSTS].sort());
+    expect(applinks).toEqual([...APP_LINK_HOSTS].sort());
   });
 });
 

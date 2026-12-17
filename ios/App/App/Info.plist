@@ -87,16 +87,18 @@
 	<string>BURGONOMICS uses the camera only when you choose to take a photo to attach to a support request.</string>
 	<key>WKAppBoundDomains</key>
 	<!-- Navigation allowlist, NOT an App-Link list. It covers every host the
-	     WebView loads: this app's own hosts, the Firebase project domains
+	     WebView loads: this app's own host, the Firebase project domains
 	     (-7faa8.firebaseapp.com for Auth, -prod for hosting) and the payment/
 	     auth subresources below. Associated domains (AASA) are the separate list
-	     in App.entitlements, which names only the three hosts that actually
-	     serve an AASA for this app ID. partner.burgonomics.com is the PARTNER
-	     app's host and does not belong in the customer shell. -->
+	     in App.entitlements, which names only burgonomics.web.app — the one host
+	     verified to serve our association files (assetlinks.json today; the AASA
+	     needs a TEAM_ID deploy and is still externally blocked). The old names
+	     here (burgonomics.com, www.burgonomics.com, burgonomics.netlify.app)
+	     were neither attached nor serving our files, so they were dropped from
+	     both lists. partner.burgonomics.com is the PARTNER app's host and does
+	     not belong in the customer shell. -->
 	<array>
-		<string>burgonomics.com</string>
-		<string>www.burgonomics.com</string>
-		<string>burgonomics.netlify.app</string>
+		<string>burgonomics.web.app</string>
 		<!-- Payment + auth subresources loaded inside the shell. Without these,
 		     iOS App-Bound Domains blocks Razorpay checkout and reCAPTCHA. -->
 		<string>checkout.razorpay.com</string>

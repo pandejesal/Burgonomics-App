@@ -85,6 +85,22 @@ export const APP_ROUTE_HOSTS: readonly string[] = Object.freeze(
 );
 
 /**
+ * The HTTPS hosts a universal link may arrive from. This is the ONE host
+ * verified to serve our association files: burgonomics.web.app answers
+ * /.well-known/assetlinks.json with the pinned com.burgonomics fingerprint
+ * (checked 2026-12-18). The previous list was wrong: burgonomics.com rewrites
+ * every path to the SPA shell (no association document), and
+ * burgonomics.netlify.app serves a different package's assetlinks.json, so an
+ * OS-delivered link from it is not ours.
+ *
+ * Keep this identical to the Android autoVerify hosts
+ * (android/app/src/main/AndroidManifest.xml) and the iOS associated domains
+ * (ios/App/App/App.entitlements); mobileBootstrap.test.ts pins the three
+ * layers together.
+ */
+export const APP_LINK_HOSTS: readonly string[] = Object.freeze(["burgonomics.web.app"]);
+
+/**
  * Resolves and validates an incoming native app URL (custom scheme or universal link).
  * Returns the safe in-app route string, or null if invalid or unsafe.
  */
@@ -92,11 +108,7 @@ export function resolveAppUrl(rawUrl: string): string | null {
   try {
     const url = new URL(rawUrl);
     const schemeOk = url.protocol === "burgonomics:";
-    const hostOk =
-      url.protocol === "https:" &&
-      ["burgonomics.com", "www.burgonomics.com", "burgonomics.netlify.app"].includes(
-        url.hostname.toLowerCase(),
-      );
+    const hostOk = url.protocol === "https:" && APP_LINK_HOSTS.includes(url.hostname.toLowerCase());
     if (!schemeOk && !hostOk) return null;
 
     // A URL parser puts the first path segment of a custom-scheme URL in the
@@ -200,7 +212,9 @@ export async function bootstrapNativePlatform(): Promise<void> {
 
     // Deep links (burgonomics://path or https universal links). Allowlisted:
     // any scheme/host the OS delivers is otherwise pushed straight into the
-    // router (open redirect into arbitrary in-app or external targets).
+    // router (open redirect into arbitrary in-app or external targets). The
+    // HTTPS side accepts only APP_LINK_HOSTS (the host that serves our
+    // association files); the custom scheme accepts only real route segments.
     keepListener(
       App.addListener("appUrlOpen", (event) => {
         try {

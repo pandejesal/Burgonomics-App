@@ -5,8 +5,12 @@ import tailwindcss from "@tailwindcss/vite";
 import { TanStackRouterVite } from "@tanstack/router-plugin/vite";
 import path from "node:path";
 
-// Web build: static SPA in `dist` served by Netlify (`netlify.toml`
-// publish). Never shares output with the Capacitor build below.
+// Web build: static SPA emitted to `dist`. This artifact is NOT what production
+// serves — the root firebase.json publishes `dist/mobile`
+// (vite.mobile.config.ts) via the root deploy-hosting workflow. `dist` exists
+// for CI: the compile check, the unit/boot-budget gate
+// (`node scripts/check-boot-budget.mjs`, default `--dist=dist`). Never shares
+// output with the mobile build below.
 export default defineConfig({
   plugins: [
     releaseConfigGuard(),

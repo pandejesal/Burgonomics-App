@@ -51,9 +51,17 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="burgonomics" />
             </intent-filter>
-            <!-- HTTPS App Links (order tracking / push deeplinks). Requires
-                 assetlinks.json on each host (public/.well-known/); until
-                 published, these links open in the browser — same as today. -->
+            <!-- HTTPS App Links (order tracking / push deeplinks). Only a host
+                 that actually serves OUR assetlinks.json belongs here, and
+                 burgonomics.web.app is the one verified host: it answers
+                 /.well-known/assetlinks.json with the pinned com.burgonomics
+                 fingerprint (checked live 2026-12-18). The old list was wrong:
+                 burgonomics.com rewrites every path to the SPA shell (it serves
+                 no association document) and burgonomics.netlify.app publishes a
+                 different package's assetlinks.json. The same single host is
+                 declared in ios/App/App/App.entitlements and the in-app
+                 allowlist (src/shared/platform/mobileBootstrap.ts), so all
+                 three layers claim the same link surface. -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -61,17 +69,11 @@
                 <!-- Path-segmented to the customer AASA paths
                      (scripts/generate-aasa.mjs: /orders/*, /menu/*, /profile/*)
                      so this app never claims partner paths (/tickets/*) on
-                     the shared hosts. iOS cannot express paths in
+                     the shared host. iOS cannot express paths in
                      entitlements; the AASA document is the iOS point. -->
-                <data android:scheme="https" android:host="burgonomics.com" android:pathPrefix="/orders/" />
-                <data android:scheme="https" android:host="www.burgonomics.com" android:pathPrefix="/orders/" />
-                <data android:scheme="https" android:host="burgonomics.netlify.app" android:pathPrefix="/orders/" />
-                <data android:scheme="https" android:host="burgonomics.com" android:pathPrefix="/menu/" />
-                <data android:scheme="https" android:host="www.burgonomics.com" android:pathPrefix="/menu/" />
-                <data android:scheme="https" android:host="burgonomics.netlify.app" android:pathPrefix="/menu/" />
-                <data android:scheme="https" android:host="burgonomics.com" android:pathPrefix="/profile/" />
-                <data android:scheme="https" android:host="www.burgonomics.com" android:pathPrefix="/profile/" />
-                <data android:scheme="https" android:host="burgonomics.netlify.app" android:pathPrefix="/profile/" />
+                <data android:scheme="https" android:host="burgonomics.web.app" android:pathPrefix="/orders/" />
+                <data android:scheme="https" android:host="burgonomics.web.app" android:pathPrefix="/menu/" />
+                <data android:scheme="https" android:host="burgonomics.web.app" android:pathPrefix="/profile/" />
             </intent-filter>
         </activity>
 

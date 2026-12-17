@@ -182,18 +182,23 @@ class AppBundleConfiguration(unittest.TestCase):
         with INFO_PLIST.open("rb") as handle:
             info = plistlib.load(handle)
         domains = info.get("WKAppBoundDomains", [])
+        for host in ("burgonomics.web.app", "checkout.razorpay.com"):
+            self.assertIn(host, domains)
+        # W5-R2-F2: only the host that actually serves our association files may
+        # be declared. burgonomics.com is not attached (it answers with the SPA
+        # shell) and burgonomics.netlify.app publishes a different package's
+        # assetlinks.json, so neither belongs in the app's domain lists.
         for host in (
             "burgonomics.com",
             "www.burgonomics.com",
             "burgonomics.netlify.app",
-            "checkout.razorpay.com",
-        ):
-            self.assertIn(host, domains)
-        self.assertNotIn(
             "partner.burgonomics.com",
-            domains,
-            "the partner app's host does not belong in the customer shell",
-        )
+        ):
+            self.assertNotIn(
+                host,
+                domains,
+                f"{host} does not serve our association files and must not be declared",
+            )
 
     def test_no_unused_fetch_background_mode(self):
         with INFO_PLIST.open("rb") as handle:

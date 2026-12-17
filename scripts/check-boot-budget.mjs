@@ -22,9 +22,29 @@
  * Exit codes match the partner guard: 0 within budget, 1 over budget, 2 the
  * build output or baseline is unusable (missing, malformed, or stale shape).
  *
+ * WHICH BUILD IS MEASURED
+ * -----------------------
+ * `--dist=<dir>` selects the output directory; the default is `dist`, the
+ * artifact `npm run build` (vite.config.ts) emits for CI. Production hosting
+ * does NOT publish `dist`: the repository-root firebase.json publishes
+ * `burgonomics-foundation-core/dist/mobile` (vite.mobile.config.ts,
+ * `npm run build:mobile`), so CI also runs this guard with
+ * `--dist=dist/mobile` on the mobile staging build. Both configs emit the same
+ * 41-chunk boot closure (measured 2026-12-18: 455,254 B gzip in `dist`,
+ * 455,243 B gzip in `dist/mobile`), so one committed baseline and one total
+ * budget cover both.
+ *
+ * The earlier comment here called chunking "mode-independent"; that was an
+ * untested claim. What is actually enforced is the STAGING-mode build of both
+ * configs. A production-mode build inlines live credentials (release-config
+ * guard) and cannot run in CI or on a developer machine without them, so no
+ * byte count below is claimed for it.
+ *
  * Usage:
- *   npm run build -- --mode staging   # the CI web job; chunking is mode-independent
+ *   npm run build -- --mode staging          # CI web artifact -> dist/
  *   node scripts/check-boot-budget.mjs
+ *   npm run build:mobile:staging             # shipped artifact -> dist/mobile/
+ *   node scripts/check-boot-budget.mjs --dist=dist/mobile
  *   node scripts/check-boot-budget.mjs --budget=0   # negative/verification override
  *   node scripts/check-boot-budget.mjs --write-baseline  # regenerate the per-chunk baseline (never CI)
  *
@@ -38,19 +58,30 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * GZIP bytes budget for the web boot closure, measured on 2026-12-04 at
- * commit 9b51611 with the CI build (`npm run build -- --mode staging`, no env
- * block, no credentials). Chunking is mode/env-independent, so this bounds the
- * production bundle too.
+ * GZIP bytes budget for the web boot closure, measured on 2026-12-18 at
+ * commit 2f4c840 with the staging-mode builds (no env block, no credentials):
+ *
+ *   41 chunks, 1,452,070 B raw / 455,254 B gzip  in `dist`        (CI web build)
+ *   41 chunks, 1,452,070 B raw / 455,243 B gzip  in `dist/mobile` (shipped build)
+ *
+ * `dist/mobile` is what production hosting publishes (repository-root
+ * firebase.json, hosting target `burgonomics-app`); `dist` exists for the CI
+ * compile/lint/gate build. The two Vite configs emit the same chunk groups and
+ * differ only by the substituted `import.meta.env.IS_CAPACITOR_BUILD` bytes, so
+ * one budget covers both. It does NOT cover a production-mode build: that build
+ * embeds live credentials and cannot run in CI, so no byte count is claimed for
+ * it (the staging build is what this guard gates).
+ *
+ * The two byte counts are provenance, not a pin: they move by tens of bytes as
+ * unrelated reviewed changes land, and every CI run re-measures both artifacts.
  *
  * The customer entry momentarily awaits `import("./boot")` before first
  * render (src/mobile-entry.tsx), so that dynamic import and its static closure
  * are measured here; router-lazy route chunks are not.
  *
- * Measured value: 41 chunks, 1,451,367 B raw / 455,013 B gzip (2026-12-17,
- * staging build; the earlier 412,918 B measurement + ~10% headroom was
+ * Measured value: the earlier 412,918 B measurement + ~10% headroom was
  * consumed by the reviewed auth/cart/legal/GST-disclosure boot growth, so this
- * ceiling is rounded up to a clean 456 KB with no additional headroom granted).
+ * ceiling is rounded up to a clean 456 KB with no additional headroom granted.
  * It buys import cost, NOT new
  * features: a change that needs a larger boot closure must justify the change
  * in its PR by editing this constant (with a new measurement in the comment).
@@ -58,6 +89,9 @@ import { fileURLToPath } from "node:url";
  * and local experiments only.
  */
 export const BOOT_GZIP_BUDGET_BYTES = 456_000;
+
+/** Default output directory, relative to the repository root (`npm run build`). */
+export const BOOT_DEFAULT_DIST_RELATIVE_PATH = "dist";
 
 /**
  * Per-chunk ceilings, measured from the same build as the total above and
@@ -482,26 +516,61 @@ export function evaluateChunkBudgets(measurements, baseline) {
 }
 
 /**
+ * Validate a `--dist=<dir>` value: repo-relative, no drive letter/absolute
+ * path, no `..` segment. The CLI never measures outside the repository.
+ * @param {string} value
+ * @returns {string}
+ */
+export function normalizeDistOption(value) {
+  assert.equal(typeof value, "string", "--dist=<dir> requires a directory path");
+  const normalized = value.trim().replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
+  assert.ok(normalized.length > 0, "--dist=<dir> requires a non-empty directory path");
+  assert.ok(
+    !path.posix.isAbsolute(normalized) && !/^[A-Za-z]:/.test(normalized),
+    `--dist must be a path relative to the repository root, got ${value}`,
+  );
+  for (const segment of normalized.split("/")) {
+    assert.ok(
+      segment !== ".." && segment !== "",
+      `--dist must not escape the repository root, got ${value}`,
+    );
+  }
+  return normalized;
+}
+
+/**
  * CLI flags. `--budget=<bytes>` is a verification override; CI uses the
- * default. `--write-baseline` is a regeneration tool and must be asked for
- * explicitly — there is no implicit write path.
+ * default. `--dist=<dir>` selects the measured build output (default `dist`).
+ * `--write-baseline` is a regeneration tool and must be asked for explicitly —
+ * there is no implicit write path.
  * @param {string[]} argv
  * @param {number} [defaultBudget]
- * @returns {{ budget: number, writeBaseline: boolean }}
+ * @returns {{ budget: number, writeBaseline: boolean, dist: string }}
  */
 export function parseCliArgs(argv, defaultBudget = BOOT_GZIP_BUDGET_BYTES) {
   let budget = defaultBudget;
   let writeBaseline = false;
+  let dist = BOOT_DEFAULT_DIST_RELATIVE_PATH;
   for (const arg of argv) {
     if (arg === "--write-baseline") {
       writeBaseline = true;
       continue;
     }
-    const match = /^--budget=(\d+)$/.exec(arg);
-    assert.ok(match, `unknown argument ${arg}; expected --budget=<bytes> or --write-baseline`);
-    budget = Number(match[1]);
+    const budgetMatch = /^--budget=(\d+)$/.exec(arg);
+    if (budgetMatch) {
+      budget = Number(budgetMatch[1]);
+      continue;
+    }
+    const distMatch = /^--dist=(.*)$/.exec(arg);
+    if (distMatch) {
+      dist = normalizeDistOption(distMatch[1]);
+      continue;
+    }
+    assert.fail(
+      `unknown argument ${arg}; expected --budget=<bytes>, --dist=<dir> or --write-baseline`,
+    );
   }
-  return { budget, writeBaseline };
+  return { budget, writeBaseline, dist };
 }
 
 /** Budget-only view of the CLI flags, kept for callers that ignore the baseline tools. */
@@ -682,11 +751,19 @@ export function main(argv = process.argv.slice(2), overrides = {}) {
     log = console.log,
     warn = console.error,
   } = overrides;
-  const { budget, writeBaseline } = parseCliArgs(argv);
-  const distDir = path.join(repoRoot, "dist");
+  const { budget, writeBaseline, dist } = parseCliArgs(argv);
+  const rootDir = path.resolve(repoRoot);
+  const distDir = path.resolve(rootDir, dist);
   assert.ok(
-    readdirSync(distDir, { withFileTypes: true }).some((entry) => entry.name === "index.html"),
-    "dist/index.html is missing — run `npm run build` before checking the boot budget",
+    distDir === rootDir || distDir.startsWith(rootDir + path.sep),
+    `--dist=${dist} resolves outside the repository root`,
+  );
+  assert.ok(
+    existsSync(distDir) &&
+      readdirSync(distDir, { withFileTypes: true }).some((entry) => entry.name === "index.html"),
+    `${dist}/index.html is missing — build the artifact first: ` +
+      "`npm run build -- --mode staging` for dist/, " +
+      "`npm run build:mobile:staging` for dist/mobile/",
   );
 
   const html = readFileSync(path.join(distDir, "index.html"), "utf8");
@@ -709,7 +786,7 @@ export function main(argv = process.argv.slice(2), overrides = {}) {
   const measurements = measureChunkClosure(closure, gzipBytesByChunk);
 
   log(
-    `Boot closure: ${summary.chunkCount} chunks, ${formatBytes(summary.rawBytes)} B raw, ${formatBytes(summary.gzipBytes)} B gzip`,
+    `Boot closure (${dist}): ${summary.chunkCount} chunks, ${formatBytes(summary.rawBytes)} B raw, ${formatBytes(summary.gzipBytes)} B gzip`,
   );
 
   if (writeBaseline) {
@@ -717,6 +794,15 @@ export function main(argv = process.argv.slice(2), overrides = {}) {
       !env.CI,
       "--write-baseline must not run in CI; regenerate scripts/boot-budget-baseline.json locally " +
         "and commit it with the PR that justifies the change",
+    );
+    // One baseline covers both configs only while it is the canonical `dist`
+    // measurement; rewriting it from `dist/mobile` would silently drop or
+    // re-scale groups the `dist` guard still checks.
+    assert.equal(
+      dist,
+      BOOT_DEFAULT_DIST_RELATIVE_PATH,
+      "--write-baseline regenerates the canonical baseline from dist/; it refuses --dist. " +
+        "Check the shipped build with --dist=dist/mobile, but regenerate from dist/",
     );
     const baselinePath = path.join(repoRoot, BOOT_BASELINE_RELATIVE_PATH);
     // Diff against the committed file before overwriting it: a blind rewrite

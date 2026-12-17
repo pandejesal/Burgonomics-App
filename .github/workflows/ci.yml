@@ -38,9 +38,12 @@ jobs:
       # (vite.config.ts) correctly aborts it. A REAL production build must still
       # fail without live values — that guard is untouched.
       - run: npm run build -- --mode staging
-      # The chunk graph is the same as a production build; env values do not
-      # change chunking. The guard must run on that dist/, with no
-      # continue-on-error: a silently exported route must turn the PR red.
+      # This gates the CI web artifact (`dist/`). It is NOT the artifact
+      # production hosting publishes: the root firebase.json publishes
+      # `dist/mobile` (vite.mobile.config.ts), so the android job below runs the
+      # same guard with `--dist=dist/mobile` on the mobile build it already
+      # performs (W5-R2-F4). No continue-on-error: a silently exported route must
+      # turn the PR red in whichever artifact includes it.
       - run: node scripts/check-boot-budget.mjs
       - run: npx tsc -p tsconfig.json --noEmit
       - run: npm run lint
@@ -121,6 +124,11 @@ jobs:
       # Capacitor shell is built for real by the signed iOS/Android release jobs,
       # which keep the production guard intact.
       - run: npm run build:mobile -- --mode staging
+      # The shipped hosting artifact is `dist/mobile` (root firebase.json target
+      # `burgonomics-app` publishes burgonomics-foundation-core/dist/mobile), but
+      # the web job only measured `dist/`. Gate the mobile artifact here, on the
+      # same staging build cap sync packages, with no continue-on-error.
+      - run: node scripts/check-boot-budget.mjs --dist=dist/mobile
       - run: npx cap sync android
       - name: Make Gradle wrapper executable (fresh checkout may lack +x)
         run: chmod +x gradlew

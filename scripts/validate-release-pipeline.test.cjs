@@ -119,18 +119,24 @@ test(".gitleaks.toml extends the default rule set (no hand-rolled degraded scan)
 test("customer WKAppBoundDomains align with customer hosts (no partner host)", () => {
   const plist = read("ios/App/App/Info.plist");
   const block = plist.slice(plist.indexOf("WKAppBoundDomains"));
+  for (const host of ["burgonomics.web.app", "checkout.razorpay.com"]) {
+    assert.ok(block.includes(`<string>${host}</string>`), `${host} missing from WKAppBoundDomains`);
+  }
+  // The navigation allowlist must not keep claiming the hosts that serve no
+  // association file of ours (W5-R2-F2): burgonomics.com is not attached and
+  // rewrites every path to the SPA shell, burgonomics.netlify.app publishes a
+  // different package's assetlinks.json.
   for (const host of [
     "burgonomics.com",
     "www.burgonomics.com",
     "burgonomics.netlify.app",
-    "checkout.razorpay.com",
+    "partner.burgonomics.com",
   ]) {
-    assert.ok(block.includes(`<string>${host}</string>`), `${host} missing from WKAppBoundDomains`);
+    assert.ok(
+      !block.includes(`<string>${host}</string>`),
+      `${host} must not be in the customer shell's WKAppBoundDomains`,
+    );
   }
-  assert.ok(
-    !block.includes("<string>partner.burgonomics.com</string>"),
-    "partner host must not be in the customer shell",
-  );
   assert.ok(!/<string>fetch<\/string>/.test(plist), "customer must not declare background fetch");
 });
 
@@ -148,6 +154,17 @@ test("associated domains name exactly the hosts that serve an AASA (Android pari
     ),
   ].sort();
   assert.deepStrictEqual(applinks, androidHosts, "iOS and Android must claim the same link hosts");
+  // W5-R2-F2: the declared set is the host that actually serves OUR association
+  // files. Verified live 2026-12-18: burgonomics.web.app answers
+  // /.well-known/assetlinks.json with the pinned com.burgonomics fingerprint,
+  // while burgonomics.com serves the SPA shell and burgonomics.netlify.app
+  // serves another package's file. Listing an unverified host is how universal
+  // links silently verify against nothing.
+  assert.deepStrictEqual(
+    applinks,
+    ["burgonomics.web.app"],
+    "the declared App/Universal Link host set must be the verified association host",
+  );
   // The Firebase project domain serves the staging deploy, not this app's AASA.
   assert.ok(
     !array.includes("firebaseapp.com"),

@@ -1,13 +1,17 @@
-# Netlify header rules for the `.well-known` association files.
+# Static-host header reference for the `.well-known` association files.
 #
-# The app is served by Firebase Hosting in production (its `headers` block sets
-# the same rules). This file exists so a Netlify-style static deploy of `dist/`
-# serves the extension-less Apple association file as JSON: without an explicit
-# Content-Type, a `X-Content-Type-Options: nosniff` deploy rejects it and iOS
-# universal links fail to verify. Firebase Hosting ignores this file; Vite copies
-# `public/` verbatim into the publish directory.
+# There is NO Netlify deploy of this app. Production is Firebase Hosting: the
+# repository-root firebase.json publishes `burgonomics-foundation-core/dist/mobile`
+# (hosting target `burgonomics-app`) from the root deploy-hosting workflow, and
+# its `headers` block is the LIVE rule set that sends `application/json` for
+# these two extension-less paths — without it, `X-Content-Type-Options: nosniff`
+# makes iOS reject the association file and universal links fail to verify.
 #
-# Mirror of firebase.json (# burgonomics-app / # burgonomics-partner headers):
+# This file is copied verbatim from `public/` into `dist/mobile` by Vite and is
+# ignored by Firebase Hosting. It is kept only as a portable mirror of those two
+# rules for any non-Firebase static host; it does not configure the deployment.
+#
+# Mirror of firebase.json (burgonomics-app / burgonomics-partner headers):
 #   /.well-known/apple-app-site-association -> application/json
 #   /.well-known/assetlinks.json             -> application/json
 
