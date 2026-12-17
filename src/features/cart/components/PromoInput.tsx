@@ -52,6 +52,85 @@ function promoFailureMessage(error: { code: string; message: string }): string {
 }
 
 /**
+ * Codes that mean the coupon itself is dead for this customer — expired, used
+ * up, targeted elsewhere, withdrawn. Only these may delete a rehydrated promo.
+ *
+ * Everything else (AUTH_REQUIRED, `*_NOT_CONFIGURED`, a 5xx / retryable
+ * `PRICING_CALCULATION_ERROR`) is a failure to CHECK, not proof the coupon is
+ * invalid: the old code deleted a still-valid promo on those and blamed the
+ * coupon. See W6-R1-F1.
+ */
+const COUPON_DEATH_CODES = new Set([
+  "INVALID_CODE",
+  "COUPON_NOT_FOUND",
+  "COUPON_INVALID",
+  "COUPON_INACTIVE",
+  "COUPON_EXPIRED",
+  "COUPON_NOT_STARTED",
+  "COUPON_BRANCH_MISMATCH",
+  "COUPON_CUSTOMER_MISMATCH",
+  "COUPON_PER_CUSTOMER_LIMIT",
+  "COUPON_EXHAUSTED",
+  "COUPON_NO_DISCOUNT",
+  "COUPON_USAGE_UNAVAILABLE",
+  "COUPON_REJECTED",
+  "COUPON_SLOT_EXPIRED",
+  "COUPON_SLOT_WRONG_INTENT",
+  "COUPON_ORDER_CONFLICT",
+  "COUPON_PRICE_CHANGED",
+  "COUPON_NOT_SUPPORTED_FOR_WALKIN",
+  "OFFER_INELIGIBLE",
+  "OFFER_NOT_FOUND",
+]);
+
+/** Refusals answered by signing in again — the coupon is not the problem. */
+const PROMO_AUTH_CODES = new Set([
+  "AUTH_REQUIRED",
+  "UNAUTHORIZED",
+  "SESSION_EXPIRED",
+  "AUTH_REFRESH_FAILED",
+  "COUPON_SIGN_IN_REQUIRED",
+]);
+
+/**
+ * What to do with an already-applied promo when revalidation failed:
+ * `remove` only for a definitive coupon death, `keep` for every check failure.
+ */
+export function promoRevalidationOutcome(
+  appliedCode: string,
+  error: { code: string; retryable?: boolean },
+): { action: "keep" | "remove"; message: string } {
+  if (COUPON_DEATH_CODES.has(error.code)) {
+    return {
+      action: "remove",
+      message: `Coupon ${appliedCode} is no longer valid and was removed.`,
+    };
+  }
+  if (PROMO_AUTH_CODES.has(error.code)) {
+    return {
+      action: "keep",
+      message: `Sign in again to re-check coupon ${appliedCode}. It will be checked again at checkout.`,
+    };
+  }
+  if (error.code.endsWith("_NOT_CONFIGURED")) {
+    return {
+      action: "keep",
+      message: `Coupon checks aren't available on this build. Coupon ${appliedCode} is saved and will be checked at checkout.`,
+    };
+  }
+  if (error.retryable === true) {
+    return {
+      action: "keep",
+      message: `Couldn't re-check coupon ${appliedCode}. Check your connection — it will be checked again at checkout.`,
+    };
+  }
+  return {
+    action: "keep",
+    message: `Couldn't re-check coupon ${appliedCode} just now. It will be checked again at checkout.`,
+  };
+}
+
+/**
  * PromoInput — coupon entry field. All validation and discount
  * calculation happens inside `cartRepository.applyPromo`, which
  * delegates to `OfferRepository`. No local coupon logic.
@@ -77,20 +156,13 @@ export function PromoInput({ applied, onChanged, showBrowseLink = true }: Props)
       if (!res.success) {
         // A network/5xx refusal is not proof the coupon died — and neither is a
         // FENCED/SUPERSEDED quote ("PRICING_CALCULATION_ERROR", retryable) from
-        // a newer cart edit. Deleting the current promo on either forced the
-        // customer to retype a valid code. Keep it; only a definitive refusal
-        // removes it.
-        if (
-          res.error.code === "COUPON_CHECK_UNAVAILABLE" ||
-          (res.error as any).retryable === true
-        ) {
-          setError(
-            `Couldn't revalidate coupon ${applied.code}. Check your connection — it will be checked again at checkout.`,
-          );
-          return;
-        }
+        // a newer cart edit. AUTH_REQUIRED / NOT_CONFIGURED are failures to
+        // CHECK too. Deleting the current promo on any of those forced the
+        // customer to retype a valid code and blamed the coupon (W6-R1-F1).
+        const outcome = promoRevalidationOutcome(applied.code, res.error);
+        setError(outcome.message);
+        if (outcome.action === "keep") return;
         await cartRepository.removePromo();
-        setError(`Coupon ${applied.code} is no longer valid and was removed.`);
         onChanged();
       } else if (res.data.discount !== applied.discount) {
         onChanged();

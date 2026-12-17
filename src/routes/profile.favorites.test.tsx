@@ -95,6 +95,7 @@ vi.mock("@/features/stores/state/storeStore", () => ({
 // Imported AFTER the mocks so the route wires the mocked modules.
 import { Route } from "./profile.favorites";
 import { toast } from "sonner";
+import { GST_EXCLUSIVE_PRICE_NOTE } from "@/shared/pricing/gstDisclosure";
 
 const Page = Route.options.component as () => React.ReactElement;
 
@@ -180,5 +181,25 @@ describe("profile.favorites quick-add — store-scoped live-catalog gate (claim 
       unitPrice: 259,
     });
     expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("Ghost Burger"));
+  });
+
+  it("qualifies the saved price label with the GST-exclusive note exactly once", async () => {
+    listProducts.mockResolvedValue(catalog([]));
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    let root: ReturnType<typeof createRoot> | null = null;
+    await act(async () => {
+      root = createRoot(container);
+      root.render(<Page />);
+    });
+
+    expect(container.textContent).toContain("₹199 — as saved");
+    const occurrences = (container.textContent ?? "").split(GST_EXCLUSIVE_PRICE_NOTE).length - 1;
+    expect(occurrences, "the GST note must appear once, not per row").toBe(1);
+    expect(GST_EXCLUSIVE_PRICE_NOTE).toContain("exclude GST");
+
+    (root as unknown as { unmount: () => void }).unmount();
+    container.remove();
   });
 });

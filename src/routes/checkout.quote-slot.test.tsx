@@ -159,12 +159,6 @@ vi.mock("@/features/addresses", () => {
     // No repository on this double: checkout's optional call must survive it.
   };
 });
-vi.mock("@/features/loyalty/state/loyaltyStore", () => ({
-  useLoyaltyStore: Object.assign(
-    (select: (s: { balance: number }) => unknown) => select({ balance: 0 }),
-    { getState: () => ({ balance: 0, refreshFromServer: vi.fn(async () => {}) }) },
-  ),
-}));
 vi.mock("@/features/orders", () => ({
   orderRepository: {
     // A6-c11 item 1: the cash attempt is TTL/basket gated before any replay.

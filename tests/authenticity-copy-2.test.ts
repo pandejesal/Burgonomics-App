@@ -92,8 +92,10 @@ const SURFACES: readonly Surface[] = [
     present: [
       "Our menu, offers and combos come from our kitchen team and reflect what each store is",
       "Made in India",
+      "Every item on the menu carries the green veg",
+      "pure-veg kitchens",
     ],
-    absent: ["culinary team", "♥", "Made with"],
+    absent: ["culinary team", "♥", "Made with", "vegetarian or non-vegetarian"],
   },
   {
     file: "src/features/profile/components/GuestProfilePrompt.tsx",

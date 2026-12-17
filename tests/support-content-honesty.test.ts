@@ -78,15 +78,19 @@ describe("FAQ answers are grounded in the app's own statements", () => {
     expect(a).toContain("Razorpay");
   });
 
-  it("cancellation answer restates the server's cancellation rule", () => {
-    // The rule the SERVER enforces (functions/src/modules/orders/customerCancel.ts):
-    // "being prepared or earlier" AND no rider assigned. The old copy said
-    // "prior to kitchen confirmation", which the server does not enforce — a
-    // customer may still cancel while the kitchen is preparing.
+  it("cancellation answer restates the legal 60-second self-serve window", () => {
+    // The legal content (and the screen it describes) allows self-serve
+    // cancellation for 60 seconds while the order is placed/pending/confirmed.
+    // The old FAQ promised "free cancellation while being prepared", which was
+    // wider than the window customers actually get.
     expect(refundSrc).toMatch(/before a rider has been assigned/);
+    expect(refundSrc).toContain("CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS");
     const a = byId("faq-cancel").answer;
-    expect(a).toMatch(/before a rider is assigned/i);
-    expect(a).toMatch(/cannot cancel/i);
+    expect(a).toContain("60 seconds");
+    expect(a).toMatch(/placed, pending or confirmed/);
+    expect(a).toMatch(/support ticket/i);
+    expect(a).toMatch(/rider has been assigned/i);
+    expect(a).not.toMatch(/being prepared or earlier/i);
     expect(a).not.toMatch(/kitchen confirms/i);
   });
 

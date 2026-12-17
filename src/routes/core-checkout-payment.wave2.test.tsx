@@ -272,14 +272,6 @@ vi.mock("@/features/addresses", () => {
     selectSelectedAddress: () => address,
   };
 });
-vi.mock("@/features/loyalty/state/loyaltyStore", () => ({
-  useLoyaltyStore: Object.assign(
-    (select: (s: { balance: number }) => unknown) => select({ balance: 0 }),
-    {
-      getState: () => ({ refreshFromServer: vi.fn() }),
-    },
-  ),
-}));
 vi.mock("@/features/orders", () => ({
   orderRepository: {
     createOnlineDraft: fixture.createOnlineDraft,

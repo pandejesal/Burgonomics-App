@@ -276,8 +276,10 @@ export function CreateTicketForm({
         </p>
       </div>
 
-      {/* 1. Order Selector */}
-      {orders.length > 0 && (
+      {/* 1. Order Selector. A deep-linked `?orderId=` must stay visible (and
+          clearable) even before/without a loaded order list, otherwise the
+          customer cannot see or remove the link the ticket carries. */}
+      {(orders.length > 0 || !!preselectedOrderId) && (
         <div className="space-y-2">
           <label
             htmlFor="support-related-order"

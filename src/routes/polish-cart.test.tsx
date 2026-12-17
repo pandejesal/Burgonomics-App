@@ -113,9 +113,6 @@ vi.mock("@/features/addresses", () => ({
     select({ selectedAddress: null }),
   selectSelectedAddress: (state: { selectedAddress: null }) => state.selectedAddress,
 }));
-vi.mock("@/features/loyalty/state/loyaltyStore", () => ({
-  useLoyaltyStore: (select: (state: { balance: number }) => unknown) => select({ balance: 0 }),
-}));
 vi.mock("@/features/cart", () => ({
   cartRepository: {
     calculateTotals: fixture.calculateTotals,

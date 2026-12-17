@@ -2837,7 +2837,7 @@ function CheckoutPage() {
               <span>Restaurant Packaging</span>
               <span className="type-price shrink-0 whitespace-nowrap text-right text-text-primary">
                 {!isAuthenticated ? (
-                  <span className="type-caption font-medium">Calculated at checkout</span>
+                  <span className="type-caption font-medium">Shown after you sign in</span>
                 ) : !totals ? (
                   <span className="text-warning-text">unavailable</span>
                 ) : quoteView.packagingFee !== null ? (
@@ -2861,7 +2861,7 @@ function CheckoutPage() {
                 <span>Delivery Fee</span>
                 <span className="type-price shrink-0 whitespace-nowrap text-right text-text-primary">
                   {!isAuthenticated ? (
-                    <span className="type-caption font-medium">Calculated at checkout</span>
+                    <span className="type-caption font-medium">Shown after you sign in</span>
                   ) : !totals ? (
                     <span className="text-warning-text">unavailable</span>
                   ) : quoteView.status === "unserviceable" || quoteView.status === "error" ? (

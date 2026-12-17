@@ -128,7 +128,7 @@ describe("login privacy notice — in flow, no overlay, actions reachable", () =
     // The page must contain a single notice anywhere in the document (no
     // duplicate mounted through a portal or a second copy in the route).
     const notices = Array.from(
-      document.querySelectorAll<HTMLElement>('[aria-label="Privacy and Cookie Notice"]'),
+      document.querySelectorAll<HTMLElement>('[aria-label="Privacy Notice"]'),
     );
     expect(notices, "login must render exactly one privacy notice").toHaveLength(1);
     const notice = notices[0];
@@ -162,9 +162,12 @@ describe("login privacy notice — in flow, no overlay, actions reachable", () =
     // labelled and keyboard-reachable; the form's own legal links stay intact.
     expect(notice.textContent).toContain("Your Privacy Matters");
     expect(notice.textContent).toContain(
-      "We use cookies and essential data to fulfill orders, ensure secure payments, and enhance " +
-        "your dining experience in accordance with the India DPDP Act. Learn more in our",
+      "We keep essential data on your device — your sign-in session, cart and this privacy " +
+        "choice — and process your order and payment details to fulfil your orders, in line " +
+        "with the India DPDP Act.",
     );
+    expect(notice.textContent).toContain("We don't set advertising cookies.");
+    expect(notice.textContent).not.toContain("We use cookies");
     const noticeLinks = Array.from(notice.querySelectorAll<HTMLAnchorElement>("a[href]")).map(
       (link) => [link.textContent?.trim(), link.getAttribute("href")],
     );

@@ -5,16 +5,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
  * F11 (P3) — RETIRED with loyalty (owner decision 2026-11-20: "Loyalty no:
  * hide coins, tiers and points everywhere").
  *
- * This suite used to pin the opposite behaviour: after a cold boot or a silent
- * token refresh the auth store refreshed the coin balance from the server, so
- * the wallet/profile tier did not render a stale number. The wallet, the tier
- * and the order-confirmation credit are all gone, so that read has no consumer.
- *
- * The assertions are inverted rather than deleted: the device-token link must
- * still fire on both restore paths (that seam is NOT part of the retirement),
- * and the coin balance must stay untouched with NO `customers/{uid}` read. The
- * store and the getDoc spy stay installed so a re-introduced refresh fails
- * here instead of silently passing.
+ * The loyalty store is deleted; this suite keeps the valid half of the old
+ * contract: the device-token link must still fire on both restore paths, and
+ * the retired `customers/{uid}` balance read must never come back. The getDoc
+ * spy stays installed so a re-introduced read fails here instead of silently
+ * passing.
  */
 const { mockGetDoc } = vi.hoisted(() => ({ mockGetDoc: vi.fn() }));
 
@@ -32,7 +27,6 @@ import { authRepository } from "../src/features/auth/repositories/AuthRepository
 import { notificationsService } from "../src/features/notifications/services/notificationsService";
 import { profileRepository } from "../src/features/profile/repositories/ProfileRepository";
 import { useProfileStore } from "../src/features/profile/state/profileStore";
-import { useLoyaltyStore } from "../src/features/loyalty/state/loyaltyStore";
 import { secureStorage, SECURE_KEYS } from "../src/core/storage/secureStorage";
 
 const USER = { id: "uid_boot", phone: "+919825012345", name: "Boot" };
@@ -69,7 +63,6 @@ describe("authStore.bootstrap after the loyalty retirement (F11 retired)", () =>
       error: null,
     });
     useProfileStore.setState({ profile: null });
-    useLoyaltyStore.setState({ balance: 0, lastSyncedAt: null });
     mockGetDoc.mockReset();
     mockGetDoc.mockResolvedValue({ exists: () => true, data: () => ({ loyaltyPoints: 88 }) });
     vi.spyOn(profileRepository, "refresh").mockResolvedValue({ success: true, data: null } as any);
@@ -86,7 +79,7 @@ describe("authStore.bootstrap after the loyalty retirement (F11 retired)", () =>
     await secureStorage.remove(SECURE_KEYS.USER);
   });
 
-  it("does NOT refresh a coin balance on the unexpired-token restore path", async () => {
+  it("does NOT read a coin balance on the unexpired-token restore path", async () => {
     await seedSession(jwt(3600));
     const link = vi.mocked(notificationsService.linkUserToDeviceToken);
 
@@ -97,10 +90,9 @@ describe("authStore.bootstrap after the loyalty retirement (F11 retired)", () =>
     // is untouched by the retirement — but no balance is fetched.
     await vi.waitFor(() => expect(link).toHaveBeenCalledWith(USER.id));
     expect(customerReads()).toHaveLength(0);
-    expect(useLoyaltyStore.getState().balance).toBe(0);
   });
 
-  it("does NOT refresh a coin balance on the silent-token-refresh restore path", async () => {
+  it("does NOT read a coin balance on the silent-token-refresh restore path", async () => {
     await seedSession(jwt(-60));
     vi.spyOn(authRepository, "refresh").mockResolvedValue({
       success: true,
@@ -113,10 +105,9 @@ describe("authStore.bootstrap after the loyalty retirement (F11 retired)", () =>
 
     await vi.waitFor(() => expect(link).toHaveBeenCalledWith(USER.id));
     expect(customerReads()).toHaveLength(0);
-    expect(useLoyaltyStore.getState().balance).toBe(0);
   });
 
-  it("does not query loyalty for a rejected (stolen) session", async () => {
+  it("does not read customer loyalty data for a rejected (stolen) session", async () => {
     await seedSession(jwt(3600));
 
     await useAuthStore.getState().bootstrap(async () => "uid_intruder");

@@ -27,7 +27,6 @@ const fixture = vi.hoisted(() => {
     openCheckout: vi.fn(),
     navigate: vi.fn(),
     toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
-    refreshLoyalty: vi.fn(async () => {}),
   };
 });
 
@@ -182,12 +181,6 @@ vi.mock("@/features/addresses", () => {
     selectSelectedAddress: () => address,
   };
 });
-vi.mock("@/features/loyalty/state/loyaltyStore", () => ({
-  useLoyaltyStore: Object.assign(
-    (select: (s: { balance: number }) => unknown) => select({ balance: 100 }),
-    { getState: () => ({ balance: 100, refreshFromServer: fixture.refreshLoyalty }) },
-  ),
-}));
 vi.mock("@/features/orders", () => ({
   orderRepository: {
     // A6-c11 item 1: the cash attempt is TTL/basket gated before any replay.

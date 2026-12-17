@@ -57,10 +57,16 @@ export async function recordConsent(
       } catch {
         body = null;
       }
-      // Production functions are still gated on live Razorpay keys. Until the
-      // consent route is deployed, keep the local choice instead of making the
-      // settings toggle look broken; the next authenticated change records it.
-      if (res.status === 404 || res.status === 503) return ok(undefined);
+      // 404 is "this build's Functions app does not serve the route": keep the
+      // local choice instead of making the settings toggle look broken; the
+      // next authenticated change records it.
+      //
+      // W6-R5-F1: a 503 is NOT proof the route is absent — the live
+      // PETPOOJA_ONLY profile answers 503 while the Functions app is deployed,
+      // and treating that as success silently dropped consent evidence while
+      // the UI reported success. Return a retryable failure so callers keep
+      // their local flag/restore the toggle and the customer can retry.
+      if (res.status === 404) return ok(undefined);
       if (res.status === 401) {
         return fail("UNAUTHORIZED", "Sign in again to save your privacy choice.", false);
       }

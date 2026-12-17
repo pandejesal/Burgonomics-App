@@ -174,12 +174,6 @@ vi.mock("@/features/addresses", async () => {
     },
   };
 });
-vi.mock("@/features/loyalty/state/loyaltyStore", () => ({
-  useLoyaltyStore: Object.assign(
-    (select: (s: { balance: number }) => unknown) => select({ balance: 0 }),
-    { getState: () => ({ balance: 0, refreshFromServer: vi.fn(async () => {}) }) },
-  ),
-}));
 vi.mock("@/features/orders", () => ({
   orderRepository: {
     // A6-c11 item 1: the cash attempt is TTL/basket gated before any replay.
@@ -454,6 +448,27 @@ describe("checkout feeds the address read's state into the delivery card", () =>
     expect(fixture.hydrate).not.toHaveBeenCalled();
     expect(text()).toContain("1. Delivery Details");
     expect(text()).toContain("No delivery address selected");
+  });
+
+  it("guest fee rows say the amount is shown after sign in, not 'calculated at checkout'", async () => {
+    // W6-R1-F11: the customer is ALREADY on checkout, so "Calculated at
+    // checkout" was self-referential. Fees need a signed-in quote, so name the
+    // actual next step instead.
+    useAuthStore.setState({
+      status: "guest",
+      user: null,
+      accessToken: null,
+      refreshToken: null,
+      isBootstrapped: true,
+      error: null,
+    });
+
+    await act(async () => root.render(<CheckoutPage />));
+    await flush();
+
+    expect(text()).toContain("Restaurant Packaging");
+    expect(text()).toContain("Shown after you sign in");
+    expect(text()).not.toContain("Calculated at checkout");
   });
 
   it("ignores stale in-flight address failure from previous user scope when auth user changes", async () => {

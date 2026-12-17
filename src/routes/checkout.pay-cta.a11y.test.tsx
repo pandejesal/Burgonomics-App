@@ -200,12 +200,6 @@ vi.mock("@/features/addresses", () => {
     selectSelectedAddress: () => address,
   };
 });
-vi.mock("@/features/loyalty/state/loyaltyStore", () => ({
-  useLoyaltyStore: Object.assign(
-    (select: (s: { balance: number }) => unknown) => select({ balance: 0 }),
-    { getState: () => ({ balance: 0, refreshFromServer: vi.fn(async () => {}) }) },
-  ),
-}));
 vi.mock("@/features/cart/repositories/CartRepository", () => ({ cartRepository: fixture.cart }));
 vi.mock("@/features/cart/state/cartStore", () => ({
   useCartStore: Object.assign(

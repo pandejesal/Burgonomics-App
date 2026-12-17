@@ -7,7 +7,6 @@ import { AppShell } from "@/shared/layouts/AppShell";
 import { Text } from "@/shared/components/common/Text";
 import { FailureState } from "@/shared/components/feedback/FailureState";
 import { Skeleton } from "@/shared/components/feedback/Skeleton";
-import { PetpoojaSyncPlaceholder } from "@/shared/components/feedback/PetpoojaSyncPlaceholder";
 
 import { cn } from "@/lib/utils";
 import type { ApiFailure } from "@/core/network/http";
@@ -20,6 +19,7 @@ import {
   BOGOBanner,
   CouponInput,
   OfferTermsSheet,
+  type OffersFailure,
 } from "@/features/offers";
 import type { Offer, OfferType } from "@/features/offers/models";
 import { useStoreSelection } from "@/features/stores/state/storeStore";
@@ -194,6 +194,50 @@ export function OffersFilteredEmpty({ onShowAll }: { onShowAll?: () => void }) {
   );
 }
 
+/**
+ * Route-level failure UI (W6-R1-F3). The store now keeps the failure's code,
+ * retryability and auth requirement, so this screen never offers "Try again"
+ * for a refusal retrying cannot fix, and points an expired session at sign-in.
+ */
+export function OffersFailureState({
+  failure,
+  onRetry,
+}: {
+  failure: OffersFailure | null;
+  onRetry?: () => void;
+}) {
+  if (!failure) return null;
+
+  if (failure.requiresAuth) {
+    return (
+      <div
+        role="alert"
+        className="space-y-3 rounded-[var(--radius-medium)] border border-divider bg-bg-secondary p-4 text-center"
+      >
+        <Text variant="titleMedium">Sign in to see offers</Text>
+        <Text variant="bodyMedium" tone="secondary">
+          {failure.message}
+        </Text>
+        <a
+          href="/auth/login?redirect=%2Foffers"
+          className="inline-flex min-h-11 items-center justify-center rounded-full bg-primary px-5 py-2 type-label-large font-semibold text-primary-foreground hover:bg-primary-hover"
+        >
+          Sign in
+        </a>
+      </div>
+    );
+  }
+
+  return (
+    <FailureState
+      kind={failure.code === "OFFLINE" ? "OFFLINE" : "UNKNOWN"}
+      title="We couldn't load offers"
+      message={failure.message}
+      onRetry={failure.retryable ? onRetry : undefined}
+    />
+  );
+}
+
 function promoFailureMessage(res: ApiFailure): string {
   if (CURATED_PROMO_CODES.has(res.error.code)) return res.error.message;
   console.error("[offers] promo apply failed:", res.error);
@@ -209,7 +253,7 @@ function OffersPage() {
   const status = useOffersStore((s) => s.status);
   const offers = useOffersStore((s) => s.offers);
   const fetchedAt = useOffersStore((s) => s.fetchedAt);
-  const error = useOffersStore((s) => s.error);
+  const failure = useOffersStore((s) => s.failure);
   const load = useOffersStore((s) => s.load);
 
   // Expiry is time-based: without a ticking clock, an offer that expires
@@ -446,20 +490,11 @@ function OffersPage() {
 
         {/* Error */}
         {status === "error" && (
-          <FailureState
-            title="We couldn't load offers"
-            message={error ?? "Please try again."}
-            onRetry={() => void onRefresh()}
-          />
+          <OffersFailureState failure={failure} onRetry={() => void onRefresh()} />
         )}
 
-        {/* Empty */}
-        {status === "empty" && (
-          <PetpoojaSyncPlaceholder
-            storeId={storeId || undefined}
-            onRetry={() => void onRefresh()}
-          />
-        )}
+        {/* Empty — zero offers is not a missing menu; say so in offer terms. */}
+        {status === "empty" && <OffersFilteredEmpty />}
 
         {/* Sections — explicit empty state if the chosen filter no longer
             matches (e.g. after a refresh) or every offer expired. */}

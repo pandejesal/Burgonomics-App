@@ -11,36 +11,15 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 // mocking — is the load-bearing seam.
 //
 // Ancillary background I/O is intercepted at its PUBLIC singleton boundaries
-// (profile refresh, loyalty refresh, device-token link). The real store, the
-// real trust gate and every ownership assertion stay in force; this is NOT a
-// statement of real Firestore/auth acceptance.
+// (profile refresh, device-token link). The real store, the real trust gate
+// and every ownership assertion stay in force; this is NOT a statement of real
+// Firestore/auth acceptance.
 
 import { useAuthStore } from "../src/features/auth/state/authStore";
 import { secureStorage, SECURE_KEYS } from "../src/core/storage/secureStorage";
 import { profileRepository } from "../src/features/profile/repositories/ProfileRepository";
-import { useLoyaltyStore } from "../src/features/loyalty/state/loyaltyStore";
 import { notificationsService } from "../src/features/notifications/services/notificationsService";
 import { ok } from "../src/core/network/http";
-
-/**
- * The ORIGINAL loyalty `refreshFromServer`, captured at module scope BEFORE any
- * spy exists. A zustand `setState` builds a NEW state object and copies the
- * current function into it, so `vi.restoreAllMocks()` restores only the OLD,
- * discarded object. This reference is what the cleanup guard compares against.
- */
-const canonicalRefreshFromServer = useLoyaltyStore.getState().refreshFromServer;
-
-/**
- * Restore the REAL loyalty refresh onto the CURRENT immutable state object.
- *
- * `vi.restoreAllMocks()` only fixes the old, discarded object a zustand
- * `setState` replaced; the live state still carries the copied spy. Writing the
- * canonical function through the public `setState` is what repairs the copy.
- */
-function restoreLoyaltyRefresh() {
-  vi.restoreAllMocks();
-  useLoyaltyStore.setState({ refreshFromServer: canonicalRefreshFromServer });
-}
 
 const USER = { id: "uid_aaa", phone: "+919825012345", name: "Aarav" };
 
@@ -88,7 +67,6 @@ function resetStore() {
 
 describe("authStore.bootstrap Firebase trust gate (real store)", () => {
   let profileRefresh: ReturnType<typeof vi.spyOn>;
-  let loyaltyRefresh: ReturnType<typeof vi.spyOn>;
   let deviceLink: ReturnType<typeof vi.spyOn>;
 
   beforeEach(async () => {
@@ -97,9 +75,6 @@ describe("authStore.bootstrap Firebase trust gate (real store)", () => {
     // background Firestore read or HTTPS call is attempted. Spies are
     // installed BEFORE any auth action and restored after every case.
     profileRefresh = vi.spyOn(profileRepository, "refresh").mockResolvedValue(ok(null));
-    loyaltyRefresh = vi
-      .spyOn(useLoyaltyStore.getState(), "refreshFromServer")
-      .mockResolvedValue(undefined);
     deviceLink = vi
       .spyOn(notificationsService, "linkUserToDeviceToken")
       .mockResolvedValue(ok(null));
@@ -109,10 +84,7 @@ describe("authStore.bootstrap Firebase trust gate (real store)", () => {
   });
 
   afterEach(() => {
-    // Restores plain-object spies, then repairs any COPY on the live zustand
-    // state before the guard asserts the real function is installed.
-    restoreLoyaltyRefresh();
-    expect(useLoyaltyStore.getState().refreshFromServer).toBe(canonicalRefreshFromServer);
+    vi.restoreAllMocks();
   });
 
   it("boots to guest when nothing is stored", async () => {
@@ -163,11 +135,5 @@ describe("authStore.bootstrap Firebase trust gate (real store)", () => {
     // not vacuous, and none of them is treated as an acceptance signal.
     expect(profileRefresh).toHaveBeenCalled();
     expect(deviceLink).toHaveBeenCalledWith(USER.id);
-    // CHANGED FOR THE LOYALTY RETIREMENT (owner decision 2026-11-20): the
-    // coin-balance refresh used to be part of adopting a session. Nothing
-    // renders or spends that balance any more, so the restore path must NOT
-    // read it. The spy stays installed to prove the read is gone, not to be
-    // dropped along with the assertion.
-    expect(loyaltyRefresh).not.toHaveBeenCalled();
   });
 });

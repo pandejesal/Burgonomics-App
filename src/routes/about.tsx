@@ -38,8 +38,8 @@ function Page() {
         <AppCard padded>
           <Text variant="titleMedium">Our story</Text>
           <Text variant="bodyMedium" tone="secondary" className="mt-2">
-            Burgonomics is a vegetarian kitchen. Each item on the menu shows whether it is
-            vegetarian or non-vegetarian.
+            Burgonomics is a 100% vegetarian kitchen. Every item on the menu carries the green veg
+            mark, and everything is prepared in our pure-veg kitchens.
           </Text>
           <Text variant="bodyMedium" tone="secondary" className="mt-2">
             Our menu, offers and combos come from our kitchen team and reflect what each store is

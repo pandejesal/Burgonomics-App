@@ -20,45 +20,21 @@ import type { AuthSessionRef } from "../src/features/auth/services/authService";
 import { secureStorage, SECURE_KEYS } from "../src/core/storage/secureStorage";
 import { ok, fail } from "../src/core/network/http";
 import { profileRepository } from "../src/features/profile/repositories/ProfileRepository";
-import { useLoyaltyStore } from "../src/features/loyalty/state/loyaltyStore";
 import { notificationsService } from "../src/features/notifications/services/notificationsService";
 
 /**
- * The ORIGINAL loyalty `refreshFromServer`, captured at module scope BEFORE any
- * spy exists. A zustand `setState` builds a NEW state object and copies the
- * current function into it, so `vi.restoreAllMocks()` restores only the OLD,
- * discarded object. Every describe's cleanup guard compares against this.
- */
-const canonicalRefreshFromServer = useLoyaltyStore.getState().refreshFromServer;
-
-/**
- * Ancillary I/O stubs for EVERY describe: profile refresh, loyalty refresh and
- * device-token link. Returns the spies so a case can assert wiring.
+ * Ancillary I/O stubs for EVERY describe: profile refresh and device-token
+ * link. Returns the spies so a case can assert wiring.
  *
  * These are controlled test boundaries only — they are NOT evidence of real
  * Firestore/HTTPS acceptance.
  */
 function stubAncillaryIo() {
   const profileRefresh = vi.spyOn(profileRepository, "refresh").mockResolvedValue(ok(null));
-  const loyaltyRefresh = vi
-    .spyOn(useLoyaltyStore.getState(), "refreshFromServer")
-    .mockResolvedValue(undefined);
   const deviceLink = vi
     .spyOn(notificationsService, "linkUserToDeviceToken")
     .mockResolvedValue(ok(null));
-  return { profileRefresh, loyaltyRefresh, deviceLink };
-}
-
-/**
- * Restore the REAL loyalty refresh onto the CURRENT immutable state object.
- *
- * `vi.restoreAllMocks()` only fixes the old, discarded object a zustand
- * `setState` replaced; the live state still carries the copied spy. Writing the
- * canonical function through the public `setState` is what repairs the copy.
- */
-function restoreLoyaltyRefresh() {
-  vi.restoreAllMocks();
-  useLoyaltyStore.setState({ refreshFromServer: canonicalRefreshFromServer });
+  return { profileRefresh, deviceLink };
 }
 
 const PHONE_A = "9825012345";
@@ -121,7 +97,6 @@ async function storageIsEmpty() {
 
 describe("auth races: in-flight ownership and epoch fencing", () => {
   let profileRefresh: ReturnType<typeof vi.spyOn>;
-  let loyaltyRefresh: ReturnType<typeof vi.spyOn>;
   let deviceLink: ReturnType<typeof vi.spyOn>;
 
   beforeEach(async () => {
@@ -129,7 +104,7 @@ describe("auth races: in-flight ownership and epoch fencing", () => {
     service = makeService();
     __setAuthRepositoryForTests(new AuthRepository(service as never));
     // Ancillary background I/O is intercepted for EVERY case in this describe.
-    ({ profileRefresh, loyaltyRefresh, deviceLink } = stubAncillaryIo());
+    ({ profileRefresh, deviceLink } = stubAncillaryIo());
     await Promise.all([
       secureStorage.remove(SECURE_KEYS.ACCESS_TOKEN),
       secureStorage.remove(SECURE_KEYS.REFRESH_TOKEN),
@@ -139,12 +114,7 @@ describe("auth races: in-flight ownership and epoch fencing", () => {
 
   afterEach(() => {
     __setAuthRepositoryForTests(null);
-    // Repairs plain-object spies AND the copied loyalty method on the live
-    // state, so nothing leaks into another case or describe block.
-    restoreLoyaltyRefresh();
-    // CLEANUP GUARD: a copied spy that escaped the old state object would still
-    // be installed on the CURRENT store state. This asserts the real function.
-    expect(useLoyaltyStore.getState().refreshFromServer).toBe(canonicalRefreshFromServer);
+    vi.restoreAllMocks();
   });
 
   it("coalesces a duplicate verify into a single service call", async () => {
@@ -397,11 +367,6 @@ describe("auth races: in-flight ownership and epoch fencing", () => {
     // The background seams fired for the restored identity exactly once across
     // the two coalesced boots — the comment claims "one", so assert it.
     expect(profileRefresh).toHaveBeenCalledTimes(1);
-    // CHANGED FOR THE LOYALTY RETIREMENT (owner decision 2026-11-20): no coin
-    // balance is read on restore any more. Zero times is the new "one", and the
-    // spy stays installed so this reads as a deliberate assertion, not an
-    // accidental pass.
-    expect(loyaltyRefresh).not.toHaveBeenCalled();
     expect(deviceLink).toHaveBeenCalledTimes(1);
     expect(deviceLink).toHaveBeenCalledWith(USER_A.id);
   });
@@ -441,7 +406,7 @@ describe("auth races: cancelled confirm cannot leave an adoptable session", () =
     resetStore();
     service = makeService();
     __setAuthRepositoryForTests(new AuthRepository(service as never));
-    // This describe reaches verifyOtp, which refreshes loyalty/profile/link, so
+    // This describe reaches verifyOtp, which refreshes profile/link, so
     // it installs its OWN stubs instead of inheriting another describe's.
     stubAncillaryIo();
     await Promise.all([
@@ -453,9 +418,7 @@ describe("auth races: cancelled confirm cannot leave an adoptable session", () =
 
   afterEach(() => {
     __setAuthRepositoryForTests(null);
-    // Repairs this describe's own stubs, including the copied loyalty method.
-    restoreLoyaltyRefresh();
-    expect(useLoyaltyStore.getState().refreshFromServer).toBe(canonicalRefreshFromServer);
+    vi.restoreAllMocks();
   });
 
   const verifyPayload = (user: typeof USER_A, tag: string) =>
@@ -632,7 +595,7 @@ describe("auth races: abandoned work must not block or delete another session", 
     resetStore();
     service = makeService();
     __setAuthRepositoryForTests(new AuthRepository(service as never));
-    // verifyOtp here also refreshes loyalty/profile/link: own stubs, no inherit.
+    // verifyOtp here also refreshes profile/link: own stubs, no inherit.
     stubAncillaryIo();
     await Promise.all([
       secureStorage.remove(SECURE_KEYS.ACCESS_TOKEN),
@@ -643,9 +606,7 @@ describe("auth races: abandoned work must not block or delete another session", 
 
   afterEach(() => {
     __setAuthRepositoryForTests(null);
-    // Repairs this describe's own stubs, including the copied loyalty method.
-    restoreLoyaltyRefresh();
-    expect(useLoyaltyStore.getState().refreshFromServer).toBe(canonicalRefreshFromServer);
+    vi.restoreAllMocks();
   });
 
   it("lets a new code verify while an abandoned verify is still hung", async () => {

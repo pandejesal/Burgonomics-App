@@ -103,12 +103,6 @@ vi.mock("@/features/auth/state/authStore", () => {
     }),
   };
 });
-vi.mock("@/features/loyalty/state/loyaltyStore", () => ({
-  useLoyaltyStore: Object.assign(
-    (select: (s: { balance: number }) => unknown) => select({ balance: 0 }),
-    { getState: () => ({ balance: 0, refreshFromServer: vi.fn(async () => {}) }) },
-  ),
-}));
 
 // Platform + permission are the two real inputs under test.
 vi.mock("@/shared/platform/platform", () => ({

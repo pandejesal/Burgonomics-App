@@ -25,7 +25,6 @@ import {
 import { useOrdersStore } from "../src/features/orders/state/ordersStore";
 import { useNotificationsStore } from "../src/features/notifications/state/notificationsStore";
 import { useCheckoutStore } from "../src/features/checkout/state/checkoutStore";
-import { useLoyaltyStore } from "../src/features/loyalty/state/loyaltyStore";
 
 type Listener = (s: { user?: { id?: string } | null }) => void;
 
@@ -83,7 +82,6 @@ beforeEach(() => {
     tipAmount: 0,
     loyaltyPointsToRedeem: 0,
   });
-  useLoyaltyStore.setState({ balance: 0, lastSyncedAt: null });
 });
 
 afterEach(() => {
@@ -207,25 +205,5 @@ describe("checkoutStore identity re-scope (finding 6)", () => {
 
     setAuthUid("user_a");
     expect(useCheckoutStore.getState().orderNotes).toBe("guest notes before sign-in");
-  });
-});
-
-describe("loyaltyStore identity re-scope (finding 6)", () => {
-  it("does not carry user A's cached balance into user B's session, guests hold zero", () => {
-    setAuthUid("user_a");
-    window.localStorage.setItem(
-      "burgonomics.loyalty.v1::user_a",
-      JSON.stringify({ balance: 820, lastSyncedAt: 1 }),
-    );
-    useLoyaltyStore.setState({ balance: 820, lastSyncedAt: 1 });
-
-    setAuthUid("user_b");
-    expect(useLoyaltyStore.getState().balance).toBe(0);
-
-    setAuthUid("user_a");
-    expect(useLoyaltyStore.getState().balance).toBe(820);
-
-    setAuthUid(null);
-    expect(useLoyaltyStore.getState().balance).toBe(0);
   });
 });

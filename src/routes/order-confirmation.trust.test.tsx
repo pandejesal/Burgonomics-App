@@ -103,12 +103,6 @@ vi.mock("@/features/auth/state/authStore", () => {
     }),
   };
 });
-vi.mock("@/features/loyalty/state/loyaltyStore", () => ({
-  useLoyaltyStore: Object.assign(
-    (select: (s: { balance: number }) => unknown) => select({ balance: 0 }),
-    { getState: () => ({ balance: 0, refreshFromServer: vi.fn(async () => {}) }) },
-  ),
-}));
 vi.mock("@/features/payments", async () => {
   const actual = await vi.importActual<typeof import("@/features/payments/state/paymentStore")>(
     "@/features/payments/state/paymentStore",

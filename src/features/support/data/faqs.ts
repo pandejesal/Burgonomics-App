@@ -18,6 +18,7 @@
  */
 import type { FaqItem } from "@/features/support/models";
 import { APP } from "@/core/constants/app";
+import { CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS } from "@/features/legal/content/legalContent";
 
 export const LOCAL_FAQS: FaqItem[] = [
   {
@@ -89,13 +90,19 @@ export const LOCAL_FAQS: FaqItem[] = [
     id: "faq-cancel",
     category: "Orders",
     question: "Can I cancel my order?",
-    // Source: the Refund & Cancellation Policy, which restates the rule the
-    // server actually enforces (functions/src/modules/orders/customerCancel.ts):
-    // cancellable while PREPARING or earlier, and before a rider is assigned.
+    // Source: Terms §cancellation + the Refund & Cancellation Policy
+    // (legalContent.ts), which restate the window the app enforces: the first
+    // 60 seconds from the order screen while the order is placed/pending/
+    // confirmed. After that the screen offers the store's phone + a ticket;
+    // the server still refuses self-serve cancellation once a rider is
+    // assigned or the order is ready/picked up/out for delivery.
     answer:
-      "Yes — free of charge while your order is being prepared or earlier, and before a rider is assigned. " +
-      "Once a rider is assigned, or the order is ready, picked up or out for delivery, the app cannot " +
-      "cancel it; call the store from the order screen or raise a support ticket and the store will help.",
+      `Yes — cancel it yourself from the order screen for the first ${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS} seconds ` +
+      "after you place it, while the order is still placed, pending or confirmed. No cancellation fee applies " +
+      "inside that window. After that, or once the kitchen accepts the order, the app stops offering the Cancel " +
+      "button and gives you the store's phone number and a support ticket instead; the store then decides what " +
+      "can still be done. Our server also refuses a customer cancellation once a rider has been assigned, or " +
+      "once the order is ready, picked up or out for delivery.",
   },
   {
     id: "faq-refund",

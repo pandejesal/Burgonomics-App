@@ -30,7 +30,6 @@ import { useAuthStore } from "../src/features/auth/state/authStore";
 import { authRepository } from "../src/features/auth/repositories/AuthRepository";
 import { profileRepository } from "../src/features/profile/repositories/ProfileRepository";
 import { useProfileStore } from "../src/features/profile/state/profileStore";
-import { useLoyaltyStore } from "../src/features/loyalty/state/loyaltyStore";
 
 const USER = { id: "uid_verify", phone: "+919825012345", name: "Verifier" };
 
@@ -59,7 +58,6 @@ describe("authStore.verifyOtp single-flight (F12) + loyalty retirement (F11)", (
     mockGetDoc.mockReset();
     seedChallenge();
     useProfileStore.setState({ profile: null });
-    useLoyaltyStore.setState({ balance: 0, lastSyncedAt: null });
     vi.spyOn(profileRepository, "refresh").mockResolvedValue({ success: true, data: null } as any);
   });
 
@@ -110,7 +108,7 @@ describe("authStore.verifyOtp single-flight (F12) + loyalty retirement (F11)", (
     expect(verify).toHaveBeenCalledTimes(2);
   });
 
-  it("does NOT refresh a coin balance after success (F11 retired)", async () => {
+  it("does not read a retired loyalty balance after success (F11)", async () => {
     mockGetDoc.mockResolvedValue({
       exists: () => true,
       data: () => ({ loyaltyPoints: 275 }),
@@ -124,8 +122,8 @@ describe("authStore.verifyOtp single-flight (F12) + loyalty retirement (F11)", (
     expect(res.ok).toBe(true);
     expect(useAuthStore.getState().status).toBe("authenticated");
 
-    // The balance stays where it was and no `customers/{uid}` read is made.
-    expect(useLoyaltyStore.getState().balance).toBe(0);
+    // The retired loyalty feature has no store/read to touch: no
+    // `customers/{uid}` read happens on the verify path.
     const customerReads = mockGetDoc.mock.calls.filter(
       (call) => call[0]?.[1] === "customers" && call[0]?.[2] === USER.id,
     );

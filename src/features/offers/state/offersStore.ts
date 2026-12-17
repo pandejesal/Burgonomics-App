@@ -11,12 +11,44 @@ import type { Fulfillment } from "@/features/stores/models/Store";
 
 export type OffersStatus = "idle" | "loading" | "refreshing" | "ready" | "empty" | "error";
 
+/**
+ * The failure that put the screen in `error`, kept in full (W6-R1-F3).
+ *
+ * The store used to flatten the failure to `error.message`, so the route could
+ * not tell an expired session (`AUTH_REQUIRED`) from a transient outage and
+ * always offered "Try again". Retry is only meaningful when the server says so;
+ * an auth refusal needs a sign-in action instead.
+ */
+export interface OffersFailure {
+  code: string;
+  message: string;
+  retryable: boolean;
+  requiresAuth: boolean;
+}
+
+const AUTH_FAILURE_CODES = new Set([
+  "AUTH_REQUIRED",
+  "UNAUTHORIZED",
+  "SESSION_EXPIRED",
+  "AUTH_REFRESH_FAILED",
+]);
+
+/** A build/config failure or a proven-offline refusal can never be fixed by retrying. */
+function isRetryableFailure(code: string, retryable: boolean | undefined): boolean {
+  if (code === "OFFLINE" || code === "OFFERS_NOT_CONFIGURED" || code.endsWith("_NOT_CONFIGURED")) {
+    return false;
+  }
+  return retryable === true;
+}
+
 interface OffersState {
   status: OffersStatus;
   offers: Offer[];
   fetchedAt: number | null;
   refreshIntervalMs: number;
   error: string | null;
+  /** Structured form of `error`; null unless `status === "error"`. */
+  failure: OffersFailure | null;
   contextKey: string | null;
 
   load: (
@@ -38,6 +70,7 @@ export const useOffersStore = create<OffersState>((set, get) => {
     fetchedAt: null,
     refreshIntervalMs: 5 * 60_000,
     error: null,
+    failure: null,
     contextKey: null,
 
     async load(input, opts) {
@@ -54,12 +87,23 @@ export const useOffersStore = create<OffersState>((set, get) => {
       set({
         status: s.status === "ready" ? "refreshing" : "loading",
         error: null,
+        failure: null,
       });
       const sequence = ++loadSequence;
       const res = await offerRepository.list(input);
       if (sequence !== loadSequence) return;
       if (!res.success) {
-        set({ status: "error", error: res.error.message });
+        const code = res.error.code;
+        set({
+          status: "error",
+          error: res.error.message,
+          failure: {
+            code,
+            message: res.error.message,
+            retryable: isRetryableFailure(code, res.error.retryable),
+            requiresAuth: AUTH_FAILURE_CODES.has(code),
+          },
+        });
         return;
       }
       const bundle: OfferBundle = res.data;
@@ -68,6 +112,8 @@ export const useOffersStore = create<OffersState>((set, get) => {
         offers: bundle.offers,
         fetchedAt: Date.parse(bundle.fetchedAt) || Date.now(),
         refreshIntervalMs: Math.max(30_000, bundle.refreshIntervalSeconds * 1000),
+        error: null,
+        failure: null,
         contextKey: key,
       });
     },
@@ -79,6 +125,7 @@ export const useOffersStore = create<OffersState>((set, get) => {
         offers: [],
         fetchedAt: null,
         error: null,
+        failure: null,
         contextKey: null,
       });
     },

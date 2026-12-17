@@ -70,7 +70,7 @@ export function ConsentBanner({ placement = "overlay" }: ConsentBannerProps) {
 
   return (
     <aside
-      aria-label="Privacy and Cookie Notice"
+      aria-label="Privacy Notice"
       className={
         placement === "inline"
           ? "mx-4 max-w-[480px] rounded-2xl border border-divider bg-surface p-4 shadow-low"
@@ -95,8 +95,9 @@ export function ConsentBanner({ placement = "overlay" }: ConsentBannerProps) {
             </button>
           </div>
           <Text variant="caption" tone="secondary" className="mt-1 leading-relaxed">
-            We use cookies and essential data to fulfill orders, ensure secure payments, and enhance
-            your dining experience in accordance with the India DPDP Act. Learn more in our{" "}
+            We keep essential data on your device — your sign-in session, cart and this privacy
+            choice — and process your order and payment details to fulfil your orders, in line with
+            the India DPDP Act. We don&apos;t set advertising cookies. Learn more in our{" "}
             <Link to="/privacy" className="text-primary underline">
               Privacy Policy
             </Link>{" "}

@@ -16,6 +16,7 @@ import { menuRepository } from "@/features/menu/repositories/MenuRepository";
 import { useStoreSelection } from "@/features/stores/state/storeStore";
 import { HapticService } from "@/core/services/haptics";
 import { toUserMessage } from "@/core/errors/userMessages";
+import { GST_EXCLUSIVE_PRICE_NOTE } from "@/shared/pricing/gstDisclosure";
 import type { FavoriteKind, Favorite } from "@/features/favorites/models";
 import { toast } from "sonner";
 
@@ -266,6 +267,13 @@ function Body() {
               </li>
             ))}
           </ul>
+        )}
+        {/* Saved labels are menu prices, so the GST-exclusive qualifier must
+            appear once here too (W6-R1-F7). */}
+        {items.length > 0 && (
+          <Text variant="caption" tone="secondary" className="block">
+            {GST_EXCLUSIVE_PRICE_NOTE}
+          </Text>
         )}
       </div>
     </AppShell>
