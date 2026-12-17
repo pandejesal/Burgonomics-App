@@ -432,12 +432,15 @@ describe("unknown Razorpay dismissal persists a durable do-not-pay record", () =
     await dismissGatewayModalUnknown();
     expect(loadPaymentReconciliation(UID)).not.toBeNull();
 
-    // Server now proves the money moved (paid, no recon marker, cart
-    // still holds the basket): record must survive, re-scoped.
+    // Server now proves the money moved (webhook stamped the order-level
+    // completed status; no recon marker, cart still holds the basket): record
+    // must survive, re-scoped. The nested block stays the placement draft's
+    // "paid" — the server-owned order-level marker is what proves capture.
     fixture.getOrder.mockResolvedValue({
       success: true,
       data: {
         id: "ord_unknown_1",
+        paymentStatus: "completed",
         payment: { status: "paid", transactionId: "pay_unknown_1" },
         reconciliation: null,
       },

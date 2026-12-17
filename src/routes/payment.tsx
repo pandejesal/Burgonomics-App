@@ -84,6 +84,7 @@ import {
   describePaymentRecovery,
   isRecoveryReason,
   isServerOrderProvenUncaptured,
+  isServerPaidRecoveryOrder,
   resolveVerifyOutcome,
   type RecoveryReason,
 } from "@/features/payments/utils/paymentRecovery";
@@ -652,8 +653,11 @@ function PaymentPage() {
       }
 
       // No surviving gateway proof (legacy record): re-read the SERVER order.
-      // Only a server-paid order with no reconciliation marker may clear the
-      // guard; anything else keeps it and offers support.
+      // Only a server-PAID order with no reconciliation marker may clear the
+      // guard; anything else keeps it and offers support. Paid truth is read
+      // from server-owned markers (order-level completed/captured +
+      // capturedAmountPaise, or the shared orderPaymentState reader) — never
+      // from a bare nested `payment.status: "paid"`, which the client writes.
       let serverPaymentId: string | null = null;
       if (internalId) {
         let res: Awaited<ReturnType<typeof orderRepository.getOrder>> | undefined;
@@ -665,7 +669,11 @@ function PaymentPage() {
         if (cancelled || !isSameAccountIdentity(scope)) return;
         const serverOrder = res?.success ? res.data : null;
         serverPaymentId = serverOrder?.payment?.transactionId ?? null;
-        if (serverOrder && serverOrder.payment?.status === "paid" && !serverOrder.reconciliation) {
+        if (
+          serverOrder &&
+          isServerPaidRecoveryOrder(serverOrder as any) &&
+          !serverOrder.reconciliation
+        ) {
           clearGuardAndSucceed(serverOrder.id);
           return;
         }

@@ -32,6 +32,7 @@ const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: Record<string, unknown>) => ({ options }),
   useNavigate: () => vi.fn(async () => undefined),
+  Link: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
 }));
 vi.mock("@/features/auth/components/ProtectedRoute", () => ({
   ProtectedRoute: ({ children }: { children: React.ReactNode }) => <>{children}</>,

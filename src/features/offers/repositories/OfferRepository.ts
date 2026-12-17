@@ -1,9 +1,10 @@
 /**
  * OfferRepository — the sole entry point UI components use to fetch,
- * validate, or apply an offer. Wraps the mock service today; tomorrow
- * it becomes a thin façade over the offers HTTP client.
+ * validate, or apply an offer. A thin façade over the live offers HTTP client
+ * (`offersService`), which talks to the offers endpoints through the shared
+ * fetch-with-timeout transport.
  *
- * Contract mirrors the future REST surface — see `offersService`.
+ * Contract mirrors the REST surface — see `offersService`.
  */
 import type { ApiResult } from "@/core/network/http";
 import {

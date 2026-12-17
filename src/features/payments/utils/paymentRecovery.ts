@@ -23,7 +23,11 @@
 import type { ApiResult } from "@/core/network/http";
 import type { PaymentVerification } from "@/features/payments/models";
 import { isUncapturedPaymentError } from "@/features/payments/services/paymentsService";
-import { PAYMENT_VERIFYING_MARKER_TTL_MS } from "@/features/orders/utils/paymentState";
+import type { Order } from "@/features/orders/models";
+import {
+  orderPaymentState,
+  PAYMENT_VERIFYING_MARKER_TTL_MS,
+} from "@/features/orders/utils/paymentState";
 
 /** Reconciliation reasons that have recovery-panel copy (and vice versa). */
 export type RecoveryReason =
@@ -338,4 +342,45 @@ export function isServerOrderProvenUncaptured(
   if (hasFreshVerifyingAttempt(order, nowMs)) return false;
   if (statuses.includes("failed")) return true;
   return isTerminalOrder(order);
+}
+
+/** Order-level statuses a webhook/backend writes when money was captured. */
+const SERVER_PAID_ORDER_STATUSES = new Set(["completed", "captured"]);
+
+/**
+ * True when the SERVER order proves the attempt was paid — the legacy recovery
+ * lane where the persisted gateway proof is gone.
+ *
+ * Two shapes count, and nothing else does:
+ *
+ *  - an ORDER-LEVEL `paymentStatus` / dotted `payment.status` of
+ *    `completed`/`captured` together with a server-stamped
+ *    `capturedAmountPaise > 0` (the webhook's own paid truth), or
+ *  - whatever `orderPaymentState` reads from the server-owned fields, with the
+ *    nested `payment.status` removed first (that field is client-writable on
+ *    legacy documents).
+ *
+ * The nested block is written by the placement draft on the client, so a bare
+ * `payment.status: "paid"` must NEVER release the do-not-pay guard: a
+ * hand-edited local document would otherwise clear it while the gateway
+ * outcome is still unknown. Order-level statuses and a captured amount are
+ * server-stamped, so those are safe to trust.
+ */
+export function isServerPaidRecoveryOrder(order: Record<string, any> | null | undefined): boolean {
+  if (!order || typeof order !== "object") return false;
+  const payment = paymentBlockOf(order);
+  const captured =
+    isPositiveAmount(payment.capturedAmountPaise) ||
+    isPositiveAmount(order.capturedAmountPaise) ||
+    isPositiveAmount(order["payment.capturedAmountPaise"]);
+  const orderLevelStatuses = [order.paymentStatus, order["payment.status"]]
+    .map(normalizeField)
+    .filter(Boolean);
+  if (captured && orderLevelStatuses.some((status) => SERVER_PAID_ORDER_STATUSES.has(status))) {
+    return true;
+  }
+  // Judge the remaining server-owned evidence (order-level statuses, captured
+  // amounts, terminal completion) without the untrusted nested status.
+  const serverOnly = { ...order, payment: { ...payment, status: undefined } };
+  return orderPaymentState(serverOnly as unknown as Order) === "paid";
 }

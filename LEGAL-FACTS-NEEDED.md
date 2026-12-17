@@ -6,7 +6,10 @@
 The customer app ships four legal pages: Privacy Policy, Terms of Use, Refund & Cancellation
 Policy, and Grievance Redressal. They are reachable in the app (Profile → More, plus terms and
 privacy on the sign-in screen) and published as static HTML at `/legal/<slug>` on the Customer
-app's Firebase Hosting site behind `burgonomics.com`, so a store listing can point at a real URL.
+app's own Firebase Hosting site (the staging base is the staging project's `.web.app` host; the
+production hosting base is only confirmed after `deploy-hosting` runs). They are not served from
+`burgonomics.com`, which is out of scope for this wave and remains unattached — store forms keep
+`[NEEDS: production hosting base]` until the live production URL is verified.
 
 Two things must be true before those pages go to a store:
 

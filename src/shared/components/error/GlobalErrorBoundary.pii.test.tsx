@@ -25,6 +25,13 @@ const HOSTILE_UA = "Mozilla/5.0 PII-Agent/1.0";
 const HOSTILE_STACK =
   "Error: permission-denied\n    at https://app.example/orders/u1\n    at foo (users/abc123)";
 
+// The fallback's Home action is a router Link (the app is hash-routed on
+// native, so a raw pathname anchor would boot the default route). Stand in a
+// span: these cases never assert navigation.
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
+}));
+
 interface Loaded {
   GlobalErrorFallback: (props: { error: unknown; showDiagnostics?: boolean }) => React.JSX.Element;
   buildDiagnosticsCopyText: (

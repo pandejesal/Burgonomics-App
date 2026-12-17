@@ -72,7 +72,7 @@ export function NotificationSyncNotice({
           <button
             type="button"
             onClick={onRetry}
-            className="min-h-[36px] px-3 py-1 rounded-xl bg-primary text-primary-foreground text-[11px] font-bold cursor-pointer"
+            className="min-h-11 px-3 py-1 rounded-xl bg-primary text-primary-foreground text-[11px] font-bold cursor-pointer"
           >
             Keep mine
           </button>
@@ -80,7 +80,7 @@ export function NotificationSyncNotice({
             <button
               type="button"
               onClick={onAdoptServer}
-              className="min-h-[36px] px-3 py-1 rounded-xl bg-bg-secondary border border-divider text-text text-[11px] font-bold cursor-pointer"
+              className="min-h-11 px-3 py-1 rounded-xl bg-bg-secondary border border-divider text-text text-[11px] font-bold cursor-pointer"
             >
               Use other device
             </button>

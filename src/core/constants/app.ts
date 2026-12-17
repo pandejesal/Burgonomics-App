@@ -35,7 +35,6 @@ export const APP = {
   cin: "Not applicable (partnership firm)",
   fssaiLicense: "1072XXXXXXXXXX",
   gstin: "24ABHFP6677N1ZG",
-  minTouchTargetDp: 48,
 } as const;
 
 /**

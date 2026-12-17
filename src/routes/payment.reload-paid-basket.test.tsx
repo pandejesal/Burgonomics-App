@@ -309,6 +309,9 @@ beforeEach(() => {
     success: true,
     data: {
       id: "ord_paid",
+      // Server-owned paid truth: the webhook stamps the order-level status;
+      // the nested block is the placement draft's own label.
+      paymentStatus: "completed",
       payment: { status: "paid", transactionId: "pay_1" },
       reconciliation: null,
     },

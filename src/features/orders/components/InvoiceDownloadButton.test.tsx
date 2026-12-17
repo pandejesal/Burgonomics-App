@@ -106,4 +106,32 @@ describe("InvoiceDownloadButton — seller identity comes from APP", () => {
     });
     container.remove();
   });
+
+  it("escapes a hostile quantity in the item table", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const hostileQuantity = '<img src=x onerror="alert(1)">';
+    const order = {
+      ...buildOrder(),
+      items: [{ name: "Hero Burger", quantity: hostileQuantity, unitPrice: 199 }],
+    } as unknown as Order;
+
+    await act(async () => {
+      root.render(<InvoiceDownloadButton order={order} />);
+    });
+    await act(async () => {
+      container.querySelector("button")!.click();
+    });
+
+    // The quantity column is interpolated into raw HTML, so it must be escaped
+    // like every other field — never emitted as a live tag.
+    expect(written).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;");
+    expect(written).not.toContain("<img src=x onerror");
+
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
 });

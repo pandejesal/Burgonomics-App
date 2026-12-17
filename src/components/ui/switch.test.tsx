@@ -72,4 +72,13 @@ describe("Switch touch target", () => {
     expect(el.className).toContain("focus-visible:ring-2");
     expect(el.className).toContain("focus-visible:ring-offset-2");
   });
+
+  it("ships a compliant unchecked track so no callsite has to override it", async () => {
+    // `bg-input` measured below 3:1 against the canvas; the checked state was
+    // fine. The default must carry the accessible colour itself — every caller
+    // inherits it, and the settings page no longer patches it locally.
+    const el = await render();
+    expect(el.className).toContain("data-[state=unchecked]:bg-text-secondary/70");
+    expect(el.className).not.toContain("data-[state=unchecked]:bg-input");
+  });
 });

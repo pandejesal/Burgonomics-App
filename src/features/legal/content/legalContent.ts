@@ -192,6 +192,10 @@ export const PRIVACY_POLICY: LegalDocument = {
           text: `Data Fiduciary: ${seller}. We process your data only after your free, specific, informed and unambiguous consent (DPDP Act 2023, section 6). You may withdraw consent at any time; withdrawing it does not affect processing that was lawful before withdrawal.`,
         },
         {
+          kind: "paragraph",
+          text: "When you change a privacy choice in the app — for example Product analytics or Personalised recommendations — the choice is saved on your device and we record the purpose, the choice, the notice version and the time on your account as evidence that the consent was given or withdrawn. That consent record is linked to your account, not to a device, and is retained only for as long as we must be able to demonstrate the choice.",
+        },
+        {
           kind: "facts",
           rows: [
             {

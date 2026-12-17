@@ -5,7 +5,7 @@
  * capture/authorization/payment-id/reconciliation marker keeps the guard.
  */
 import { describe, expect, it } from "vitest";
-import { isServerOrderProvenUncaptured } from "./paymentRecovery";
+import { isServerPaidRecoveryOrder, isServerOrderProvenUncaptured } from "./paymentRecovery";
 
 const liveOrder = (over: Record<string, any> = {}) => ({
   id: "ord_proof",
@@ -175,3 +175,51 @@ function isServerOrderUncapturedWith(order: Record<string, any>): boolean {
     status: order.status,
   });
 }
+
+/**
+ * The complementary lane: the legacy recovery path (no persisted gateway
+ * proof) releases the do-not-pay guard only on server-owned paid truth. The
+ * nested `payment.status` is client-written on legacy documents, so it may not
+ * stand alone.
+ */
+describe("isServerPaidRecoveryOrder", () => {
+  const legacy = (over: Record<string, any> = {}) => ({
+    id: "ord_legacy",
+    status: { code: "PLACED", label: "Order placed", kind: "upcoming", terminal: false },
+    payment: { method: "online", label: "Pay Online", status: "pending" },
+    reconciliation: null,
+    ...over,
+  });
+
+  it("trusts the webhook's order-level completed status", () => {
+    expect(
+      isServerPaidRecoveryOrder(
+        legacy({ paymentStatus: "completed", payment: { status: "pending" } }),
+      ),
+    ).toBe(true);
+    expect(
+      isServerPaidRecoveryOrder(
+        legacy({ "payment.status": "captured", capturedAmountPaise: 25_900 }),
+      ),
+    ).toBe(true);
+  });
+
+  it("refuses a bare nested payment.status 'paid' (client-written)", () => {
+    expect(isServerPaidRecoveryOrder(legacy({ payment: { status: "paid" } }))).toBe(false);
+    expect(isServerPaidRecoveryOrder(legacy({ payment: { status: "completed" } }))).toBe(false);
+  });
+
+  it("accepts a nested paid label only when a captured amount corroborates it", () => {
+    expect(
+      isServerPaidRecoveryOrder(
+        legacy({ payment: { status: "paid", capturedAmountPaise: 25_900 } }),
+      ),
+    ).toBe(true);
+    expect(isServerPaidRecoveryOrder(legacy({ payment: { status: "pending" } }))).toBe(false);
+  });
+
+  it("fails closed on unreadable input", () => {
+    expect(isServerPaidRecoveryOrder(null)).toBe(false);
+    expect(isServerPaidRecoveryOrder(undefined)).toBe(false);
+  });
+});

@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Link } from "@tanstack/react-router";
 import { ChevronDown, Plus, Send } from "lucide-react";
 import { AppBadge } from "@/shared/components/common/AppBadge";
 import { EmptyState } from "@/shared/components/feedback/EmptyState";
@@ -250,12 +251,13 @@ function GuestReplyPrompt() {
       <p className="text-sm leading-relaxed text-text-secondary">
         Replies need a verified account so the store team can match them to your ticket.
       </p>
-      <a
-        href="/auth/login?redirect=%2Fsupport"
+      <Link
+        to="/auth/login"
+        search={{ redirect: "/support" }}
         className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline-offset-2 hover:underline"
       >
         Sign in with your mobile number
-      </a>
+      </Link>
     </div>
   );
 }

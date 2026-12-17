@@ -1,11 +1,11 @@
 /**
  * PaymentRepository — the single entry point the UI uses for anything
- * payment-related. Wraps `paymentsService` (transport) and adapts the
- * response envelope into stable shapes.
+ * payment-related. Wraps `paymentsService` (the live HTTP client for every
+ * payment endpoint below) and adapts the response envelope into stable shapes.
  *
- * Future backend wiring: replace the injected `service` with an
- * httpClient-backed implementation. Method signatures and returns
- * (ApiResult<T>) MUST stay identical so no screen changes are needed.
+ * The injectable `service` seam exists so tests can substitute a fake; the
+ * production default is always the real client, and the method signatures and
+ * returns (ApiResult<T>) stay identical so no screen changes are needed.
  *
  *   POST   /v1/payments/orders          → createOrder
  *   POST   /v1/payments/verify          → verifyPayment

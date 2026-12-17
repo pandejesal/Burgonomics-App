@@ -1,10 +1,25 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { validateSupportSearch } from "../src/features/support/utils/supportSearch";
 import {
   parseNotificationRefSearch,
   resolveInboxNavigation,
 } from "../src/features/notifications/utils/notificationRouting";
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({
+    to,
+    search,
+    children,
+  }: {
+    to: string;
+    search?: { redirect?: string };
+    children: React.ReactNode;
+  }) => (
+    <a href={search?.redirect ? `${to}?redirect=${encodeURIComponent(search.redirect)}` : to}>
+      {children}
+    </a>
+  ),
+}));
 import { TicketListAccordion } from "../src/features/support/components/TicketListAccordion";
 import type { CustomerTicket } from "../src/features/support/hooks/useCustomerTickets";
 

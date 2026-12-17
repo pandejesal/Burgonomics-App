@@ -1014,15 +1014,6 @@ export class OrderRepository {
   }
 
   /**
-   * Invoice service has not shipped. Fail closed (never `ok({ url: null })`)
-   * so no caller can render a download that produces nothing.
-   */
-  async downloadInvoice(id: string): Promise<ApiResult<{ url: string | null }>> {
-    void id;
-    return fail("INVOICE_UNAVAILABLE", "Invoices are not available yet. Please try again later.");
-  }
-
-  /**
    * Canonical customer tracking URL for an order. Delegates to the pure
    * utils/trackUrl helper (unit-tested; keeps this repo method honest).
    */

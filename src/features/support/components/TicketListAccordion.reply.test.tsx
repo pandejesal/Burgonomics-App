@@ -19,6 +19,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fail, ok, type ApiResult } from "@/core/network/http";
 import type { TicketMessage } from "@/features/support/services/ticketReads";
 import type { CustomerTicket } from "@/features/support/hooks/useCustomerTickets";
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({
+    to,
+    search,
+    children,
+  }: {
+    to: string;
+    search?: { redirect?: string };
+    children: React.ReactNode;
+  }) => (
+    <a href={search?.redirect ? `${to}?redirect=${encodeURIComponent(search.redirect)}` : to}>
+      {children}
+    </a>
+  ),
+}));
+
 import { TicketListAccordion } from "./TicketListAccordion";
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;

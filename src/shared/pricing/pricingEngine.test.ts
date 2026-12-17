@@ -101,6 +101,27 @@ describe("pricingEngine — all-in unit price contract", () => {
     expect(totals.grandTotal).toBe(0);
   });
 
+  it("clamps an item discount above the subtotal instead of letting it go negative", () => {
+    // A hand-edited persisted discount (or a stale quote after the basket
+    // shrank) used to pass through unbounded: the promo clamp only measured
+    // itself against `subtotal - itemDiscount`, so the returned `itemDiscount`
+    // could exceed the basket.
+    const totals = calculateOrderTotals({
+      items: [{ unitPrice: 100, price: 100, quantity: 1 } as PricingLineItem],
+      fulfillment: "delivery",
+      itemDiscount: 500,
+      config: { ...DEFAULT_PRICING_CONFIG, packagingFee: 15, deliveryFee: 40 },
+    });
+
+    expect(totals.subtotal).toBe(100);
+    expect(totals.itemDiscount).toBe(100);
+    expect(totals.promoDiscount).toBe(0);
+    expect(totals.foodGst).toBe(0);
+    expect(totals.taxes).toBe(0.75); // packaging GST only
+    // 0 food + 0.75 packaging GST + 15 packaging + 40 delivery.
+    expect(totals.grandTotal).toBe(55.75);
+  });
+
   it("splits a single paisa of tax exactly between CGST and SGST", () => {
     const totals = calculateOrderTotals({
       items: [{ unitPrice: 0.2, price: 0.2, quantity: 1 } as PricingLineItem],

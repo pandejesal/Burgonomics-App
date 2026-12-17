@@ -49,7 +49,8 @@ const RULES_JOB = "rules";
  * unit suite must be the package script rather than a hand-written vitest call.
  */
 const EXPECTED_WEB_RUNS = [
-  "npm ci",
+  // Lifecycle scripts stay disabled in every lane (DEPENDENCIES policy).
+  "npm ci --ignore-scripts",
   "node --test tests/ci/customer-unit-rules-split.workflow.test.mjs",
   // 2026-11-30: the native/release static guards (scripts/*.test.{cjs,mjs})
   // and the stdlib Python archive/privacy guards (scripts/test_*.py) run as

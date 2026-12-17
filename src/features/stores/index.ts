@@ -5,7 +5,6 @@ export * from "./components/StoreCard";
 export * from "./components/StoreSwitcher";
 export * from "./components/NearestStoreSheet";
 export * from "./components/FulfillmentSheet";
-export * from "./components/FulfillmentChip";
 export * from "./hooks/useLocationPermission";
 export * from "./hooks/useNearestStore";
 export { formatDistance, haversineKm } from "./utils/distance";

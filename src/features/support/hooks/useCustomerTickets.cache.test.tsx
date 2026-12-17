@@ -12,6 +12,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { ReactNode } from "react";
 import {
   readCachedTickets,
   sanitizeCachedMessages,
@@ -19,6 +20,10 @@ import {
   ticketsKeyFor,
   type CustomerTicket,
 } from "./useCustomerTickets";
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+}));
+
 import { TicketListAccordion } from "@/features/support/components/TicketListAccordion";
 
 class FakeStorage {

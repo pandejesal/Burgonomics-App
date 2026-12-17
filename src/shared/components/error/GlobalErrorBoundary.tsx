@@ -1,4 +1,5 @@
 import React, { Component, useState, useEffect } from "react";
+import { Link } from "@tanstack/react-router";
 import {
   Wifi,
   WifiOff,
@@ -165,19 +166,19 @@ export function GlobalErrorFallback({
                 <button
                   onClick={handleRetry}
                   disabled={isRetrying}
-                  className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-full bg-primary px-4 type-label-medium text-white transition-all hover:bg-primary/90 active:scale-95 disabled:opacity-50"
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-primary px-4 type-label-medium text-white transition-all hover:bg-primary/90 active:scale-95 disabled:opacity-50"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${isRetrying ? "animate-spin" : ""}`} />
                   <span>Try again</span>
                 </button>
               )}
-              <a
-                href="/home"
-                className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-full border border-border px-4 type-label-medium text-text-primary transition-all hover:bg-black/5 dark:hover:bg-white/5"
+              <Link
+                to="/home"
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-border px-4 type-label-medium text-text-primary transition-all hover:bg-black/5 dark:hover:bg-white/5"
               >
                 <Home className="h-3.5 w-3.5" />
                 <span>Home</span>
-              </a>
+              </Link>
             </div>
           </div>
         </div>
@@ -255,13 +256,13 @@ export function GlobalErrorFallback({
               <span>{isRetrying ? "Reconnecting..." : "Try Again"}</span>
             </button>
 
-            <a
-              href="/home"
+            <Link
+              to="/home"
               className="inline-flex min-h-[48px] w-full sm:w-auto items-center justify-center gap-2 rounded-full border border-border px-6 type-label-large text-text-primary hover:bg-muted/80 transition-all active:scale-95"
             >
               <Home className="h-4 w-4" />
               <span>Take Me Home</span>
-            </a>
+            </Link>
           </div>
 
           {/* Collapsible Technical Diagnostics — DEV only. Release builds

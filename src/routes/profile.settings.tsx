@@ -1,5 +1,5 @@
 import * as React from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { ProtectedRoute } from "@/features/auth/components/ProtectedRoute";
 import { AppShell } from "@/shared/layouts/AppShell";
 import { ConfirmDialog } from "@/shared/components/common/ConfirmDialog";
@@ -271,19 +271,27 @@ function Body() {
               Privacy & Analytics
             </h2>
             <p className="type-caption text-text-secondary">
-              Saved on this device only. You can change these choices at any time.
+              Your choices are saved on this device, and the decision is recorded on your account as
+              consent evidence. You can change them at any time. See the{" "}
+              <Link
+                to="/privacy"
+                className="font-medium text-primary underline-offset-2 hover:underline"
+              >
+                Privacy Policy
+              </Link>
+              .
             </p>
           </div>
           <div className="space-y-1">
             <ToggleRow
               label="Product analytics"
-              description="Saved on this device only; no analytics data is currently collected or shared."
+              description="Saved on this device and recorded on your account as consent evidence; no analytics data is currently collected or shared."
               value={settings.analyticsOptIn}
               onChange={(v) => void changeConsent("analyticsOptIn", v)}
             />
             <ToggleRow
               label="Personalised recommendations"
-              description="Saved on this device only; no personalisation data is currently collected or shared."
+              description="Saved on this device and recorded on your account as consent evidence; no personalisation data is currently collected or shared."
               value={settings.personalizedAdsOptIn}
               onChange={(v) => void changeConsent("personalizedAdsOptIn", v)}
             />
@@ -403,9 +411,6 @@ function ToggleRow({ label, description, value, disabled, trailing, onChange }: 
           disabled={disabled}
           aria-labelledby={labelId}
           aria-describedby={descriptionId}
-          // Expand the 20px control to a 44px touch target and keep the
-          // unchecked track at >= 3:1 against the canvas.
-          className="relative after:absolute after:-inset-3 after:content-[''] data-[state=unchecked]:bg-text-secondary/70"
         />
       )}
     </div>
