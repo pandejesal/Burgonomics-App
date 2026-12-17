@@ -8,8 +8,6 @@ const { byId } = vi.hoisted(() => ({ byId: vi.fn() }));
 vi.mock("@/features/stores/services/storesService", () => ({ storesService: { byId } }));
 
 const { FulfillmentPanel } = await import("./FulfillmentPanel");
-const { OrderCancellationGrace } =
-  await import("@/features/tracking/components/OrderCancellationGrace");
 import type { Order } from "@/features/orders/models";
 
 /**
@@ -114,17 +112,6 @@ describe("order details 'Call store' survives a blank snapshot phone", () => {
       ),
       "no button without a real number",
     ).toBe(false);
-    await act(async () => root.unmount());
-  });
-});
-
-describe("cancellation card 'Call Store' survives a blank snapshot phone", () => {
-  it("links the directory number once the grace window has closed", async () => {
-    byId.mockResolvedValue({ success: true, data: { phone: "+919812345678" } });
-    const { host, root } = await mount(<OrderCancellationGrace order={order("")} />);
-
-    const link = host.querySelector('a[href^="tel:"]');
-    expect(link?.getAttribute("href")).toBe("tel:+919812345678");
     await act(async () => root.unmount());
   });
 });

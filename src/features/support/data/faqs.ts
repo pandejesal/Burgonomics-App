@@ -148,8 +148,9 @@ export const LOCAL_FAQS: FaqItem[] = [
     // route to the monitored support address (APP.grievanceEmail).
     answer:
       `You can request deletion from Profile → Settings → Delete Account, or by emailing ${APP.grievanceEmail}. ` +
-      "Deletion is immediate, except where the law requires us to keep records — GST invoices are " +
-      "retained for 8 years and then anonymised.",
+      "Deletion is immediate, except for records we keep under our own retention policy — order " +
+      "invoices are retained for 8 years and then anonymised. GST law separately requires records " +
+      "to be kept for at least 6 years (72 months) from the due date for the annual return.",
   },
   {
     id: "faq-veg",

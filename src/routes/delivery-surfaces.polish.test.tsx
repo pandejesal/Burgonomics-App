@@ -69,7 +69,6 @@ const SWEPT_SURFACES = [
   "src/features/profile/components/CompletionRing.tsx",
   "src/features/profile/components/EditProfileForm.tsx",
   "src/features/profile/components/AddressFormModal.tsx",
-  "src/features/tracking/components/OrderCancellationGrace.tsx",
 ];
 
 /**

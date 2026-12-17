@@ -21,10 +21,7 @@ const src = (rel: string) => readFileSync(resolve(process.cwd(), "src", rel), "u
 
 describe("customer copy does not overstate what the system does (I7)", () => {
   it("never promises an instant refund", () => {
-    for (const rel of [
-      "features/tracking/components/OrderCancellationGrace.tsx",
-      "features/legal/content/legalContent.ts",
-    ]) {
+    for (const rel of ["features/legal/content/legalContent.ts"]) {
       expect(src(rel).toLowerCase(), `${rel} must not promise an instant refund`).not.toContain(
         "instant refund",
       );

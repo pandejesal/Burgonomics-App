@@ -119,4 +119,14 @@ describe("PaymentMethodSelector blocked cash tender", () => {
     await act(async () => cash.click());
     expect(onSelect).toHaveBeenCalledWith("cash");
   });
+
+  it("states a payment fact instead of an unprovable '100% secure' claim", async () => {
+    // W5-R1-F4: "100% Secure Checkout" promised something no one can prove.
+    // The strip now names the processor, matching SecurePaymentBadge.
+    await mount(<PaymentMethodSelector selectedMethod="upi" onSelectMethod={() => {}} />);
+    const text = host!.textContent ?? "";
+
+    expect(text).toContain("Payments processed by Razorpay");
+    expect(text).not.toMatch(/100%\s*secure/i);
+  });
 });

@@ -55,6 +55,54 @@ describe("Exclusive-GST bill display suite", () => {
       expect(html).toContain(formatINR(17));
     });
 
+    it("renders the CGST/SGST split as perceivable text, not a hover tooltip (W5-R1-F6)", () => {
+      const html = renderToStaticMarkup(
+        <BillBreakdown subtotal={349} gstAmount={17} toPay={366} fulfillment="delivery" />,
+      );
+      const container = document.createElement("div");
+      container.innerHTML = html;
+      const text = container.textContent ?? "";
+
+      // Both halves are readable without hover/keyboard access to a title.
+      expect(text).toContain("2.5% CGST");
+      expect(text).toContain("2.5% SGST");
+      expect(text).toContain(formatINR(8.5));
+      // The split reconciles to the GST row: 8.50 + 8.50 = 17.00.
+      expect(text).toContain(formatINR(17));
+      expect(container.querySelector("[title]")).toBeNull();
+      // Packaging is unknown by default here (fee 0), so no GST-on-packaging claim.
+      expect(text).not.toContain("GST on packaging");
+    });
+
+    it("claims GST on packaging only when the packaging fee is known (W5-R1-F6)", () => {
+      const known = document.createElement("div");
+      known.innerHTML = renderToStaticMarkup(
+        <BillBreakdown
+          subtotal={349}
+          gstAmount={18}
+          packagingFee={20}
+          toPay={387}
+          fulfillment="delivery"
+        />,
+      );
+      expect(known.textContent).toContain("includes GST on packaging");
+
+      const unknown = document.createElement("div");
+      unknown.innerHTML = renderToStaticMarkup(
+        <BillBreakdown
+          subtotal={349}
+          gstAmount={17}
+          packagingKnown={false}
+          packagingFee={20}
+          toPay={366}
+          fulfillment="delivery"
+        />,
+      );
+      // An unknown packaging fee carries no GST claim — the old title asserted
+      // one unconditionally.
+      expect(unknown.textContent).not.toContain("GST on packaging");
+    });
+
     it("never prints a static delivery fee when the fare is only known at checkout", () => {
       const html = renderToStaticMarkup(
         <BillBreakdown

@@ -2437,7 +2437,7 @@ function PaymentPage() {
             online path. A cash order never touches the gateway, and telling a
             counter customer their cash payment is "secured by Razorpay" is
             simply false. A resumed order is fixed to online payment. */}
-        {(method === "online" || resume) && <SecurePaymentBadge />}
+        {(method === "online" || resume) && <SecurePaymentBadge keyId={order?.keyId} />}
 
         {/* R8: live quote state. PAY is disabled until the server quotes this
             order; an unavailable address offers takeaway instead. */}

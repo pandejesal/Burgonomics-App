@@ -3,11 +3,24 @@ import { Text } from "@/shared/components/common/Text";
 import { AppBadge } from "@/shared/components/common/AppBadge";
 import { appConfig } from "@/core/config/env";
 
+interface SecurePaymentBadgeProps {
+  /**
+   * W5-R1-F3: the publishable key the Razorpay modal will ACTUALLY open with —
+   * the server-supplied `order.keyId` (paymentsService → `PaymentOrder.keyId`).
+   * The build-time `VITE_RAZORPAY_KEY_ID` is only a fallback for the moment
+   * before a gateway order exists: deriving the mode from the build key alone
+   * let a live-key build show "live" while a test-key server opened the modal
+   * (and vice versa).
+   */
+  keyId?: string | null;
+}
+
 /** Reassurance and environment status strip shown on the payment screen. */
-export function SecurePaymentBadge() {
-  const isTestMode =
-    !appConfig.integrations.razorpayKeyId ||
-    appConfig.integrations.razorpayKeyId.startsWith("rzp_test_");
+export function SecurePaymentBadge({ keyId }: SecurePaymentBadgeProps = {}) {
+  const activeKeyId = (keyId ?? "").trim() || appConfig.integrations.razorpayKeyId;
+  // TEST MODE is about the key in play, matching the adapter's own gate
+  // (`isTestKeyId`): a missing key cannot charge anything and reads as test.
+  const isTestMode = !activeKeyId || activeKeyId.startsWith("rzp_test_");
 
   return (
     <div className="space-y-2">

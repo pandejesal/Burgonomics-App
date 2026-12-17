@@ -258,13 +258,15 @@ if (typeof window !== "undefined" && appConfig.integrations.razorpayKeyId) {
     void loadSdk();
   }
 } else if (typeof window !== "undefined") {
-  // No publishable key: warn instead of throwing at module scope — a throw
-  // here aborts the entire app boot (blank screen, React never mounts).
-  // initialize() below still rejects at use-time if a real payment is
-  // attempted without a key.
+  // No BUILD-time publishable key: warn instead of throwing at module scope — a
+  // throw here aborts the entire app boot (blank screen, React never mounts).
+  // The modal does NOT depend on this value: it opens with the SERVER-supplied
+  // `order.keyId` (initialize/openCheckout gate on that), so a missing build key
+  // costs only the SDK preload and the pre-payment TEST/LIVE banner signal.
+  // initialize() still rejects at use-time when the server sends no usable key.
   console.warn(
-    "[Razorpay] No publishable key configured (VITE_RAZORPAY_KEY_ID). " +
-      "Payments will fail closed until a key is set.",
+    "[Razorpay] No build-time publishable key configured (VITE_RAZORPAY_KEY_ID). " +
+      "Checkout still opens with the server-supplied order key; only the SDK preload is skipped.",
   );
 }
 

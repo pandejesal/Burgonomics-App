@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Receipt, Info, Sparkles } from "lucide-react";
+import { Receipt, Sparkles } from "lucide-react";
 import { formatINR } from "@/core/utils/format";
 import { cn } from "@/lib/utils";
 import type { Fulfillment } from "@/features/stores/models/Store";
@@ -70,8 +70,6 @@ export function BillBreakdown({
   const gstPaise = Math.round(calculatedGST * 100);
   const cgstPaise = Math.round(gstPaise / 2);
   const sgstPaise = gstPaise - cgstPaise;
-  const cgst = (cgstPaise / 100).toFixed(2);
-  const sgst = (sgstPaise / 100).toFixed(2);
 
   // Total Savings — the coupon only. Loyalty redemption is retired (owner
   // decision 2026-11-20), so no coin term exists to add here.
@@ -120,13 +118,20 @@ export function BillBreakdown({
             rest of the programme. No coin/tier/points line renders anywhere. */}
 
         <div className="flex items-start justify-between gap-3 text-text-secondary">
-          <span
-            className="flex min-w-0 cursor-help items-center gap-1 hover:text-text-primary"
-            title={`2.5% CGST (₹${cgst}) + 2.5% SGST (₹${sgst}) — added at checkout, including GST on packaging`}
-          >
-            <span>GST (5%)</span>
-            <Info className="h-4 w-4 shrink-0 opacity-70" aria-hidden />
-          </span>
+          <div className="min-w-0">
+            <span className="block">GST (5%)</span>
+            {/* W5-R1-F6: the CGST/SGST split used to live in a `title` on a
+                span — a hover-only tooltip no touch or keyboard customer can
+                reach. It is real bill information, so it is rendered as text.
+                The packaging clause appears ONLY when the packaging fee is
+                known: an unknown fee carries no GST claim either. */}
+            <span data-testid="gst-split" className="block type-caption text-text-secondary">
+              {`2.5% CGST (${formatINR(cgstPaise / 100)}) + 2.5% SGST (${formatINR(
+                sgstPaise / 100,
+              )})`}
+              {packagingKnown && actualPackagingFee > 0 ? " · includes GST on packaging" : ""}
+            </span>
+          </div>
           <span className="type-price shrink-0 whitespace-nowrap text-right">
             {formatINR(calculatedGST)}
           </span>

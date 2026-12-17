@@ -1,4 +1,4 @@
-import { fail, ok, type ApiResult } from "@/core/network/http";
+import { fail, ok, type ApiFailure, type ApiResult } from "@/core/network/http";
 import { fetchWithTimeout } from "@/core/network/fetchWithTimeout";
 import { appConfig } from "@/core/config/env";
 import { auth } from "@/core/config/firebase";
@@ -163,6 +163,19 @@ async function request<T>(
   return { status: res.status, payload };
 }
 
+/**
+ * W5-R1-F7: a 401/403 that survives the single forced-refresh replay means the
+ * session is gone (or the account may not read the coupon authority). Retrying
+ * the identical call can never fix that, and collapsing it into the generic
+ * OFFERS_UNAVAILABLE ("please try again") hid the real remedy — sign in again.
+ */
+function authRefusal(): ApiFailure {
+  return fail("AUTH_REQUIRED", "Your session expired. Please sign in again to use offers.", false);
+}
+
+/** True for the HTTP statuses that mean "authenticate", not "outage". */
+const isAuthStatus = (status: number): boolean => status === 401 || status === 403;
+
 function mapCoupon(dto: AvailableCouponDto): Offer {
   const label =
     dto.discountType === "percent"
@@ -201,12 +214,23 @@ export const offersService = {
         "GET",
         `/coupons/available${query}`,
       );
+      if (isAuthStatus(status)) return authRefusal();
       if (status !== 200) {
-        return fail(
-          "OFFERS_UNAVAILABLE",
-          payload?.error || "Could not load offers. Please try again.",
-          true,
-        );
+        // W5-R1-F7: keep the server's own code/wording for every other
+        // refusal; only 5xx (and 429, a transient throttle) are retryable.
+        const code =
+          typeof payload?.code === "string" && payload.code
+            ? payload.code
+            : typeof payload?.reason === "string" && payload.reason
+              ? payload.reason
+              : "OFFERS_UNAVAILABLE";
+        const message =
+          typeof payload?.error === "string" && payload.error
+            ? payload.error
+            : typeof payload?.message === "string" && payload.message
+              ? payload.message
+              : "Could not load offers. Please try again.";
+        return fail(code, message, status >= 500 || status === 429);
       }
       const coupons: AvailableCouponDto[] = Array.isArray(payload?.coupons) ? payload.coupons : [];
       return ok({
@@ -265,6 +289,7 @@ export const offersService = {
         ...(input.storeId ? { storeId: input.storeId } : {}),
         ...(input.branchId ? { branchId: input.branchId } : {}),
       });
+      if (isAuthStatus(status)) return authRefusal();
       if (status === 200 && payload?.valid) {
         return ok({
           valid: true,

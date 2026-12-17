@@ -3,7 +3,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
   RefreshCw,
   Phone,
-  MessageSquare,
+  Mail,
   Receipt,
   ChevronDown,
   ChevronUp,
@@ -647,9 +647,6 @@ const CALL_STORE_STATUS_CODES = new Set([
   "KITCHEN_PREPARING",
 ]);
 
-/** Official Burgonomics WhatsApp support line (click-to-chat). */
-const WHATSAPP_SUPPORT_HREF = `https://wa.me/${APP.supportWhatsApp.replace(/\D/g, "")}`;
-
 interface CancellationGraceCardProps {
   order: Order;
   /** Route reloads its state with the cancelled order the service returns. */
@@ -660,10 +657,10 @@ interface CancellationGraceCardProps {
  * Cancellation grace card rendered beneath the tracker.
  *
  * For the first 60 seconds after placement the customer can cancel the order
- * themselves (instant full refund). The countdown is measured from the real
- * placement timestamp — never a synthetic in-memory timer — and once it closes
- * (or the kitchen accepts / starts prepping) the only honest affordance left
- * is contacting the store.
+ * themselves. The countdown is measured from the real placement timestamp —
+ * never a synthetic in-memory timer — and once it closes (or the kitchen
+ * accepts / starts prepping) the only honest affordance left is contacting the
+ * store.
  */
 export function CancellationGraceCard({ order, onOrderCancelled }: CancellationGraceCardProps) {
   const storePhone = useStorePhone(order);
@@ -708,21 +705,23 @@ export function CancellationGraceCard({ order, onOrderCancelled }: CancellationG
   // Loop: staff-entered store phones must never become one-tap dial links.
   const safeStorePhone = storePhone && isSafeTelNumber(storePhone) ? storePhone : undefined;
 
-  // MT-08: dual support gateway. The WhatsApp click-to-chat link is prefilled
-  // with this order so the store knows what the customer is writing about —
-  // and an in-app support ticket sits right beside it for customers who would
-  // rather not leave the app (no phone number required at all).
-  // `orderNumber` is the store-issued number when the backend sends one; the
-  // short code is what this page already shows as "#…"; the raw id is the
-  // honest last resort — never an invented label.
+  // W5-R1-F1: order help must run through a channel that really handles orders.
+  // `APP.supportWhatsApp` is the franchise-deck line — `support/data/channels.ts`
+  // labels it "Franchise enquiries" with "not order support" — so it must never
+  // appear as a tracking CTA. The support source of truth offers two real
+  // order channels: the in-app ticket (deep-linked with this order below) and
+  // the monitored mailbox. Both are prefilled with the order reference so the
+  // reply can be traced; `orderNumber` is the store-issued number when the
+  // backend sends one, the short code is what this page already shows as "#…",
+  // and the raw id is the honest last resort — never an invented label.
   const explicitOrderNumber = (order as Order & { orderNumber?: string }).orderNumber;
   const orderIdLabel = explicitOrderNumber
     ? `#${explicitOrderNumber}`
     : order.shortCode
       ? `#${order.shortCode}`
       : order.id;
-  const whatsappUrl = `${WHATSAPP_SUPPORT_HREF}?text=${encodeURIComponent(
-    `Hello Burgonomics, I need help with order ${orderIdLabel}`,
+  const emailSupportHref = `mailto:${APP.supportEmail}?subject=${encodeURIComponent(
+    `Order help — ${orderIdLabel}`,
   )}`;
 
   // Honest copy (see CANCEL_PAID_ORDER_COPY): the client only flips the
@@ -867,27 +866,28 @@ export function CancellationGraceCard({ order, onOrderCancelled }: CancellationG
           </span>
         )}
 
-        <a
-          href={whatsappUrl}
-          target="_blank"
-          rel="noreferrer noopener"
-          data-testid="whatsapp-support-link"
-          className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-primary px-2 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover"
-        >
-          <MessageSquare className="h-3.5 w-3.5 shrink-0" aria-hidden />
-          <span>WhatsApp Support</span>
-        </a>
-
-        {/* MT-08: in-app alternative — same escalation, no chat app needed. */}
+        {/* W5-R1-F1: the primary CTA is the in-app ticket — the only support
+            channel actioned end-to-end in the app — and no franchise WhatsApp
+            line appears on an order surface. */}
         <Link
           to="/support"
           search={{ topic: "order", orderId: order.id }}
           data-testid="raise-ticket-link"
-          className="col-span-2 flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-divider bg-bg-secondary px-2 py-2.5 text-sm font-semibold text-text transition-colors hover:bg-surface"
+          className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-primary px-2 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover"
         >
-          <FileText className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
+          <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden />
           <span>Raise Support Ticket</span>
         </Link>
+
+        {/* Same escalation in writing, for customers who prefer email. */}
+        <a
+          href={emailSupportHref}
+          data-testid="email-support-link"
+          className="col-span-2 flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-divider bg-bg-secondary px-2 py-2.5 text-sm font-semibold text-text transition-colors hover:bg-surface"
+        >
+          <Mail className="h-3.5 w-3.5 shrink-0 text-primary-text" aria-hidden />
+          <span>Email Support</span>
+        </a>
       </div>
     </div>
   );

@@ -69,9 +69,12 @@ export function PaymentMethodSelector({
           />
           <h4 className="type-title-medium text-text-primary">Payment Method</h4>
         </div>
+        {/* W5-R1-F4: a fact, not an absolute. "100% Secure Checkout" is an
+            unprovable guarantee; the same wording as SecurePaymentBadge names
+            who actually processes the payment. */}
         <span className="flex items-center gap-1 type-caption font-medium text-success">
           <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden />
-          <span>100% Secure Checkout</span>
+          <span>Payments processed by Razorpay</span>
         </span>
       </div>
 

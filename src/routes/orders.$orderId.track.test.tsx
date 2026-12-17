@@ -70,6 +70,7 @@ import { LiveOrderMap } from "../features/tracking/components/LiveOrderMap";
 import { DeliveryStepTracker } from "../features/tracking/components/DeliveryStepTracker";
 import { CancellationGraceCard } from "./orders.$orderId.track";
 import { ordersService } from "@/features/orders/services/ordersService";
+import { APP } from "@/core/constants/app";
 import { toast } from "sonner";
 import type { Order } from "../features/orders";
 
@@ -739,18 +740,15 @@ describe("7. 60-Second Cancellation Grace Flow", () => {
     const callStore = container.querySelector('[data-testid="call-store-link"]');
     expect(callStore?.getAttribute("href")).toBe("tel:+91 98250 88991");
     expect(callStore?.textContent).toContain("Need changes? Call Store");
-    // MT-08: the WhatsApp thread is prefilled with this order's short code.
-    expect(
-      container.querySelector('[data-testid="whatsapp-support-link"]')?.getAttribute("href"),
-    ).toBe(
-      `https://wa.me/916357680401?text=${encodeURIComponent(
-        "Hello Burgonomics, I need help with order #BG-GRACE1",
-      )}`,
-    );
+    // W5-R1-F1: the franchise-enquiries WhatsApp line is NOT order support and
+    // must never render on the tracking surface.
+    expect(container.querySelector('[data-testid="whatsapp-support-link"]')).toBeNull();
+    expect(container.innerHTML).not.toContain("wa.me");
+    expect(container.textContent).not.toMatch(/whatsapp/i);
     await unmount();
   });
 
-  it("offers an in-app support ticket alongside WhatsApp once the window closes (MT-08)", async () => {
+  it("offers the in-app ticket and the monitored mailbox once the window closes (W5-R1-F1)", async () => {
     const { container, unmount } = await mount(
       <CancellationGraceCard
         order={buildOrder({ placedAt: new Date(Date.now() - 61_000).toISOString() })}
@@ -761,8 +759,14 @@ describe("7. 60-Second Cancellation Grace Flow", () => {
     expect(ticket?.textContent).toContain("Raise Support Ticket");
     // Deep link carries the order context so the ticket can be traced at once.
     expect(ticket?.getAttribute("href")).toBe("/support?topic=order&orderId=ord_grace_1");
-    // Both gateways are reachable at the same time — neither replaces the other.
-    expect(container.querySelector('[data-testid="whatsapp-support-link"]')).toBeTruthy();
+
+    // The written channel is the monitored mailbox from APP, not the
+    // franchise-deck WhatsApp number.
+    const email = container.querySelector('[data-testid="email-support-link"]');
+    expect(email?.getAttribute("href")).toBe(
+      `mailto:${APP.supportEmail}?subject=${encodeURIComponent("Order help — #BG-GRACE1")}`,
+    );
+    expect(email?.textContent).toContain("Email Support");
     await unmount();
   });
 
@@ -777,12 +781,23 @@ describe("7. 60-Second Cancellation Grace Flow", () => {
     );
 
     expect(
-      container.querySelector('[data-testid="whatsapp-support-link"]')?.getAttribute("href"),
-    ).toBe(
-      `https://wa.me/916357680401?text=${encodeURIComponent(
-        "Hello Burgonomics, I need help with order ord_grace_1",
-      )}`,
+      container.querySelector('[data-testid="email-support-link"]')?.getAttribute("href"),
+    ).toBe(`mailto:${APP.supportEmail}?subject=${encodeURIComponent("Order help — ord_grace_1")}`);
+    await unmount();
+  });
+
+  it("grants no countdown or self-cancel when the placement time is unreadable", async () => {
+    // W5-R1-F4 port: the dead duplicate component pinned this fail-closed rule;
+    // the live card must keep it. A missing timestamp cannot verify a 60s
+    // window, so the only honest affordance is calling the store.
+    const { container, unmount } = await mount(
+      <CancellationGraceCard order={buildOrder({ placedAt: undefined })} />,
     );
+
+    expect(container.textContent).not.toContain("Cancellation Grace Period");
+    expect(container.querySelector('[data-testid="cancel-order-button"]')).toBeNull();
+    expect(container.querySelector('[data-testid="grace-expired-card"]')).toBeTruthy();
+    expect(container.querySelector('[data-testid="call-store-link"]')).toBeTruthy();
     await unmount();
   });
 
