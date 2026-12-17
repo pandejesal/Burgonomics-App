@@ -50,6 +50,40 @@ const PUSH_SOURCE =
   "node_modules/@capacitor/push-notifications/ios/Sources/PushNotificationsPlugin/PushNotificationsHandler.swift";
 const AFFECTED_SOURCES = [SPLASH_SOURCE, STATUS_SOURCE, PUSH_SOURCE];
 
+/**
+ * Every vendor Swift file the patch script rewrites. The script now fails closed
+ * on a missing target, so the fixture must seed all of them — and a test that
+ * deletes one proves the refusal.
+ */
+const GEOLOCATION_PLUGIN_SOURCE =
+  "node_modules/@capacitor/geolocation/ios/Sources/GeolocationPlugin/GeolocationPlugin.swift";
+const GEOLOCATION_ANCHOR = "guard let callbackId = call.getString(Constants.Arguments.id) else {";
+const VENDOR_PATCH_TARGETS = [
+  "node_modules/@capacitor/status-bar/ios/Sources/StatusBarPlugin/UIColor.swift",
+  "node_modules/@capacitor/status-bar/ios/Sources/StatusBarPlugin/StatusBar.swift",
+  STATUS_SOURCE,
+  SPLASH_SOURCE,
+  PUSH_SOURCE,
+  "node_modules/@capacitor/push-notifications/ios/Sources/PushNotificationsPlugin/PushNotificationsPlugin.swift",
+  "node_modules/@capacitor/preferences/ios/Sources/PreferencesPlugin/PreferencesPlugin.swift",
+  "node_modules/@capacitor/app/ios/Sources/AppPlugin/AppPlugin.swift",
+  "node_modules/@aparajita/capacitor-secure-storage/ios/Sources/SecureStoragePlugin/KeychainError.swift",
+  "node_modules/@aparajita/capacitor-secure-storage/ios/Sources/SecureStoragePlugin/Plugin.swift",
+  "node_modules/@capacitor/geolocation/ios/Sources/GeolocationPlugin/GeolocationCallbackManager.swift",
+  GEOLOCATION_PLUGIN_SOURCE,
+];
+
+/** Installed plugin versions; the patch script validates the major of each. */
+const PLUGIN_VERSIONS = {
+  "@capacitor/status-bar": "8.0.3",
+  "@capacitor/splash-screen": "8.0.2",
+  "@capacitor/push-notifications": "8.1.2",
+  "@capacitor/preferences": "8.0.1",
+  "@capacitor/app": "8.1.1",
+  "@aparajita/capacitor-secure-storage": "8.0.1",
+  "@capacitor/geolocation": "8.2.2",
+};
+
 // Any of these in generated Swift means the crash is back. `value(forKey:
 // "config")` is the exact selector from the crash report; the broader
 // `getConfig().value(` form catches a rename of the same private-property poke.
@@ -93,7 +127,7 @@ let package = Package(
     name: "CapApp-SPM",
     platforms: [.iOS(.v15)],
     dependencies: [
-        .package(url: "https://github.com/firebase/firebase-ios-sdk.git", .upToNextMajor(from: "12.7.0")),
+        .package(url: "https://github.com/firebase/firebase-ios-sdk.git", .exact("12.7.0")),
         .package(url: "https://github.com/ionic-team/capacitor-swift-pm.git", exact: "8.6.0"),
         .package(name: "CapacitorSplashScreen", path: "../../../node_modules/@capacitor/splash-screen"),
         .package(name: "CapacitorStatusBar", path: "../../../node_modules/@capacitor/status-bar"),
@@ -153,6 +187,27 @@ let package = Package(
     "node_modules/@capacitor/push-notifications/ios/Sources/PushNotificationsPlugin/PushNotificationsPlugin.swift",
     "// FIXTURE_STUB_MARKER\n",
   );
+
+  // Every remaining vendor patch target. The patch script fails closed on a
+  // missing target, so the fixture must include all of them; the geolocation
+  // surgical edit also needs its source anchor present.
+  for (const relative of VENDOR_PATCH_TARGETS) {
+    if (fs.existsSync(path.join(root, relative))) continue;
+    if (relative === GEOLOCATION_PLUGIN_SOURCE) {
+      write(relative, `import Capacitor\n\n${GEOLOCATION_ANCHOR}\n    _ = callbackId\n}\n`);
+    } else {
+      write(relative, "// FIXTURE_STUB_MARKER\n");
+    }
+  }
+
+  // Installed plugin versions: the script validates each package is present and
+  // still in the major its patch bodies were written for.
+  for (const [name, version] of Object.entries(PLUGIN_VERSIONS)) {
+    write(
+      `node_modules/${name}/package.json`,
+      JSON.stringify({ name, version }),
+    );
+  }
 
   // @capacitor-firebase/app-check is a real graph member in its own namespace.
   write(
@@ -371,7 +426,7 @@ test("re-running the patch produces byte-identical output (idempotent)", () => {
   const root = patchedFixture();
   const watched = [
     "ios/App/CapApp-SPM/Package.swift",
-    ...AFFECTED_SOURCES,
+    ...VENDOR_PATCH_TARGETS,
     "node_modules/@capacitor/splash-screen/Package.swift",
     "node_modules/@capacitor/status-bar/Package.swift",
     "node_modules/@capacitor/push-notifications/Package.swift",
@@ -420,12 +475,14 @@ test("plugin manifests are validated read-only and survive byte-identical", () =
 test("an unrelated Swift package in the app aggregator is untouched", () => {
   const root = patchedFixture();
   const spm = readGenerated(root, "ios/App/CapApp-SPM/Package.swift");
-  // firebase-ios-sdk is a different package identity with its own pin. The
-  // repair must not touch any requirement that is not capacitor-swift-pm.
+  // firebase-ios-sdk is a different package identity with its own pin, written
+  // by configure-ios-firebase.mjs as an exact Firebase version (never a 12.x
+  // range). The repair must not touch any requirement that is not
+  // capacitor-swift-pm.
   assert.match(
     spm,
-    /firebase-ios-sdk\.git", \.upToNextMajor\(from: "12\.7\.0"\)/,
-    "firebase-ios-sdk requirement must be preserved verbatim",
+    /firebase-ios-sdk\.git", \.exact\("12\.7\.0"\)/,
+    "firebase-ios-sdk requirement must be preserved verbatim, and it must be exact",
   );
 });
 
@@ -472,7 +529,7 @@ function seedWithAggregatorPin(kind, version, url = OFFICIAL_SWIFT_PM_URL) {
 function snapshotTree(root) {
   const watched = [
     "ios/App/CapApp-SPM/Package.swift",
-    ...AFFECTED_SOURCES,
+    ...VENDOR_PATCH_TARGETS,
     "node_modules/@capacitor/splash-screen/Package.swift",
     "node_modules/@capacitor/status-bar/Package.swift",
     "node_modules/@capacitor/push-notifications/Package.swift",
@@ -575,6 +632,114 @@ let package = Package(
 `,
     );
     runPatchExpectFailure(root, /not installed/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Fail-closed vendor patch contract (W1-R2-F1): a plugin upgrade must break the
+// build, not silently ship an unpatched native runtime.
+// ---------------------------------------------------------------------------
+
+/** Snapshot every vendor file except the ones the test deleted. */
+function snapshotExcept(root, excluded) {
+  const absolute = new Set(excluded.map((rel) => path.join(root, rel)));
+  return new Map(
+    VENDOR_PATCH_TARGETS.filter((rel) => !absolute.has(path.join(root, rel))).map((rel) => [
+      rel,
+      fs.readFileSync(path.join(root, rel), "utf8"),
+    ]),
+  );
+}
+
+test("a missing vendor patch target fails closed before any vendor file is written", () => {
+  const root = seedFixture();
+  const missing =
+    "node_modules/@capacitor/preferences/ios/Sources/PreferencesPlugin/PreferencesPlugin.swift";
+  try {
+    fs.rmSync(path.join(root, missing));
+    const before = snapshotExcept(root, [missing]);
+    runPatchExpectFailure(root, /PreferencesPlugin\.swift is missing/);
+    for (const [rel, content] of before) {
+      assert.equal(
+        fs.readFileSync(path.join(root, rel), "utf8"),
+        content,
+        `${rel} was rewritten even though the patch inventory was incomplete`,
+      );
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a plugin major-version change fails closed and names the installed version", () => {
+  const root = seedFixture();
+  try {
+    const manifest = path.join(root, "node_modules/@capacitor/status-bar/package.json");
+    fs.writeFileSync(
+      manifest,
+      JSON.stringify({ name: "@capacitor/status-bar", version: "9.0.0" }),
+      "utf8",
+    );
+    const before = snapshotExcept(root, []);
+    runPatchExpectFailure(root, /9\.0\.0 is installed/);
+    for (const [rel, content] of before) {
+      assert.equal(
+        fs.readFileSync(path.join(root, rel), "utf8"),
+        content,
+        `${rel} was rewritten for an unverified plugin major`,
+      );
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a geolocation source without the expected anchor fails closed", () => {
+  const root = seedFixture();
+  try {
+    fs.writeFileSync(
+      path.join(root, GEOLOCATION_PLUGIN_SOURCE),
+      "import Capacitor\n\n// upstream rewrote the callbackId read\n",
+      "utf8",
+    );
+    const before = snapshotExcept(root, []);
+    runPatchExpectFailure(root, /source anchor/);
+    for (const [rel, content] of before) {
+      assert.equal(
+        fs.readFileSync(path.join(root, rel), "utf8"),
+        content,
+        `${rel} was rewritten although the geolocation anchor was gone`,
+      );
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a missing generated LocalPackages path package fails closed with the generator named", () => {
+  const root = seedFixture();
+  try {
+    const aggregator = path.join(root, "ios/App/CapApp-SPM/Package.swift");
+    fs.writeFileSync(
+      aggregator,
+      fs.readFileSync(aggregator, "utf8").replace(
+        /(\.package\(url: "[^"]+", exact: "8\.6\.0"\),)/,
+        `$1
+        .package(name: "CapacitorFirebaseAppCheck", path: "../LocalPackages/capacitor-firebase-app-check"),`,
+      ),
+      "utf8",
+    );
+    const before = snapshotExcept(root, []);
+    runPatchExpectFailure(root, /configure-ios-firebase\.mjs/);
+    for (const [rel, content] of before) {
+      assert.equal(
+        fs.readFileSync(path.join(root, rel), "utf8"),
+        content,
+        `${rel} was rewritten although a path package was missing`,
+      );
+    }
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

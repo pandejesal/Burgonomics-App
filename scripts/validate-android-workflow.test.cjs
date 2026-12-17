@@ -18,9 +18,10 @@
 //      expression may appear in ANY run script in this workflow.
 //   B. DETERMINISTIC NODE INSTALL
 //      The job pins the exact Node patch '22.23.4' and the install step's whole
-//      executable body is exactly `npm ci --legacy-peer-deps`, after setup-node
-//      and before the web build. A command that merely appears on one line of a
-//      longer, conditional or continue-on-error step is not a determined tree.
+//      executable body is exactly `npm ci --ignore-scripts --legacy-peer-deps`,
+//      after setup-node and before the web build. A command that merely appears
+//      on one line of a longer, conditional or continue-on-error step is not a
+//      determined tree, and package lifecycle hooks are blocked in CI.
 //   C. MANUAL ONLY FOR THE SIGNED ARTIFACT
 //      A production signing key exists for exactly one purpose: an explicit
 //      release. `android-build.yml` therefore responds to `workflow_dispatch`
@@ -504,7 +505,7 @@ test("preflight guard: rejects a conditional or continue-on-error preflight step
 // ---------------------------------------------------------------------------
 
 const PINNED_NODE_VERSION = "22.23.4";
-const INSTALL_COMMAND = "npm ci --legacy-peer-deps";
+const INSTALL_COMMAND = "npm ci --ignore-scripts --legacy-peer-deps";
 const NPM_INSTALL_RE = /\bnpm\s+(ci|clean-install|install|i|install-test|add)\b/;
 
 /**
@@ -644,7 +645,7 @@ test('install guard: rejects the pre-existing numeric Node 22 + "npm install" wo
     install: [installStep("npm install --legacy-peer-deps")],
   });
   assert.match(problems, /node-version must be the quoted exact pin/);
-  assert.match(problems, /must be exactly "npm ci --legacy-peer-deps"/);
+  assert.match(problems, /must be exactly "npm ci --ignore-scripts --legacy-peer-deps"/);
 });
 
 test("install guard: rejects floating or wrong Node versions", () => {
@@ -668,7 +669,7 @@ test("install guard: judges the WHOLE install block, not a line inside a wrapper
   for (const run of wrappers) {
     assert.match(
       nodeProblems({ install: [installStep(run)] }),
-      /must be exactly "npm ci --legacy-peer-deps" as its whole run block/,
+      /must be exactly "npm ci --ignore-scripts --legacy-peer-deps" as its whole run block/,
       run,
     );
   }
@@ -728,7 +729,7 @@ test("install guard: rejects a dropped flag, extra arguments, duplicates and wro
     /install runs before the pinned Node setup/,
   );
   assert.match(nodeProblems({ setup: [] }), /setup-node step missing/);
-  assert.match(nodeProblems({ install: [] }), /no "npm ci --legacy-peer-deps" step/);
+  assert.match(nodeProblems({ install: [] }), /no "npm ci --ignore-scripts --legacy-peer-deps" step/);
 });
 
 test("install guard: rejects a bare setup-node version declaration outside setup-node", () => {
@@ -1061,4 +1062,59 @@ test("production input guard: rejects a removed or env-less production configura
     inspectProductionInput(withoutEnv).join("\n"),
     /must still receive MOBILE_PRODUCTION_ENV/,
   );
+});
+
+// ---------------------------------------------------------------------------
+// D. Deterministic version bump + cert pin + release gates (2026-12-16)
+// ---------------------------------------------------------------------------
+
+test("android: deterministic version bump runs before signing, inputs via env", () => {
+  const doc = loadYaml(WORKFLOW);
+  const steps = jobSteps(doc, JOB);
+  const bumpIndex = steps.findIndex((s) => stepRun(s).includes("bump-release-version.mjs android"));
+  assert.ok(bumpIndex !== -1, "bump-release-version.mjs android step missing");
+  const gradleIndex = steps.findIndex((s) => stepRun(s).includes("assembleRelease"));
+  assert.ok(bumpIndex < gradleIndex, "version bump must run before the Gradle release build");
+  const bump = steps[bumpIndex];
+  assert.strictEqual((bump.env || {}).RELEASE_VERSION_CODE, "${{ inputs.version_code }}");
+  assert.strictEqual((bump.env || {}).RELEASE_VERSION_OFFSET, "${{ inputs.version_offset }}");
+  assert.ok(fs.existsSync(path.join(ROOT, "scripts", "bump-release-version.mjs")), "bump script missing");
+  const on = doc.on && doc.on.workflow_dispatch;
+  assert.ok(on && on.inputs && on.inputs.version_code, "version_code dispatch input missing");
+});
+
+test("android: release-tooling gate runs before keystore decode, job is time-bounded", () => {
+  const doc = loadYaml(WORKFLOW);
+  const job = doc.jobs[JOB];
+  assert.strictEqual(job["timeout-minutes"], 45, "signed job must keep a 45m timeout");
+  const steps = jobSteps(doc, JOB);
+  const gateIndex = steps.findIndex((s) => stepRun(s).includes('node --test "scripts/*.test.cjs"'));
+  const decodeIndex = steps.findIndex((s) => stepRun(s).includes("base64 -d"));
+  assert.ok(gateIndex !== -1 && gateIndex < decodeIndex, "release-tooling gate must precede keystore decode");
+  assert.ok(stepRun(steps[gateIndex]).includes("python3 -m unittest discover"), "python guards must be part of the gate");
+});
+
+test("android: RELEASE_CERT_SHA256 reaches Gradle and artifacts are verified before upload", () => {
+  const doc = loadYaml(WORKFLOW);
+  const steps = jobSteps(doc, JOB);
+  const gradle = steps.find((s) => stepRun(s).includes("assembleRelease"));
+  assert.strictEqual(
+    (gradle.env || {}).RELEASE_CERT_SHA256,
+    secretExpression("RELEASE_CERT_SHA256"),
+    "Gradle step must receive RELEASE_CERT_SHA256 via env",
+  );
+  const verifyIndex = steps.findIndex((s) => stepRun(s).includes("verify-release-cert.sh"));
+  const uploadIndex = steps.findIndex((s) => String(s.uses || "").includes("upload-artifact"));
+  assert.ok(verifyIndex !== -1 && verifyIndex < uploadIndex, "cert verification must precede artifact upload");
+  const verifyRun = stepRun(steps[verifyIndex]);
+  assert.ok(verifyRun.includes("app-release.apk") && verifyRun.includes("app-release.aab"), "both artifacts must be verified");
+  assert.ok(fs.existsSync(path.join(ROOT, "scripts", "verify-release-cert.sh")), "verify script missing");
+});
+
+test("ci.yml android job chmods gradlew before assembling (fresh checkout)", () => {
+  const raw = fs.readFileSync(COMPILE_WORKFLOW, "utf8");
+  const chmodAt = raw.indexOf("chmod +x gradlew");
+  const assembleAt = raw.indexOf("./gradlew assembleDebug");
+  assert.ok(chmodAt !== -1 && assembleAt !== -1 && chmodAt < assembleAt, "chmod +x gradlew must precede assembleDebug");
+  assert.ok(raw.includes("python3 -m unittest discover"), "python unittest step missing from web job");
 });

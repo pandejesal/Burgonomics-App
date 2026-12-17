@@ -9,6 +9,7 @@ jobs:
   web:
     name: Web build, typecheck, lint, unit suite
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -22,6 +23,12 @@ jobs:
       # dependency guards. They ran in no CI, so a broken pin sat unnoticed on
       # main. No build, network or secrets: pure node --test on the repo files.
       - run: node --test "scripts/*.test.cjs" "scripts/*.test.mjs"
+      # Python guards for the iOS archive/privacy tooling. Hermetic
+      # (stdlib unittest, mocked subprocesses): no macOS, Xcode or secrets.
+      - name: Python archive/privacy unit tests
+        run: python3 -m unittest discover -s scripts -p "test_*.py"
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
       # --mode staging: this is a CI compile check, not a release. A default
       # (`production`) build has no release env here and releaseConfigGuard
       # (vite.config.ts) correctly aborts it. A REAL production build must still
@@ -38,6 +45,7 @@ jobs:
   rules:
     name: Firestore rules suite (emulator)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # The DEPLOYED rules live in the backend monorepo (its firebase.json deploys
@@ -46,6 +54,19 @@ jobs:
       # the backend's file checked out the suite proves it tested the deployed bytes.
       # It tracks the backend's main on purpose: a rules change there turns this
       # job red until the mirror is re-synced.
+      # The backend repository is private, so the workflow's default
+      # GITHUB_TOKEN cannot read it: a plain cross-repo checkout fails with an
+      # opaque "repository not found". Fail with the secret's name instead.
+      # BACKEND_RULES_TOKEN is a read-only token scoped to pandejesal/Burgonomics
+      # (fine-grained: Contents: read).
+      - name: Verify backend rules token is configured
+        env:
+          BACKEND_RULES_TOKEN: ${{ secrets.BACKEND_RULES_TOKEN }}
+        run: |
+          if [ -z "$BACKEND_RULES_TOKEN" ]; then
+            echo "::error::BACKEND_RULES_TOKEN secret is required to read the deployed firestore.rules from the backend repository"
+            exit 1
+          fi
       - name: Fetch the deployed rules (backend main, read-only)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -55,6 +76,7 @@ jobs:
           sparse-checkout: |
             firestore.rules
           sparse-checkout-cone-mode: false
+          token: ${{ secrets.BACKEND_RULES_TOKEN }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -72,6 +94,7 @@ jobs:
   secret-scan:
     name: Secret scan (gitleaks)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -102,6 +125,9 @@ jobs:
       # which keep the production guard intact.
       - run: npm run build:mobile -- --mode staging
       - run: npx cap sync android
+      - name: Make Gradle wrapper executable (fresh checkout may lack +x)
+        run: chmod +x gradlew
+        working-directory: android
       - run: ./gradlew assembleDebug
         working-directory: android
       # assembleDebug compiles the app but never executes the JVM unit tests in

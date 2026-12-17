@@ -1442,12 +1442,15 @@ const DISTRIBUTION_WORKFLOW = path.join(
   "ios-distribution.yml",
 );
 
-// Pins published in folder39 IOS-CI-SECURITY-METADATA.json (node24, verified).
+// Pins that are verified against the live action tags and used by EVERY
+// workflow in this repository (see scripts/validate-workflow-action-pins.test.mjs).
+// The iOS lanes used to pin 8f9f9f9a-style v7/v8 SHAs that appeared nowhere else;
+// they now share one verified pin per action.
 const APPROVED_ACTION_PINS = {
-  "actions/checkout": "3d3c42e5aac5ba805825da76410c181273ba90b1",
-  "actions/setup-node": "949feb2413d6458794dcd2491c4babbbce0c15c1",
-  "actions/upload-artifact": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
-  "actions/download-artifact": "9000827ccba6bdab643e8b6fd33ac0654aef8333",
+  "actions/checkout": "11d5960a326750d5838078e36cf38b85af677262",
+  "actions/setup-node": "49933ea5288caeca8642d1e84afbd3f7d6820020",
+  "actions/upload-artifact": "ea165f8d65b6e75b540449e92b4886f43607fa02",
+  "actions/download-artifact": "d3f86a106a0bac45b974a628896c90dbdf5c8093",
 };
 
 // Key material alone; these are what can enable signing.
@@ -1829,4 +1832,43 @@ test("distribution: TestFlight upload is opt-in, gated and cleans up its key", (
     "ASC_ISSUER_ID",
     "ASC_KEY_ID",
   ]);
+});
+
+// ---------------------------------------------------------------------------
+// Release-version bump + environment-reviewer honesty (2026-12-16)
+// ---------------------------------------------------------------------------
+
+test("customer distribution: deterministic iOS version bump feeds the archive step", () => {
+  const doc = loadYaml(DISTRIBUTION_WORKFLOW);
+  const job = Object.values(doc.jobs)[0];
+  const inputs = doc.on.workflow_dispatch.inputs;
+  for (const name of ["version_code", "version_name", "version_offset"]) {
+    assert.ok(inputs[name], `${name} dispatch input missing`);
+  }
+  const bumpIndex = job.steps.findIndex((s) => String(s.run || "").includes("bump-release-version.mjs ios"));
+  assert.ok(bumpIndex !== -1, "bump-release-version.mjs ios step missing");
+  const archiveIndex = job.steps.findIndex((s) => String(s.run || "").includes("archive_ios.py"));
+  assert.ok(bumpIndex < archiveIndex, "bump must run before archive");
+  assert.strictEqual(job.steps[bumpIndex].id, "bump-version");
+  assert.strictEqual(job.steps[bumpIndex].env.RELEASE_VERSION_CODE, "${{ inputs.version_code }}");
+  const archive = job.steps[archiveIndex];
+  assert.strictEqual(archive.env.CURRENT_PROJECT_VERSION, "${{ steps.bump-version.outputs.CURRENT_PROJECT_VERSION }}");
+  assert.strictEqual(archive.env.MARKETING_VERSION, "${{ steps.bump-version.outputs.MARKETING_VERSION }}");
+  assert.ok(fs.existsSync(path.join(CUSTOMER_ROOT, "scripts", "bump-release-version.mjs")), "bump script missing");
+  assert.ok(fs.existsSync(path.join(CUSTOMER_ROOT, "scripts", "verify-release-cert.sh")), "cert verify script missing");
+  // archive_ios.py must implement the override (env + CLI arg), validated.
+  const archivePy = fs.readFileSync(path.join(CUSTOMER_ROOT, "scripts", "archive_ios.py"), "utf8");
+  assert.ok(archivePy.includes("def version_overrides"), "archive_ios.py version_overrides missing");
+  assert.ok(archivePy.includes("--current-project-version"), "archive_ios.py CLI version arg missing");
+});
+
+test("customer distribution: release-tooling gate precedes archive and reviewers are honestly documented", () => {
+  const doc = loadYaml(DISTRIBUTION_WORKFLOW);
+  const job = Object.values(doc.jobs)[0];
+  const gateIndex = job.steps.findIndex((s) => String(s.run || "").includes('node --test "scripts/*.test.cjs"'));
+  const archiveIndex = job.steps.findIndex((s) => String(s.run || "").includes("archive_ios.py"));
+  assert.ok(gateIndex !== -1 && gateIndex < archiveIndex, "release-tooling gate must precede archive");
+  const text = fs.readFileSync(DISTRIBUTION_WORKFLOW, "utf8");
+  assert.match(text, /NOT verified by this workflow/, "environment-reviewer limitation must be documented, not faked");
+  assert.match(text, /environment reviewers are not verified in-repo/, "warning step missing");
 });

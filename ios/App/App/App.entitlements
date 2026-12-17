@@ -6,16 +6,19 @@
 	<string>production</string>
 	<key>aps-environment</key>
 	<string>production</string>
-	<!-- Associated domains. Mirrors the Android manifest android:autoVerify
-	     intent-filter hosts (burgonomics.com, www.burgonomics.com,
-	     burgonomics.netlify.app) and the project Firebase host so HTTPS links open
-	     in the app on both platforms. Third-party domains are invalid for iOS. -->
+	<!-- Associated domains: exactly the Android manifest's autoVerify hosts
+	     (burgonomics.com, www.burgonomics.com, burgonomics.netlify.app), so both
+	     platforms claim the same links. Only a host that can serve an AASA for
+	     this app ID belongs here. Third-party hosts never will, and the Firebase
+	     project domain (burgonomics-7faa8.firebaseapp.com) serves the staging
+	     deploy rather than the production link surface. That host stays in
+	     WKAppBoundDomains (Info.plist), which is a navigation allowlist, a
+	     different capability. -->
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>applinks:burgonomics.com</string>
 		<string>applinks:www.burgonomics.com</string>
 		<string>applinks:burgonomics.netlify.app</string>
-		<string>applinks:burgonomics-7faa8.firebaseapp.com</string>
 	</array>
 </dict>
 </plist>

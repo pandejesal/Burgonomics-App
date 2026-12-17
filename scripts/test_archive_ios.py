@@ -743,5 +743,35 @@ class ArchiveMainCleanupTest(unittest.TestCase):
                          ('security', 'list-keychains', '-d', 'user', '-s'))
 
 
+class VersionOverrideTest(unittest.TestCase):
+    def test_absent_env_means_no_override(self):
+        self.assertEqual(archive_ios.version_overrides({}), [])
+
+    def test_valid_overrides_become_xcodebuild_settings(self):
+        env = {'CURRENT_PROJECT_VERSION': '42', 'MARKETING_VERSION': '1.2.3'}
+        self.assertEqual(
+            archive_ios.version_overrides(env),
+            ['CURRENT_PROJECT_VERSION=42', 'MARKETING_VERSION=1.2.3'],
+        )
+
+    def test_malformed_build_number_is_refused(self):
+        for bad in ('0', '-1', '1.5', '42 ', 'x42'):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    archive_ios.version_overrides({'CURRENT_PROJECT_VERSION': bad})
+
+    def test_malformed_marketing_version_is_refused(self):
+        with self.assertRaises(ValueError):
+            archive_ios.version_overrides({'MARKETING_VERSION': '1.2'})
+
+    def test_cli_args_translate_to_env(self):
+        env = archive_ios.apply_version_cli_args(
+            ['--current-project-version=9', '--marketing-version', '2.0.0', '--other'], {})
+        self.assertEqual(env['CURRENT_PROJECT_VERSION'], '9')
+        self.assertEqual(env['MARKETING_VERSION'], '2.0.0')
+        with self.assertRaises(ValueError):
+            archive_ios.apply_version_cli_args(['--current-project-version'], {})
+
+
 if __name__ == '__main__':
     unittest.main()

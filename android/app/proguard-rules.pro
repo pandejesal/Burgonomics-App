@@ -1,6 +1,9 @@
 # Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
+# This file is NOT wired into app/build.gradle yet: the release build keeps
+# minifyEnabled false, because R8 would strip classes the Capacitor bridge
+# resolves reflectively and no device-verified release build exists. These
+# keeps are the starting set for when R8 is enabled -- re-add the proguardFiles
+# line at the same time.
 #
 # For more details, see
 #   http://developer.android.com/guide/developing/tools/proguard.html

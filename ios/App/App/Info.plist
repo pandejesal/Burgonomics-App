@@ -52,17 +52,17 @@
 	<array>
 		<string>remote-notification</string>
 	</array>
-	<!-- Orientation parity with Android: MainActivity in AndroidManifest.xml
-	     declares no android:screenOrientation, so Android rotates through all
-	     four orientations. iPhone previously allowed only three, which made
-	     reverse portrait a mismatch; PortraitUpsideDown closes that gap.
-	     iPad already declared all four. -->
+	<!-- iPhone is portrait-only, matching Android rather than contradicting it.
+	     android/app/src/main/AndroidManifest.xml locks MainActivity with
+	     android:screenOrientation="portrait" (EMULATOR audit 2026-11-26:
+	     landscape produced a blank grey frame with no UI). The customer
+	     layouts are authored for one column, so the iOS shell must not
+	     advertise orientations the Android build refuses. iPad keeps all four
+	     below (UISupportedInterfaceOrientations~ipad) because App Review
+	     requires an iPad app to support both orientations. -->
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
-		<string>UIInterfaceOrientationPortraitUpsideDown</string>
-		<string>UIInterfaceOrientationLandscapeLeft</string>
-		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>UISupportedInterfaceOrientations~ipad</key>
 	<array>
@@ -86,9 +86,17 @@
 	<key>NSCameraUsageDescription</key>
 	<string>BURGONOMICS uses the camera only when you choose to take a photo to attach to a support request.</string>
 	<key>WKAppBoundDomains</key>
+	<!-- Navigation allowlist, NOT an App-Link list. It covers every host the
+	     WebView loads: this app's own hosts, the Firebase project domains
+	     (-7faa8.firebaseapp.com for Auth, -prod for hosting) and the payment/
+	     auth subresources below. Associated domains (AASA) are the separate list
+	     in App.entitlements, which names only the three hosts that actually
+	     serve an AASA for this app ID. partner.burgonomics.com is the PARTNER
+	     app's host and does not belong in the customer shell. -->
 	<array>
 		<string>burgonomics.com</string>
-		<string>partner.burgonomics.com</string>
+		<string>www.burgonomics.com</string>
+		<string>burgonomics.netlify.app</string>
 		<!-- Payment + auth subresources loaded inside the shell. Without these,
 		     iOS App-Bound Domains blocks Razorpay checkout and reCAPTCHA. -->
 		<string>checkout.razorpay.com</string>

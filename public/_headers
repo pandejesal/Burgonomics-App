@@ -1,0 +1,20 @@
+# Netlify header rules for the `.well-known` association files.
+#
+# The app is served by Firebase Hosting in production (its `headers` block sets
+# the same rules). This file exists so a Netlify-style static deploy of `dist/`
+# serves the extension-less Apple association file as JSON: without an explicit
+# Content-Type, a `X-Content-Type-Options: nosniff` deploy rejects it and iOS
+# universal links fail to verify. Firebase Hosting ignores this file; Vite copies
+# `public/` verbatim into the publish directory.
+#
+# Mirror of firebase.json (# burgonomics-app / # burgonomics-partner headers):
+#   /.well-known/apple-app-site-association -> application/json
+#   /.well-known/assetlinks.json             -> application/json
+
+/.well-known/apple-app-site-association
+  Content-Type: application/json
+  Cache-Control: public, max-age=300
+
+/.well-known/assetlinks.json
+  Content-Type: application/json
+  Cache-Control: public, max-age=300

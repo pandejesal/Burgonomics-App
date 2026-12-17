@@ -68,6 +68,16 @@ echo ""
 echo "🔄 Running npx cap sync ios..."
 npx cap sync ios
 
+# Firebase/SPM configuration MUST run after `cap sync` (it regenerates
+# Package.swift) and BEFORE patch-ios-spm below -- the same order as
+# `npm run cap:sync:ios`. It also fails closed when
+# ios/App/App/GoogleService-Info.plist is absent on a fresh clone
+# (gitignored): supply GOOGLE_SERVICE_INFO_PLIST_BASE64 or drop in the
+# real plist, or this script stops here instead of opening a broken Xcode
+# project.
+echo "🔧 Configuring Firebase iOS packages (fails closed without GoogleService-Info.plist)..."
+node scripts/configure-ios-firebase.mjs
+
 # Normalise the SPM package graph. This MUST run AFTER `cap sync`: the CLI
 # regenerates ios/App/CapApp-SPM/Package.swift with `exact: "8.5.2"`, while
 # @capacitor/push-notifications@8.1.2 hard-pins `exact: "8.5.0"`. SwiftPM

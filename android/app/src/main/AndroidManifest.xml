@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -57,9 +58,20 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="burgonomics.com" />
-                <data android:scheme="https" android:host="www.burgonomics.com" />
-                <data android:scheme="https" android:host="burgonomics.netlify.app" />
+                <!-- Path-segmented to the customer AASA paths
+                     (scripts/generate-aasa.mjs: /orders/*, /menu/*, /profile/*)
+                     so this app never claims partner paths (/tickets/*) on
+                     the shared hosts. iOS cannot express paths in
+                     entitlements; the AASA document is the iOS point. -->
+                <data android:scheme="https" android:host="burgonomics.com" android:pathPrefix="/orders/" />
+                <data android:scheme="https" android:host="www.burgonomics.com" android:pathPrefix="/orders/" />
+                <data android:scheme="https" android:host="burgonomics.netlify.app" android:pathPrefix="/orders/" />
+                <data android:scheme="https" android:host="burgonomics.com" android:pathPrefix="/menu/" />
+                <data android:scheme="https" android:host="www.burgonomics.com" android:pathPrefix="/menu/" />
+                <data android:scheme="https" android:host="burgonomics.netlify.app" android:pathPrefix="/menu/" />
+                <data android:scheme="https" android:host="burgonomics.com" android:pathPrefix="/profile/" />
+                <data android:scheme="https" android:host="www.burgonomics.com" android:pathPrefix="/profile/" />
+                <data android:scheme="https" android:host="burgonomics.netlify.app" android:pathPrefix="/profile/" />
             </intent-filter>
         </activity>
 

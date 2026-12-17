@@ -1,14 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--
-      App theme colors — must match the brand palette used in the web app
-      and the Capacitor SplashScreen (see capacitor.config.ts backgroundColor).
+      App theme colors — these are paint, not preference: styles.xml maps them
+      onto window backgrounds and the system bars.
 
-      colorPrimary      = #023020  (dark teal — splash background)
-      colorPrimaryDark  = #012313  (darker variant for status bar)
+      colorPrimary      = #0E4825  (brand green). MUST equal the SplashScreen
+                          backgroundColor in capacitor.config.ts AND the
+                          `primary` token in src/styles.css. The launch theme
+                          paints the splash window, status bar and navigation bar
+                          with this value, so drift shows up as a colour seam
+                          between the splash and the first WebView frame.
+      colorPrimaryDark  = #012313  (darker brand green for the legacy AppCompat
+                          AppTheme; the splash and system bars do not use it)
       colorAccent       = #C2410C  (AA accent — matches the accent token in styles.css)
     -->
-    <color name="colorPrimary">#023020</color>
+    <color name="colorPrimary">#0E4825</color>
     <color name="colorPrimaryDark">#012313</color>
     <color name="colorAccent">#C2410C</color>
 

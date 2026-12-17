@@ -7,11 +7,11 @@
  * Two rules, deliberately separate:
  *   1. Cross-repo rule: EVERY `uses:` in EVERY workflow is a full 40-hex commit
  *      SHA followed by a `# vN` comment, and no mutable `@vN` tag remains.
- *      This is a format rule, not a "one SHA per action" rule: the iOS lanes
- *      intentionally pin older action majors (v7/v8) than the Android/CI lanes.
- *   2. Verified-pin rule: the two workflows migrated in this change
- *      (android-build.yml, ci.yml) must use exactly the SHAs verified against
- *      the live tags, with their matching version comments.
+ *   2. Verified-pin rule: EVERY workflow (including the iOS lanes) must use
+ *      exactly the SHAs verified against the live tags, with their matching
+ *      version comments. The iOS workflows used to carry their own v7/v8 SHAs
+ *      that existed nowhere else in the repository; one verified pin per action
+ *      is now enforced across the whole workflow directory.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -42,7 +42,7 @@ const VERIFIED_PINS = Object.freeze({
   "gradle/actions/setup-gradle": ["6cfc8b8e8bb586cc164bef1c478c1eea3a4d6a19", "v3"],
 });
 
-const VERIFIED_PIN_WORKFLOWS = new Set(["android-build.yml", "ci.yml"]);
+const VERIFIED_PIN_WORKFLOWS = new Set(workflowFiles());
 const SHA_REF = /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+@[0-9a-f]{40}$/;
 const VERSION_COMMENT = /^v\d+$/;
 const MUTABLE_TAG_REF = /@v\d+(?:\.\d+)*$/;
@@ -99,7 +99,7 @@ test("every uses: is a 40-hex SHA with a # vN comment; no mutable @vN tag", () =
   }
 });
 
-test("android-build.yml and ci.yml use exactly the gh-verified pins", () => {
+test("every workflow uses exactly the gh-verified pin for each action", () => {
   for (const name of VERIFIED_PIN_WORKFLOWS) {
     const source = readFileSync(path.join(WORKFLOW_DIR, name), "utf8");
     for (const { lineNumber, action, ref, comment } of usesReferences(source)) {

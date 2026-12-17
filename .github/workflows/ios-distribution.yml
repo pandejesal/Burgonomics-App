@@ -15,7 +15,13 @@ name: iOS Distribution (approved releases only)
 #
 # `environment: ios-distribution` here does NOT establish reviewers: this
 # repository currently reports NO configured environments. Protection must be
-# granted separately before this is a real approval boundary.
+# granted separately before this is a real approval boundary. Reviewers
+# CANNOT be verified from inside this workflow (environment protection rules
+# are a repository setting, not checked-out state), so this lane documents
+# that limitation in a warning step below instead of faking a check: a
+# human must confirm required reviewers exist on the `ios-distribution`
+# environment (Settings > Environments) before trusting this gate, and the
+# boolean/variable/ref conjuncts above are the in-repo half of the gate.
 #
 # FAIL-CLOSED: missing production/signing configuration HARD FAILS the job.
 # There is deliberately no "skip cleanly" path, unlike the simulator workflow.
@@ -34,9 +40,33 @@ on:
         description: 'Also upload the signed IPA to App Store Connect (TestFlight). Does not submit for review.'
         type: boolean
         default: false
+      version_code:
+        description: 'Explicit CURRENT_PROJECT_VERSION (must exceed committed; blank = committed + 1 + offset)'
+        required: false
+        type: string
+        default: ''
+      version_name:
+        description: 'Explicit MARKETING_VERSION X.Y.Z (blank = keep committed)'
+        required: false
+        type: string
+        default: ''
+      version_offset:
+        description: 'Non-negative int added after committed + 1 (deterministic bump)'
+        required: false
+        type: string
+        default: '0'
 
 permissions:
   contents: read
+
+# Serialise signed iOS releases. The version candidate is derived from the
+# committed project.pbxproj and is NOT persisted, so two dispatches from the
+# same commit mint the same build number; overlapping runs only make that
+# duplicate reachable sooner. The store upload rejects duplicates (fail closed);
+# a second release from an unchanged commit needs version_offset/version_code.
+concurrency:
+  group: ios-distribution
+  cancel-in-progress: false
 
 jobs:
   distribute-ios:
@@ -89,7 +119,15 @@ jobs:
           ACTUAL_REF: ${{ github.ref }}
           EXPECTED_REF: ${{ format('refs/heads/{0}', github.event.repository.default_branch) }}
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # Honest limitation, not a gate: environment required-reviewers are a
+      # GitHub repository setting and cannot be verified from checked-out
+      # state or with this job's read-only token. Warn loudly instead of
+      # pretending the `environment:` key above proves a human approved.
+      - name: Note -- environment reviewers are not verified in-repo
+        run: |
+          echo "::warning::ios-distribution environment reviewers are NOT verified by this workflow (repository setting, not in-repo state). Confirm required reviewers are configured on the ios-distribution environment before trusting this approval gate."
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
@@ -99,12 +137,33 @@ jobs:
           MIN_XCODE_MAJOR: "26"
           MIN_IOS_SDK_MAJOR: "26"
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22.23.4'
           cache: "npm"
 
       - run: npm ci --ignore-scripts --legacy-peer-deps
+
+      # Release gate: release-tooling suites (incl. boot-budget unit tests)
+      # must pass before signing/archive. Full web suite is PR-CI gated.
+      - name: Release gate -- release-tooling tests before signing
+        run: |
+          node --test "scripts/*.test.cjs" "scripts/*.test.mjs"
+          python3 -m unittest discover -s scripts -p "test_*.py"
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+
+      # Deterministic bump of CURRENT_PROJECT_VERSION/MARKETING_VERSION in
+      # project.pbxproj (committed + 1 + offset, or explicit strictly-greater
+      # input). Duplicates fail here; the bumped values reach xcodebuild via
+      # the archive step's CURRENT_PROJECT_VERSION/MARKETING_VERSION env.
+      - name: Bump iOS release version (deterministic, fail on duplicate)
+        id: bump-version
+        run: node scripts/bump-release-version.mjs ios
+        env:
+          RELEASE_VERSION_CODE: ${{ inputs.version_code }}
+          RELEASE_VERSION_NAME: ${{ inputs.version_name }}
+          RELEASE_VERSION_OFFSET: ${{ inputs.version_offset }}
 
       # Hard failure, not a skip: an unconfigured release run must never look
       # like a successful archive.
@@ -176,6 +235,8 @@ jobs:
           # The exact consent token is supplied ONLY here, on the archive step,
           # and only after every gate above has passed.
           IOS_DISTRIBUTION_OPT_IN: 'true'
+          CURRENT_PROJECT_VERSION: ${{ steps.bump-version.outputs.CURRENT_PROJECT_VERSION }}
+          MARKETING_VERSION: ${{ steps.bump-version.outputs.MARKETING_VERSION }}
           MOBILE_PRODUCTION_ENV: ${{ secrets.MOBILE_PRODUCTION_ENV }}
           GOOGLE_SERVICE_INFO_PLIST_BASE64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
           ASC_API_KEY_BASE64: ${{ secrets.ASC_API_KEY_BASE64 }}
@@ -186,7 +247,7 @@ jobs:
           IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
           IOS_PROFILE_BASE64: ${{ secrets.IOS_PROFILE_BASE64 }}
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           # Accurate: a CI artifact holding the exported IPA. No store submission.
           name: customer-signed-ios-ipa

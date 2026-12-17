@@ -31,6 +31,11 @@ public class MainActivityPopupHardeningTest {
     public void networkNavigationsLoseThePrintBridge() {
         assertTrue(MainActivity.shouldDetachPrintBridge("http"));
         assertTrue(MainActivity.shouldDetachPrintBridge("https"));
+        // Local-file/provider documents are not the receipt document either;
+        // detachment is additionally sticky in onPageStarted, so a later
+        // about:/data: navigation can never re-attach the bridge.
+        assertTrue(MainActivity.shouldDetachPrintBridge("file"));
+        assertTrue(MainActivity.shouldDetachPrintBridge("content"));
     }
 
     @Test

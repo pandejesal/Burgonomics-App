@@ -71,6 +71,12 @@ public class MainActivity extends BridgeActivity {
 
         popup.setWebViewClient(
             new WebViewClient() {
+                // Sticky: once any network/local-file navigation detaches the
+                // print bridge, it is NEVER re-attached to this popup. Without
+                // stickiness a hostile/network page could navigate the popup
+                // back to about:/data: and regain window.BurgonomicsPrint.
+                private boolean printBridgeDetached = false;
+
                 @Override
                 public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                     Uri url = request.getUrl();
@@ -136,7 +142,8 @@ public class MainActivity extends BridgeActivity {
                     // detaches (a no-op — it was never attached) and they never
                     // carry the bridge at all.
                     String scheme = url == null ? null : Uri.parse(url).getScheme();
-                    if (shouldDetachPrintBridge(scheme)) {
+                    if (printBridgeDetached || shouldDetachPrintBridge(scheme)) {
+                        printBridgeDetached = true;
                         view.removeJavascriptInterface(PRINT_BRIDGE_NAME);
                     } else if (shouldAttachPrintBridge(scheme)) {
                         view.addJavascriptInterface(new ReceiptPrinter(view), PRINT_BRIDGE_NAME);
@@ -216,9 +223,13 @@ public class MainActivity extends BridgeActivity {
             case "data":
             case "blob":
             case "javascript":
-            case "file":
-            case "content":
                 return true;
+            // file:/content: are deliberately NOT internal: a popup
+            // navigation to a local file or provider URI must not be
+            // loaded in-popup (it would share the WebView -- and, on
+            // about:blank boot, the print bridge -- with arbitrary local
+            // content). They fall through to openExternally like any
+            // other non-internal scheme.
             default:
                 return false;
         }
@@ -236,7 +247,11 @@ public class MainActivity extends BridgeActivity {
      * MainActivityPopupHardeningTest and the vitest source guard.
      */
     static boolean shouldDetachPrintBridge(String scheme) {
-        return "http".equals(scheme) || "https".equals(scheme);
+        // file:/content: detach too (and stickily -- see onPageStarted):
+        // local-file documents are not the Razorpay receipt document this
+        // bridge exists for, and must never receive it.
+        return "http".equals(scheme) || "https".equals(scheme)
+            || "file".equals(scheme) || "content".equals(scheme);
     }
 
     /**

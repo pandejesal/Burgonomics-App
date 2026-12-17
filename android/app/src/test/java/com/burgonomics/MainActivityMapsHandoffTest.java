@@ -86,9 +86,12 @@ public class MainActivityMapsHandoffTest {
         assertTrue(MainActivity.isInternalScheme("data"));
         assertTrue(MainActivity.isInternalScheme("blob"));
         assertTrue(MainActivity.isInternalScheme("javascript"));
-        assertTrue(MainActivity.isInternalScheme("file"));
-        assertTrue(MainActivity.isInternalScheme("content"));
         assertTrue(MainActivity.isInternalScheme(null));
+        // file:/content: are NOT internal -- a popup must never load local
+        // files/provider URIs in-popup (they would share the WebView, and
+        // on about:blank boot the print bridge, with local content).
+        assertFalse(MainActivity.isInternalScheme("file"));
+        assertFalse(MainActivity.isInternalScheme("content"));
 
         // Real external schemes must still reach the OS (UPI, bank apps, dial).
         assertFalse(MainActivity.isInternalScheme("upi"));

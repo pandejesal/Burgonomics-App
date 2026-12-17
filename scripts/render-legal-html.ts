@@ -11,6 +11,7 @@
  *   public/legal/terms/index.html
  *   public/legal/refund-policy/index.html
  *   public/legal/grievance/index.html
+ *   public/legal/delete-account/index.html
  *
  * Because they sit in `public/`, both Vite configs (`dist` and `dist/mobile`)
  * ship them, and both hosting targets serve them at
@@ -108,16 +109,26 @@ ${
     : ""
 }`;
 
-const pageFooter = (): string => `
+const pageFooter = (): string => {
+  // Owner decision 2026-12-16: privacy, grievance and nodal requests route to
+  // the same monitored mailbox while dedicated mailboxes do not exist. Print
+  // one line when they match, and keep the two-line form ready for the day
+  // the dedicated addresses land.
+  const contactLine =
+    LEGAL_IDENTITY.grievanceEmail === LEGAL_IDENTITY.supportEmail
+      ? `Support, privacy &amp; grievance: ${escapeHtml(LEGAL_IDENTITY.grievanceEmail)}`
+      : `Support: ${escapeHtml(LEGAL_IDENTITY.supportEmail)} · Grievance: ${escapeHtml(
+          LEGAL_IDENTITY.grievanceEmail,
+        )}`;
+  return `
 <footer>
 <p>Seller: ${escapeHtml(LEGAL_IDENTITY.entityProse)}, trading as ${escapeHtml(
-  LEGAL_IDENTITY.tradeName,
-)}, ${escapeHtml(LEGAL_IDENTITY.address)}, India.</p>
-<p>Support: ${escapeHtml(LEGAL_IDENTITY.supportEmail)} · Grievance: ${escapeHtml(
-  LEGAL_IDENTITY.grievanceEmail,
-)}</p>
+    LEGAL_IDENTITY.tradeName,
+  )}, ${escapeHtml(LEGAL_IDENTITY.address)}, India.</p>
+<p>${contactLine}</p>
 </footer>
 `;
+};
 
 function renderDocumentHtml(document: LegalDocument): string {
   const rendered = renderLegalDocument(document, PLACEHOLDER_LABELS);
@@ -195,8 +206,95 @@ function renderIndexHtml(): string {
 ${pageHeader("Legal documents", 0)}
 <p>These pages are the customer-facing legal documents for the Burgonomics ordering app. They are
 also available inside the app from Profile → More.</p>
-<nav><ul>${items}</ul></nav>
+<nav><ul>${items}
+<li><a href="/legal/delete-account">Delete your account</a> — how to request deletion of your Burgonomics account and what happens to your data.</li></ul></nav>
 ${pageFooter()}
+</body>
+</html>
+`;
+}
+
+/**
+ * Public web page for Google Play's account-deletion URL requirement. Kept as
+ * a standalone static document (not a fifth entry in LEGAL_DOCUMENTS) so the
+ * legal document set/route count stays unchanged while the Play Console can
+ * point at a real, hosted URL: <host>/legal/delete-account.
+ */
+function renderDeleteAccountHtml(): string {
+  const support = escapeHtml(LEGAL_IDENTITY.supportEmail);
+  const grievance = escapeHtml(LEGAL_IDENTITY.grievanceEmail);
+  // Owner decision 2026-12-16: while the dedicated mailbox does not exist,
+  // print the single monitored support address rather than a duplicate link.
+  const deletionContact =
+    LEGAL_IDENTITY.grievanceEmail === LEGAL_IDENTITY.supportEmail
+      ? `<a href="mailto:${support}">${support}</a>`
+      : `<a href="mailto:${support}">${support}</a> (or <a href="mailto:${grievance}">${grievance}</a>)`;
+  const privacyContact =
+    LEGAL_IDENTITY.grievanceEmail === LEGAL_IDENTITY.supportEmail
+      ? `<a href="mailto:${support}">${support}</a>`
+      : `<a href="mailto:${grievance}">${grievance}</a>`;
+  const nav = [...LEGAL_DOCUMENTS]
+    .map(
+      (other) =>
+        `<li><a href="${legalPublicPath(other.slug)}">${escapeHtml(other.title)}</a></li>`,
+    )
+    .join("");
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Delete your account — Burgonomics</title>
+<meta name="description" content="Request deletion of your Burgonomics customer account and personal data." />
+<meta name="robots" content="index,follow" />
+<style>${STYLES}</style>
+</head>
+<body>
+${pageHeader("Delete your account", 0)}
+<p>This page explains how customers of the Burgonomics ordering app can request deletion of their account and personal data. Burgonomics is operated by ${escapeHtml(LEGAL_IDENTITY.entityProse)}, trading as ${escapeHtml(LEGAL_IDENTITY.tradeName)}, ${escapeHtml(LEGAL_IDENTITY.address)}, India.</p>
+
+<section id="in-app">
+<h2>Option 1 — Delete your account in the app (fastest)</h2>
+<ol>
+<li>Open the Burgonomics app and sign in to the account you want to delete.</li>
+<li>Go to <strong>Profile → Settings → Delete Account</strong>.</li>
+<li>Confirm the deletion. If you have not signed in recently, the app will ask you to verify your phone number again first.</li>
+</ol>
+<p>Your account and personal profile are deleted immediately. Records that Indian law requires us to keep (for example, GST invoices for 8 years) are retained securely for that period and then anonymised; they are not used for marketing or profiling.</p>
+</section>
+
+<section id="by-email">
+<h2>Option 2 — Request deletion by email</h2>
+<p>If you no longer have the app installed, email ${deletionContact} from the phone number or email address registered to the account, with the subject <strong>“Account Deletion Request”</strong>. Tell us the registered phone number so we can locate the account. We may ask you to verify ownership of the account before we act on the request; a request from someone who cannot verify ownership will not be processed.</p>
+</section>
+
+<section id="what-is-deleted">
+<h2>What is deleted</h2>
+<ul>
+<li>Your profile details: name, phone number, email address (if provided), date of birth or gender (if provided), and saved delivery addresses.</li>
+<li>Your app preferences, saved cart, favourite items, support-ticket personal details, and loyalty/coins balance.</li>
+<li>Your device push-notification token and notification preferences.</li>
+<li>Order history is deleted or anonymised so it no longer identifies you; invoices that must be retained for tax and accounting law are kept for the statutory period (currently 8 years) and then anonymised.</li>
+</ul>
+</section>
+
+<section id="what-is-kept">
+<h2>What is kept, and why</h2>
+<p>Tax invoices and payment records required by Indian GST/accounting law are kept for 8 years. Fraud-prevention, dispute or legal-hold records may be kept where the law requires it. These records are restricted to authorised staff and our processors (for example Firebase, Razorpay, Petpooja and delivery partners) only for the purpose of running the service and meeting legal obligations.</p>
+</section>
+
+<section id="timing">
+<h2>Timing and questions</h2>
+<p>In-app deletion takes effect immediately. For email requests, we verify ownership and then complete deletion; you will receive a confirmation when it is done. For privacy questions or complaints, contact ${privacyContact}. See also our <a href="/legal/privacy">Privacy Policy</a> and <a href="/legal/grievance">Grievance Redressal</a> pages.</p>
+</section>
+
+<section id="partner-staff">
+<h2>Burgonomics Partner staff accounts</h2>
+<p>If you use the Burgonomics Partner operations app as a staff member, you can delete your own staff account in the app from <strong>Settings → Delete my account</strong> (you will be asked to confirm your password), or email <a href="mailto:${support}">${support}</a> from your registered staff email address with the subject <strong>“Account Deletion Request”</strong>. Your account profile and access are removed; order, ticket and audit records needed for the brand’s legal and accounting obligations may be retained as described above. Brand owners can also remove staff access from the Users screen at any time.</p>
+</section>
+
+${pageFooter()}
+<nav><ul>${nav}</ul></nav>
 </body>
 </html>
 `;
@@ -218,6 +316,12 @@ export function generateLegalHtml(outDir: string = OUT): string[] {
     writeFileSync(file, renderDocumentHtml(document));
     written.push(file);
   }
+
+  const deleteAccountDir = join(outDir, "delete-account");
+  mkdirSync(deleteAccountDir, { recursive: true });
+  const deleteAccountFile = join(deleteAccountDir, "index.html");
+  writeFileSync(deleteAccountFile, renderDeleteAccountHtml());
+  written.push(deleteAccountFile);
 
   return written;
 }

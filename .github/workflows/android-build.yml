@@ -6,14 +6,37 @@ name: Android Build (Capacitor)
 # (job `android`, staging mode, assembleDebug), which needs no production secret.
 on:
   workflow_dispatch:
+    inputs:
+      version_code:
+        description: "Explicit VERSION_CODE (must exceed committed; blank = committed + 1 + offset)"
+        required: false
+        type: string
+        default: ""
+      version_name:
+        description: "Explicit VERSION_NAME X.Y.Z (blank = keep committed)"
+        required: false
+        type: string
+        default: ""
+      version_offset:
+        description: "Non-negative int added after committed + 1 (deterministic bump)"
+        required: false
+        type: string
+        default: "0"
 
-env:
-  TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+# Serialise signed releases. Two dispatches must not sign concurrently: the
+# version candidate is derived from the committed file and is NOT persisted, so
+# overlap only makes duplicate build numbers reachable sooner. Duplicates still
+# fail at the store, and a second release from the same commit needs an explicit
+# version_offset/version_code (see NATIVE-RELEASE.md).
+concurrency:
+  group: android-release
+  cancel-in-progress: false
 
 jobs:
   build-android:
     name: Build & Assemble Android Release APK
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
       - name: 📥 Checkout Repository
@@ -35,7 +58,30 @@ jobs:
         uses: gradle/actions/setup-gradle@6cfc8b8e8bb586cc164bef1c478c1eea3a4d6a19 # v3
 
       - name: 📦 Install Node Dependencies (frozen lockfile)
-        run: npm ci --legacy-peer-deps
+        run: npm ci --ignore-scripts --legacy-peer-deps
+
+      # Release gate: the release-tooling suites (workflow validators,
+      # boot-budget unit tests, native-config/archive guards) must pass
+      # before any signing material is decoded or any release task runs.
+      # The full web unit suite is gated by PR CI on the same commit; this
+      # bounded gate re-proves the signing-lane tooling on the release ref
+      # itself without re-running the whole suite inside the sign job.
+      - name: 🧪 Release gate -- release-tooling tests before signing
+        run: |
+          node --test "scripts/*.test.cjs" "scripts/*.test.mjs"
+          python3 -m unittest discover -s scripts -p "test_*.py"
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+
+      # Deterministic bump: committed + 1 + offset, or an explicit input
+      # strictly greater than committed. Duplicates fail before signing.
+      - name: 🔢 Bump release version (deterministic, fail on duplicate)
+        id: bump-version
+        run: node scripts/bump-release-version.mjs android
+        env:
+          RELEASE_VERSION_CODE: ${{ inputs.version_code }}
+          RELEASE_VERSION_NAME: ${{ inputs.version_name }}
+          RELEASE_VERSION_OFFSET: ${{ inputs.version_offset }}
 
       - name: Prepare native production configuration
         run: node scripts/prepare-native-config.mjs android
@@ -47,9 +93,6 @@ jobs:
         run: |
           npm run build:mobile
           npx cap sync android
-
-      - name: Neutralize Windows-only org.gradle.java.home
-        run: sed -i '/^org.gradle.java.home=/d' android/gradle.properties
 
       - name: "🛡️ Preflight: Validate release secrets non-empty"
         # CI gate: ensure all required release signing secrets are present before
@@ -96,9 +139,19 @@ jobs:
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          RELEASE_CERT_SHA256: ${{ secrets.RELEASE_CERT_SHA256 }}
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease bundleRelease --stacktrace
+
+      # Cert pin on the produced artifacts (apksigner on the APK, keytool
+      # on the AAB), fail closed, BEFORE either upload step.
+      - name: 🔐 Verify release certificate SHA-256
+        env:
+          RELEASE_CERT_SHA256: ${{ secrets.RELEASE_CERT_SHA256 }}
+        run: |
+          bash scripts/verify-release-cert.sh android/app/build/outputs/apk/release/app-release.apk
+          bash scripts/verify-release-cert.sh android/app/build/outputs/bundle/release/app-release.aab
 
       - name: 📤 Upload Release APK Artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

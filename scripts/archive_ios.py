@@ -142,6 +142,56 @@ def validate_signing_identifiers(env):
     }
 
 
+BUILD_NUMBER_RE = re.compile(r'^\d+$')
+MARKETING_VERSION_RE = re.compile(r'^\d+\.\d+\.\d+$')
+
+
+def version_overrides(env):
+    """Validated CURRENT_PROJECT_VERSION / MARKETING_VERSION xcodebuild settings.
+
+    Set by the release lane (scripts/bump-release-version.mjs output) so the
+    archived build number is the bumped, strictly-increased one -- never a
+    re-read of the committed pbxproj value a fresh checkout may have reset.
+    Absent env means no override (the committed settings apply, unchanged).
+    A malformed value fails before any signing or archive work.
+    """
+    overrides = []
+    build = env.get('CURRENT_PROJECT_VERSION') or ''
+    if build:
+        if not BUILD_NUMBER_RE.fullmatch(build) or int(build) < 1:
+            raise ValueError('CURRENT_PROJECT_VERSION override must be a positive integer; refusing to archive')
+        overrides.append('CURRENT_PROJECT_VERSION=' + build)
+    marketing = env.get('MARKETING_VERSION') or ''
+    if marketing:
+        if not MARKETING_VERSION_RE.fullmatch(marketing):
+            raise ValueError('MARKETING_VERSION override must be X.Y.Z; refusing to archive')
+        overrides.append('MARKETING_VERSION=' + marketing)
+    return overrides
+
+
+def apply_version_cli_args(argv, env):
+    """Translate --current-project-version/--marketing-version into env overrides.
+
+    Only these two flags are recognised; anything else is left alone so the
+    CLI guard's behaviour for other invocations is unchanged.
+    """
+    env = dict(env)
+    args = list(argv or [])
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        name, separator, value = arg.partition('=')
+        if name in ('--current-project-version', '--marketing-version'):
+            if not separator:
+                index += 1
+                if index >= len(args):
+                    raise ValueError(name + ' requires a value; refusing to archive')
+                value = args[index]
+            env['CURRENT_PROJECT_VERSION' if name == '--current-project-version' else 'MARKETING_VERSION'] = value
+        index += 1
+    return env
+
+
 def require_profile_uuid(profile):
     """Validate the profile UUID decoded from the CMS payload.
 
@@ -310,6 +360,11 @@ def report_cli_failure(stage, name, error):
 
 def cli():
     """Process entry point: exit code only, never a traceback with argv."""
+    try:
+        os.environ.update(apply_version_cli_args(sys.argv[1:], os.environ))
+    except ValueError:
+        report_cli_failure(STAGE_LABELS['signing'], 'ValueError', None)
+        return 1
     return archive_with_cli_guard()
 
 
@@ -321,6 +376,9 @@ def main():
     archive = ['xcodebuild', '-project', 'ios/App/App.xcodeproj', '-scheme', 'App',
                '-configuration', 'Release', '-destination', 'generic/platform=iOS',
                '-archivePath', 'build/App.xcarchive']
+    # Validated before mode/signing work: a malformed override must never
+    # reach xcodebuild, and a valid one is appended as a build setting.
+    archive = archive + version_overrides(os.environ)
     if mode == 'unsigned':
         print('Signing secrets absent: creating unsigned archive, not an IPA.', flush=True)
         run(*archive, 'CODE_SIGNING_ALLOWED=NO', 'archive')

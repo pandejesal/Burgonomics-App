@@ -1,0 +1,232 @@
+/**
+ * generate-assetlinks.mjs — Android Digital Asset Links generator/verifier.
+ *
+ * WHY THIS EXISTS
+ * ---------------
+ * `public/.well-known/assetlinks.json` authorises Android App Links: without a
+ * fingerprint that matches the SHIPPED upload certificate, every https link on
+ * burgonomics.com opens in the browser instead of the app. The file used to be
+ * hand-maintained with no check, and NATIVE-RELEASE.md claimed it was
+ * "generated at build time" — it was not. This script is that generator, and
+ * its default mode VERIFIES the committed file instead of writing it.
+ *
+ * PINNED FINGERPRINTS
+ * -------------------
+ * The upload-certificate SHA-256 values below are the release keys already
+ * recorded in the repository (STORE_SUBMISSION_GUIDE.md and the previous
+ * committed assetlinks.json). They are pins, not secrets: fingerprints are
+ * public by design (they are served from `/.well-known/`). A rotation must
+ * update this constant in the same review as the store upload, or every App
+ * Link silently fails verification.
+ *
+ * FAIL-CLOSED CONTRACT
+ * --------------------
+ * - No fingerprint source (no pins, no env override) throws — it never writes
+ *   an empty or placeholder assetlinks.json.
+ * - A malformed fingerprint (not 32 colon-separated hex bytes) throws.
+ * - Every package in PINNED_FINGERPRINTS must resolve to at least one
+ *   fingerprint; a missing entry throws instead of authorising nothing.
+ * - `--check` (default) exits 1 on a missing, unparseable or drifted file.
+ *   Nothing is ever fabricated.
+ *
+ * USAGE
+ *   node scripts/generate-assetlinks.mjs            # verify the committed file
+ *   node scripts/generate-assetlinks.mjs --check    # same, explicit
+ *   node scripts/generate-assetlinks.mjs --write    # regenerate after a key rotation
+ *
+ * ENV (override for a deliberate rotation; same shape as the pins):
+ *   ANDROID_ASSETLINKS_PINS='{"com.burgonomics":["AA:.."],"com.burgonomics.partner":["BB:.."]}'
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+export const ASSETLINKS_PATH = "public/.well-known/assetlinks.json";
+
+/** Release upload-certificate SHA-256 fingerprints, one list per package. */
+export const PINNED_FINGERPRINTS = Object.freeze({
+  "com.burgonomics": [
+    "15:3F:30:0D:12:CB:D6:8C:A2:2C:D6:C7:1C:32:41:41:C6:47:A2:4B:47:0C:BD:6C:3E:54:C3:FD:A6:E5:CD:54",
+  ],
+  "com.burgonomics.partner": [
+    "25:C9:63:BC:E4:6F:15:A4:0B:2D:D6:34:88:6F:83:25:BA:D4:34:32:8F:8C:CC:A7:83:68:73:62:8E:C3:CF:D7",
+  ],
+});
+
+const PACKAGE_NAME = /^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$/;
+
+/** Normalise one fingerprint to the upper-case, colon-separated form. */
+export function normalizeFingerprint(value) {
+  const compact = String(value ?? "").replace(/[^0-9a-fA-F]/g, "");
+  if (compact.length !== 64) {
+    throw new Error(
+      `assetlinks fingerprint must be 32 hex bytes (64 hex chars), got ${JSON.stringify(value)}. ` +
+        `Read it from the upload keystore: keytool -list -v -keystore <file> (SHA256).`,
+    );
+  }
+  return compact
+    .toUpperCase()
+    .match(/.{2}/g)
+    .join(":");
+}
+
+/**
+ * Resolve the fingerprint map. The committed pins are the default; a deliberate
+ * rotation may override them through ANDROID_ASSETLINKS_PINS. Any source that
+ * yields no usable package/fingerprint fails closed.
+ */
+export function resolvePins(env = process.env) {
+  const raw = env.ANDROID_ASSETLINKS_PINS?.trim();
+  let source;
+  if (raw) {
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (error) {
+      throw new Error(`ANDROID_ASSETLINKS_PINS is not valid JSON: ${error.message}`);
+    }
+    source = parsed;
+  } else {
+    source = PINNED_FINGERPRINTS;
+  }
+
+  if (!source || typeof source !== "object" || Array.isArray(source)) {
+    throw new Error(
+      "no Android App Links fingerprints configured: set ANDROID_ASSETLINKS_PINS to a " +
+        "package -> fingerprint[] JSON object. Refusing to write an empty assetlinks.json.",
+    );
+  }
+
+  const pins = {};
+  for (const [packageName, fingerprints] of Object.entries(source)) {
+    if (!PACKAGE_NAME.test(packageName)) {
+      throw new Error(`assetlinks package name is invalid: ${JSON.stringify(packageName)}`);
+    }
+    const list = Array.isArray(fingerprints) ? fingerprints : [];
+    if (list.length === 0) {
+      throw new Error(
+        `assetlinks package ${packageName} has no fingerprint — refusing to publish an ` +
+          `entry that authorises nothing.`,
+      );
+    }
+    pins[packageName] = list.map(normalizeFingerprint);
+  }
+  if (Object.keys(pins).length === 0) {
+    throw new Error("no assetlinks packages resolved; refusing to write an empty file");
+  }
+  return pins;
+}
+
+/** Build the Digital Asset Links document for the pinned packages. */
+export function buildAssetLinks(pins) {
+  return Object.entries(pins).map(([packageName, fingerprints]) => ({
+    relation: ["delegate_permission/common.handle_all_urls"],
+    target: {
+      namespace: "android_app",
+      package_name: packageName,
+      sha256_cert_fingerprints: fingerprints,
+    },
+  }));
+}
+
+export function serializeAssetLinks(pins) {
+  return `${JSON.stringify(buildAssetLinks(pins), null, 2)}\n`;
+}
+
+function readCommitted(target) {
+  if (!existsSync(target)) {
+    throw new Error(`${target} is missing — Android App Links would verify against nothing`);
+  }
+  try {
+    return JSON.parse(readFileSync(target, "utf8"));
+  } catch (error) {
+    throw new Error(`${target} is not valid JSON: ${error.message}`);
+  }
+}
+
+/**
+ * Compare the committed document with the pinned one. Returns a list of
+ * human-readable drift descriptions; empty means equal.
+ */
+export function diffAssetLinks(committed, pins) {
+  const expected = buildAssetLinks(pins);
+  const problems = [];
+  if (!Array.isArray(committed)) {
+    return ["committed assetlinks.json must be a JSON array"];
+  }
+  if (committed.length !== expected.length) {
+    problems.push(
+      `committed assetlinks.json has ${committed.length} entries, pinned source has ${expected.length}`,
+    );
+  }
+  const byPackage = new Map(
+    committed
+      .filter((entry) => entry && typeof entry === "object")
+      .map((entry) => [entry?.target?.package_name, entry]),
+  );
+  for (const expectedEntry of expected) {
+    const packageName = expectedEntry.target.package_name;
+    const actual = byPackage.get(packageName);
+    if (!actual) {
+      problems.push(`${packageName} is missing from the committed assetlinks.json`);
+      continue;
+    }
+    if (actual?.target?.namespace !== "android_app") {
+      problems.push(`${packageName} target.namespace is not android_app`);
+    }
+    const actualFingerprints = (actual?.target?.sha256_cert_fingerprints ?? []).map((value) =>
+      String(value).toUpperCase(),
+    );
+    if (actualFingerprints.join(",") !== expectedEntry.target.sha256_cert_fingerprints.join(",")) {
+      problems.push(
+        `${packageName} fingerprints differ from the pinned release certificate ` +
+          `(committed: ${actualFingerprints.join(", ") || "none"})`,
+      );
+    }
+    if (
+      JSON.stringify(actual?.relation) !== JSON.stringify(expectedEntry.relation) ||
+      Object.keys(actual).length !== Object.keys(expectedEntry).length
+    ) {
+      problems.push(`${packageName} relation/shape differs from delegate_permission/common.handle_all_urls`);
+    }
+  }
+  for (const packageName of byPackage.keys()) {
+    if (!expected.some((entry) => entry.target.package_name === packageName)) {
+      problems.push(`committed assetlinks.json declares an unpinned package: ${packageName}`);
+    }
+  }
+  return problems;
+}
+
+function main(argv) {
+  const write = argv.includes("--write");
+  const pins = resolvePins();
+  const target = path.resolve(ASSETLINKS_PATH);
+  if (write) {
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, serializeAssetLinks(pins));
+    console.log(`assetlinks.json written from ${Object.keys(pins).length} pinned package(s)`);
+    return;
+  }
+
+  const problems = diffAssetLinks(readCommitted(target), pins);
+  if (problems.length > 0) {
+    for (const problem of problems) console.error(`::error::${problem}`);
+    console.error(
+      "assetlinks.json does not match the pinned release fingerprints. Rotate deliberately " +
+        "(ANDROID_ASSETLINKS_PINS=... node scripts/generate-assetlinks.mjs --write) and commit it.",
+    );
+    process.exitCode = 1;
+    return;
+  }
+  console.log(`assetlinks.json matches the pinned fingerprints (${Object.keys(pins).length} packages)`);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    main(process.argv.slice(2));
+  } catch (error) {
+    console.error(`::error::${error.message}`);
+    process.exitCode = 1;
+  }
+}

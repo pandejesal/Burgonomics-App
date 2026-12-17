@@ -61,9 +61,21 @@ android {
     buildTypes {
         release {
             signingConfig signingConfigs.release
+            // R8 and resource shrinking are OFF on purpose, and there is
+            // deliberately no proguardFiles line: a proguardFiles entry with
+            // minifyEnabled false buys nothing but makes the build look
+            // minified. Capacitor's bridge and most plugins are resolved
+            // reflectively by name, so turning R8 on without a device-verified
+            // -keep set risks stripping something the WebView bridge needs -- and
+            // that failure only shows up in the signed artifact, the one build
+            // that has to work. When a real release build can be smoke-tested on
+            // a device, flip both flags together and re-add
+            //   proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),
+            //                 'proguard-rules.pro'
+            // with the rules that test proves necessary. The keeps already listed
+            // in proguard-rules.pro are the starting point.
             minifyEnabled false
             shrinkResources false
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 }
@@ -187,16 +199,45 @@ dependencies {
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')
+
+    // Firebase Android SDK: versions live in android/variables.gradle, the same
+    // ext properties the Capacitor push-notifications and app-check plugin
+    // projects read, so the app module, the plugins and their transitive
+    // Firebase libraries resolve to ONE stack. This block is identical in the
+    // customer and partner apps on purpose (native-config pin tests compare it).
+    //
+    // There is deliberately no Firebase BoM here. A BoM pins its own versions
+    // (firebase-bom 33.4.0 maps firebase-messaging to 24.0.2 and app-check to
+    // 18.0.0, both OLDER than the plugin pins), so the declared graph would
+    // disagree with the resolved graph and only Gradle's "highest wins" rule
+    // would produce a consistent build -- drift that no reader can see.
+    // Explicit versions make the shipped artifact equal the declared one.
+    implementation "com.google.firebase:firebase-messaging:$firebaseMessagingVersion"
+    implementation "com.google.firebase:firebase-appcheck:$firebaseAppCheckVersion"
+    implementation "com.google.firebase:firebase-appcheck-playintegrity:$firebaseAppCheckPlayIntegrityVersion"
 }
 
 apply from: 'capacitor.build.gradle'
 
-try {
-    def servicesJSON = file('google-services.json')
-    if (servicesJSON.text) {
-        apply plugin: 'com.google.gms.google-services'
+def servicesJSON = file('google-services.json')
+def servicesJsonPresent = servicesJSON.canRead() && servicesJSON.text?.trim()
+if (servicesJsonPresent) {
+    apply plugin: 'com.google.gms.google-services'
+} else {
+    // Fail closed on RELEASE builds only: a release APK/AAB without
+    // google-services.json silently ships with push/Firebase dead, while
+    // debug builds (local dev, PR assembleDebug/testDebugUnitTest) legitimately
+    // run without the gitignored file. Task names come from the requested
+    // tasks, so `assembleRelease`/`bundleRelease`/`testReleaseUnitTest` trip
+    // this and debug tasks never do.
+    def requestedTasks = gradle.startParameter.taskNames.collect { it.toLowerCase() }
+    def releaseRequested = requestedTasks.any { it.contains('release') }
+    if (releaseRequested) {
+        throw new GradleException(
+            "google-services.json is missing or empty -- refusing to build a Release artifact " +
+            "without Firebase configuration. The signed lanes inject it via " +
+            "prepare-native-config.mjs (GOOGLE_SERVICES_JSON_BASE64).")
     }
-} catch(Exception e) {
-    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+    logger.info("google-services.json not found, google-services plugin not applied (debug build; Release builds fail closed)")
 }
 

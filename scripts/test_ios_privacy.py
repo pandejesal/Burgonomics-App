@@ -178,6 +178,28 @@ class AppBundleConfiguration(unittest.TestCase):
         )
         self.assertNotIn("NSAllowsArbitraryLoadsInWebContent", ats)
 
+    def test_wkapp_bound_domains_align_with_customer_hosts(self):
+        with INFO_PLIST.open("rb") as handle:
+            info = plistlib.load(handle)
+        domains = info.get("WKAppBoundDomains", [])
+        for host in (
+            "burgonomics.com",
+            "www.burgonomics.com",
+            "burgonomics.netlify.app",
+            "checkout.razorpay.com",
+        ):
+            self.assertIn(host, domains)
+        self.assertNotIn(
+            "partner.burgonomics.com",
+            domains,
+            "the partner app's host does not belong in the customer shell",
+        )
+
+    def test_no_unused_fetch_background_mode(self):
+        with INFO_PLIST.open("rb") as handle:
+            info = plistlib.load(handle)
+        self.assertEqual(info.get("UIBackgroundModes"), ["remote-notification"])
+
     def test_entitlements_declare_no_app_group(self):
         with ENTITLEMENTS.open("rb") as handle:
             entitlements = plistlib.load(handle)

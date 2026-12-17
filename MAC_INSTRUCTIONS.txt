@@ -50,37 +50,53 @@ You are done! You can now send the `.ipa` to your testers or upload it to TestFl
 
 ## About the patch step
 
-`mac-build.sh` runs `node scripts/patch-ios-spm.js` after `npx cap sync ios`.
-That order matters and is not cosmetic:
+`mac-build.sh` runs `node scripts/patch-ios-spm.js` after `npx cap sync ios`
+(and after `node scripts/configure-ios-firebase.mjs`). The order matters:
 
 - `npx cap sync ios` regenerates `ios/App/CapApp-SPM/Package.swift` and writes
-  `capacitor-swift-pm` as `exact: "8.5.2"` (that matches `@capacitor/ios` 8.5.2).
-- `@capacitor/push-notifications` 8.1.2 ships its own `Package.swift` with
-  `exact: "8.5.0"`. That is upstream's own pin, not something this project added.
-- SwiftPM intersects all constraints on a package identity, and
-  `exact 8.5.2` AND `exact  "8.5.0"` is an empty set, so Xcode would report an
-  unresolvable package graph. The patch step normalises every requirement onto
-  the one version the installed plugin set can actually satisfy.
+  `capacitor-swift-pm` as `exact:` matching the installed `@capacitor/ios`
+  (8.6.0 in `package.json` / `package-lock.json`).
+- The plugin manifests declare `from: "8.0.0"`, a range that already admits
+  8.6.0. The patch step VALIDATES every constraint against the installed graph;
+  it does not rewrite a plugin manifest to a different pin (the old blanket
+  rewrite silently downgraded the native runtime).
+- It then rewrites a fixed list of vendor Swift sources (status bar, splash
+  screen, push notifications, preferences, app, secure storage, geolocation)
+  because the published bodies read `PluginConfig` through key-value coding on
+  a private property and throw NSUnknownKeyException at launch. It also
+  normalises the aggregator's deployment target to iOS 16.
+- The step FAILS CLOSED. A plugin upgrade that moves a patched file, changes
+  its major version, removes the geolocation source line, or a missing
+  generated `ios/App/LocalPackages/` aborts the step with the file and
+  installed version named — never a silently unpatched build.
 
-Known and accepted for now: with that pin the native Capacitor runtime is 8.5.0
-while `@capacitor/ios` and the CLI are 8.5.2. This is tracked and must be
-revisited when `@capacitor/push-notifications` is upgraded; see the header
-comment in `scripts/patch-ios-spm.js`. Do not delete the pin without re-running
-package resolution on a Mac first.
+If it fails, do not delete the step or hand-edit node_modules. Read the error,
+update `scripts/patch-ios-spm.js` against the installed plugin version (or run
+`node scripts/configure-ios-firebase.mjs` for the LocalPackages error), then
+run it again.
 
 ## Before you ship to the App Store
 
 These two are **not** needed for a local test build on a borrowed Mac, but the
 App Store submission will fail without them:
 
-1. **Resolve the `TEAMID` placeholder.**
-   `public/.well-known/apple-app-site-association` ships with
-   `TEAMID.com.burgonomics` as a literal placeholder. Until you replace `TEAMID`
-   with your real 10-character Apple Team ID (Xcode > Settings > Accounts, or the
-   Team shown in Signing & Capabilities), the published file authorises nothing
-   and every universal link fails to open the app. After editing it, re-run
-   `npm run build:mobile` and redeploy hosting; the file is copied from
-   `public/` into the publish directory at build time.
+1. **Provide the Apple Team ID as `TEAM_ID`, not by editing a file.**
+   `npm run build:mobile` (and every production/mobile prebuild) runs
+   `scripts/generate-aasa.mjs`, which writes
+   `public/.well-known/apple-app-site-association` from the `TEAM_ID`
+   environment variable:
+
+   ```bash
+   TEAM_ID=AB12CD34EF npm run build:mobile
+   ```
+
+   - The value must be the real 10-character Apple application-identifier
+     prefix (Xcode > Settings > Accounts, or the Team shown in Signing &
+     Capabilities).
+   - Unset: the stale file is removed and no AASA is published.
+   - Placeholder or malformed: the build fails and the stale file is removed.
+   - No placeholder document is committed, so there is nothing to hand-edit.
+     CI maps the `APPLE_TEAM_ID` secret to `TEAM_ID` for the release lanes.
 2. **Run the optional preflight.** From the Burgonomics root workspace:
    `node scripts/validate-mobile-hosting.cjs`
    It is read-only (no build, no deploy, no network) and fails on a missing
