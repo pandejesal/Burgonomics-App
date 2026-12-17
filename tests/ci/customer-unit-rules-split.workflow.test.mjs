@@ -52,8 +52,10 @@ const EXPECTED_WEB_RUNS = [
   "npm ci",
   "node --test tests/ci/customer-unit-rules-split.workflow.test.mjs",
   // 2026-11-30: the native/release static guards (scripts/*.test.{cjs,mjs})
-  // were added as a gate; they ran in no CI before.
+  // and the stdlib Python archive/privacy guards (scripts/test_*.py) run as
+  // gates; they ran in no CI before.
   'node --test "scripts/*.test.cjs" "scripts/*.test.mjs"',
+  'python3 -m unittest discover -s scripts -p "test_*.py"',
   "npm run build -- --mode staging",
   "node scripts/check-boot-budget.mjs",
   "npx tsc -p tsconfig.json --noEmit",
@@ -319,15 +321,19 @@ test("rules job tests the DEPLOYED rules: the mirror is hash-pinned to the backe
   // sha256(./firestore.rules) === sha256($CANDIDATE_RULES_PATH); with the variable
   // unset it compares the mirror with itself, which is how the mirror drifted 104
   // lines behind the deployed rules unnoticed (found 2026-11-29).
-  const backend = rulesSteps.find(
-    (step) =>
-      String(step.uses ?? "").startsWith("actions/checkout@") &&
-      step.with?.repository === "pandejesal/Burgonomics",
+  // The backend repo is public, so the deployed rules are fetched from
+  // raw.githubusercontent.com on main without any secret (curl -f fails closed).
+  const fetchStep = rulesSteps.find((step) =>
+    /raw\.githubusercontent\.com\/pandejesal\/Burgonomics\/main\/firestore\.rules/.test(
+      String(step.run ?? ""),
+    ),
   );
-  assert.ok(backend, "rules job must check out the backend repository's firestore.rules");
-  const dir = String(backend.with.path ?? "").replace(/\/+$/, "");
-  assert.ok(dir && dir !== ".", "the backend checkout needs its own path inside the workspace");
-  assert.equal(backend.with["persist-credentials"], false, "no token may persist in that checkout");
+  assert.ok(fetchStep, "rules job must fetch the backend repository's firestore.rules from main");
+  assert.match(String(fetchStep.run ?? ""), /curl\s+-[^\n]*f/, "the raw fetch must fail closed");
+  assert.ok(
+    !JSON.stringify(rulesSteps).includes("BACKEND_RULES_TOKEN"),
+    "the public raw fetch must not require a token secret",
+  );
 
   const emulator = rulesSteps.find((step) =>
     /firebase\s+emulators:exec/.test(String(step.run ?? "")),
@@ -335,12 +341,12 @@ test("rules job tests the DEPLOYED rules: the mirror is hash-pinned to the backe
   assert.ok(emulator, "emulator step not found");
   assert.equal(
     String(emulator.env?.CANDIDATE_RULES_PATH ?? "").replace(/^\.\//, ""),
-    `${dir}/firestore.rules`,
-    "the emulator step must point CANDIDATE_RULES_PATH at the backend checkout's firestore.rules",
+    "backend-rules/firestore.rules",
+    "the emulator step must point CANDIDATE_RULES_PATH at the fetched backend firestore.rules",
   );
   assert.ok(
-    rulesSteps.indexOf(backend) < rulesSteps.indexOf(emulator),
-    "the backend rules must be checked out before the suite runs",
+    rulesSteps.indexOf(fetchStep) < rulesSteps.indexOf(emulator),
+    "the backend rules must be fetched before the suite runs",
   );
 });
 
