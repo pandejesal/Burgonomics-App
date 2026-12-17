@@ -16,7 +16,11 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      # DEPENDENCIES policy: a package lifecycle script (preinstall/install/
+      # postinstall) is unreviewed code running with the job's token env, so no
+      # lane here executes one. Every `npm ci` in this workflow passes
+      # --ignore-scripts; scripts/validate-release-pipeline.test.cjs enforces it.
+      - run: npm ci --ignore-scripts
       - run: node --test tests/ci/customer-unit-rules-split.workflow.test.mjs
       # Static guards for the native/release tooling (2026-11-30): the iOS and
       # Android workflow validators, AASA generator, native-config preflight and
@@ -75,7 +79,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npx firebase emulators:exec --only firestore --project burgonomics-test-rules "npx vitest run tests/rules --reporter=verbose --hookTimeout=120000 --fileParallelism=false"
         env:
           CANDIDATE_RULES_PATH: backend-rules/firestore.rules
@@ -112,7 +116,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       # --mode staging: CI compile check only (see the web job's note). The
       # Capacitor shell is built for real by the signed iOS/Android release jobs,
       # which keep the production guard intact.

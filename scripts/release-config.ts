@@ -1,5 +1,41 @@
 import type { Plugin } from "vite";
 
+/**
+ * The one Firebase project a production bundle may point at.
+ *
+ * Background (customer parity with the partner guard): the production check
+ * used to be satisfied by a live Razorpay key and HTTPS API bases alone, so a
+ * production-mode build could still be produced with
+ * `VITE_FIREBASE_PROJECT_ID=burgonomics-7faa8` — the STAGING project — and ship
+ * a bundle whose Firestore/Auth traffic, and any data read or written with it,
+ * belonged to staging. `.env.example` ships exactly that staging id, which is
+ * how it reaches a release lane unnoticed.
+ *
+ * A project id that IS set in production mode must now equal the allowlisted
+ * production id. An unset id is left to the shape checks the app already
+ * performs (functionsBase.ts fails closed), because some builds configure the
+ * backend through VITE_FUNCTIONS_API_URL; the live-key, VITE_APP_ENV and HTTPS
+ * base guards below are untouched.
+ */
+export const PRODUCTION_PROJECT_ID = "burgonomics-prod";
+
+/** Known non-production Firebase projects, refused by name for a clear error. */
+export const NON_PRODUCTION_PROJECT_IDS = ["burgonomics-7faa8"] as const;
+
+function assertProductionProjectId(env: Record<string, string | undefined>): void {
+  const projectId = (env.VITE_FIREBASE_PROJECT_ID ?? "").trim();
+  if (projectId === "") return;
+  if (projectId === PRODUCTION_PROJECT_ID) return;
+  const known = (NON_PRODUCTION_PROJECT_IDS as readonly string[]).includes(projectId.toLowerCase());
+  throw new Error(
+    `Production requires VITE_FIREBASE_PROJECT_ID to be the allowlisted production project id ` +
+      `(${PRODUCTION_PROJECT_ID}) when it is set; ` +
+      (known
+        ? `${projectId} is a non-production (staging/demo) project.`
+        : `got ${projectId}, which is not allowlisted.`),
+  );
+}
+
 export function assertReleaseConfig(mode: string, env: Record<string, string | undefined>): void {
   const key = env.VITE_RAZORPAY_KEY_ID || env.VITE_RAZORPAY_KEY || "";
   if (mode === "development") return;
@@ -7,6 +43,10 @@ export function assertReleaseConfig(mode: string, env: Record<string, string | u
     if (key.startsWith("rzp_live_")) throw new Error("Staging cannot use a Razorpay LIVE key");
     return;
   }
+  // Backend identity is checked first: a production build aimed at a
+  // non-production Firebase project is the more dangerous mistake of the two,
+  // and it must not be masked by a key/URL complaint.
+  assertProductionProjectId(env);
   if (!/^rzp_live_[A-Za-z0-9]{8,}$/.test(key))
     throw new Error(
       "Production requires VITE_RAZORPAY_KEY_ID with a valid LIVE publishable key (not test, blank or placeholder)",

@@ -45,13 +45,16 @@ echo "   Installing Dependencies & Building Web App"
 echo "================================================="
 echo ""
 
-# Install dependencies (using npm ci for a clean install if package-lock exists)
+# Install dependencies (using npm ci for a clean install if package-lock exists).
+# Lifecycle scripts are disabled everywhere in this repo's dependency policy:
+# a package postinstall must never run on a release/archive machine. The
+# committed root .npmrc supplies --legacy-peer-deps.
 if [ -f "package-lock.json" ]; then
     echo "📦 Running npm ci..."
-    npm ci
+    npm ci --ignore-scripts
 else
     echo "📦 Running npm install..."
-    npm install
+    npm install --ignore-scripts
 fi
 
 # Build the Vite React app

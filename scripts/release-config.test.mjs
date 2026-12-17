@@ -1,0 +1,139 @@
+/**
+ * Behavioural tests for the production release-config guard
+ * (`scripts/release-config.ts`), run with plain `node --test` so they need no
+ * vitest, no build and no credentials.
+ *
+ * The guard is TypeScript, but it uses only erasable syntax (a type-only
+ * `import type { Plugin }`), so Node's type stripping loads it directly.
+ *
+ * Covers the C2 finding: production mode had no backend-identity allowlist, so
+ * `VITE_FIREBASE_PROJECT_ID=burgonomics-7faa8` (the STAGING project that
+ * `.env.example` ships) passed a production build as long as the Razorpay key,
+ * VITE_APP_ENV and API bases looked right.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  NON_PRODUCTION_PROJECT_IDS,
+  PRODUCTION_PROJECT_ID,
+  assertReleaseConfig,
+} from "./release-config.ts";
+
+/** A fully valid production environment, minus any Firebase project id. */
+const validProduction = {
+  VITE_APP_ENV: "production",
+  VITE_RAZORPAY_KEY_ID: "rzp_live_abcdef123456",
+  VITE_API_BASE_URL: "https://api.burgonomics.com",
+  VITE_PAYMENTS_API_BASE_URL: "https://api.burgonomics.com/payments",
+};
+
+const STAGING_PROJECT_ID = "burgonomics-7faa8";
+
+test("the allowlist names the production project and the staging one it refuses", () => {
+  assert.equal(PRODUCTION_PROJECT_ID, "burgonomics-prod");
+  assert.deepEqual([...NON_PRODUCTION_PROJECT_IDS], [STAGING_PROJECT_ID]);
+  assert.notEqual(PRODUCTION_PROJECT_ID, STAGING_PROJECT_ID);
+});
+
+test("production accepts the allowlisted project id", () => {
+  assert.doesNotThrow(() =>
+    assertReleaseConfig("production", {
+      ...validProduction,
+      VITE_FIREBASE_PROJECT_ID: PRODUCTION_PROJECT_ID,
+    }),
+  );
+});
+
+test("production rejects the staging project id even when every other value is valid", () => {
+  assert.throws(
+    () =>
+      assertReleaseConfig("production", {
+        ...validProduction,
+        VITE_FIREBASE_PROJECT_ID: STAGING_PROJECT_ID,
+      }),
+    /VITE_FIREBASE_PROJECT_ID[\s\S]*staging/i,
+  );
+});
+
+test("production rejects any other (non-allowlisted) project id", () => {
+  for (const projectId of ["burgonomics-dev", "burgonomics-staging", "some-other-project"]) {
+    assert.throws(
+      () =>
+        assertReleaseConfig("production", {
+          ...validProduction,
+          VITE_FIREBASE_PROJECT_ID: projectId,
+        }),
+      /VITE_FIREBASE_PROJECT_ID/,
+      `${projectId} must not pass a production build`,
+    );
+  }
+});
+
+test("an unset or blank project id is not silently treated as allowlisted", () => {
+  // Unset stays allowed (functionsBase.ts fails closed at runtime), but a blank
+  // or whitespace value must behave identically to unset rather than matching.
+  for (const projectId of [undefined, "", "   "]) {
+    assert.doesNotThrow(() =>
+      assertReleaseConfig("production", {
+        ...validProduction,
+        VITE_FIREBASE_PROJECT_ID: projectId,
+      }),
+    );
+  }
+});
+
+test("the live-key, VITE_APP_ENV and HTTPS guards are unchanged", () => {
+  const productionEnv = {
+    ...validProduction,
+    VITE_FIREBASE_PROJECT_ID: PRODUCTION_PROJECT_ID,
+  };
+  assert.throws(
+    () => assertReleaseConfig("production", { ...productionEnv, VITE_RAZORPAY_KEY_ID: "" }),
+    /VITE_RAZORPAY_KEY_ID/,
+  );
+  assert.throws(
+    () =>
+      assertReleaseConfig("production", {
+        ...productionEnv,
+        VITE_RAZORPAY_KEY_ID: "rzp_test_abcdef123456",
+      }),
+    /VITE_RAZORPAY_KEY_ID/,
+  );
+  assert.throws(
+    () => assertReleaseConfig("production", { ...productionEnv, VITE_APP_ENV: "staging" }),
+    /VITE_APP_ENV=production/,
+  );
+  assert.throws(
+    () =>
+      assertReleaseConfig("production", {
+        ...productionEnv,
+        VITE_API_BASE_URL: "http://api.burgonomics.com",
+      }),
+    /HTTPS/,
+  );
+  assert.throws(
+    () =>
+      assertReleaseConfig("production", {
+        ...productionEnv,
+        VITE_PAYMENTS_API_BASE_URL: "https://localhost:5001/payments",
+      }),
+    /HTTPS/,
+  );
+});
+
+test("staging is untouched: it still accepts the staging project and test keys", () => {
+  assert.doesNotThrow(() =>
+    assertReleaseConfig("staging", {
+      VITE_FIREBASE_PROJECT_ID: STAGING_PROJECT_ID,
+      VITE_RAZORPAY_KEY_ID: "rzp_test_abcdef123456",
+    }),
+  );
+  assert.throws(
+    () => assertReleaseConfig("staging", { VITE_RAZORPAY_KEY_ID: "rzp_live_abcdef123456" }),
+    /LIVE/,
+  );
+});
+
+test("development is never gated", () => {
+  assert.doesNotThrow(() => assertReleaseConfig("development", {}));
+});

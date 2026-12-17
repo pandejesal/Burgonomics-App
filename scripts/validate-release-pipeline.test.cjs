@@ -20,6 +20,102 @@ test("mac-build.sh: configure-ios-firebase runs after cap sync ios and before pa
   assert.ok(patch !== -1 && patch > configure, "patch-ios-spm must follow configure-ios-firebase");
 });
 
+// ---------------------------------------------------------------------------
+// Dependency installation: lifecycle scripts are disabled everywhere.
+//
+// DEPENDENCIES policy (partner parity, W3-R4-F2): a package preinstall/install/
+// postinstall hook is unreviewed third-party code that runs with whatever the
+// job has in its environment. Customer lanes install with `npm ci`, which
+// executes those hooks by default, so every install in .github/workflows/*.yml
+// and mac-build.sh must pass --ignore-scripts. The iOS/Android release lanes
+// already did; the generic CI jobs and the Mac archive script did not, which is
+// exactly the gap a reviewer cannot see by reading one workflow at a time.
+// ---------------------------------------------------------------------------
+
+/** Executable lines of a shell-ish file: comment-only lines are dropped. */
+function executableLines(text) {
+  return text
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .filter((line) => !line.trim().startsWith("#"));
+}
+
+test("every `npm ci` in .github/workflows and mac-build.sh disables lifecycle scripts", () => {
+  const workflows = fs
+    .readdirSync(path.join(ROOT, ".github/workflows"))
+    .filter((name) => /\.ya?ml$/.test(name));
+  assert.ok(workflows.length >= 5, `only ${workflows.length} workflows found — scan is vacuous`);
+
+  const offenders = [];
+  const locations = [];
+  for (const name of workflows) {
+    const rel = `.github/workflows/${name}`;
+    for (const [index, line] of executableLines(read(rel)).entries()) {
+      if (!/(?:^|[\s;&|(])npm\s+ci\b/.test(line)) continue;
+      locations.push(`${rel}:${index + 1}`);
+      if (!line.includes("--ignore-scripts")) offenders.push(`${rel}:${index + 1}: ${line.trim()}`);
+    }
+    // `npm install` performs the same lifecycle hooks, so it is only acceptable
+    // when it disables them (the lane's ephemeral --prefix toolchain install).
+    for (const [index, line] of executableLines(read(rel)).entries()) {
+      if (!/(?:^|[\s;&|(])npm\s+install\b/.test(line)) continue;
+      if (line.includes("--ignore-scripts")) continue;
+      offenders.push(`${rel}:${index + 1}: ${line.trim()} (add --ignore-scripts)`);
+    }
+  }
+  assert.ok(
+    locations.length >= 6,
+    `expected at least 6 npm ci installs across the lanes, saw ${locations.length}`,
+  );
+  assert.deepStrictEqual(
+    offenders,
+    [],
+    "lifecycle scripts must be disabled:\n" + offenders.join("\n"),
+  );
+
+  // mac-build.sh is the Mac archive/notarize path: the one place a postinstall
+  // hook would run on a signing machine with the release keychain unlocked.
+  const macBuild = read("mac-build.sh");
+  const installs = executableLines(macBuild).filter((line) =>
+    /^\s*npm\s+(ci|install)\b/.test(line),
+  );
+  assert.ok(installs.length >= 2, `mac-build.sh installs not found (${installs.length})`);
+  for (const line of installs) {
+    assert.ok(
+      line.includes("--ignore-scripts"),
+      `mac-build.sh must pass --ignore-scripts: ${line}`,
+    );
+  }
+  assert.ok(
+    /npm ci --ignore-scripts/.test(macBuild) && /npm install --ignore-scripts/.test(macBuild),
+    "mac-build.sh must disable lifecycle scripts on both install branches",
+  );
+});
+
+test(".gitleaks.toml extends the default rule set (no hand-rolled degraded scan)", () => {
+  const config = read(".gitleaks.toml");
+  const extendBlock = config.match(/\[extend\]([\s\S]*?)(?:\n\[|$)/);
+  assert.ok(extendBlock, "gitleaks config must contain an [extend] block");
+  assert.match(
+    extendBlock[1],
+    /^\s*useDefault\s*=\s*true\s*$/m,
+    "useDefault = true is required: without it the scan only uses this file's own rules",
+  );
+  // The allowlist exists for one non-credential constant. A broad allowlist
+  // (or a missing one plus a fabricated path) would silently hide real leaks.
+  const allowlistPaths = [...config.matchAll(/paths\s*=\s*\[([^\]]*)\]/g)]
+    .flatMap((match) => [...match[1].matchAll(/'([^']+)'|"([^"]+)"/g)])
+    .map((match) => match[1] ?? match[2]);
+  assert.ok(allowlistPaths.length >= 1, "the loyalty storage-key allowlist must stay explicit");
+  for (const allowlistPath of allowlistPaths) {
+    assert.match(
+      allowlistPath,
+      /loyaltyStore\\?\.ts$/,
+      `allowlist path ${allowlistPath} is broader than the one reviewed file`,
+    );
+  }
+});
+
 test("customer WKAppBoundDomains align with customer hosts (no partner host)", () => {
   const plist = read("ios/App/App/Info.plist");
   const block = plist.slice(plist.indexOf("WKAppBoundDomains"));
