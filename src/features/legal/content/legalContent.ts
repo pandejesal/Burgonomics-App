@@ -325,7 +325,7 @@ export const PRIVACY_POLICY: LegalDocument = {
               value: APP.grievanceEmail,
             },
             { label: "Address", value: APP.registeredAddress },
-            // No Data Protection Officer is appointed; the owner decision
+            // No dedicated officer role is appointed; the owner decision
             // (2026-12-16) routes privacy and data-protection queries to the
             // monitored support mailbox. Never print an officer title.
             { label: "Privacy & data protection queries", value: APP.grievanceEmail },

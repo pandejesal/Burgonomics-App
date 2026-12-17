@@ -318,7 +318,7 @@ function OrderHistoryPage() {
           </button>
         }
       >
-        <div className="mx-auto max-w-[540px] space-y-5 px-4 pb-24 pt-4 select-none">
+        <div className="mx-auto max-w-[540px] space-y-5 px-4 pb-24 pt-4">
           {/* Offline Banner — observed offline only */}
           {observedOffline && (
             <div className="flex items-center gap-2.5 rounded-2xl border border-warning/30 bg-warning/10 p-4 text-sm font-medium text-warning">

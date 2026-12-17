@@ -87,8 +87,7 @@ export function renderLegalFactsMarkdown(): string {
 The customer app ships four legal pages: Privacy Policy, Terms of Use, Refund & Cancellation
 Policy, and Grievance Redressal. They are reachable in the app (Profile → More, plus terms and
 privacy on the sign-in screen) and published as static HTML at \`/legal/<slug>\` on the Customer
-app's own hosting — not \`burgonomics.com\`, which is out of scope for this wave — so a store
-listing can point at a real URL.
+app's Firebase Hosting site behind \`burgonomics.com\`, so a store listing can point at a real URL.
 
 Two things must be true before those pages go to a store:
 

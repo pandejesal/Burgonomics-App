@@ -19,9 +19,16 @@ import { currentScopedUid, scopedStorageKey } from "@/features/auth/utils/scoped
 export const RATINGS_CACHE_BASE = "burgonomics.ratings";
 
 export interface SavedRating {
-  stars: number;
+  /** `null` for the terminal already-rated marker, which stores no stars. */
+  stars: number | null;
   tags: string[];
   sent: boolean;
+  /**
+   * The server refused with ALREADY_RATED. This is a terminal fact about the
+   * order, not a rating the customer sent: it is persisted so the form never
+   * reopens, but it must not carry the local stars as if they were submitted.
+   */
+  alreadyRated?: boolean;
 }
 
 /** `burgonomics.ratings.<orderId>::<uid>` for a signed-in account. */
@@ -35,7 +42,17 @@ export function readSavedRating(orderId: string): SavedRating | null {
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== "object" || parsed === null) return null;
-    const { stars, tags, sent } = parsed as { stars?: unknown; tags?: unknown; sent?: unknown };
+    const { stars, tags, sent, alreadyRated } = parsed as {
+      stars?: unknown;
+      tags?: unknown;
+      sent?: unknown;
+      alreadyRated?: unknown;
+    };
+    // F3: a terminal already-rated marker is valid WITHOUT stars. It records a
+    // server refusal, not a submitted rating.
+    if (alreadyRated === true) {
+      return { stars: null, tags: [], sent: true, alreadyRated: true };
+    }
     if (typeof stars !== "number" || !Number.isInteger(stars) || stars < 1 || stars > 5) {
       return null;
     }
@@ -43,6 +60,7 @@ export function readSavedRating(orderId: string): SavedRating | null {
       stars,
       tags: Array.isArray(tags) ? tags.filter((t): t is string => typeof t === "string") : [],
       sent: sent === true,
+      alreadyRated: false,
     };
   } catch {
     return null;

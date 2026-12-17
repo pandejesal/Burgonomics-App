@@ -296,13 +296,28 @@ export function mapProductDoc(data: any, docId: string): Product | null {
   };
 }
 
+/**
+ * Pure-veg catalogue boundary (owner constraint: the menu is 100% Pure Veg).
+ *
+ * `mapProductDoc` truthfully preserves an unknown or explicit non-veg marker;
+ * the CUSTOMER CATALOGUE is contractually pure veg, so it clamps every product
+ * to `veg: true` and logs an explicit non-veg doc as an import anomaly. The
+ * presentation components stay truthful: they still render whatever model they
+ * are given (see dietary-labels.polish.test.ts).
+ */
+export function toCatalogueProduct(product: Product): Product {
+  if (product.veg === true) return product;
+  if (product.veg === false) console.warn("menuService.nonveg_catalogue", product.id);
+  return { ...product, veg: true };
+}
+
 /** Map a raw product doc into the detail shape the customizer needs. */
 function toProductDetails(data: any, docId: string): ProductDetails | null {
   const baseProduct = mapProductDoc(data, docId);
   // Unnamed or priceless docs are not sellable products (see mapProductDoc).
   if (!baseProduct) return null;
   return {
-    ...baseProduct,
+    ...toCatalogueProduct(baseProduct),
     customizations: mapToCustomizationGroups(data.customizations || []),
     ingredients: data.ingredients || [],
     nutrition: data.nutrition || [],
@@ -400,7 +415,7 @@ async function fetchStoreProducts(restId: string | undefined): Promise<Product[]
   snap.forEach((d) => {
     // Priceless/unnamed rows are excluded, never rendered at ₹0.
     const product = mapProductDoc(d.data(), d.id);
-    if (product) all.push(product);
+    if (product) all.push(toCatalogueProduct(product));
   });
   return all;
 }
@@ -835,7 +850,7 @@ export const menuService = {
             const all: Product[] = [];
             snap.forEach((d) => {
               const product = mapProductDoc(d.data(), d.id);
-              if (product) all.push(product);
+              if (product) all.push(toCatalogueProduct(product));
             });
             callback(ok(deriveCategories(all)));
           },
@@ -895,7 +910,7 @@ export const menuService = {
             let all: Product[] = [];
             snap.forEach((d) => {
               const product = mapProductDoc(d.data(), d.id);
-              if (product) all.push(product);
+              if (product) all.push(toCatalogueProduct(product));
             });
             if (categoryId) all = all.filter((p) => p.categoryId === categoryId);
             callback(
@@ -958,7 +973,7 @@ export const menuService = {
             const products: Product[] = [];
             snap.forEach((d) => {
               const product = mapProductDoc(d.data(), d.id);
-              if (product) products.push(product);
+              if (product) products.push(toCatalogueProduct(product));
             });
             const removedIds = snap
               .docChanges()

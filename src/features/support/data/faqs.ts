@@ -17,6 +17,7 @@
  *  - phone / WhatsApp / support hours (no such values exist in app config)
  */
 import type { FaqItem } from "@/features/support/models";
+import { APP } from "@/core/constants/app";
 
 export const LOCAL_FAQS: FaqItem[] = [
   {
@@ -142,10 +143,12 @@ export const LOCAL_FAQS: FaqItem[] = [
     id: "faq-delete-account",
     category: "Account",
     question: "How do I delete my account?",
-    // Source: privacy.tsx Account Deletion section.
+    // Source: privacy.tsx Account Deletion section. Owner decision 2026-12-16:
+    // no DPO is appointed and no dedicated privacy mailbox exists, so requests
+    // route to the monitored support address (APP.grievanceEmail).
     answer:
-      "You can request deletion from Profile → Settings → Delete Account, or by emailing our Data Protection " +
-      "Officer. Deletion is immediate, except where the law requires us to keep records — GST invoices are " +
+      `You can request deletion from Profile → Settings → Delete Account, or by emailing ${APP.grievanceEmail}. ` +
+      "Deletion is immediate, except where the law requires us to keep records — GST invoices are " +
       "retained for 8 years and then anonymised.",
   },
   {

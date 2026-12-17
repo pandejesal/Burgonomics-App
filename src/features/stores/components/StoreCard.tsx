@@ -273,7 +273,7 @@ export function StoreCard({
             aria-pressed={selected || undefined}
             aria-disabled={isSelectionDisabled}
             className={cn(
-              "flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer focus:outline-none select-none active:opacity-80",
+              "flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer rounded-[inherit] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset select-none active:opacity-80",
               isSelectionDisabled && "cursor-not-allowed opacity-60",
             )}
           >

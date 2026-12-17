@@ -30,6 +30,7 @@ import { ProductCustomizerModal } from "@/features/menu/components/ProductCustom
 import { useRootHeightVar } from "@/shared/hooks/useRootHeightVar";
 import { KitchenClosedBanner } from "@/shared/components/feedback/KitchenClosedBanner";
 import { selectObservedOffline, useAppConfig } from "@/core/state/appConfigStore";
+import { GST_EXCLUSIVE_PRICE_NOTE } from "@/shared/pricing/gstDisclosure";
 import { cn } from "@/lib/utils";
 
 interface MenuSearchSchema {
@@ -609,6 +610,11 @@ function MenuPage() {
         {/* Kitchen closed (11:00–23:00 IST): menu browsing stays open — the
             cart/checkout gates do the ordering. Renders nothing while open. */}
         <KitchenClosedBanner className="mx-4 mt-3" />
+
+        {/* GST is exclusive: the listed price is never the final payable. */}
+        <p data-testid="menu-gst-note" className="px-4 pt-3 text-sm text-text-secondary">
+          {GST_EXCLUSIVE_PRICE_NOTE}
+        </p>
 
         {deepLinkNotice && (
           <div className="px-4 pt-3">

@@ -76,7 +76,9 @@ export const approvedHomeContent: ApprovedHomeContent = {
       id: "hinjawadi-phase-2",
       name: "Hinjawadi Phase 2",
       location: "VJ Happiness Street, Hinjawadi Phase 2, Pune",
-      openingText: "Planned for October 2026",
+      // "Planned for October 2026" was still shipping in December 2026. No
+      // owner-confirmed replacement date exists, so keep it honestly TBA.
+      openingText: "Opening date to be announced",
     },
     {
       id: "tin-batti",

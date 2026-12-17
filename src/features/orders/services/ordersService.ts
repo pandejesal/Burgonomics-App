@@ -448,11 +448,24 @@ function orderFromFirestore(id: string | undefined, data: Record<string, any>): 
       )
     : data.items;
 
+  // F2 — normalize the payment block at hydration. A server/legacy doc can omit
+  // `payment` (or one of its fields) entirely; the detail route reads
+  // `order.payment.status/label` unconditionally, so an unnormalized doc threw
+  // on render. Defaults mirror `getTracking` exactly (method "unknown", label
+  // "Payment", status "pending"), and an explicit status is preserved.
+  const payment = {
+    method: "unknown",
+    label: "Payment",
+    status: "pending",
+    ...data.payment,
+  };
+
   return {
     ...orderData,
     ...(rawTotals !== undefined ? { totals } : {}),
     ...(data.items !== undefined ? { items } : {}),
     id: resolvedId,
+    payment,
     ...(statusMeta ? { status: statusMeta } : {}),
     ...(placedAt ? { placedAt } : {}),
   } as Order;

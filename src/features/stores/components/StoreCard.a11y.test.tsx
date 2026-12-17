@@ -140,4 +140,21 @@ describe("A11Y-L2 — store card icon buttons have accessible names", () => {
     expect(container.textContent).toContain("Online ordering unavailable");
     expect(container.textContent?.match(/Online ordering unavailable/g)).toHaveLength(1);
   });
+
+  it("gives the select control a visible keyboard focus ring", async () => {
+    // F7: `focus:outline-none` used to remove the only focus indicator.
+    await act(async () =>
+      root.render(
+        <StoreCard
+          store={makeStore("Focus Ring", "store_focus")}
+          fulfillment="delivery"
+          onSelect={() => {}}
+        />,
+      ),
+    );
+    const select = container.querySelector<HTMLButtonElement>("button.flex-1");
+    expect(select).not.toBeNull();
+    expect(select!.className).toContain("focus-visible:ring-2");
+    expect(select!.className).toContain("focus-visible:ring-primary");
+  });
 });

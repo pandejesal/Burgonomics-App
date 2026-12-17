@@ -167,3 +167,57 @@ describe("cartBillView — hidden fees never carry their GST", () => {
     expect(view.toPay).toBe(472.5);
   });
 });
+
+describe("cartBillView — item-level discounts reach To Pay", () => {
+  // The pricing engine subtracts `itemDiscount` from the taxable food amount,
+  // so To Pay must include it or it overstates the payable. Synthetic numbers:
+  // ₹500 food - ₹50 item - ₹50 coupon = ₹400 taxable; 5% food GST = ₹20;
+  // ₹15 packaging + ₹0.75 GST + ₹40 delivery = ₹475.75.
+  const itemTotals: CartTotals = {
+    subtotal: 500,
+    itemDiscount: 50,
+    promoDiscount: 50,
+    taxes: 20.75,
+    foodGst: 20,
+    packagingGst: 0.75,
+    taxModel: "exclusive",
+    cgst: 10.38,
+    sgst: 10.37,
+    gstRate: 0.05,
+    deliveryFee: 40,
+    packingFee: 15,
+    grandTotal: 475.75,
+    currency: "INR",
+  };
+
+  it("subtracts itemDiscount and still matches the engine grandTotal", () => {
+    const view = cartBillView({
+      totals: itemTotals,
+      checkoutFees: ready(),
+      fulfillment: "delivery",
+      subtotal: 500,
+      discountAmount: 50,
+      itemDiscount: 50,
+      now: NOW,
+    });
+
+    expect(view.gstAmount).toBe(20.75);
+    expect(view.toPay).toBe(itemTotals.grandTotal);
+  });
+
+  it("subtracts itemDiscount when no quote makes the fees hidden", () => {
+    const view = cartBillView({
+      totals: itemTotals,
+      checkoutFees: { status: "idle" },
+      fulfillment: "delivery",
+      subtotal: 500,
+      discountAmount: 50,
+      itemDiscount: 50,
+      now: NOW,
+    });
+
+    // Hidden fees: food GST only, and the item discount is still payable-side.
+    expect(view.gstAmount).toBe(20);
+    expect(view.toPay).toBe(420); // 500 - 50 - 50 + 20
+  });
+});

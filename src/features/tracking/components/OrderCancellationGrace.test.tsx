@@ -174,3 +174,63 @@ describe("OrderCancellationGrace — counter-UPI cancellation copy", () => {
     await unmount();
   });
 });
+
+describe("OrderCancellationGrace — cancel success is only claimed with a cancelled order", () => {
+  beforeEach(() => {
+    vi.mocked(ordersService.cancelOrder).mockReset();
+    vi.mocked(toast.success).mockReset();
+    vi.mocked(toast.error).mockReset();
+  });
+
+  it("does not toast success or call onCancelled when the service returns ok(null)", async () => {
+    // F1 regression: a cold/evicted cache returned {success:true,data:null}
+    // before any POST. The card must show an error, not "Order cancelled".
+    vi.mocked(ordersService.cancelOrder).mockResolvedValue({ success: true, data: null });
+    const onCancelled = vi.fn();
+    const { host, unmount } = await mount(
+      <OrderCancellationGrace
+        order={order({ placedAt: new Date(Date.now() - 10_000).toISOString() })}
+        onCancelled={onCancelled}
+      />,
+    );
+
+    const cancel = [...host.querySelectorAll("button")].find((button) =>
+      (button.textContent ?? "").includes("Cancel Order"),
+    );
+    await act(async () => cancel!.click());
+    await act(async () => {});
+
+    expect(ordersService.cancelOrder).toHaveBeenCalledWith("ord_grace_test");
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalled();
+    expect(onCancelled).not.toHaveBeenCalled();
+    await unmount();
+  });
+
+  it("keeps the existing success copy and onCancelled for a warm cache (order returned)", async () => {
+    vi.mocked(ordersService.cancelOrder).mockResolvedValue({
+      success: true,
+      data: order(),
+    });
+    const onCancelled = vi.fn();
+    const { host, unmount } = await mount(
+      <OrderCancellationGrace
+        order={order({ placedAt: new Date(Date.now() - 10_000).toISOString() })}
+        onCancelled={onCancelled}
+      />,
+    );
+
+    const cancel = [...host.querySelectorAll("button")].find((button) =>
+      (button.textContent ?? "").includes("Cancel Order"),
+    );
+    await act(async () => cancel!.click());
+    await act(async () => {});
+
+    expect(toast.success).toHaveBeenCalledWith(
+      "Order cancelled. Any payment is being refunded to the original method.",
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(onCancelled).toHaveBeenCalledTimes(1);
+    await unmount();
+  });
+});

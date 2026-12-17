@@ -46,13 +46,16 @@ export function buildLocalChannels(): SupportChannel[] {
   }
 
   if (isRealValue(APP.supportWhatsApp)) {
+    // The configured number is the franchise-deck line, NOT an order-support
+    // line. Without owner confirmation it must never present as order help, so
+    // it is labelled as a franchise/partnership enquiry channel only.
     channels.push({
       id: "support-whatsapp",
-      label: "WhatsApp support",
+      label: "Franchise enquiries",
       kind: "whatsapp",
       value: APP.supportWhatsApp,
       available: true,
-      helper: "Chat with the support team from the official Burgonomics line.",
+      helper: "For franchise and partnership enquiries only — not order support.",
     });
   }
 

@@ -35,10 +35,14 @@ export function cartBillView(input: {
   checkoutFees: CheckoutFeesState | null | undefined;
   fulfillment: Fulfillment | null | undefined;
   subtotal: number;
+  /** Coupon/promo discount, already capped to the basket by the caller. */
   discountAmount: number;
+  /** Item-level discount the pricing engine subtracts from the taxable food. */
+  itemDiscount?: number;
   now?: number;
 }): CartBillView {
   const { totals, checkoutFees, fulfillment, subtotal, discountAmount } = input;
+  const itemDiscount = Math.max(0, Number(input.itemDiscount) || 0);
   const now = input.now ?? Date.now();
   const orderType = fulfillment ? asPricingFulfillment(fulfillment) : null;
   const quoted =
@@ -60,7 +64,10 @@ export function cartBillView(input: {
       ? Math.max(0, Number(totals.taxes) || 0)
       : Math.max(0, Number(totals.foodGst ?? totals.taxes) || 0);
     const toPay = round2(
-      Math.max(0, subtotal - discountAmount + packagingFee + deliveryFee + gstAmount),
+      Math.max(
+        0,
+        subtotal - itemDiscount - discountAmount + packagingFee + deliveryFee + gstAmount,
+      ),
     );
     return { packagingFee, packagingKnown, deliveryFee, deliveryFeeKnown, gstAmount, toPay };
   }
@@ -71,8 +78,8 @@ export function cartBillView(input: {
   // deliberately NOT used while packaging is unknown.
   const gstAmount = totals
     ? Math.max(0, Number(totals.foodGst ?? totals.taxes) || 0)
-    : addedGst(Math.max(0, subtotal - discountAmount));
-  const toPay = round2(Math.max(0, subtotal - discountAmount + gstAmount));
+    : addedGst(Math.max(0, subtotal - itemDiscount - discountAmount));
+  const toPay = round2(Math.max(0, subtotal - itemDiscount - discountAmount + gstAmount));
   return {
     packagingFee: 0,
     packagingKnown: false,

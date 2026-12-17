@@ -251,7 +251,11 @@ function OrderDetailsPage() {
   }
 
   const paymentState = orderPaymentState(order);
-  const rawPaymentStatus = order.payment.status as string;
+  // F2 — legacy/server docs can carry no payment block at all. Read through a
+  // defaulted local instead of dereferencing `order.payment` directly; the
+  // service also normalizes, but this keeps a hand-built/cached order safe.
+  const payment = order.payment ?? { method: "unknown", label: "Payment", status: "pending" };
+  const rawPaymentStatus = payment.status as string;
   // The parked-payment recovery panel is the ONE payment surface for a
   // reconciliation-marked order. The marker means money was captured but
   // could not be applied, so the unpaid/confirming sections (and their
@@ -487,33 +491,33 @@ function OrderDetailsPage() {
               Payment
             </Text>
             <Text variant="bodyMedium" tone="secondary">
-              {order.payment.label} ·{" "}
+              {payment.label} ·{" "}
               {hasReconciliationMarker
                 ? "Payment under review"
-                : order.payment.status === "paid"
+                : payment.status === "paid"
                   ? "Paid"
-                  : order.payment.status === "CASH_PENDING"
+                  : payment.status === "CASH_PENDING"
                     ? "Cash Pending"
-                    : order.payment.status === "PAY_AT_STORE"
+                    : payment.status === "PAY_AT_STORE"
                       ? "Pay at Store"
-                      : order.payment.status === "pending"
+                      : payment.status === "pending"
                         ? orderPayableAmount(order) === 0
                           ? "No payment due"
                           : "Awaiting Payment"
-                        : order.payment.status === "failed"
+                        : payment.status === "failed"
                           ? "Payment Failed"
-                          : order.payment.status === "refunded"
+                          : payment.status === "refunded"
                             ? "Refunded"
                             : rawPaymentStatus === "authorized" ||
                                 rawPaymentStatus === "awaiting_capture"
                               ? "Confirming payment"
                               : rawPaymentStatus === "completed" || rawPaymentStatus === "captured"
                                 ? "Paid"
-                                : order.payment.status}
+                                : payment.status}
             </Text>
-            {order.payment.transactionId && (
+            {payment.transactionId && (
               <Text variant="caption" tone="secondary" className="mt-0.5 block">
-                Txn: {order.payment.transactionId}
+                Txn: {payment.transactionId}
               </Text>
             )}
           </section>

@@ -29,6 +29,7 @@ import { useMenuStore } from "@/features/menu/state/menuStore";
 import type { Product, ProductDetails, CustomizationGroup } from "@/features/menu/models";
 import type { CartModifier } from "@/features/cart/models";
 import { formatINR } from "@/core/utils/format";
+import { GST_EXCLUSIVE_PRICE_NOTE } from "@/shared/pricing/gstDisclosure";
 import { cn } from "@/lib/utils";
 import {
   ModifierGroupSelector,
@@ -105,11 +106,14 @@ function ProductPage() {
       setState({ status: "notfound", loadedFor: productId, related: [] });
       return;
     }
-    pushRecentlyViewed(pr.data);
+    // F9 is fixed at the menu SERVICE boundary (pure-veg catalogue clamp), so
+    // the route renders what the service returned unchanged.
+    const product = pr.data;
+    pushRecentlyViewed(product);
     setState({
       status: "ready",
       loadedFor: productId,
-      product: pr.data,
+      product,
       related: rr.success ? rr.data : [],
     });
 
@@ -451,6 +455,13 @@ function ProductPage() {
               ) : (
                 <p className="text-sm text-text-secondary">Base price</p>
               )}
+              {/* GST is exclusive: the listed price is never the final payable. */}
+              <p
+                data-testid="product-gst-note"
+                className="mt-1 text-xs leading-snug text-text-secondary"
+              >
+                {GST_EXCLUSIVE_PRICE_NOTE}
+              </p>
             </div>
           </div>
 

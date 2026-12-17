@@ -136,6 +136,7 @@ vi.mock("@/core/services/haptics", () => ({
 
 import { toast } from "sonner";
 import { useMenuStore } from "@/features/menu/state/menuStore";
+import { GST_EXCLUSIVE_PRICE_NOTE } from "@/shared/pricing/gstDisclosure";
 import { Route } from "./menu.index";
 
 const Page = (Route as unknown as { options: { component: React.ComponentType } }).options
@@ -320,6 +321,15 @@ afterEach(async () => {
 });
 
 describe("continuous all-category menu", () => {
+  it("states the GST-exclusive price model on the menu header", async () => {
+    await renderPage();
+    // F10: a listed ₹X excludes GST; 5% is added at checkout. The note is
+    // single-sourced from the shared constant.
+    expect(container.querySelector('[data-testid="menu-gst-note"]')?.textContent).toBe(
+      GST_EXCLUSIVE_PRICE_NOTE,
+    );
+  });
+
   it("renders every real category heading in one natural flow, 20 items per loaded section", async () => {
     await renderPage();
 

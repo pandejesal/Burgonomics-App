@@ -129,10 +129,22 @@ describe("rate-order route — edge cases", () => {
     expect(host.textContent).toMatch(/already rated/i);
     expect(host.textContent).not.toContain("sent to the store");
     expect(submitBtn(host)).toBeUndefined();
-    expect(JSON.parse(localStorage.getItem("burgonomics.ratings.ord_1") ?? "null")).toMatchObject({
-      stars: 4,
-      sent: true,
-    });
+    // F3: the terminal marker is persisted without the local stars — a refusal
+    // is not a rating we sent.
+    const saved = JSON.parse(localStorage.getItem("burgonomics.ratings.ord_1") ?? "null");
+    expect(saved).toMatchObject({ alreadyRated: true, sent: true, stars: null, tags: [] });
+  });
+
+  it("reloads an already-rated order from the terminal marker without stars", async () => {
+    localStorage.setItem(
+      "burgonomics.ratings.ord_1",
+      JSON.stringify({ alreadyRated: true, sent: true, stars: null, tags: [] }),
+    );
+    const host = await mount();
+    expect(host.textContent).toMatch(/already rated/i);
+    expect(host.textContent).not.toContain("sent to the store");
+    expect(submitBtn(host)).toBeUndefined();
+    expect(repo.submitRating).not.toHaveBeenCalled();
   });
 
   it("offline: makes no request, claims no success, keeps the draft", async () => {

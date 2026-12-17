@@ -208,6 +208,22 @@ describe("quote binding / amount source regression", () => {
     expect(sent.checkoutSnapshot.totals).toMatchObject({ grandTotal: 378, deliveryFee: 63 });
   });
 
+  it("omits an expired ready delivery quote instead of binding it to the create", async () => {
+    // F4 regression: a `status: "ready"` quote that has expired was still used
+    // as the deliveryQuoteId here, while cartBillView already treated it as
+    // hidden. Same predicate now, so the stale id is never sent.
+    useCheckoutStore.setState({
+      checkoutFees: { ...readyFees("q_expired", 57), expiresAt: Date.now() - 1_000 },
+    });
+    const repo = new PaymentRepository();
+
+    const res = await repo.createPaymentOrder();
+
+    expect(res.success).toBe(true);
+    const sent = mocks.createOrder.mock.calls[0][0] as { deliveryQuoteId?: string };
+    expect(sent.deliveryQuoteId).toBeUndefined();
+  });
+
   it("derives a NEW idempotency key after a re-quote on a fresh repository reusing the same document id", async () => {
     const firstRepo = new PaymentRepository();
     const first = await firstRepo.createPaymentOrder();

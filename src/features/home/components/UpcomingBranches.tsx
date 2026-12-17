@@ -3,6 +3,38 @@ import type { ApprovedStoreAnnouncement } from "../approvedHomeContent";
 
 const ROTATION_MS = 6000;
 
+const MONTH_INDEX: Record<string, number> = {
+  january: 0,
+  february: 1,
+  march: 2,
+  april: 3,
+  may: 4,
+  june: 5,
+  july: 6,
+  august: 7,
+  september: 8,
+  october: 9,
+  november: 10,
+  december: 11,
+};
+
+/**
+ * True when a "Planned for <Month> <Year>" label names a month that has already
+ * passed. A stale plan ("Planned for October 2026" still shipping in December)
+ * is not an announcement of anything, so it must not render. Non-dated text
+ * (e.g. "Opening date to be announced") is always kept.
+ */
+function isPastPlannedOpening(text: string, now: Date = new Date()): boolean {
+  const match = /planned\s+for\s+([a-z]+)\s+(\d{4})/i.exec(text);
+  if (!match) return false;
+  const month = MONTH_INDEX[match[1].toLowerCase()];
+  const year = Number(match[2]);
+  if (month === undefined || !Number.isFinite(year)) return false;
+  const planned = year * 12 + month;
+  const current = now.getFullYear() * 12 + now.getMonth();
+  return planned < current;
+}
+
 /** Announcements only: no store selection, links, booking or ordering actions. */
 export function UpcomingBranches({ stores }: { stores: readonly ApprovedStoreAnnouncement[] }) {
   const rail = React.useRef<HTMLUListElement>(null);
@@ -153,7 +185,7 @@ export function UpcomingBranches({ stores }: { stores: readonly ApprovedStoreAnn
                 <p className="mt-1 type-caption break-words text-text-secondary">
                   {store.location}
                 </p>
-                {store.openingText && (
+                {store.openingText && !isPastPlannedOpening(store.openingText) && (
                   <p className="mt-2 type-caption break-words text-text-secondary">
                     {store.openingText}
                   </p>

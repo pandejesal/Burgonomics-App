@@ -42,7 +42,7 @@ export function RateOrderPage() {
   const [rating, setRating] = React.useState<number | null>(saved?.stars ?? null);
   const [selectedTags, setSelectedTags] = React.useState<string[]>(saved?.tags ?? []);
   const [submitted, setSubmitted] = React.useState(saved?.sent === true);
-  const [alreadyRated, setAlreadyRated] = React.useState(false);
+  const [alreadyRated, setAlreadyRated] = React.useState(saved?.alreadyRated === true);
   const [error, setError] = React.useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   // Synchronous duplicate-submit guard: React state lands after the tick,
@@ -124,10 +124,14 @@ export function RateOrderPage() {
           return;
         }
         // Already rated (409): treat as terminal, not retryable — resubmitting
-        // can only fail again. Remember it so the form never reopens.
+        // can only fail again. F3: persist the terminal marker WITHOUT the local
+        // stars/tags. A refusal is not a rating we sent, so a reload must not
+        // render the customer's unsent stars as if they had been submitted.
         if (result.error.code === "ALREADY_RATED" || /already rated/i.test(result.error.message)) {
-          persistRating(orderId, { stars, tags, sent: true });
+          persistRating(orderId, { stars: null, tags: [], sent: true, alreadyRated: true });
           setAlreadyRated(true);
+          setRating(null);
+          setSelectedTags([]);
           setSubmitted(true);
           return;
         }

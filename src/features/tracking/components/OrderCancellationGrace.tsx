@@ -114,8 +114,17 @@ export function OrderCancellationGrace({ order, onCancelled }: OrderCancellation
     setIsCancelling(true);
     try {
       const res = await ordersService.cancelOrder(order.id);
+      // F1 — a success envelope is only proof when it carries the cancelled
+      // order. `ok(null)` used to mean "cache miss, nothing sent"; treating it
+      // as success toasted "Order cancelled" for an order the server never saw.
       if (!res.success) {
         toast.error(res.error.message || "Could not cancel the order. Please call the store.");
+        return;
+      }
+      if (!res.data) {
+        toast.error(
+          "We couldn't confirm the cancellation — please check the order status or call the store.",
+        );
         return;
       }
       toast.success(

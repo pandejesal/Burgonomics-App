@@ -178,7 +178,7 @@ function Page() {
 
   return (
     <AppShell title="Help & Support" backTo="/profile" showTabs showTopBar>
-      <div className="mx-auto max-w-[560px] space-y-6 px-4 pb-20 pt-4 select-none">
+      <div className="mx-auto max-w-[560px] space-y-6 px-4 pb-20 pt-4">
         {/* Support & SLA Guarantee Banner */}
         <div className="space-y-3 rounded-3xl border border-divider bg-surface p-5 shadow-sm">
           <div className="flex items-center gap-3">

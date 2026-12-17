@@ -258,4 +258,39 @@ describe("Upcoming Branches horizontal rotation", () => {
     expect(host.querySelector("button")).toBeNull();
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it("does not render an opening label whose planned month has already passed", async () => {
+    // F8: "Planned for October 2026" was still shipping in December 2026. A
+    // stale plan is not an announcement; a real future month still shows.
+    vi.setSystemTime(new Date("2026-12-17T00:00:00Z"));
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () =>
+      root!.render(
+        <HomeAnnouncements
+          content={{
+            awards: [],
+            upcomingStores: [
+              {
+                id: "past-branch",
+                name: "Past Branch",
+                location: "Some Road",
+                openingText: "Planned for October 2026",
+              },
+              {
+                id: "future-branch",
+                name: "Future Branch",
+                location: "Other Road",
+                openingText: "Planned for March 2027",
+              },
+            ],
+          }}
+        />,
+      ),
+    );
+
+    expect(host.textContent).not.toContain("Planned for October 2026");
+    expect(host.textContent).toContain("Planned for March 2027");
+  });
 });

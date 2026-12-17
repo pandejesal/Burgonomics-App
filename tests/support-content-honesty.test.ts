@@ -96,6 +96,23 @@ describe("FAQ answers are grounded in the app's own statements", () => {
     const a = byId("faq-delete-account").answer;
     expect(a).toContain("Profile → Settings → Delete Account");
     expect(a).toContain("8 years");
+    // F6: no DPO exists and no dedicated privacy mailbox is printed; deletion
+    // requests route to the monitored support mailbox.
+    expect(a).toContain(APP.grievanceEmail);
+    expect(a).not.toMatch(/data protection officer/i);
+  });
+
+  it("customer-facing support copy never names a Data Protection Officer", () => {
+    // Owner decision 2026-12-16: no DPO is appointed and the temporary contact
+    // is support@burgonomics.com. Any "Data Protection Officer" phrasing would
+    // point a reviewer at a role that does not exist.
+    const customerFacing = [
+      ...LOCAL_FAQS.map((f) => `${f.question} ${f.answer}`),
+      ...LOCAL_CHANNELS.map((c) => `${c.label} ${c.helper ?? ""}`),
+    ];
+    for (const text of customerFacing) {
+      expect(text).not.toMatch(/data protection officer/i);
+    }
   });
 
   it("payment-handling answer matches privacy.tsx's Razorpay statement", () => {
@@ -187,6 +204,12 @@ describe("channels expose only real configured contact details", () => {
     const whatsapp = LOCAL_CHANNELS.filter((c) => c.kind === "whatsapp");
     expect(whatsapp.length).toBe(1);
     expect(whatsapp[0].value).toBe(APP.supportWhatsApp);
+    // F11: the number is the franchise-deck line, not order support. Without
+    // owner confirmation it must be labelled honestly and never as WhatsApp
+    // help for orders.
+    expect(whatsapp[0].label).toBe("Franchise enquiries");
+    expect(whatsapp[0].label).not.toMatch(/support/i);
+    expect(whatsapp[0].helper).toMatch(/not order support/i);
     expect(LOCAL_CHANNELS.some((c) => c.kind === "call")).toBe(false);
     expect(LOCAL_CHANNELS.some((c) => c.kind === "chat")).toBe(false);
   });

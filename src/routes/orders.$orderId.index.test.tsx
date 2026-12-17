@@ -199,6 +199,21 @@ describe("OrderDetailsPage — hook order (P1-1)", () => {
     await unmount();
   });
 
+  it("keeps rendering when a legacy order carries no payment block", async () => {
+    // F2 regression: the route read `order.payment.status` unguarded. A doc
+    // hydrated without a payment block crashed the whole details page.
+    vi.mocked(orderRepository.getOrder).mockResolvedValue({
+      success: true,
+      data: buildOrder({ payment: undefined }),
+    } as any);
+    const { container, unmount } = await mount();
+    expect(container.textContent).toContain("BG-HOOK1");
+    expect(container.textContent).toContain("Payment ·");
+    expect(container.textContent).toContain("Awaiting Payment");
+    expect(container.textContent).not.toContain("undefined");
+    await unmount();
+  });
+
   it("keeps rendering when the order genuinely does not exist", async () => {
     vi.mocked(orderRepository.getOrder).mockResolvedValue({
       success: true,

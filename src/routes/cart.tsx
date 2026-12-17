@@ -532,6 +532,9 @@ function CartPage() {
     fulfillment,
     subtotal,
     discountAmount,
+    // F5 — item-level discounts are subtracted by the engine from the taxable
+    // amount; To Pay must subtract them too or it overstates the payable.
+    itemDiscount: Math.max(0, totals?.itemDiscount ?? 0),
   });
   const { packagingFee, packagingKnown, deliveryFee, deliveryFeeKnown, gstAmount: gst } = bill;
   // D31–D33: loyalty redemption withdrew from the customer app, so the cart

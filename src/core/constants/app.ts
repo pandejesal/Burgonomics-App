@@ -9,7 +9,8 @@ export const APP = {
   tagline: "The House of DAMN GOOD BURGERS!!",
   vegPromise: "100% Pure Veg",
   supportEmail: SUPPORT_EMAIL,
-  // Official franchise-deck support line (+91 63576 80401).
+  // Official franchise-deck WhatsApp line (+91 63576 80401). It is NOT an
+  // order-support channel; the support screen labels it "Franchise enquiries".
   supportWhatsApp: "+91 63576 80401",
   // Owner decision 2026-12-16: dedicated privacy@/nodal@ mailboxes do not
   // exist yet, so every printed privacy, grievance and nodal request routes

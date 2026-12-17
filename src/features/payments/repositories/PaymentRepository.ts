@@ -76,7 +76,10 @@ import {
 } from "@/features/payments/utils/resumeContext";
 import { checkMinimumOrder, minOrderShortfallMessage } from "@/shared/pricing/pricingEngine";
 import { outletConfigService } from "@/features/stores/services/outletConfigService";
-import { branchIdForQuotedFees } from "@/features/checkout/state/checkoutFeesTypes";
+import {
+  branchIdForQuotedFees,
+  isCheckoutFeesUsable,
+} from "@/features/checkout/state/checkoutFeesTypes";
 
 export class PaymentRepository {
   readonly name = "PaymentRepository";
@@ -319,10 +322,17 @@ export class PaymentRepository {
     // caller's read and this read), which would bind an amount priced from one
     // quote to a different quote id. The ready quote therefore wins; the
     // caller argument is only a fallback when the store holds no ready quote.
-    const readyQuoteId =
-      checkout.checkoutFees.status === "ready"
-        ? (checkout.checkoutFees.deliveryQuoteId ?? undefined)
-        : undefined;
+    // F4 — accept a ready quote only under the SAME predicate cartBillView uses:
+    // ready AND for this order type AND usable (non-expired). Previously a
+    // `status === "ready"` check alone bound an expired delivery quote id to the
+    // payment create, unlike the cart's bill.
+    const readyQuote =
+      checkout.checkoutFees.status === "ready" &&
+      checkout.checkoutFees.orderType === sel.fulfillment &&
+      isCheckoutFeesUsable(checkout.checkoutFees)
+        ? checkout.checkoutFees
+        : null;
+    const readyQuoteId = readyQuote ? (readyQuote.deliveryQuoteId ?? undefined) : undefined;
     const deliveryQuoteId =
       sel.fulfillment === "delivery" ? (readyQuoteId ?? opts?.deliveryQuoteId) : undefined;
     // Amount source: a resumed attempt is priced from its order document, but

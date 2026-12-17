@@ -72,6 +72,7 @@ vi.mock("@/core/services/haptics", () => ({
 }));
 
 import { Route } from "./menu.product.$productId";
+import { GST_EXCLUSIVE_PRICE_NOTE } from "@/shared/pricing/gstDisclosure";
 
 const Page = (Route as unknown as { options: { component: React.ComponentType } }).options
   .component;
@@ -109,6 +110,15 @@ async function mount() {
 describe("product page copy honesty", () => {
   beforeEach(() => {
     fixture.product = buildProduct();
+  });
+
+  it("states the GST-exclusive price model beside the price", async () => {
+    const { container, unmount } = await mount();
+
+    expect(container.querySelector('[data-testid="product-gst-note"]')?.textContent).toBe(
+      GST_EXCLUSIVE_PRICE_NOTE,
+    );
+    await unmount();
   });
 
   it("does not invent a burger description for a product without one", async () => {
