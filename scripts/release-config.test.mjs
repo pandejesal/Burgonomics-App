@@ -19,9 +19,10 @@ import {
   assertReleaseConfig,
 } from "./release-config.ts";
 
-/** A fully valid production environment, minus any Firebase project id. */
+/** A fully valid production environment. */
 const validProduction = {
   VITE_APP_ENV: "production",
+  VITE_FIREBASE_PROJECT_ID: "burgonomics-prod",
   VITE_RAZORPAY_KEY_ID: "rzp_live_abcdef123456",
   VITE_API_BASE_URL: "https://api.burgonomics.com",
   VITE_PAYMENTS_API_BASE_URL: "https://api.burgonomics.com/payments",
@@ -69,15 +70,19 @@ test("production rejects any other (non-allowlisted) project id", () => {
   }
 });
 
-test("an unset or blank project id is not silently treated as allowlisted", () => {
-  // Unset stays allowed (functionsBase.ts fails closed at runtime), but a blank
-  // or whitespace value must behave identically to unset rather than matching.
+test("an unset or blank project id is a production build error", () => {
+  // firebase.ts throws at module load without VITE_FIREBASE_PROJECT_ID, so a
+  // production bundle built without it can only boot into the config-error
+  // screen. The build guard must name the variable instead of shipping it.
   for (const projectId of [undefined, "", "   "]) {
-    assert.doesNotThrow(() =>
-      assertReleaseConfig("production", {
-        ...validProduction,
-        VITE_FIREBASE_PROJECT_ID: projectId,
-      }),
+    assert.throws(
+      () =>
+        assertReleaseConfig("production", {
+          ...validProduction,
+          VITE_FIREBASE_PROJECT_ID: projectId,
+        }),
+      /VITE_FIREBASE_PROJECT_ID[\s\S]*unset/i,
+      `${JSON.stringify(projectId)} must not pass a production build`,
     );
   }
 });

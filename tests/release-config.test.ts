@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { assertReleaseConfig } from "../scripts/release-config";
 const valid = {
   VITE_APP_ENV: "production",
+  VITE_FIREBASE_PROJECT_ID: "burgonomics-prod",
   VITE_RAZORPAY_KEY_ID: "rzp_live_abcdef123456",
   VITE_API_BASE_URL: "https://api.burgonomics.com",
   VITE_PAYMENTS_API_BASE_URL: "https://api.burgonomics.com/payments",
@@ -17,6 +18,19 @@ describe("release configuration", () => {
   );
   it("accepts production live inputs", () =>
     expect(() => assertReleaseConfig("production", valid)).not.toThrow());
+  it.each([undefined, "", "   "])("production refuses a blank project id (%s)", (projectId) => {
+    expect(() =>
+      assertReleaseConfig("production", { ...valid, VITE_FIREBASE_PROJECT_ID: projectId }),
+    ).toThrow(/VITE_FIREBASE_PROJECT_ID[\s\S]*unset/);
+  });
+  it("production refuses the staging project id", () => {
+    expect(() =>
+      assertReleaseConfig("production", {
+        ...valid,
+        VITE_FIREBASE_PROJECT_ID: "burgonomics-7faa8",
+      }),
+    ).toThrow(/VITE_FIREBASE_PROJECT_ID[\s\S]*staging/);
+  });
   it("staging still accepts test keys", () =>
     expect(() =>
       assertReleaseConfig("staging", { VITE_RAZORPAY_KEY_ID: "rzp_test_abcdef123456" }),

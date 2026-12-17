@@ -11,11 +11,12 @@ import type { Plugin } from "vite";
  * belonged to staging. `.env.example` ships exactly that staging id, which is
  * how it reaches a release lane unnoticed.
  *
- * A project id that IS set in production mode must now equal the allowlisted
- * production id. An unset id is left to the shape checks the app already
- * performs (functionsBase.ts fails closed), because some builds configure the
- * backend through VITE_FUNCTIONS_API_URL; the live-key, VITE_APP_ENV and HTTPS
- * base guards below are untouched.
+ * A project id must now be set AND equal the allowlisted production id. A
+ * blank/unset id is a hard error too: `src/core/config/firebase.ts` throws at
+ * module load when `VITE_FIREBASE_PROJECT_ID` is missing, so a production
+ * bundle built without it can only boot into the config-error screen and ship
+ * broken. Failing at build time names the variable instead. The live-key,
+ * VITE_APP_ENV and HTTPS base guards below are untouched.
  */
 export const PRODUCTION_PROJECT_ID = "burgonomics-prod";
 
@@ -24,12 +25,17 @@ export const NON_PRODUCTION_PROJECT_IDS = ["burgonomics-7faa8"] as const;
 
 function assertProductionProjectId(env: Record<string, string | undefined>): void {
   const projectId = (env.VITE_FIREBASE_PROJECT_ID ?? "").trim();
-  if (projectId === "") return;
+  if (projectId === "") {
+    throw new Error(
+      `Production requires VITE_FIREBASE_PROJECT_ID to equal the allowlisted production ` +
+        `project id (${PRODUCTION_PROJECT_ID}); it is unset. The app throws at boot without it.`,
+    );
+  }
   if (projectId === PRODUCTION_PROJECT_ID) return;
   const known = (NON_PRODUCTION_PROJECT_IDS as readonly string[]).includes(projectId.toLowerCase());
   throw new Error(
-    `Production requires VITE_FIREBASE_PROJECT_ID to be the allowlisted production project id ` +
-      `(${PRODUCTION_PROJECT_ID}) when it is set; ` +
+    `Production requires VITE_FIREBASE_PROJECT_ID to equal the allowlisted production project ` +
+      `id (${PRODUCTION_PROJECT_ID}); ` +
       (known
         ? `${projectId} is a non-production (staging/demo) project.`
         : `got ${projectId}, which is not allowlisted.`),

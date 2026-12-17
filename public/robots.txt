@@ -7,4 +7,4 @@ Disallow: /orders
 Disallow: /profile
 Disallow: /auth
 
-Sitemap: https://burgonomics.com/sitemap.xml
+Sitemap: https://burgonomics.web.app/sitemap.xml
