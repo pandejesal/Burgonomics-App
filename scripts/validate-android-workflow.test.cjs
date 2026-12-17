@@ -13,9 +13,14 @@
 //      backticks or newlines becomes script text and can rewrite the command.
 //      GitHub's secure-use guidance is to pass secrets through an intermediate
 //      `env:` mapping and quote the expansions. The preflight therefore
-//      declares its four secrets only in env: and tests each with
+//      declares its five secrets only in env: and tests each with
 //      `[ -z "${NAME:-}" ]`, failing closed with a field-name-only error. No
 //      expression may appear in ANY run script in this workflow.
+//      RELEASE_CERT_SHA256 (the artifact pin verify-release-cert.sh enforces)
+//      additionally carries one exact 64-hex shape check, so a typo in that
+//      secret fails in the first minute instead of after the whole release
+//      build. The shape check reads the value through `printf '%s'` into
+//      `grep -Eq`, which prints nothing on a match and nothing on a miss.
 //   B. DETERMINISTIC NODE INSTALL
 //      The job pins the exact Node patch '22.23.4' and the install step's whole
 //      executable body is exactly `npm ci --ignore-scripts --legacy-peer-deps`,
@@ -97,7 +102,17 @@ const REQUIRED_SECRETS = [
   "RELEASE_STORE_PASSWORD",
   "RELEASE_KEY_PASSWORD",
   "RELEASE_KEY_ALIAS",
+  "RELEASE_CERT_SHA256",
 ];
+
+/**
+ * Secrets whose VALUE SHAPE is also checked by the preflight, and the exact
+ * accepted line for each. RELEASE_CERT_SHA256 must be the 64-hex SHA-256 of the
+ * release certificate: verify-release-cert.sh refuses to release an artifact
+ * otherwise, so the shape is a signing-lane input, not a preference.
+ */
+const FORMAT_CHECKED_SECRETS = ["RELEASE_CERT_SHA256"];
+const CERT_SHA256_PATTERN = "^[0-9a-fA-F]{64}$";
 const secretExpression = (name) => `\${{ secrets.${name} }}`;
 
 /** Matches a shell reference to one variable, braced or bare, not a longer name. */
@@ -125,6 +140,21 @@ function acceptedCheckBlock(name) {
   return [
     `if [ -z "\${${name}:-}" ]; then`,
     `echo "::error::${name} secret is empty or missing"`,
+    "exit 1",
+    "fi",
+  ];
+}
+
+/**
+ * The accepted value-shape guard for a FORMAT_CHECKED_SECRETS entry. Exact
+ * lines again: the value is streamed through `printf '%s'` (never echoed by a
+ * shell builtin that could interpret it) into `grep -Eq`, which emits nothing
+ * on a match and nothing on a miss, so the secret never reaches the log.
+ */
+function acceptedFormatBlock(name, pattern = CERT_SHA256_PATTERN) {
+  return [
+    `if ! printf '%s' "\${${name}:-}" | grep -Eq '${pattern}'; then`,
+    `echo "::error::${name} must be a 64-hex SHA-256 fingerprint"`,
     "exit 1",
     "fi",
   ];
@@ -187,34 +217,40 @@ function inspectSecretPreflight(job) {
     );
   }
 
-  // Whole-body shape: exactly the four accepted blocks, in order, nothing else.
+  // Whole-body shape: exactly the accepted blocks, in order, nothing else.
   // Line-by-line inspection is what let `echo -z "..."` look like a guard and
   // `echo "exit 1"` look like an exit; an exact block comparison cannot be
   // satisfied by text that merely resembles the commands.
   const normalized = lines.map(normalizeShellLine);
-  const expected = REQUIRED_SECRETS.flatMap(acceptedCheckBlock);
+  const expected = [
+    ...REQUIRED_SECRETS.flatMap(acceptedCheckBlock),
+    ...FORMAT_CHECKED_SECRETS.flatMap((name) => acceptedFormatBlock(name)),
+  ];
   if (normalized.join("\n") !== expected.join("\n")) {
     const firstDiff = expected.findIndex((line, index) => normalized[index] !== line);
     const detail =
       firstDiff === -1
-        ? `the body has ${normalized.length - expected.length} extra line(s) after the four accepted checks: ${JSON.stringify(
+        ? `the body has ${normalized.length - expected.length} extra line(s) after the accepted checks: ${JSON.stringify(
             normalized.slice(expected.length),
           )}`
         : `first mismatch at line ${firstDiff + 1}: expected ${JSON.stringify(
             expected[firstDiff],
           )}, got ${JSON.stringify(normalized[firstDiff] ?? "(end of script)")}`;
     problems.push(
-      `preflight body must be exactly the four quoted env checks (fail-closed); ${detail}`,
+      `preflight body must be exactly the ${REQUIRED_SECRETS.length} quoted env checks and the ${FORMAT_CHECKED_SECRETS.length} shape guard (fail-closed); ${detail}`,
     );
   }
 
   for (const name of REQUIRED_SECRETS) {
+    // A value may be read on the two guarded lines only: the quoted non-empty
+    // check and, for a FORMAT_CHECKED_SECRETS entry, its shape guard.
+    const allowed = new Set([acceptedCheckBlock(name)[0]]);
+    if (FORMAT_CHECKED_SECRETS.includes(name)) {
+      allowed.add(acceptedFormatBlock(name)[0]);
+    }
     for (const line of normalized) {
-      if (
-        variableRef(name).test(line) &&
-        line !== normalizeShellLine(acceptedCheckBlock(name)[0])
-      ) {
-        problems.push(`${name} value is referenced outside the quoted non-empty check: ${line}`);
+      if (variableRef(name).test(line) && !allowed.has(line)) {
+        problems.push(`${name} value is referenced outside the quoted check: ${line}`);
         break;
       }
     }
@@ -272,12 +308,17 @@ const expressionEnv = () =>
   Object.fromEntries(REQUIRED_SECRETS.map((name) => [name, secretExpression(name)]));
 
 function preflightScript(names = REQUIRED_SECRETS, template = (name) => `"\${${name}:-}"`) {
-  return names
-    .map(
-      (name) =>
-        `if [ -z ${template(name)} ]; then\n  echo "::error::${name} secret is empty or missing"\n  exit 1\nfi`,
-    )
-    .join("\n");
+  const checks = names.map(
+    (name) =>
+      `if [ -z ${template(name)} ]; then\n  echo "::error::${name} secret is empty or missing"\n  exit 1\nfi`,
+  );
+  // The shape guards are part of the accepted body; a fixture that omits them
+  // is a DIFFERENT body and must fail the whole-body comparison.
+  const shapes = FORMAT_CHECKED_SECRETS.map(
+    (name) =>
+      `if ! printf '%s' "\${${name}:-}" | grep -Eq '${CERT_SHA256_PATTERN}'; then\n  echo "::error::${name} must be a 64-hex SHA-256 fingerprint"\n  exit 1\nfi`,
+  );
+  return [...checks, ...shapes].join("\n");
 }
 
 function preflightJob({ env = expressionEnv(), run = preflightScript() } = {}) {
@@ -320,7 +361,7 @@ test("android-build.yml parses and keeps runner, Java/Gradle and artifact steps"
   }
 });
 
-test("android: the release-secret preflight maps the four secrets through env and quotes expansions", () => {
+test("android: the release-secret preflight maps the five secrets through env and quotes expansions", () => {
   const doc = loadYaml(WORKFLOW);
   const problems = inspectSecretPreflight(doc.jobs[JOB]);
   assert.deepStrictEqual(problems, [], `preflight problems:\n  ${problems.join("\n  ")}`);
@@ -423,6 +464,47 @@ test("preflight guard: rejects a missing, unquoted or non-failing non-empty chec
       ),
     }),
     /failure message must name the field/,
+  );
+});
+
+test("preflight guard: requires the RELEASE_CERT_SHA256 shape guard and keeps it silent", () => {
+  // Positive control: the accepted body with the shape guard passes.
+  assert.deepStrictEqual(inspectSecretPreflight(preflightJob()), []);
+
+  // Dropping the shape guard leaves a body that only checks non-emptiness; the
+  // pin would then be rejected by verify-release-cert.sh after the full build.
+  const withoutShape = preflightScript().replace(
+    `\nif ! printf '%s' "\${RELEASE_CERT_SHA256:-}" | grep -Eq '${CERT_SHA256_PATTERN}'; then\n  echo "::error::RELEASE_CERT_SHA256 must be a 64-hex SHA-256 fingerprint"\n  exit 1\nfi`,
+    "",
+  );
+  assert.match(preflightProblems({ run: withoutShape }), /preflight body/);
+
+  // A guard that accepts anything is not a guard.
+  assert.match(
+    preflightProblems({
+      run: preflightScript().replace(CERT_SHA256_PATTERN, "^.*$"),
+    }),
+    /preflight body/,
+  );
+
+  // The value may only be read by printf|grep; echoing it would print a secret
+  // fingerprint — and any other expansion is not the accepted shape check.
+  assert.match(
+    preflightProblems({
+      run: `${preflightScript()}\necho "\${RELEASE_CERT_SHA256:-}"`,
+    }),
+    /RELEASE_CERT_SHA256 value is referenced outside/,
+  );
+
+  // The shape guard must still fail the job, not warn.
+  assert.match(
+    preflightProblems({
+      run: preflightScript()
+        .split("\n")
+        .filter((line) => !/^ {2}exit 1$/.test(line))
+        .join("\n"),
+    }),
+    /does not exit non-zero|preflight body/,
   );
 });
 

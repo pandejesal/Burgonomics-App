@@ -38,7 +38,10 @@ const VERIFIED_PINS = Object.freeze({
   "actions/setup-java": ["cf277c60eb25467037889841efdb72551f06f6c3", "v4"],
   "actions/upload-artifact": ["ea165f8d65b6e75b540449e92b4886f43607fa02", "v4"],
   "actions/download-artifact": ["d3f86a106a0bac45b974a628896c90dbdf5c8093", "v4"],
-  "gitleaks/gitleaks-action": ["dcedce43c6f43de0b836d1fe38946645c9c638dc", "v2"],
+  // v2.3.9. The earlier pin (dcedce43…) is unreachable upstream (API 422) and
+  // only resolved from a warm action cache; this one answers 200 from a cold
+  // runner.
+  "gitleaks/gitleaks-action": ["ff98106e4c7b2bc287b24eaf42907196329070c7", "v2"],
   "gradle/actions/setup-gradle": ["6cfc8b8e8bb586cc164bef1c478c1eea3a4d6a19", "v3"],
 });
 

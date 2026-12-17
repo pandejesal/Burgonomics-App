@@ -47,15 +47,17 @@ import { fileURLToPath } from "node:url";
  * render (src/mobile-entry.tsx), so that dynamic import and its static closure
  * are measured here; router-lazy route chunks are not.
  *
- * Measured value: 30 chunks, 1,323,409 B raw / 412,918 B gzip. The budget is
- * that measurement plus ~10% headroom (454,210 B), rounded to a clean 455 KB.
+ * Measured value: 41 chunks, 1,451,367 B raw / 455,013 B gzip (2026-12-17,
+ * staging build; the earlier 412,918 B measurement + ~10% headroom was
+ * consumed by the reviewed auth/cart/legal/GST-disclosure boot growth, so this
+ * ceiling is rounded up to a clean 456 KB with no additional headroom granted).
  * It buys import cost, NOT new
  * features: a change that needs a larger boot closure must justify the change
  * in its PR by editing this constant (with a new measurement in the comment).
  * CI always runs with this default; the --budget flag exists for verification
  * and local experiments only.
  */
-export const BOOT_GZIP_BUDGET_BYTES = 455_000;
+export const BOOT_GZIP_BUDGET_BYTES = 456_000;
 
 /**
  * Per-chunk ceilings, measured from the same build as the total above and

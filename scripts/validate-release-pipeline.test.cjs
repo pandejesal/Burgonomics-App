@@ -505,3 +505,136 @@ test("verify-release-cert.sh picks the newest apksigner and never keytools an AP
   );
   assert.match(code, /unsupported release artifact type/, "an unknown extension must fail closed");
 });
+
+// ---------------------------------------------------------------------------
+// W2-R4-F1 (2026-12-17): `.gitattributes` pinned eol=lf for source/config/docs
+// but left the files a POSIX shell or a native toolchain reads at the platform
+// default. On this Windows machine (core.autocrlf=true) mac-build.sh, the
+// scripts/*.sh helpers, scripts/*.py and android/gradlew therefore checked out
+// with CRLF — and a CRLF shebang is not a shebang: `#!/bin/sh\r` asks the kernel
+// for an interpreter named `/bin/sh\r`. The attribute block and the checked-out
+// bytes are both asserted, because either alone is a false promise.
+// ---------------------------------------------------------------------------
+
+/** Attribute lines that must exist, with the exact dispositions they must carry. */
+const LF_ATTRIBUTE_RULES = [
+  "*.sh",
+  "*.py",
+  "gradlew",
+  "*.plist",
+  "*.properties",
+  "*.java",
+  "*.swift",
+  "*.txt",
+  "*.kt",
+];
+
+/** One attribute line -> { pattern, attributes:Set }. Comments/blank lines are null. */
+function attributeRule(line) {
+  const text = line.replace(/\r$/, "").trim();
+  if (text === "" || text.startsWith("#")) return null;
+  const [pattern, ...attributes] = text.split(/\s+/);
+  return { pattern, attributes: new Set(attributes) };
+}
+
+test(".gitattributes pins shell, python, gradlew and native types to LF", () => {
+  const rules = read(".gitattributes")
+    .split("\n")
+    .map(attributeRule)
+    .filter((rule) => rule !== null);
+  assert.ok(rules.length > 10, "the attribute file must still declare its existing rules");
+
+  for (const pattern of LF_ATTRIBUTE_RULES) {
+    const rule = rules.find((candidate) => candidate.pattern === pattern);
+    assert.ok(rule, `.gitattributes must declare "${pattern}" (W2-R4-F1)`);
+    assert.ok(
+      rule.attributes.has("text"),
+      `"${pattern}" must be declared text so the repository stores it normalised`,
+    );
+    assert.ok(
+      rule.attributes.has("eol=lf"),
+      `"${pattern}" must declare eol=lf, otherwise core.autocrlf=true decides the checkout`,
+    );
+  }
+
+  // The earlier policy must survive: this block is additive, never a rewrite.
+  for (const pattern of [
+    "*.ts",
+    "*.tsx",
+    "*.js",
+    "*.json",
+    "*.yml",
+    "*.gradle",
+    "*.md",
+    "*.rules",
+  ]) {
+    const rule = rules.find((candidate) => candidate.pattern === pattern);
+    assert.ok(rule && rule.attributes.has("eol=lf"), `"${pattern}" lost its eol=lf pin`);
+  }
+});
+
+/** Directories walked for native script checkouts, and their text extensions. */
+const LF_SCAN_SCOPES = [
+  { root: "scripts", extensions: [".sh", ".py"] },
+  {
+    root: "android",
+    extensions: [".sh", ".properties", ".plist", ".java", ".kt"],
+    names: ["gradlew"],
+  },
+  { root: "ios", extensions: [".sh", ".plist", ".swift", ".java", ".kt"] },
+];
+
+/** Build output and dependency trees: not the checkout, and legitimately binary-ish. */
+const LF_SCAN_SKIP_DIRS = new Set([
+  "node_modules",
+  "build",
+  ".gradle",
+  ".cxx",
+  "Pods",
+  "DerivedData",
+  "xcuserdata",
+  ".idea",
+]);
+
+/** Every file under `dir` whose name/extensions match the scope. */
+function scopedFiles(dir, extensions, names) {
+  const found = [];
+  const walk = (current) => {
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        if (!LF_SCAN_SKIP_DIRS.has(entry.name)) walk(path.join(current, entry.name));
+      } else if (
+        names.includes(entry.name) ||
+        extensions.some((extension) => entry.name.endsWith(extension))
+      ) {
+        found.push(path.join(current, entry.name));
+      }
+    }
+  };
+  if (fs.existsSync(dir)) walk(dir);
+  return found;
+}
+
+test("scoped shell, python, gradlew and native files are checked out with LF only", () => {
+  const files = [];
+  for (const scope of LF_SCAN_SCOPES) {
+    files.push(...scopedFiles(path.join(ROOT, scope.root), scope.extensions, scope.names || []));
+  }
+  for (const relative of ["mac-build.sh", "MAC_INSTRUCTIONS.txt", "NATIVE-RELEASE.md"]) {
+    const full = path.join(ROOT, relative);
+    if (fs.existsSync(full)) files.push(full);
+  }
+  assert.ok(files.length >= 10, `only ${files.length} scoped files found — the scan is vacuous`);
+
+  const withCrlf = files
+    .filter((file) => fs.readFileSync(file).includes(0x0d))
+    .map((file) => path.relative(ROOT, file).split(path.sep).join("/"));
+  assert.deepStrictEqual(
+    withCrlf,
+    [],
+    "CRLF in a file a POSIX shell or native toolchain reads:\n  " +
+      `${withCrlf.join("\n  ")}\n` +
+      "the eol=lf attributes above fix the checkout; re-normalise the working tree " +
+      "(git add --renormalize .) rather than committing CRLF bytes",
+  );
+});

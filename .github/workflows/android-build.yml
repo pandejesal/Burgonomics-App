@@ -101,11 +101,18 @@ jobs:
         # an interpolated value would be expanded before the shell parses it.
         # Only quoted expansions of the variables are read, and error messages
         # name the field alone; no secret value reaches the log.
+        #
+        # RELEASE_CERT_SHA256 is checked here too (signing-lane parity with the
+        # partner app): verify-release-cert.sh refuses to hand over an artifact
+        # without a 64-hex pin, so an operator who forgot the secret otherwise
+        # learns it after the whole release build. Its shape is checked here so a
+        # typo fails in the first minute, not after both artifacts are built.
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_CERT_SHA256: ${{ secrets.RELEASE_CERT_SHA256 }}
         run: |
           if [ -z "${RELEASE_KEYSTORE_BASE64:-}" ]; then
             echo "::error::RELEASE_KEYSTORE_BASE64 secret is empty or missing";
@@ -121,6 +128,14 @@ jobs:
           fi
           if [ -z "${RELEASE_KEY_ALIAS:-}" ]; then
             echo "::error::RELEASE_KEY_ALIAS secret is empty or missing";
+            exit 1;
+          fi
+          if [ -z "${RELEASE_CERT_SHA256:-}" ]; then
+            echo "::error::RELEASE_CERT_SHA256 secret is empty or missing";
+            exit 1;
+          fi
+          if ! printf '%s' "${RELEASE_CERT_SHA256:-}" | grep -Eq '^[0-9a-fA-F]{64}$'; then
+            echo "::error::RELEASE_CERT_SHA256 must be a 64-hex SHA-256 fingerprint";
             exit 1;
           fi
 

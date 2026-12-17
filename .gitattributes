@@ -25,6 +25,30 @@
 *.yml    text eol=lf
 *.yaml   text eol=lf
 *.gradle text eol=lf
+*.properties text eol=lf
+
+# Shell, Python and Gradle wrapper scripts (W2-R4-F1). These were left at the
+# platform default, so `core.autocrlf=true` checked out mac-build.sh, the
+# scripts/*.sh helpers, scripts/*.py and android/gradlew with CRLF on this
+# Windows machine even though the header above promises LF to the working tree.
+# A CRLF shebang line (`#!/bin/sh\r`) is not a shebang at all, and `bash -c`
+# fails on a script whose first line is `#!/usr/bin/env bash\r`. POSIX shells and
+# the macOS Xcode lanes run these files directly, so LF is a correctness rule,
+# not cosmetics.
+*.sh     text eol=lf
+*.py     text eol=lf
+gradlew  text eol=lf
+
+# Native sources and app metadata. Xcode writes plist/swift and Android Studio
+# writes java/kt with whatever the editor decided; normalising them here keeps
+# byte comparisons and reviewer diffs stable across the two apps.
+*.plist  text eol=lf
+*.java   text eol=lf
+*.kt     text eol=lf
+*.swift  text eol=lf
+
+# Plain-text documents (release/font licence text) read as LF everywhere.
+*.txt    text eol=lf
 
 # Docs and markup
 *.md   text eol=lf
