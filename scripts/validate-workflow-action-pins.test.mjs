@@ -114,3 +114,48 @@ test("every workflow uses exactly the gh-verified pin for each action", () => {
     }
   }
 });
+
+/**
+ * Root-level `permissions:` block lines, or null when the workflow declares no
+ * top-level block (a job-level override does not scope the other jobs). Column
+ * zero is what makes it root level in a GitHub workflow document.
+ */
+function rootPermissionsBlock(source) {
+  const lines = source.split(/\r?\n/);
+  const start = lines.findIndex((line) => /^permissions:\s*$/.test(line));
+  if (start === -1) return null;
+  const block = [];
+  for (let index = start + 1; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (line.trim() === "") continue;
+    if (!/^\s/.test(line)) break;
+    block.push(line);
+  }
+  return block;
+}
+
+// W6-R2-F7: `ci.yml` and `android-build.yml` inherited the repository default
+// token scope, which on older repository settings is read-write, while the
+// other four lanes already declared `contents: read`. Every workflow in this
+// directory reads the checkout and uploads artifacts; none writes to the repo,
+// so read-only contents is the whole permission set any of them may ask for.
+test("every workflow declares root-level permissions with contents: read", () => {
+  const offenders = [];
+  for (const name of workflowFiles()) {
+    const block = rootPermissionsBlock(readFileSync(path.join(WORKFLOW_DIR, name), "utf8"));
+    if (block === null || block.length === 0) {
+      offenders.push(`${name}: no root-level permissions: block`);
+      continue;
+    }
+    if (!block.some((line) => /^\s+contents:\s*read\s*$/.test(line))) {
+      offenders.push(`${name}: root permissions do not declare \`contents: read\``);
+    }
+    for (const line of block) {
+      if (/:\s*write\s*$/.test(line)) {
+        offenders.push(`${name}: grants write access (${line.trim()}) — these lanes only read`);
+      }
+    }
+  }
+  assert.deepStrictEqual(offenders, [], offenders.join("\n"));
+  assert.ok(workflowFiles().length >= 6, "the permissions scan must cover every lane");
+});

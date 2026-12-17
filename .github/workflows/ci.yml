@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
 
+# Least privilege: these jobs only read the checkout and upload nothing that
+# needs a write token. The gitleaks job forwards GITHUB_TOKEN to the scanner, so
+# an unscoped default token would hand it write access it never uses.
+permissions:
+  contents: read
+
 jobs:
   web:
     name: Web build, typecheck, lint, unit suite
@@ -46,6 +52,13 @@ jobs:
       # turn the PR red in whichever artifact includes it.
       - run: node scripts/check-boot-budget.mjs
       - run: npx tsc -p tsconfig.json --noEmit
+      # The app program above excludes tests/**, so co-located suites were never
+      # typechecked: a test could reference a renamed export and still pass under
+      # Vitest's transpile-only pipeline. tsconfig.test.json applies the same
+      # strict options to src/**/*.test.* (plus the generated route tree and the
+      # vitest setup). The rest of tests/** is a tracked follow-up — widening the
+      # program's include there fails on ~194 pre-existing type errors today.
+      - run: npx tsc -p tsconfig.test.json --noEmit
       - run: npm run lint
       - run: npm test
 

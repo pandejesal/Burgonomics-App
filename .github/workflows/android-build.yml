@@ -32,6 +32,11 @@ concurrency:
   group: android-release
   cancel-in-progress: false
 
+# Least privilege: the release job reads the checkout and uploads artifacts; it
+# never writes to the repository. Matches the other customer lanes.
+permissions:
+  contents: read
+
 jobs:
   build-android:
     name: Build & Assemble Android Release APK

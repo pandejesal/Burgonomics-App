@@ -91,8 +91,16 @@ genuinely incompatible parent range instead of resolving it.
   loads Firestore's `browser` export condition (`index.esm.js`), not the
   `node` one (`index.node.mjs`) that imports gRPC — that is exposure evidence,
   **not** a closed finding.
-- **`firebase-tools`.** The lock stays 15.30.2 and CI's pinned 15.32.1 is
-  unchanged; they must not silently diverge.
+- **`firebase-tools`.** The root devDependency range and the lock stay on
+  **15.35.0** (`package.json` `^15.35.0`, `package-lock.json` resolved
+  15.35.0). The customer emulator lane deliberately installs its own ephemeral
+  CLI pinned at **15.34.2** — the cross-repo tool contract shared by the root,
+  partner and customer lanes. That pin must not chase the root range: it makes
+  the lane's toolchain reproducible byte-for-byte across the three repositories,
+  and the only shared requirement is major 15. The guards in
+  `scripts/customer-dependency-guards.test.mjs` assert the root major, the lock
+  major and the exact lane pin; `scripts/validate-release-pipeline.test.cjs`
+  keeps this paragraph in step with them.
 - **Native/iOS assets.** `scripts/patch-ios-spm.js`, archive scripts, workflows,
   privacy manifests and native pins belong to the iOS owner. This policy covers
   package metadata only.

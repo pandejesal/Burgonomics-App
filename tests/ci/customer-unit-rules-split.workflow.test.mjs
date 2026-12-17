@@ -60,6 +60,10 @@ const EXPECTED_WEB_RUNS = [
   "npm run build -- --mode staging",
   "node scripts/check-boot-budget.mjs",
   "npx tsc -p tsconfig.json --noEmit",
+  // W6-R2-F4: tsconfig.json excludes tests/**, so the co-located suites are
+  // typechecked by their own program (tsconfig.test.json). Dropping this step
+  // silently returns them to transpile-only checking.
+  "npx tsc -p tsconfig.test.json --noEmit",
   "npm run lint",
   "npm test",
 ];

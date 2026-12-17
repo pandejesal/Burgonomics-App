@@ -30,9 +30,10 @@
  * `burgonomics-foundation-core/dist/mobile` (vite.mobile.config.ts,
  * `npm run build:mobile`), so CI also runs this guard with
  * `--dist=dist/mobile` on the mobile staging build. Both configs emit the same
- * 41-chunk boot closure (measured 2026-12-18: 455,254 B gzip in `dist`,
- * 455,243 B gzip in `dist/mobile`), so one committed baseline and one total
- * budget cover both.
+ * 41-chunk boot closure (measured 2026-12-18 from the latest successful staging
+ * builds — the caf9b47 tree with the Wave 6 loyalty-retirement deltas applied:
+ * 1,452,130 B raw / 455,284 B gzip in `dist`, 1,452,130 B raw / 455,253 B gzip
+ * in `dist/mobile`), so one committed baseline and one total budget cover both.
  *
  * The earlier comment here called chunking "mode-independent"; that was an
  * untested claim. What is actually enforced is the STAGING-mode build of both
@@ -58,17 +59,21 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * GZIP bytes budget for the web boot closure, measured on 2026-12-18 at
- * commit 2f4c840 with the staging-mode builds (no env block, no credentials):
+ * GZIP bytes budget for the web boot closure, measured on 2026-12-18 from the
+ * latest successful staging-mode builds (`npm run build -- --mode staging` and
+ * `npm run build:mobile:staging`, no env block, no credentials) on the caf9b47
+ * tree plus the Wave 6 loyalty-retirement deltas:
  *
- *   41 chunks, 1,452,070 B raw / 455,254 B gzip  in `dist`        (CI web build)
- *   41 chunks, 1,452,070 B raw / 455,243 B gzip  in `dist/mobile` (shipped build)
+ *   41 chunks, 1,452,130 B raw / 455,284 B gzip  in `dist`        (CI web build)
+ *   41 chunks, 1,452,130 B raw / 455,253 B gzip  in `dist/mobile` (shipped build)
  *
  * `dist/mobile` is what production hosting publishes (repository-root
  * firebase.json, hosting target `burgonomics-app`); `dist` exists for the CI
  * compile/lint/gate build. The two Vite configs emit the same chunk groups and
- * differ only by the substituted `import.meta.env.IS_CAPACITOR_BUILD` bytes, so
- * one budget covers both. It does NOT cover a production-mode build: that build
+ * differ only in the substituted `import.meta.env.IS_CAPACITOR_BUILD` value,
+ * which minifies to the same-width `!1` / `!0` — so the raw totals are equal
+ * while the bytes (and therefore the gzip totals) differ slightly. One budget
+ * covers both. It does NOT cover a production-mode build: that build
  * embeds live credentials and cannot run in CI, so no byte count is claimed for
  * it (the staging build is what this guard gates).
  *

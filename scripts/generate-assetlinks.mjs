@@ -5,7 +5,8 @@
  * ---------------
  * `public/.well-known/assetlinks.json` authorises Android App Links: without a
  * fingerprint that matches the SHIPPED upload certificate, every https link on
- * burgonomics.com opens in the browser instead of the app. The file used to be
+ * burgonomics.web.app (the only host that serves this association file) opens
+ * in the browser instead of the app. The file used to be
  * hand-maintained with no check, and NATIVE-RELEASE.md claimed it was
  * "generated at build time" — it was not. This script is that generator, and
  * its default mode VERIFIES the committed file instead of writing it.

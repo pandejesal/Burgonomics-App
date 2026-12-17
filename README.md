@@ -1,7 +1,9 @@
 # Burgonomics Mobile — Frontend Architecture
 
-Enterprise-grade, feature-first React 19 / TanStack Start frontend for the
-Burgonomics customer app. This document describes only the frontend
+Enterprise-grade, feature-first React 19 single-page app for the Burgonomics
+customer app: a static Vite build (React 19 + TanStack Router + TanStack Query)
+rendered entirely in the browser and packaged for Android and iOS by Capacitor.
+This document describes only the frontend
 architecture; product requirements live in the attached PRD / UX / AI
 Development Guide documents.
 
@@ -259,7 +261,8 @@ ONLY from this barrel. Deep imports into another feature's
 4. Add `repositories/<Name>Repository.ts` wrapping the service.
    Provide a mock implementation now; leave a slot for the API impl.
 5. Add feature-owned state in `state/<name>Store.ts` (Zustand + persist
-   where required, with `skipHydration: true` for SSR safety).
+   where required, with `skipHydration: true` so the persisted snapshot
+   hydrates after the first paint instead of during module evaluation).
 6. Re-export the repository (and any public state) from
    `src/features/<name>/index.ts`.
 7. Add screen files under `src/routes/` and reference the route in
@@ -281,21 +284,25 @@ ONLY from this barrel. Deep imports into another feature's
 
 ## 17. Verification & Production Release Readiness
 
-The Customer Ordering app has **200 automated tests passing** across 33 test suites:
+Unit and component suites live under `tests/` and beside their sources as
+`*.test.ts(x)`. `npm test` is the only source of truth for what is collected and
+how many tests that is — this document deliberately pins no count, because a
+hardcoded total drifts on the first added test. Representative areas:
 
-- **Pricing & Cart Calculations**: `tests/pricing/cartFulfillment.benchmark.test.ts` (448,089 ops/second), `tests/pricing/bogo-engine.test.ts`, `tests/pricing/coupon-validator.test.ts`, `tests/cart-bill-coins.test.ts`
-- **3-Way Fulfillment & Geofencing**: `tests/geofencing.test.ts`, `tests/stores-nearest.test.ts`, `src/routes/checkout.test.tsx`
-- **Menu Catalog & Customizer**: `tests/menu-catalog.test.ts`, `tests/product-customizer-modal.test.ts`, `src/features/menu/components/ProductCustomizerModal.test.tsx`
-- **Payments & Razorpay**: `tests/payments/payments-flow.test.ts`, `tests/payments/verify-signature.test.ts`, `src/routes/payment.test.tsx`
-- **Orders & Tracking**: `src/routes/orders.$orderId.track.test.tsx`, `src/routes/order-confirmation.$orderId.test.tsx`, `tests/order-status.test.ts`
-- **Petpooja & Porter Gateways**: `tests/petpooja/bridge.test.ts`, `tests/porter/porter-stub.test.ts`
+- **Pricing & cart calculations**: `tests/pricing/gst-inclusive-parity.test.ts`, `tests/cart-validate-min-order.test.ts`, `tests/offers-bogo.test.ts`
+- **3-Way fulfillment & geofencing**: `tests/service-area.test.ts`, `tests/stores-nearest.test.ts`, `tests/checkout/delivery-quote.test.ts`
+- **Menu catalog & customizer**: `src/features/menu/components/MenuCategorySection.edge-cases.test.tsx`, `src/features/menu/components/ProductCustomizerModal.test.tsx`
+- **Payments & Razorpay**: `tests/payments/payments-flow.test.ts`, `tests/server-payment-truth-guards.test.ts`, `src/routes/payment.test.tsx`
+- **Orders & tracking**: `src/routes/orders.$orderId.track.test.tsx`, `tests/order-status.test.ts`, `tests/tracking-state-truth.test.ts`
+- **Client-trust & boot guards**: `tests/csp-no-inline-scripts.test.ts`, `tests/orders-no-client-pos-push.test.ts`, `tests/ci/customer-unit-rules-split.workflow.test.mjs`
 
 ```bash
-# Run unit & component test suite (200 tests)
+# Unit & component suites: the package script decides what runs
 npm test
 
-# Static type check (0 errors)
+# Static type checks: app program, then the co-located test program
 npx tsc --noEmit
+npx tsc -p tsconfig.test.json --noEmit
 
 # Compile static mobile bundle
 npm run build:mobile
@@ -303,7 +310,7 @@ npm run build:mobile
 
 ### Native App Store & Play Store Release
 
-See [`RELEASE_AND_INTEGRATION_GUIDE.md`](file:///c:/Users/DELL/Desktop/Burgonomics/RELEASE_AND_INTEGRATION_GUIDE.md) and [`STORE_SUBMISSION_GUIDE.md`](file:///c:/Users/DELL/Desktop/Burgonomics/STORE_SUBMISSION_GUIDE.md) for full publication instructions:
+See [`RELEASE_AND_INTEGRATION_GUIDE.md`](../RELEASE_AND_INTEGRATION_GUIDE.md) and [`STORE_SUBMISSION_GUIDE.md`](../STORE_SUBMISSION_GUIDE.md) for full publication instructions:
 
 - **Package / Bundle ID**: `com.burgonomics`
 - **Android Release AAB**: `npm run build:mobile && npx cap sync android && cd android && ./gradlew bundleRelease`

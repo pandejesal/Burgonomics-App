@@ -751,3 +751,171 @@ test("scoped shell, python, gradlew and native files are checked out with LF onl
       "(git add --renormalize .) rather than committing CRLF bytes",
   );
 });
+
+// ---------------------------------------------------------------------------
+// W6-R2-F4 (2026-12-18): the app program (tsconfig.json) excludes tests/**, so
+// co-located suites were only ever transpiled. tsconfig.test.json typechecks
+// them; the generated route tree must stay in that program or every route
+// module's createFileRoute path falls back to the `undefined` overload.
+// ---------------------------------------------------------------------------
+
+test("tsconfig.test.json typechecks the co-located suites and stays wired into CI", () => {
+  // tsconfig is JSONC: strip full-line // comments before parsing.
+  const config = JSON.parse(read("tsconfig.test.json").replace(/^\s*\/\/.*$/gm, ""));
+  assert.equal(config.extends, "./tsconfig.json", "the test program must reuse the app options");
+  assert.ok(
+    !("strict" in (config.compilerOptions ?? {})),
+    "the test program must not relax strictness",
+  );
+  const include = config.include ?? [];
+  for (const entry of [
+    "src/**/*.test.ts",
+    "src/**/*.test.tsx",
+    "src/routeTree.gen.ts",
+    "vitest.setup.ts",
+  ]) {
+    assert.ok(include.includes(entry), `tsconfig.test.json must include ${entry}`);
+  }
+  assert.ok(
+    include.includes("tests/ci/**/*.ts"),
+    "the static CI guards stay in the test program as they gain TypeScript files",
+  );
+  assert.ok(
+    !include.includes("tests/**/*.ts") && !include.includes("tests/**/*.tsx"),
+    "tests/** as a whole does not compile yet (194 pre-existing errors); widening it silently " +
+      "turns the gate red — fix those files, then widen deliberately",
+  );
+
+  const ci = read(".github/workflows/ci.yml");
+  assert.match(
+    ci,
+    /^ {6}- run: npx tsc -p tsconfig\.test\.json --noEmit$/m,
+    "the web job must run the test program as a gate",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// W6-R2-F1 (2026-12-18): AI Studio scaffold leftovers. `firebase-applet-config.json`
+// carried a Google API key for the stale `snappy-splice-9pt51` project and
+// `metadata.json` was referenced by nothing in the tree; both are deleted and
+// ignored so a scaffold re-run cannot silently re-commit them.
+// ---------------------------------------------------------------------------
+
+test("AI Studio scaffold files stay out of the tree and ignored", () => {
+  const ignore = read(".gitignore");
+  for (const file of ["firebase-applet-config.json", "metadata.json"]) {
+    assert.ok(
+      !fs.existsSync(path.join(ROOT, file)),
+      `${file} must stay deleted: it is stale scaffold output, not app config`,
+    );
+    assert.match(
+      ignore,
+      new RegExp(`^${file.replace(/\./g, "\\.")}$`, "m"),
+      `${file} must be gitignored so a re-run cannot re-add it`,
+    );
+  }
+});
+
+// ---------------------------------------------------------------------------
+// W6-R2-F2 (2026-12-18): mac-build.sh told the operator to hand-edit a TEAMID
+// placeholder inside public/.well-known/apple-app-site-association. That file
+// never exists in the tree — scripts/generate-aasa.mjs writes it only from a
+// real TEAM_ID and rejects/deletes placeholders — so the instruction described
+// a step that cannot work. The echo block must name the generator contract.
+// ---------------------------------------------------------------------------
+
+test("mac-build.sh documents the TEAM_ID generator contract, not a file hand-edit", () => {
+  const script = read("mac-build.sh");
+  assert.ok(
+    !script.includes("Replace the TEAMID placeholder"),
+    "the AASA is generated from TEAM_ID; there is no committed placeholder to edit",
+  );
+  assert.match(
+    script,
+    /TEAM_ID=[A-Z0-9]{10} npm run build:mobile/,
+    "must show the real invocation",
+  );
+  assert.match(script, /scripts\/generate-aasa\.mjs/, "must name the generator that owns the file");
+  assert.match(
+    read(".gitignore"),
+    /^public\/\.well-known\/apple-app-site-association$/m,
+    "the generated AASA stays gitignored: a placeholder must never be committed",
+  );
+  // The Mac guide is the operator-facing source of the same contract.
+  assert.match(read("MAC_INSTRUCTIONS.txt"), /TEAM_ID=AB12CD34EF npm run build:mobile/);
+});
+
+// ---------------------------------------------------------------------------
+// W6-R2-F5 (2026-12-18): the dependency policy named firebase-tools 15.30.2 /
+// 15.32.1 while the lock resolved 15.35.0 and the emulator lane pins 15.34.2.
+// Prose that contradicts the guard is how an operator ends up "fixing" a
+// version that was never installed.
+// ---------------------------------------------------------------------------
+
+test("dependency policy names the real firebase-tools triad", () => {
+  const doc = read("docs/customer-dependency-policy.md");
+  const locked = JSON.parse(read("package-lock.json")).packages["node_modules/firebase-tools"]
+    .version;
+  const declared = JSON.parse(read("package.json")).devDependencies["firebase-tools"];
+  const lanePin = /firebase-tools@(\d+\.\d+\.\d+)/.exec(
+    read(".github/workflows/customer-emulator-lane.yml"),
+  )?.[1];
+  assert.ok(locked, "firebase-tools must be resolved in the lock");
+  assert.ok(lanePin, "the emulator lane must pin firebase-tools exactly");
+  assert.equal(
+    declared.replace(/^[^0-9]*/, ""),
+    locked,
+    `package.json declares ${declared} but the lock resolved ${locked}`,
+  );
+
+  assert.ok(!/15\.30\.2|15\.32\.1/.test(doc), "no superseded firebase-tools version may remain");
+  assert.ok(doc.includes(`**${locked}**`), `the policy must name the locked ${locked}`);
+  assert.ok(doc.includes(`**${lanePin}**`), `the policy must name the lane pin ${lanePin}`);
+  assert.match(
+    doc,
+    /cross-repo tool contract/,
+    "the lane pin needs its reason: it is the cross-repo tool contract, not a stale lock",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// W6-R2-F6 (2026-12-18): README and capacitor.config.ts described the frontend
+// as TanStack Start with SSR/Nitro, pinned a stale "200 tests / 33 suites", and
+// linked to `file:///c:/Users/...` paths that only resolve on one machine.
+// ---------------------------------------------------------------------------
+
+test("docs describe the static Vite SPA and link with repo-relative paths", () => {
+  const readme = read("README.md");
+  const capacitor = read("capacitor.config.ts");
+  for (const [name, text] of [
+    ["README.md", readme],
+    ["capacitor.config.ts", capacitor],
+  ]) {
+    for (const claim of [
+      /TanStack Start/,
+      /\bNitro\b/,
+      /\bSSR\b/,
+      /server-rendered (?:app|frontend)/,
+    ]) {
+      assert.ok(
+        !claim.test(text),
+        `${name} still claims ${claim}: the app is a static Vite SPA packaged by Capacitor`,
+      );
+    }
+  }
+  assert.match(readme, /single-page app/i, "README must state the real architecture");
+  assert.match(capacitor, /static Vite single-page app/, "capacitor.config.ts must match it");
+
+  // A test count in prose drifts on the first added test; the script is the source.
+  assert.ok(
+    !/\b200 (?:automated )?tests\b|\b33 test suites\b/.test(readme),
+    "README must not pin a test count — point at `npm test` instead",
+  );
+  assert.match(readme, /npm test/, "README must point at the package script");
+
+  // Absolute Windows file URLs break for every other checkout and for GitHub.
+  assert.ok(!/file:\/\/\/c:\/Users/i.test(readme), "README must not link file:///c:/Users paths");
+  for (const target of ["../RELEASE_AND_INTEGRATION_GUIDE.md", "../STORE_SUBMISSION_GUIDE.md"]) {
+    assert.ok(readme.includes(`](${target})`), `README must link ${target} repo-relatively`);
+  }
+});
