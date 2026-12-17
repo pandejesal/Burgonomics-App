@@ -4,7 +4,7 @@
  * The store listings need a STABLE PUBLIC URL, not only an in-app screen. The
  * Customer app's own hosting is the only surface this package owns — the
  * marketing domain burgonomics.com is explicitly out of scope for this wave —
- * so this script writes five self-contained HTML documents under `public/`:
+ * so this script writes six self-contained HTML documents under `public/`:
  *
  *   public/legal/index.html
  *   public/legal/privacy/index.html
@@ -21,8 +21,9 @@
  *
  * The text comes from `src/features/legal/content/legalContent.ts` — the same
  * module the in-app routes render — so the public page and the in-app page
- * cannot disagree. Run automatically by `prebuild` / `prebuild:mobile`; run it
- * by hand with `npx tsx scripts/render-legal-html.ts`.
+ * cannot disagree. The account-deletion page is the exception: it has no in-app
+ * twin, so its copy is authored in this script. Run automatically by `prebuild` /
+ * `prebuild:mobile`; run it by hand with `npx tsx scripts/render-legal-html.ts`.
  */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -259,7 +260,7 @@ ${pageHeader("Delete your account", 0)}
 <li>Go to <strong>Profile → Settings → Delete Account</strong>.</li>
 <li>Confirm the deletion. If you have not signed in recently, the app will ask you to verify your phone number again first.</li>
 </ol>
-<p>Your account and personal profile are deleted immediately. Records that Indian law requires us to keep (for example, GST invoices for 8 years) are retained securely for that period and then anonymised; they are not used for marketing or profiling.</p>
+<p>Your account and personal profile are deleted immediately. Records we keep for tax and accounting purposes are retained securely and then anonymised: order invoices are kept for 8 years under our own retention policy, and GST law requires records to be kept for at least 6 years (72 months) from the due date for the annual return, so our period is longer than that minimum. Retained records are not used for marketing or profiling.</p>
 </section>
 
 <section id="by-email">
@@ -273,13 +274,13 @@ ${pageHeader("Delete your account", 0)}
 <li>Your profile details: name, phone number, email address (if provided), date of birth or gender (if provided), and saved delivery addresses.</li>
 <li>Your app preferences, saved cart, favourite items, support-ticket personal details, and loyalty/coins balance.</li>
 <li>Your device push-notification token and notification preferences.</li>
-<li>Order history is deleted or anonymised so it no longer identifies you; invoices that must be retained for tax and accounting law are kept for the statutory period (currently 8 years) and then anonymised.</li>
+<li>Order history is deleted or anonymised so it no longer identifies you; order invoices are kept for our 8-year retention period (longer than the 6-year minimum GST law sets from the annual-return due date) and then anonymised.</li>
 </ul>
 </section>
 
 <section id="what-is-kept">
 <h2>What is kept, and why</h2>
-<p>Tax invoices and payment records required by Indian GST/accounting law are kept for 8 years. Fraud-prevention, dispute or legal-hold records may be kept where the law requires it. These records are restricted to authorised staff and our processors (for example Firebase, Razorpay, Petpooja and delivery partners) only for the purpose of running the service and meeting legal obligations.</p>
+<p>Tax invoices and payment records are kept for 8 years as our retention policy. GST law requires records to be kept for at least 6 years (72 months) from the due date for the annual return; our 8-year period is longer than that statutory minimum. Fraud-prevention, dispute or legal-hold records may be kept where the law requires it. These records are restricted to authorised staff and our processors (for example Firebase, Razorpay, Petpooja and delivery partners) only for the purpose of running the service and meeting legal obligations.</p>
 </section>
 
 <section id="timing">

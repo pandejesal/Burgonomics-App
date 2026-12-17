@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
+  CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS,
   LEGAL_DOCUMENTS,
   LEGAL_DOCUMENTS_BY_SLUG,
   LEGAL_FACTS_TO_CONFIRM,
@@ -25,9 +26,11 @@ import { PLACEHOLDER_LABELS } from "../src/features/legal/placeholders";
  *   3. a missing statutory fact is visibly MARKED, never a plausible-looking
  *      number or a bare role title (that was the original defect: the Grievance
  *      Officer rendered as "Manager — Legal" and the FSSAI line vanished);
- *   4. the cancellation rule matches the server that actually decides it
- *      (preparing or earlier, and no rider assigned);
- *   5. the published HTML carries the same text as the app, has no BOM, and
+ *   4. the cancellation copy matches exactly what the app offers (the 60-second
+ *      self-serve button) and never promises more than the server accepts;
+ *   5. retention separates our own 8-year policy from the GST statutory floor
+ *      (at least 6 years from the annual-return due date);
+ *   6. the published HTML carries the same text as the app, has no BOM, and
  *      does not resurrect the old entity names.
  */
 
@@ -133,14 +136,72 @@ describe("2. placeholders are declared, used, and visibly marked", () => {
   });
 });
 
-describe("3. the refund/cancellation rule matches the server", () => {
+describe("3. the cancellation copy matches the app and the server", () => {
   const refund = renderedText(
     renderLegalDocument(LEGAL_DOCUMENTS_BY_SLUG["refund-policy"], PLACEHOLDER_LABELS),
   );
+  const terms = renderedText(
+    renderLegalDocument(LEGAL_DOCUMENTS_BY_SLUG.terms, PLACEHOLDER_LABELS),
+  );
 
-  it("says a customer may cancel until a rider is assigned", () => {
+  // The order screen that gives the customer the Cancel button. Read as source
+  // so a change to the implemented window fails here instead of silently making
+  // the published copy wrong.
+  const trackRoute = read("../src/routes/orders.$orderId.track.tsx");
+  // The server that decides a customer cancellation. It lives in the sibling
+  // `functions/` package; when this repo is checked out alone the copy
+  // assertions below still run and the constants pin is skipped.
+  const cancelServerPath = resolve(
+    __dirname,
+    "../../functions/src/modules/orders/customerCancel.ts",
+  );
+  const cancelServer = existsSync(cancelServerPath) ? readFileSync(cancelServerPath, "utf8") : "";
+
+  it("advertises exactly the 60-second window the order screen implements", () => {
+    const routeWindow = trackRoute.match(/Math\.max\(0,\s*(\d+)\s*-\s*elapsed\)/);
+    expect(routeWindow, "order screen countdown constant").not.toBeNull();
+    expect(Number(routeWindow?.[1])).toBe(CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS);
+    expect(refund).toContain(`${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS} seconds`);
+    expect(terms).toContain(`${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS} seconds`);
+  });
+
+  it("names only the statuses the order screen keeps cancellable", () => {
+    // Same status set the route uses to show the Cancel button. Parsed rather
+    // than string-matched so a reformat does not fail the pin, while adding or
+    // removing a status still does.
+    const cancelSet = trackRoute.match(/CANCELLABLE_STATUS_CODES\s*=\s*new Set\(\[([^\]]*)\]\)/);
+    expect(cancelSet, "CANCELLABLE_STATUS_CODES declaration").not.toBeNull();
+    const cancellableStatuses = [...(cancelSet?.[1] ?? "").matchAll(/"([A-Z_]+)"/g)].map(
+      (match) => match[1],
+    );
+    expect(cancellableStatuses).toEqual(["PLACED", "ORDER_PLACED", "PENDING", "CONFIRMED"]);
+    expect(refund).toMatch(/placed, pending or confirmed/i);
+    // The old copy promised cancellation "while your order is being prepared or
+    // earlier". The app's button closes after 60 seconds, so that promise is
+    // withdrawn rather than left standing over a button the customer never sees.
+    expect(refund).not.toMatch(/being prepared or earlier/i);
+    expect(terms).not.toMatch(/being prepared or earlier/i);
+    expect(refund).not.toMatch(/cancel any time/i);
+    expect(refund).not.toMatch(/any time before delivery/i);
+    expect(terms).not.toMatch(/cancel any time/i);
+  });
+
+  it("keeps the server's own refusals honest", () => {
+    if (cancelServer) {
+      const riderLegs = cancelServer.match(/RIDER_ASSIGNED_LEGS\s*=\s*\[([^\]]*)\]/);
+      expect(riderLegs, "RIDER_ASSIGNED_LEGS declaration").not.toBeNull();
+      expect([...(riderLegs?.[1] ?? "").matchAll(/"([a-z_]+)"/g)].map((m) => m[1])).toEqual([
+        "driver_allocated",
+        "rider_assigned",
+        "in_transit",
+      ]);
+      expect(cancelServer).toMatch(/CUSTOMER_CANCEL_MAX_RANK\s*=\s*2\b/);
+    }
     expect(refund).toMatch(/before a rider has been assigned/i);
+    expect(refund).toMatch(/ready, picked up or out for delivery/i);
     expect(refund).toMatch(/refuses the cancellation/i);
+    expect(refund).toMatch(/re-checks ownership/i);
+    expect(refund).toMatch(/on the server, not only on your phone/i);
   });
 
   it("states the human refund-approval step and the Razorpay route", () => {
@@ -159,15 +220,6 @@ describe("3. the refund/cancellation rule matches the server", () => {
   it("states that counter cash taken before preparation has nothing to refund", () => {
     expect(refund).toMatch(/cancelled before payment at the counter has taken no money/);
     expect(refund).toMatch(/outlet refunds it at the counter/);
-  });
-
-  it("matches the server's own rider-assigned refusal rule in words", () => {
-    // functions/src/modules/orders/customerCancel.ts refuses once
-    // `deliveryStatus` is dispatched / rider_assigned / in_transit, or rider
-    // identity exists, and past PREPARING. The copy must not promise more.
-    expect(refund).toMatch(/being prepared or earlier/i);
-    expect(refund).not.toMatch(/any time before delivery/i);
-    expect(refund).not.toMatch(/cancel any time/i);
   });
 });
 
@@ -190,6 +242,53 @@ describe("3b. the bill the terms promise is the bill the cart computes", () => {
     expect(terms).toMatch(/exclude GST/i);
     expect(terms).toMatch(/added at checkout/i);
     expect(terms).toMatch(/GST at 5%/);
+  });
+});
+
+describe("3c. retention separates our policy from the GST statutory floor", () => {
+  const privacy = renderedText(
+    renderLegalDocument(LEGAL_DOCUMENTS_BY_SLUG.privacy, PLACEHOLDER_LABELS),
+  );
+  const grievance = renderedText(
+    renderLegalDocument(LEGAL_DOCUMENTS_BY_SLUG.grievance, PLACEHOLDER_LABELS),
+  );
+
+  it("states 8 years as our retention policy, never as a GST requirement", () => {
+    for (const text of [privacy, grievance]) {
+      expect(text).toMatch(/8 years/i);
+      expect(text).toMatch(/our own retention policy|retention policy/i);
+      // CGST Act s.36: 72 months (6 years) from the annual-return due date.
+      expect(text).toMatch(/at least 6 years|6 years \(72 months\)/i);
+    }
+    // The retired claim: "Order invoices: 8 years (GST law)".
+    expect(privacy).not.toMatch(/8 years \(GST law\)/i);
+    expect(privacy).not.toMatch(/GST invoices are kept for 8 years/i);
+  });
+
+  it("no legal file ties GST law to an 8-year requirement", () => {
+    // Sentence-level scan: a sentence may mention GST and 8 years together only
+    // when it also states the statutory 6-year/72-month floor.
+    const files = [
+      ...filesUnder(resolve(__dirname, "../src/features/legal")),
+      ...filesUnder(resolve(__dirname, "../public/legal")),
+      resolve(__dirname, "../scripts/render-legal-html.ts"),
+    ];
+    expect(files.length, "legal files scanned").toBeGreaterThan(5);
+    const offenders = files.flatMap((file) => {
+      // Strip markup first: a list item ends `.</li>`, so raw HTML would glue
+      // several unrelated sentences (and their GST/8-year words) together.
+      const text = readFileSync(file, "utf8").replace(/<[^>]+>/g, " ");
+      return text
+        .split(/(?<=[.!?])\s+/)
+        .filter(
+          (sentence) =>
+            /GST/i.test(sentence) &&
+            /8 years/i.test(sentence) &&
+            !/6 years|72 months/i.test(sentence),
+        )
+        .map((sentence) => `${file}: ${sentence.trim().slice(0, 160)}`);
+    });
+    expect(offenders, "GST law must not be said to require 8 years").toEqual([]);
   });
 });
 
@@ -365,6 +464,20 @@ describe("6. LEGAL-FACTS-NEEDED.md is generated from the same module", () => {
     expect(markdown).toContain("Do **not** submit either app");
     expect(markdown).toContain("STORE_SUBMISSION_CHECKLIST.md");
     expect(markdown).toContain("npm run legal:facts -- --check");
+  });
+
+  it("counts the account-deletion page, so the regeneration instructions cannot omit it", () => {
+    const markdown = renderLegalFactsMarkdown();
+    // The generator writes index + four documents + delete-account = six files.
+    // The owner-facing checklist must name the deletion page and must not tell
+    // the reader to regenerate only four pages.
+    expect(markdown).toContain("/legal/delete-account");
+    expect(markdown).toContain("delete-account 0");
+    expect(markdown).not.toContain("regenerate the four published HTML pages");
+    const generator = read("../scripts/render-legal-html.ts");
+    expect(generator).toContain("writes six self-contained HTML documents");
+    expect(generator).not.toContain("writes five self-contained HTML documents");
+    expect(generator).toContain('join(outDir, "delete-account")');
   });
 
   it("never prints an empty range or claims marks that no page renders", () => {

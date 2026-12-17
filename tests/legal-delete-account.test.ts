@@ -29,10 +29,16 @@ describe("public account-deletion web page (Google Play requirement)", () => {
     expect(html).toContain("Settings → Delete my account");
   });
 
-  it("states what is deleted and the statutory retention exception", () => {
+  it("states what is deleted and the retention exception honestly", () => {
     expect(html).toContain("What is deleted");
     expect(html).toContain("What is kept, and why");
     expect(html).toContain("8 years");
+    expect(html).toContain("our retention policy");
+    // CGST Act s.36 is 72 months / 6 years from the annual-return due date;
+    // 8 years is the app's own policy and must never be attributed to GST law.
+    expect(html).toContain("at least 6 years");
+    expect(html).not.toMatch(/GST invoices for 8 years/i);
+    expect(html).not.toMatch(/GST\/accounting law are kept for 8 years/i);
     expect(html).toContain("anonymised");
     expect(html).toContain("/legal/privacy");
   });

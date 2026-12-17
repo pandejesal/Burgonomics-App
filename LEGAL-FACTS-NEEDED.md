@@ -3,10 +3,12 @@
 
 # Legal facts the app is still waiting on
 
-The customer app ships four legal pages: Privacy Policy, Terms of Use, Refund & Cancellation
-Policy, and Grievance Redressal. They are reachable in the app (Profile → More, plus terms and
-privacy on the sign-in screen) and published as static HTML at `/legal/<slug>` on the Customer
-app's own Firebase Hosting site (the staging base is the staging project's `.web.app` host; the
+The customer app ships four legal documents — Privacy Policy, Terms of Use, Refund & Cancellation
+Policy, and Grievance Redressal — plus a standalone account-deletion page at
+`/legal/delete-account` for the Google Play deletion-URL requirement. The four documents are
+reachable in the app (Profile → More, plus terms and privacy on the sign-in screen), and all five
+pages are published as static HTML under `/legal/` on the Customer app's own Firebase Hosting site
+(the index at `/legal/` links them; the staging base is the staging project's `.web.app` host; the
 production hosting base is only confirmed after `deploy-hosting` runs). They are not served from
 `burgonomics.com`, which is out of scope for this wave and remains unattached — store forms keep
 `[NEEDS: production hosting base]` until the live production URL is verified.
@@ -82,9 +84,10 @@ _No missing facts — every statutory placeholder has been supplied and the page
 ```bash
 cd burgonomics-foundation-core
 npm run legal:facts -- --check   # this file is in step with the content module
-npm run legal:html               # regenerate the four published HTML pages
-npm test -- tests/legal-pages.test.ts
+npm run legal:html               # regenerate every published page under public/legal
+                                 # (index + four documents + delete-account)
+npm test -- tests/legal-pages.test.ts tests/legal-delete-account.test.ts
 ```
 
-Expected once every fact is in: `privacy 0  terms 0  refund-policy 0  grievance 0` missing
-`[TO BE SUPPLIED:` marks, and no "not publishable yet" banner on any page.
+Expected once every fact is in: `privacy 0  terms 0  refund-policy 0  grievance 0  delete-account 0`
+missing `[TO BE SUPPLIED:` marks, and no "not publishable yet" banner on any page.

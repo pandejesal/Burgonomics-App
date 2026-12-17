@@ -16,8 +16,15 @@
  *
  * FACTS come only from the app's own constants (`src/core/constants/app.ts`)
  * and from behaviour the code actually implements:
- *   - cancellation window: `functions/src/modules/orders/customerCancel.ts` —
- *     "being prepared or earlier" AND no rider assigned;
+ *   - cancellation window: the customer-facing one is the app's 60-second
+ *     self-serve grace on the order screen
+ *     (`src/routes/orders.$orderId.track.tsx`), offered only while the order is
+ *     still placed / pending / confirmed. Behind it,
+ *     `functions/src/modules/orders/customerCancel.ts` accepts a customer
+ *     cancellation up to PREPARING and refuses once a rider is assigned or the
+ *     order is ready or later. The server accepts everything the button offers
+ *     (and more), so the copy below describes the button the customer actually
+ *     gets and never promises a window the app does not show;
  *   - refund routing: a cancelled PAID order queues one refund row for human
  *     approval, then Razorpay returns the money to the original method
  *     (`functions/src/modules/orders/cancelRefundObligation.ts`);
@@ -40,6 +47,17 @@ import { APP, isUnsetRegistrationValue, legalEntityProse } from "@/core/constant
 
 /** Effective date of these documents. */
 export const LEGAL_EFFECTIVE_DATE = "20 November 2026";
+
+/**
+ * The in-app self-serve cancellation window, in seconds.
+ *
+ * The Customer order screen (`src/routes/orders.$orderId.track.tsx`) shows its
+ * Cancel button for exactly this long after placement, and only while the order
+ * is still PLACED / ORDER_PLACED / PENDING / CONFIRMED. The legal copy is built
+ * from this value and `tests/legal-pages.test.ts` pins it against the route, so
+ * a page can never advertise a grace period the app does not give.
+ */
+export const CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS = 60;
 
 /** Inline token syntax used inside the document text below. */
 export const PLACEHOLDER_TOKEN = /\[\[PLACEHOLDER:([a-z0-9-]+)\]\]/g;
@@ -297,7 +315,7 @@ export const PRIVACY_POLICY: LegalDocument = {
       blocks: [
         {
           kind: "paragraph",
-          text: "Under the DPDP Act you may access your data, correct it from Profile → Edit Profile, nominate another person to exercise your rights in the event of death or incapacity, and request erasure. You can delete your account from Profile → Settings → Delete Account, or by writing to the monitored privacy contact below. Deletion is immediate except where the law requires retention — GST invoices are kept for 8 years and then anonymised.",
+          text: "Under the DPDP Act you may access your data, correct it from Profile → Edit Profile, nominate another person to exercise your rights in the event of death or incapacity, and request erasure. You can delete your account from Profile → Settings → Delete Account, or by writing to the monitored privacy contact below. Deletion is immediate except for records we must keep: order invoices are retained for 8 years under our own retention policy (GST law requires records to be kept for at least 6 years from the due date for the annual return), then anonymised.",
         },
       ],
     },
@@ -308,7 +326,7 @@ export const PRIVACY_POLICY: LegalDocument = {
         {
           kind: "list",
           items: [
-            "Order invoices: 8 years (GST law), then anonymised.",
+            "Order invoices: 8 years after the order under our own retention policy, then anonymised. GST law separately requires records to be kept for at least 6 years (72 months) from the due date for the annual return, so our retention period is longer than that statutory minimum.",
             "Profile and saved addresses: until you erase them or delete your account.",
             "One-time-password logs: 180 days, without the code itself.",
             "Support tickets: 3 years.",
@@ -401,11 +419,11 @@ export const TERMS_OF_USE: LegalDocument = {
       blocks: [
         {
           kind: "paragraph",
-          text: "You may cancel free of charge from the app while your order is being prepared or earlier, and before a rider has been assigned. That is the window in which neither the kitchen nor a courier has committed to your order. Once a rider is assigned, or the order is ready, picked up or out for delivery, the app cannot cancel it — call the outlet from the order screen or raise a support ticket, and the store decides what can still be done. The full rules, refund routes and timelines are in the Refund & Cancellation Policy, which forms part of these terms.",
+          text: `You can cancel an order yourself from its order screen for the first ${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS} seconds after you place it, while the order is still waiting for the kitchen (the placed, pending or confirmed stage). No cancellation fee applies inside that window. When the ${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS} seconds run out, or the kitchen accepts the order, the screen stops offering the Cancel button and gives you the outlet's phone number and a support ticket instead; the store then decides what can still be done. Behind the app, our server refuses a customer cancellation once a rider has been assigned to the order, or once the order is ready, picked up or out for delivery. Any payment you made comes back under the Refund & Cancellation Policy, which forms part of these terms.`,
         },
         {
           kind: "note",
-          text: "The cancellation action is server-side: it re-checks ownership and the window before writing anything, so a second tap or a second device cannot double-cancel.",
+          text: "The cancellation action is server-side: it re-checks ownership, the order's current status and whether a rider is assigned before writing anything, so a second tap or a second device cannot double-cancel.",
         },
       ],
     },
@@ -459,19 +477,20 @@ export const REFUND_POLICY: LegalDocument = {
       blocks: [
         {
           kind: "paragraph",
-          text: "You may cancel from the app while your order is being prepared or earlier — in other words, before a rider has been assigned to it. That covers the time before the kitchen commits food and before a courier commits a rider; normally the first few minutes after you order.",
+          text: `Your order screen shows a Cancel button for the first ${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS} seconds after you place the order, while it is still waiting for the kitchen (the placed, pending or confirmed stage). Tap it inside that window and the order is cancelled on the server, not only on your phone, so the kitchen and the courier see the same state. The button works before a rider has been assigned to the order: if a delivery partner was assigned inside those ${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS} seconds, the server refuses the cancellation and tells you to contact the store.`,
         },
         {
           kind: "list",
           items: [
             "No fee is charged for a cancellation inside that window.",
-            "Once a rider is assigned, or the order is ready, picked up or out for delivery, the app refuses the cancellation and says so. Call the outlet from the order screen or raise a support ticket; the store decides what can still be done.",
+            `When the ${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS} seconds end, or the kitchen accepts the order, the app refuses further self-serve cancellation and says so: the Cancel button is replaced by the outlet's phone number and a support ticket. The store then decides what can still be done.`,
+            "Behind the app, the server also refuses a customer cancellation once the order is ready, picked up or out for delivery, or once a rider has been assigned.",
             "A cancelled order is cancelled on the server, not only on your phone, so the kitchen and the courier see the same state.",
           ],
         },
         {
           kind: "note",
-          text: "The app also shows a short free-cancellation countdown right after you order. That countdown is a convenience display; the rule that decides a cancellation is the one above, checked on the server at the moment you tap.",
+          text: `The countdown is measured from the placement time the app recorded, not an in-memory timer. The server makes the final decision when you tap: it re-checks ownership, the order's current status and whether a rider is assigned.`,
         },
       ],
     },
@@ -605,7 +624,7 @@ export const GRIEVANCE_POLICY: LegalDocument = {
             {
               label: "Data erasure",
               value:
-                "Immediate, except records the law requires us to keep (GST invoices, 8 years, then anonymised).",
+                "Immediate, except for records we must keep: order invoices are retained for 8 years under our own retention policy (GST law requires at least 6 years from the due date for the annual return), then anonymised.",
             },
           ],
         },
