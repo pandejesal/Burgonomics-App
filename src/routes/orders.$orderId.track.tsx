@@ -36,7 +36,7 @@ import {
   type Order,
 } from "@/features/orders";
 import { resolveReceiptMoney } from "@/features/orders/utils/receiptMoney";
-import { orderPaymentState } from "@/features/orders/utils/paymentState";
+import { orderPaymentState, resolveOrderStatus } from "@/features/orders/utils/paymentState";
 import {
   COUNTER_UPI_CANCEL_PENDING_COPY,
   COUNTER_UPI_RETURN_PENDING_COPY,
@@ -158,6 +158,10 @@ function TrackOrderPage() {
         })()
       : null;
   const trackingState = usePorterLiveTracking(order);
+  // Legacy/malformed docs can carry no status (or a flat string): every read
+  // below goes through the normalized meta so the page renders the honest
+  // unknown copy instead of throwing into the error boundary.
+  const orderStatus = resolveOrderStatus(order);
   // Loop: no fabricated fallback — a missing store phone must hide the call
   // button, never dial a hardcoded number that isn't the restaurant.
   const storePhone = useStorePhone(order);
@@ -251,7 +255,7 @@ function TrackOrderPage() {
       { code: "OUT_FOR_DELIVERY", label: "Out for Delivery" },
       { code: "DELIVERED", label: "Delivered & Enjoyed" },
     ];
-    const currentIndex = statusSequence.findIndex((s) => s.code === order.status.code);
+    const currentIndex = statusSequence.findIndex((s) => s.code === orderStatus.code);
     const nextIndex = (currentIndex + 1) % statusSequence.length;
     const nextStatus = statusSequence[nextIndex];
 
@@ -283,9 +287,9 @@ function TrackOrderPage() {
   // with an "Assigning Courier…" card for a cancelled order implied delivery was
   // still in progress, which is a trust bug, not a cosmetic one.
   const isLiveForMap =
-    !order.status.terminal &&
+    !orderStatus.terminal &&
     !["cancelled", "canceled", "delivered", "refunded", "completed"].includes(
-      (order.status.code ?? "").toLowerCase(),
+      (orderStatus.code ?? "").toLowerCase(),
     ) &&
     !["cancelled", "canceled", "delivered", "refunded"].includes(
       (order.deliveryStatus ?? "").toLowerCase(),
@@ -687,7 +691,7 @@ export function CancellationGraceCard({ order, onOrderCancelled }: CancellationG
     : Number.MAX_SAFE_INTEGER;
   const remainingSec = Math.max(0, CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS - elapsed);
 
-  const statusCode = order.status.code.toUpperCase();
+  const statusCode = resolveOrderStatus(order).code.toUpperCase();
   // A captured online payment changes what the grace card may promise: the
   // server queues a PENDING refund that staff must approve, so a paid order
   // must never read "free of charge" without naming the store confirmation.

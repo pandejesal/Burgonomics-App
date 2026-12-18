@@ -2,7 +2,13 @@ import { AppBadge } from "@/shared/components/common/AppBadge";
 import type { OrderStatusMeta } from "@/features/orders/models";
 
 interface Props {
-  status: OrderStatusMeta;
+  /**
+   * Optional on purpose: legacy/malformed order documents can lack a status,
+   * and a badge is a display surface, not a place to crash. Callers should
+   * still normalize at their boundary (`resolveOrderStatus`); this keeps a
+   * raw `order.status` from throwing into the error boundary.
+   */
+  status?: OrderStatusMeta | null;
   className?: string;
 }
 
@@ -12,19 +18,20 @@ interface Props {
  * codes still render cleanly.
  */
 export function OrderStatusBadge({ status, className }: Props) {
+  const kind = status?.kind;
   const tone =
-    status.kind === "completed"
+    kind === "completed"
       ? "success"
-      : status.kind === "cancelled" || status.kind === "failed"
+      : kind === "cancelled" || kind === "failed"
         ? "error"
-        : status.kind === "in_progress"
+        : kind === "in_progress"
           ? "primary"
-          : status.kind === "upcoming"
+          : kind === "upcoming"
             ? "warning"
             : "neutral";
   return (
     <AppBadge tone={tone} className={className}>
-      {status.label}
+      {status?.label ?? "Update in progress"}
     </AppBadge>
   );
 }

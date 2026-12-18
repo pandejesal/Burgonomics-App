@@ -34,6 +34,7 @@ import { PaymentRecoveryPanel } from "@/features/payments/components/PaymentReco
 import { recoveryReasonForOrderMarker } from "@/features/payments/utils/paymentRecovery";
 import { useReorderItems } from "@/features/orders/hooks/useReorderItems";
 import { ReorderDialogs } from "@/features/orders/components/ReorderDialogs";
+import { resolveOrderStatus } from "@/features/orders/utils/paymentState";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/orders/$orderId/")({
@@ -272,6 +273,9 @@ function OrderDetailsPage() {
   }
 
   const paymentState = orderPaymentState(order);
+  // Legacy/malformed docs can carry no status: normalize once so the badge
+  // and the timeline read a real meta instead of throwing on `status.kind`.
+  const orderStatus = resolveOrderStatus(order);
   // F2 — legacy/server docs can carry no payment block at all. Read through a
   // defaulted local instead of dereferencing `order.payment` directly; the
   // service also normalizes, but this keeps a hand-built/cached order safe.
@@ -375,7 +379,7 @@ function OrderDetailsPage() {
               </div>
               {/* CUS-16: status is derived from the server payment state, so
                   an unpaid online order never reads as confirmed. */}
-              <OrderStatusBadge status={displayOrderStatus(order) ?? order.status} />
+              <OrderStatusBadge status={displayOrderStatus(order) ?? orderStatus} />
             </div>
           </section>
 
@@ -475,7 +479,7 @@ function OrderDetailsPage() {
                 </Text>
                 <OrderTimeline
                   steps={tracking.steps}
-                  cancelled={order.status.kind === "cancelled" || order.status.kind === "failed"}
+                  cancelled={orderStatus.kind === "cancelled" || orderStatus.kind === "failed"}
                 />
               </section>
             )}

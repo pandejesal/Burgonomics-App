@@ -40,6 +40,7 @@ import {
   type Order,
 } from "@/features/orders";
 import { ReviewItemsList } from "@/features/checkout";
+import { resolveOrderStatus } from "@/features/orders/utils/paymentState";
 import { PushOptInCard } from "@/features/notifications/components/PushOptInCard";
 import {
   readPushPromptDecision,
@@ -310,6 +311,11 @@ function OrderConfirmationContent() {
     );
   }
 
+  // Legacy/malformed docs can carry no status: the countdown and badge below
+  // must receive a real meta, never a raw `order.status` that throws on
+  // `.terminal` / `.kind`.
+  const orderStatus = resolveOrderStatus(order);
+
   // A cancelled/failed order reopened here must not get the success
   // celebration, countdown or tracking CTA below.
   const rawStatus = order.status as unknown;
@@ -451,7 +457,7 @@ function OrderConfirmationContent() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 border-t border-divider pt-4">
-              <OrderStatusBadge status={order.status} />
+              <OrderStatusBadge status={orderStatus} />
               <span className="type-caption text-text-secondary">
                 {order.items.length} {order.items.length === 1 ? "item" : "items"}
               </span>
@@ -579,7 +585,7 @@ function OrderConfirmationContent() {
         {/* 2. Real-Time Makeline & Delivery Countdown */}
         <EstimatedDeliveryCountdown
           fulfillment={order.fulfillment}
-          status={order.status}
+          status={orderStatus}
           estimatedMinutes={eta}
           estimatedAt={order.estimatedAt}
         />
@@ -599,7 +605,7 @@ function OrderConfirmationContent() {
               <span className="type-label-medium text-text-secondary">Order number</span>
               <p className="text-base font-semibold tabular-nums text-text">{order.shortCode}</p>
             </div>
-            <OrderStatusBadge status={order.status} />
+            <OrderStatusBadge status={orderStatus} />
           </div>
 
           {/* Takeaway Pickup Token Banner */}

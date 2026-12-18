@@ -13,12 +13,11 @@
  *   3. https://asia-south1-<VITE_FIREBASE_PROJECT_ID>.cloudfunctions.net/api
  *
  * Fails CLOSED: there is no baked-in project id. A build that configured none
- * of the three sources used to silently target the owner's production project
- * from every environment — a local or staging build then wrote/read real
- * production data. A missing base is a configuration error and must be named as
- * one, not guessed. The production project id is deliberately absent from this
- * file (comments included), and `noProductionProjectLiteral.test.ts` fails the
- * suite if it — or any other src module — ever names it again.
+ * of the three sources used to silently target the staging project from every
+ * environment. A missing base is a configuration error and must be named as
+ * one, not guessed. No real Firebase project id belongs in this file
+ * (comments included), and `noProductionProjectLiteral.test.ts` fails the
+ * suite if any src module names one.
  *
  * NOTE: `VITE_PAYMENTS_API_BASE_URL` ends in `/api/payments`, so it is NOT a
  * valid base for sibling routes such as `/checkout/fees`. Use
@@ -107,10 +106,18 @@ export function normalizeConfiguredBase(
   } catch {
     // A relative path cannot name a remote host, so it cannot leak a token in
     // clear text. Callers that historically accepted one opt in. Exactly one
-    // leading slash and no backslashes: `//evil.example` is protocol-relative
-    // and `/\evil.example` is normalized to it by URL parsers, so either form
-    // would carry the bearer token off-origin.
-    if (options.allowRelativePath && /^\/(?!\/)/.test(value) && !value.includes("\\")) {
+    // leading slash, and no backslashes, control characters or whitespace:
+    // `//evil.example` is protocol-relative and `/\evil.example` is normalized
+    // to it by URL parsers, while ASCII tab/LF/CR are STRIPPED by the parser
+    // before it ever looks at the path (`/\t/evil.example` becomes
+    // `//evil.example`). Either form would carry the bearer token off-origin,
+    // so any of them is a configuration error, not a base.
+    if (
+      options.allowRelativePath &&
+      /^\/(?!\/)/.test(value) &&
+      // eslint-disable-next-line no-control-regex -- rejecting control characters is the security check
+      !/[\\\u0000-\u001F\u007F\s]/.test(value)
+    ) {
       return stripTrailingSlashes(value);
     }
     throw new FunctionsBaseNotConfiguredError(variable);

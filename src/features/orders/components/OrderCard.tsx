@@ -4,6 +4,7 @@ import { Text } from "@/shared/components/common/Text";
 import { formatINR } from "@/core/utils/format";
 import type { Order } from "@/features/orders/models";
 import { OrderStatusBadge } from "./OrderStatusBadge";
+import { resolveOrderStatus } from "../utils/paymentState";
 
 interface Props {
   order: Order;
@@ -11,6 +12,9 @@ interface Props {
 
 /** OrderCard — history-list row. Fully repository-driven. */
 export function OrderCard({ order }: Props) {
+  // Legacy/malformed docs can carry no status: normalize once so the
+  // aria-label and badge never dereference undefined.
+  const status = resolveOrderStatus(order);
   const itemCount = order.items.reduce((s, l) => s + l.quantity, 0);
   const fulfillmentLabel =
     order.fulfillment === "delivery"
@@ -24,7 +28,7 @@ export function OrderCard({ order }: Props) {
       to="/orders/$orderId"
       params={{ orderId: order.id }}
       className="group block rounded-[var(--radius-large)] border border-divider bg-surface p-4 transition-all duration-150 ease-out active:scale-[0.97] active:opacity-80 select-none hover:bg-bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-      aria-label={`Order ${order.shortCode}, ${order.status.label}`}
+      aria-label={`Order ${order.shortCode}, ${status.label}`}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -35,7 +39,7 @@ export function OrderCard({ order }: Props) {
             {order.store.name}
           </Text>
         </div>
-        <OrderStatusBadge status={order.status} />
+        <OrderStatusBadge status={status} />
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-text-secondary">

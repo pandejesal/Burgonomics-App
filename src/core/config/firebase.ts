@@ -97,8 +97,12 @@ const auth = Capacitor.isNativePlatform()
  *
  * Offline persistence: IndexedDB-backed persistent cache where the platform
  * offers it (browsers/WebViews), memory cache elsewhere (Node/jsdom tests,
- * IDB-locked WebViews). See firestoreCache.ts for the shared-device
- * sign-out residual (`clearIndexedDbPersistence` is not wired yet).
+ * IDB-locked WebViews). See firestoreCache.ts for the cache-kind decision. The
+ * shared-device sign-out residual is handled: `clearPersistentFirestoreCache`
+ * below terminates the client and clears the IndexedDB cache on every
+ * identity exit (sign-out, session expiry, account deletion) and on an
+ * error-boundary reset, and those callers reload the page because the
+ * terminated `db` is unusable.
  * Factories are typeof-guarded so partial `firebase/firestore` test doubles
  * that omit these exports degrade to SDK defaults instead of throwing.
  */

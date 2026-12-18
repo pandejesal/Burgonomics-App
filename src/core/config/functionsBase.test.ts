@@ -1,9 +1,10 @@
 /**
  * The Cloud Functions base must fail closed.
  *
- * `defaultFunctionsBase()` used to fall back to the baked-in owner project id
- * (`burgonomics-7faa8`) whenever no environment variable was set, so a local or
- * staging build quietly talked to the production backend. A missing base is a
+ * `defaultFunctionsBase()` used to fall back to the baked-in staging project
+ * id (`burgonomics-7faa8`) whenever no environment variable was set, so a
+ * local build quietly talked to the shared staging backend (and any similar
+ * literal would have pointed at production). A missing base is a
  * configuration fault: it throws, naming the variable, and no request is made
  * to a guessed project.
  */
@@ -154,6 +155,31 @@ describe("cleartext transport is limited to the dev emulator (W12-R1-F4)", () =>
 
     // A single-slash relative path keeps working exactly as before.
     expect(functionsApiRoot("/api/payments")).toBe("/api");
+    unsetBaseEnv();
+    env.VITE_FUNCTIONS_API_URL = "https://functions.test/api";
+    expect(functionsApiRoot("/payments")).toBe("https://functions.test/api");
+  });
+
+  it("rejects tab/LF/CR forms the URL parser would strip into protocol-relative paths (W14-R1-F02)", () => {
+    // The URL parser removes ASCII tab/newline/carriage return BEFORE parsing,
+    // so `/\t/evil.example` is really `//evil.example` and would carry the
+    // bearer token off-origin. Each whitespace form must fail closed.
+    for (const value of [
+      "/\t/evil.example/api/payments",
+      "/\n/evil.example/api/payments",
+      "/\r/evil.example/api/payments",
+      "/\t\r\n/evil.example/api/payments",
+      "/ evil.example/api/payments",
+    ]) {
+      expect(() => functionsApiRoot(value), JSON.stringify(value)).toThrow(
+        FunctionsBaseNotConfiguredError,
+      );
+    }
+
+    // Normal relative paths are unchanged: the trailing /payments segment is
+    // still stripped, and a bare "/payments" still falls back to the base.
+    expect(functionsApiRoot("/api/payments")).toBe("/api");
+    expect(functionsApiRoot("/api/payments/")).toBe("/api");
     unsetBaseEnv();
     env.VITE_FUNCTIONS_API_URL = "https://functions.test/api";
     expect(functionsApiRoot("/payments")).toBe("https://functions.test/api");

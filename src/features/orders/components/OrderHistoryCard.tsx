@@ -16,7 +16,7 @@ import { InvoiceDownloadButton } from "./InvoiceDownloadButton";
 import { orderRepository } from "../repositories/OrderRepository";
 import { ReorderDialogs } from "./ReorderDialogs";
 import { useReorderItems } from "../hooks/useReorderItems";
-import { displayOrderStatus, orderPaymentState } from "../utils/paymentState";
+import { displayOrderStatus, orderPaymentState, resolveOrderStatus } from "../utils/paymentState";
 import { persistRating, readSavedRating } from "../utils/ratingCache";
 import type { Order } from "../models";
 
@@ -68,15 +68,16 @@ export function OrderHistoryCard({ order }: OrderHistoryCardProps) {
   const submittingRatingRef = useRef(false);
 
   const shortCode = order.shortCode || order.id.slice(-6).toUpperCase();
-  const isTerminal =
-    order.status.terminal || order.status.kind === "completed" || order.status.kind === "cancelled";
+  // A legacy/malformed doc can carry no usable status: normalize before any
+  // dereference so the history row renders instead of taking the screen down.
+  const status = resolveOrderStatus(order);
+  const isTerminal = status.terminal || status.kind === "completed" || status.kind === "cancelled";
   const statusCode = typeof order.status?.code === "string" ? order.status.code : "";
   // CUS-16: a pending online order is not confirmed. Derive the visible label
   // from the server's payment state; paid/cash orders keep their label.
   const paymentState = orderPaymentState(order);
   const statusLabel = displayOrderStatus(order)?.label || statusCode || "Status unavailable";
-  const isCancelled =
-    order.status?.kind === "cancelled" || statusCode.toUpperCase().includes("CANCEL");
+  const isCancelled = status.kind === "cancelled" || statusCode.toUpperCase().includes("CANCEL");
   const isUnpaid = paymentState === "unpaid";
 
   const dateFormatted = new Date(order.placedAt || Date.now()).toLocaleDateString("en-IN", {

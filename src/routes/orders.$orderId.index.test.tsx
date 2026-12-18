@@ -215,6 +215,31 @@ describe("OrderDetailsPage — hook order (P1-1)", () => {
     await unmount();
   });
 
+  it("keeps rendering when a legacy order carries no status (W14-R1-F01)", async () => {
+    // A cached legacy/malformed doc can lack `status`. The badge and the
+    // timeline read it unguarded and crashed the page; the route must
+    // normalize to the honest unknown meta instead.
+    vi.mocked(orderRepository.getOrder).mockResolvedValue({
+      success: true,
+      data: buildOrder({ status: undefined }),
+    } as any);
+    vi.mocked(orderRepository.getTracking).mockResolvedValue({
+      success: true,
+      data: {
+        orderId: "ord_hook_1",
+        status: { code: "PLACED", label: "Order placed", kind: "upcoming", terminal: false },
+        steps: [{ code: "PLACED", title: "Order confirmed", state: "current" }],
+        refreshedAt: new Date().toISOString(),
+      },
+    } as any);
+    const { container, unmount } = await mount();
+    expect(container.textContent).toContain("BG-HOOK1");
+    // Unknown copy, never a false kitchen claim.
+    expect(container.textContent).toContain("Update in progress");
+    expect(container.textContent).not.toContain("undefined");
+    await unmount();
+  });
+
   it("keeps rendering when the order genuinely does not exist", async () => {
     vi.mocked(orderRepository.getOrder).mockResolvedValue({
       success: true,

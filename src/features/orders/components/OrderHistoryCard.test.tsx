@@ -92,4 +92,15 @@ describe("malformed status cannot crash the history card", () => {
     expect(html).toContain("Status unavailable");
     expect(html).not.toContain("undefined");
   });
+
+  it("renders a status-less order without throwing (W14-R1-F01)", () => {
+    // A cached legacy/malformed doc can arrive with no `status` at all; the
+    // card read `order.status.terminal` and took the history screen down.
+    const order = makeOrder("delivery") as unknown as Record<string, any>;
+    order.status = undefined;
+    const html = renderToStaticMarkup(<OrderHistoryCard order={order as unknown as Order} />);
+    expect(html).toContain("#BG1234");
+    expect(html).toContain("Status unavailable");
+    expect(html).not.toContain("undefined");
+  });
 });
