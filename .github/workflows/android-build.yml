@@ -147,6 +147,20 @@ jobs:
             exit 1;
           fi
 
+      # W10-R2-F3: the committed assetlinks.json is what Android checks before
+      # it opens a burgonomics.web.app link in the app. Nothing compared its
+      # customer fingerprint with the certificate this lane signs with, so a
+      # rotation that updated one side only shipped a release whose App Links
+      # silently never verified. Fail closed BEFORE the keystore is decoded:
+      # the pin is present (the step above proved its shape) and must equal the
+      # published com.burgonomics fingerprint. Staging/PR lanes do not pass
+      # --require-release-cert, so an absent pin stays legal there; a present one
+      # is always compared.
+      - name: Verify assetlinks fingerprint matches the release certificate
+        env:
+          RELEASE_CERT_SHA256: ${{ secrets.RELEASE_CERT_SHA256 }}
+        run: node scripts/generate-assetlinks.mjs --check --require-release-cert
+
       - name: 🔑 Decode Release Keystore (from secret)
         working-directory: android
         env:

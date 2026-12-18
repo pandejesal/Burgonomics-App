@@ -6,7 +6,7 @@
       "chunkCount": 1
     },
     "AppShell": {
-      "gzipBytes": 11912,
+      "gzipBytes": 11657,
       "chunkCount": 1
     },
     "BrandMascot": {
@@ -14,11 +14,11 @@
       "chunkCount": 1
     },
     "CartRepository": {
-      "gzipBytes": 5804,
+      "gzipBytes": 5800,
       "chunkCount": 1
     },
     "MenuRepository": {
-      "gzipBytes": 435,
+      "gzipBytes": 437,
       "chunkCount": 1
     },
     "MotionConfigContext": {
@@ -26,7 +26,7 @@
       "chunkCount": 1
     },
     "OfferRepository": {
-      "gzipBytes": 2581,
+      "gzipBytes": 2578,
       "chunkCount": 1
     },
     "Spinner": {
@@ -42,7 +42,7 @@
       "chunkCount": 1
     },
     "boot": {
-      "gzipBytes": 76221,
+      "gzipBytes": 76277,
       "chunkCount": 1
     },
     "defineProperty": {
@@ -74,7 +74,7 @@
       "chunkCount": 1
     },
     "firebase": {
-      "gzipBytes": 29211,
+      "gzipBytes": 29210,
       "chunkCount": 1
     },
     "functionsBase": {
@@ -106,15 +106,15 @@
       "chunkCount": 1
     },
     "menuService": {
-      "gzipBytes": 5968,
+      "gzipBytes": 5967,
       "chunkCount": 1
     },
     "notificationsService": {
-      "gzipBytes": 19377,
+      "gzipBytes": 19372,
       "chunkCount": 1
     },
     "ordersStore": {
-      "gzipBytes": 856,
+      "gzipBytes": 853,
       "chunkCount": 1
     },
     "outletConfigService": {
@@ -134,19 +134,19 @@
       "chunkCount": 1
     },
     "scopedPersistence": {
-      "gzipBytes": 2974,
+      "gzipBytes": 3486,
       "chunkCount": 1
     },
     "storeStore": {
-      "gzipBytes": 5744,
+      "gzipBytes": 5741,
       "chunkCount": 1
     },
     "triangle-alert": {
-      "gzipBytes": 249,
+      "gzipBytes": 247,
       "chunkCount": 1
     },
     "useAuthGuard": {
-      "gzipBytes": 552,
+      "gzipBytes": 549,
       "chunkCount": 1
     },
     "useNavigate": {
@@ -158,7 +158,7 @@
       "chunkCount": 1
     },
     "utils": {
-      "gzipBytes": 13904,
+      "gzipBytes": 13903,
       "chunkCount": 1
     }
   },

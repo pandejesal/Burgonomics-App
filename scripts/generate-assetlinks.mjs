@@ -31,14 +31,25 @@
  *   fingerprint; a missing entry throws instead of authorising nothing.
  * - `--check` (default) exits 1 on a missing, unparseable or drifted file.
  *   Nothing is ever fabricated.
+ * - When RELEASE_CERT_SHA256 is set (the signing lane's upload-certificate pin),
+ *   the published `com.burgonomics` fingerprint must equal it. A mismatch or a
+ *   malformed pin exits 1; `--require-release-cert` makes an ABSENT pin an error
+ *   too, which is what the Android release workflow runs. Staging/dev lanes
+ *   never sign with the release key, so an absent pin is allowed there — a
+ *   present one is always checked.
  *
  * USAGE
  *   node scripts/generate-assetlinks.mjs            # verify the committed file
  *   node scripts/generate-assetlinks.mjs --check    # same, explicit
  *   node scripts/generate-assetlinks.mjs --write    # regenerate after a key rotation
+ *   node scripts/generate-assetlinks.mjs --check --require-release-cert
+ *                                                   # release lane: the committed
+ *                                                   # customer pin MUST equal
+ *                                                   # RELEASE_CERT_SHA256
  *
  * ENV (override for a deliberate rotation; same shape as the pins):
  *   ANDROID_ASSETLINKS_PINS='{"com.burgonomics":["AA:.."],"com.burgonomics.partner":["BB:.."]}'
+ *   RELEASE_CERT_SHA256='15:3F:..'   # optional; compared, never written or logged
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -57,6 +68,12 @@ export const PINNED_FINGERPRINTS = Object.freeze({
 });
 
 const PACKAGE_NAME = /^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$/;
+
+/** The package this repository publishes; the release cert pin belongs to it. */
+export const CUSTOMER_PACKAGE = "com.burgonomics";
+
+/** The signing lane's upload-certificate pin (android-build.yml, verify-release-cert.sh). */
+export const RELEASE_CERT_ENV_VAR = "RELEASE_CERT_SHA256";
 
 /** Normalise one fingerprint to the upper-case, colon-separated form. */
 export function normalizeFingerprint(value) {
@@ -200,18 +217,98 @@ export function diffAssetLinks(committed, pins) {
   return problems;
 }
 
-function main(argv) {
-  const write = argv.includes("--write");
-  const pins = resolvePins();
+/**
+ * Cross-check the published customer fingerprint against the release
+ * certificate the signing lane configures. Returns a list of human-readable
+ * problems; empty means consistent.
+ *
+ * The rules are explicit so no lane is ambiguous:
+ * - absent pin and `required: false` (local dev, PR CI, staging) -> no problem:
+ *   those lanes never sign with the release key, so there is nothing to match;
+ * - absent pin and `required: true` (the Android release lane) -> problem: a
+ *   release that cannot name its upload certificate cannot be verified;
+ * - malformed pin -> problem, never normalised into a guess;
+ * - pin present but not among the published `com.burgonomics` fingerprints ->
+ *   problem: App Links would verify against a certificate the release does not
+ *   sign with.
+ * @param {Record<string, string[]>} pins resolved package -> fingerprint map
+ * @param {string | undefined} rawValue RELEASE_CERT_SHA256 as configured
+ * @param {{ required?: boolean }} [options]
+ * @returns {string[]}
+ */
+export function crossCheckReleaseCert(pins, rawValue, options = {}) {
+  const required = options.required === true;
+  const raw = String(rawValue ?? "").trim();
+  if (raw === "") {
+    return required
+      ? [
+          `${RELEASE_CERT_ENV_VAR} is not set — the release lane must configure the upload ` +
+            `certificate it signs with, or the published assetlinks.json cannot be verified`,
+        ]
+      : [];
+  }
+  let expected;
+  try {
+    expected = normalizeFingerprint(raw);
+  } catch (error) {
+    return [`${RELEASE_CERT_ENV_VAR} is not a usable fingerprint: ${error.message}`];
+  }
+  const published = pins?.[CUSTOMER_PACKAGE] ?? [];
+  if (published.length === 0) {
+    return [
+      `assetlinks.json has no ${CUSTOMER_PACKAGE} fingerprint to compare with ` +
+        `${RELEASE_CERT_ENV_VAR} — every App Link would verify against nothing`,
+    ];
+  }
+  if (!published.includes(expected)) {
+    return [
+      `${CUSTOMER_PACKAGE} assetlinks fingerprints (${published.join(", ")}) do not include ` +
+        `${RELEASE_CERT_ENV_VAR} (${expected}) — App Links would verify against a certificate ` +
+        `this release does not sign with. Rotate the pin deliberately: update PINNED_FINGERPRINTS ` +
+        `and the signing secret in the same review, then run ` +
+        `\`ANDROID_ASSETLINKS_PINS=... node scripts/generate-assetlinks.mjs --write\`.`,
+    ];
+  }
+  return [];
+}
+
+function main(argv, env = process.env) {
+  const flags = new Set(argv);
+  const unknown = argv.filter(
+    (arg) => arg !== "--write" && arg !== "--check" && arg !== "--require-release-cert",
+  );
+  if (unknown.length > 0) {
+    throw new Error(
+      `unknown argument(s) ${unknown.join(", ")}; expected --check, --write or ` +
+        `--require-release-cert`,
+    );
+  }
+  const write = flags.has("--write");
+  const requireReleaseCert = flags.has("--require-release-cert");
+  const pins = resolvePins(env);
   const target = path.resolve(ASSETLINKS_PATH);
   if (write) {
+    // A regeneration must not publish a fingerprint that contradicts the pin the
+    // signing lane is configured with. An absent pin is still allowed: the write
+    // is a deliberate rotation step and CI never runs it.
+    const certProblems = crossCheckReleaseCert(pins, env[RELEASE_CERT_ENV_VAR], {
+      required: requireReleaseCert,
+    });
+    if (certProblems.length > 0) {
+      for (const problem of certProblems) console.error(`::error::${problem}`);
+      process.exitCode = 1;
+      return;
+    }
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, serializeAssetLinks(pins));
     console.log(`assetlinks.json written from ${Object.keys(pins).length} pinned package(s)`);
     return;
   }
 
-  const problems = diffAssetLinks(readCommitted(target), pins);
+  const problems = [
+    ...diffAssetLinks(readCommitted(target), pins),
+    ...crossCheckReleaseCert(pins, env[RELEASE_CERT_ENV_VAR], { required: requireReleaseCert }),
+  ];
   if (problems.length > 0) {
     for (const problem of problems) console.error(`::error::${problem}`);
     console.error(
@@ -221,8 +318,12 @@ function main(argv) {
     process.exitCode = 1;
     return;
   }
+  const certNote =
+    String(env[RELEASE_CERT_ENV_VAR] ?? "").trim() === ""
+      ? " (no RELEASE_CERT_SHA256 configured: staging/dev lane)"
+      : ` (matches RELEASE_CERT_SHA256)`;
   console.log(
-    `assetlinks.json matches the pinned fingerprints (${Object.keys(pins).length} packages)`,
+    `assetlinks.json matches the pinned fingerprints (${Object.keys(pins).length} packages)${certNote}`,
   );
 }
 

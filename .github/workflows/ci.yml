@@ -7,7 +7,9 @@ on:
 
 # Least privilege: these jobs only read the checkout and upload nothing that
 # needs a write token. The gitleaks job forwards GITHUB_TOKEN to the scanner, so
-# an unscoped default token would hand it write access it never uses.
+# an unscoped default token would hand it write access it never uses. No job
+# declares a write scope; the secret-scan job adds the one extra READ it needs
+# (pull-requests) below.
 permissions:
   contents: read
 
@@ -120,6 +122,14 @@ jobs:
     name: Secret scan (gitleaks)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # W10-R2-F2: gitleaks-action v2 enumerates the pull request through the REST
+    # API, so on `pull_request` events it needs `pull-requests: read`. The
+    # workflow-level `contents: read` leaves every unnamed scope at `none`, which
+    # made the PR secret scan fail before it scanned a single commit. Job-level
+    # read only: nothing here needs a write scope.
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

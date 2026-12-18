@@ -25,8 +25,13 @@
  * opens the real notification-centre route.
  */
 
-importScripts("https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js");
-importScripts("https://www.gstatic.com/firebasejs/10.8.0/firebase-messaging-compat.js");
+// Pinned to the installed `firebase` package version (12.19.0, package.json
+// `^12.16.0`). The compat SDK in a worker must be the same major as the app's
+// modular SDK; a stale 10.x worker was left behind here and the app's 12.x
+// messaging payloads are not a 10.x compat contract. tests/firebase-messaging-sw.test.ts
+// pins the alignment, so a dependency bump must update both URLs in this file.
+importScripts("https://www.gstatic.com/firebasejs/12.19.0/firebase-app-compat.js");
+importScripts("https://www.gstatic.com/firebasejs/12.19.0/firebase-messaging-compat.js");
 
 /**
  * Server-controlled push payloads are untrusted input. Only same-origin

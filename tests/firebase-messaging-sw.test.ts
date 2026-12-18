@@ -17,6 +17,12 @@ import vm from "node:vm";
  */
 
 const SW_PATH = fileURLToPath(new URL("../public/firebase-messaging-sw.js", import.meta.url));
+const PACKAGE_JSON = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+) as { dependencies: Record<string, string> };
+const LOCK_JSON = JSON.parse(
+  readFileSync(new URL("../package-lock.json", import.meta.url), "utf8"),
+) as { packages: Record<string, { version?: string }> };
 const ORIGIN = "https://app.burgonomics.test";
 const CENTRE = `${ORIGIN}/profile/notifications`;
 
@@ -93,6 +99,52 @@ async function click(worker: Sandbox, data: Record<string, unknown>) {
 function sdkData(data: Record<string, unknown>) {
   return { FCM_MSG: { data } };
 }
+
+/**
+ * W10-R2-F4: the worker shipped 10.8.0 compat SDKs while the app depends on
+ * firebase ^12.16.0 — a stale major in the one file a service worker cannot
+ * import from the bundle. The pin must be the resolved lock version (so a
+ * dependency bump fails here until both URLs move), never a floating range.
+ */
+describe("firebase-messaging-sw Firebase SDK pin (W10-R2-F4)", () => {
+  const source = readFileSync(SW_PATH, "utf8");
+  const pinned = [
+    ...source.matchAll(
+      /importScripts\("https:\/\/www\.gstatic\.com\/firebasejs\/([^/"]+)\/(firebase-[a-z-]+(?:-compat)?\.js)"\)/g,
+    ),
+  ].map((match) => ({ version: match[1], file: match[2] }));
+
+  it("imports exactly the app and messaging compat SDKs from one exact version", () => {
+    expect(pinned.map((entry) => entry.file)).toEqual([
+      "firebase-app-compat.js",
+      "firebase-messaging-compat.js",
+    ]);
+    const versions = [...new Set(pinned.map((entry) => entry.version))];
+    expect(versions).toHaveLength(1);
+    expect(versions[0]).toMatch(/^\d+\.\d+\.\d+$/);
+  });
+
+  it("pins the version the lockfile resolves, so a bump cannot leave the worker behind", () => {
+    const locked = LOCK_JSON.packages?.["node_modules/firebase"]?.version;
+    expect(locked, "package-lock.json must resolve firebase").toBeTruthy();
+    expect(pinned[0]?.version).toBe(locked);
+  });
+
+  it("stays in the same major as the declared firebase dependency", () => {
+    const declared = PACKAGE_JSON.dependencies.firebase;
+    expect(declared, "package.json must declare firebase").toBeTruthy();
+    const declaredMajor = /(\d+)\./.exec(declared)?.[1];
+    const pinnedMajor = /^(\d+)\./.exec(pinned[0]?.version ?? "")?.[1];
+    expect(pinnedMajor).toBe(declaredMajor);
+  });
+
+  it("never pins a floating range or a second version in the worker", () => {
+    expect(source).not.toMatch(/firebasejs\/(?:\^|~|>=|<)/);
+    // Every gstatic import in the file is one of the two pinned compat URLs.
+    const all = [...source.matchAll(/www\.gstatic\.com\/firebasejs\//g)];
+    expect(all).toHaveLength(2);
+  });
+});
 
 describe("firebase-messaging-sw notificationclick (C-06)", () => {
   beforeEach(() => {

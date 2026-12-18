@@ -17,8 +17,11 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   ASSETLINKS_PATH,
+  CUSTOMER_PACKAGE,
   PINNED_FINGERPRINTS,
+  RELEASE_CERT_ENV_VAR,
   buildAssetLinks,
+  crossCheckReleaseCert,
   diffAssetLinks,
   normalizeFingerprint,
   resolvePins,
@@ -30,8 +33,15 @@ const CUSTOMER_ROOT = path.resolve(HERE, "..");
 const SCRIPT = path.join(HERE, "generate-assetlinks.mjs");
 const COMMITTED = path.join(CUSTOMER_ROOT, ASSETLINKS_PATH);
 
-const run = (cwd, args) =>
-  spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: "utf8", timeout: 120000 });
+const run = (cwd, args, env = {}) =>
+  spawnSync(process.execPath, [SCRIPT, ...args], {
+    cwd,
+    encoding: "utf8",
+    timeout: 120000,
+    // Hermetic: a developer's exported RELEASE_CERT_SHA256 must not change what
+    // these tests assert. Individual tests opt in by passing it explicitly.
+    env: { ...process.env, [RELEASE_CERT_ENV_VAR]: "", ...env },
+  });
 
 test("the committed assetlinks.json matches the pinned release fingerprints", () => {
   const committed = JSON.parse(fs.readFileSync(COMMITTED, "utf8"));
@@ -70,6 +80,80 @@ test("a malformed fingerprint fails closed instead of being normalised into nons
     PINNED_FINGERPRINTS["com.burgonomics"][0],
     "case and separators are normalised to the published form",
   );
+});
+
+// ---------------------------------------------------------------------------
+// W10-R2-F3: nothing compared the published customer fingerprint with the
+// upload-certificate pin the signing lane configures (RELEASE_CERT_SHA256).
+// A rotation that updated only one side shipped a release whose App Links
+// silently never verified. The matrix below pins every lane's rule: match,
+// mismatch, absent (optional locally, fatal on the release lane) and malformed.
+// ---------------------------------------------------------------------------
+
+test("the release certificate pin must match the published customer fingerprint", () => {
+  const published = PINNED_FINGERPRINTS[CUSTOMER_PACKAGE][0];
+  assert.deepEqual(crossCheckReleaseCert(PINNED_FINGERPRINTS, published), [], "match");
+  // The pin arrives from a CI secret, so separators and case are not guaranteed.
+  assert.deepEqual(
+    crossCheckReleaseCert(PINNED_FINGERPRINTS, published.replace(/:/g, "").toLowerCase()),
+    [],
+    "a compact/lower-case pin is the same certificate",
+  );
+
+  const other = "AA:".repeat(31) + "AA";
+  const mismatch = crossCheckReleaseCert(PINNED_FINGERPRINTS, other).join("\n");
+  assert.match(mismatch, /do not include RELEASE_CERT_SHA256/, "mismatch must fail closed");
+  assert.ok(
+    mismatch.includes(published),
+    "the problem names the published fingerprints (diagnosis, not a silent boolean)",
+  );
+
+  // Absent pin: allowed on dev/staging/PR lanes, fatal on the release lane.
+  assert.deepEqual(crossCheckReleaseCert(PINNED_FINGERPRINTS, undefined), []);
+  assert.deepEqual(crossCheckReleaseCert(PINNED_FINGERPRINTS, "   "), []);
+  assert.match(
+    crossCheckReleaseCert(PINNED_FINGERPRINTS, "", { required: true }).join("\n"),
+    /RELEASE_CERT_SHA256 is not set/,
+  );
+
+  // Malformed pin is never normalised into a guess.
+  for (const value of ["not-a-fingerprint", "AA:BB", "0".repeat(63), "G".repeat(64)]) {
+    assert.match(
+      crossCheckReleaseCert(PINNED_FINGERPRINTS, value).join("\n"),
+      /not a usable fingerprint/,
+      String(value),
+    );
+  }
+
+  // No customer entry to compare against is itself a failure.
+  assert.match(crossCheckReleaseCert({}, published).join("\n"), /no com\.burgonomics fingerprint/);
+});
+
+test("CLI --require-release-cert fails closed on absent, malformed and mismatched pins", () => {
+  const published = PINNED_FINGERPRINTS[CUSTOMER_PACKAGE][0];
+  const matched = run(CUSTOMER_ROOT, ["--check", "--require-release-cert"], {
+    [RELEASE_CERT_ENV_VAR]: published,
+  });
+  assert.equal(matched.status, 0, `matching pin failed:\n${matched.stdout}\n${matched.stderr}`);
+  assert.match(matched.stdout, /matches RELEASE_CERT_SHA256/);
+
+  // Staging/dev: --check without --require-release-cert still passes with no pin.
+  const laneWithoutPin = run(CUSTOMER_ROOT, ["--check"]);
+  assert.equal(laneWithoutPin.status, 0, laneWithoutPin.stderr);
+
+  const missing = run(CUSTOMER_ROOT, ["--check", "--require-release-cert"]);
+  assert.notEqual(missing.status, 0, "the release lane must not pass without its cert pin");
+  assert.match(missing.stderr, /RELEASE_CERT_SHA256 is not set/);
+
+  const malformed = run(CUSTOMER_ROOT, ["--check"], { [RELEASE_CERT_ENV_VAR]: "AA:BB" });
+  assert.notEqual(malformed.status, 0, "a malformed pin must fail even off the release lane");
+  assert.match(malformed.stderr, /not a usable fingerprint/);
+
+  const mismatched = run(CUSTOMER_ROOT, ["--check"], {
+    [RELEASE_CERT_ENV_VAR]: "AA:".repeat(31) + "AA",
+  });
+  assert.notEqual(mismatched.status, 0, "a pin that disagrees with assetlinks must fail");
+  assert.match(mismatched.stderr, /do not include RELEASE_CERT_SHA256/);
 });
 
 test("no fingerprint source fails closed: no empty or placeholder file is produced", () => {

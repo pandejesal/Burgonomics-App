@@ -29,6 +29,23 @@ purpose:
 
 ## 🚦 Mandatory Verification Gate
 
+One command per line: this workspace runs on Windows PowerShell 5.1, which has no
+`&&`. Stop on the first non-zero exit — a failing first command must never be
+masked by a later one.
+
 ```bash
-npx tsc --noEmit && npm run build
+# Type programs: the app (src/**) and the co-located test suites
+npx tsc -p tsconfig.json --noEmit
+npx tsc -p tsconfig.test.json --noEmit
+
+# Lint, then the unit/component suites (tests/rules needs the emulator: npm run test:rules)
+npm run lint
+npm test
+
+# Release-tooling and native static guards (the CI web job runs the same globs)
+node --test "scripts/*.test.cjs" "scripts/*.test.mjs"
+
+# Staging build: the CI compile gate. A production build is fail-closed and
+# needs live release env (scripts/release-config.ts), so it cannot run here.
+npm run build -- --mode staging
 ```

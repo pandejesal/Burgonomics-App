@@ -196,7 +196,7 @@ supported: `development`, `staging`, `production`, `feature-preview`.
 | `VITE_FF_*`                                                          | Feature flags                      |
 | `VITE_ANALYTICS_ENABLED`, `VITE_ANALYTICS_WRITE_KEY`                 | Analytics                          |
 | `VITE_PUSH_ENABLED`, `VITE_PUSH_VAPID_PUBLIC_KEY`                    | Push                               |
-| `VITE_RAZORPAY_KEY_ID`, `VITE_PETPOOJA_ENABLED`, `VITE_MAPS_API_KEY` | Integrations                       |
+| `VITE_RAZORPAY_KEY_ID`, `VITE_PETPOOJA_ENABLED`                      | Integrations                       |
 
 Only publishable / non-secret values belong in env vars. Secrets stay
 in backend infrastructure.

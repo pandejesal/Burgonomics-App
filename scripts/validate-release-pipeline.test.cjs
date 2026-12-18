@@ -1944,8 +1944,257 @@ test("the boot-budget narrative agrees with the committed baseline shape", () =>
     prose.includes("pricingEngine"),
     "the narrative must name the group that is new since the baseline snapshot",
   );
+  // W10-R2-F1: after f7e6d3d regenerated the baseline from the same `dist`
+  // build, the old "baseline is an earlier snapshot, ~400 B lower" paragraph
+  // became the contradiction. The refreshed file's sum IS the measured `dist`
+  // total, so the prose must not keep claiming otherwise, and the total it
+  // quotes must equal the committed JSON (prose that drifts from the file is
+  // how an operator "fixes" a value that was never wrong).
+  const baselineSum = entries.reduce((total, [, entry]) => total + entry.gzipBytes, 0);
+  assert.ok(
+    !/sum is ~400 B lower|same 39 stable names|earlier (?:per-chunk )?ceiling\s*snapshot/.test(
+      prose,
+    ),
+    "the narrative must not describe the refreshed baseline as an earlier, lower snapshot",
+  );
+  const stated = /([\d,]+) B gzip in `dist`/.exec(prose)?.[1];
+  assert.ok(stated, "the narrative must state the measured `dist` gzip total");
+  assert.equal(
+    Number(stated.replace(/,/g, "")),
+    baselineSum,
+    `the stated \`dist\` total (${stated} B) must equal the sum of ${names} baseline entries ` +
+      `(${baselineSum} B): the baseline was regenerated from that build`,
+  );
   // The budget itself is a separate decision: Wave 9 updated it to 458,000 B
   // with a fresh measurement in the comment, and the guard pins that value so
   // an accidental change still requires an explicit edit here.
-  assert.match(script, /BOOT_GZIP_BUDGET_BYTES = 458_000;/, "the 458,000 B budget must not drift silently");
+  assert.match(
+    script,
+    /BOOT_GZIP_BUDGET_BYTES = 458_000;/,
+    "the 458,000 B budget must not drift silently",
+  );
+});
+
+// ===========================================================================
+// WAVE 10 (2026-12-18) — CI permissions, release-cert/assetlinks alignment,
+// firebase config truthfulness and PowerShell-safe operator gates.
+// ===========================================================================
+
+/** Parse a repository YAML file with an installed parser (never installs one). */
+function parseWorkflow(relative) {
+  let parser;
+  try {
+    parser = require("yaml");
+  } catch {
+    parser = require("js-yaml");
+  }
+  // `yaml` exposes parse(); `js-yaml` exposes load().
+  const parse = typeof parser.parse === "function" ? parser.parse : parser.load;
+  return parse(read(relative).replace(/\r\n?/g, "\n"));
+}
+
+/** The run: text of a workflow step, or "" when it has none. */
+function stepRunText(step) {
+  const run = step && step.run;
+  return typeof run === "string" ? run : "";
+}
+
+// ---------------------------------------------------------------------------
+// W10-R2-F2: gitleaks-action v2 enumerates the pull request through the REST
+// API on `pull_request`, but the workflow-level `contents: read` leaves every
+// unnamed scope at `none`. The PR secret scan therefore failed before scanning.
+// The job needs `pull-requests: read` — and only that: no job may acquire a
+// write scope to get there.
+// ---------------------------------------------------------------------------
+
+test("ci.yml keeps least privilege and grants gitleaks the PR read it needs", () => {
+  const workflow = parseWorkflow(".github/workflows/ci.yml");
+  const workflowPermissions =
+    workflow.permissions && typeof workflow.permissions === "object" ? workflow.permissions : {};
+  assert.equal(workflowPermissions.contents, "read", "the workflow default stays contents: read");
+  for (const [scope, value] of Object.entries(workflowPermissions)) {
+    assert.ok(!String(value).includes("write"), `workflow scope ${scope} must not be write`);
+  }
+
+  const job = workflow.jobs && workflow.jobs["secret-scan"];
+  assert.ok(job, "ci.yml must keep the secret-scan job");
+  const permissions = job.permissions && typeof job.permissions === "object" ? job.permissions : {};
+  assert.equal(
+    permissions.contents,
+    "read",
+    "the secret-scan job must state contents: read explicitly, not rely on an unstated default",
+  );
+  assert.equal(
+    permissions["pull-requests"],
+    "read",
+    "gitleaks-action reads the PR through the REST API: without pull-requests: read the PR " +
+      "secret scan fails before it scans (W10-R2-F2)",
+  );
+  for (const [scope, value] of Object.entries(permissions)) {
+    assert.ok(
+      !String(value).includes("write"),
+      `secret-scan scope ${scope} must stay read-only: the scanner never writes to the repo`,
+    );
+  }
+
+  // The scanner must still receive the token, and every other job must inherit
+  // the workflow-level read-only set instead of widening its own.
+  const gitleaks = (job.steps || []).find((step) =>
+    String(step.uses || "").startsWith("gitleaks/gitleaks-action@"),
+  );
+  assert.ok(gitleaks, "the gitleaks action step must survive");
+  assert.match(
+    String((gitleaks.env || {}).GITHUB_TOKEN || ""),
+    /secrets\.GITHUB_TOKEN/,
+    "the scanner still needs GITHUB_TOKEN",
+  );
+  for (const [name, other] of Object.entries(workflow.jobs)) {
+    if (name === "secret-scan") continue;
+    assert.equal(
+      other.permissions,
+      undefined,
+      `${name} must inherit the workflow-level read-only permissions, not declare its own`,
+    );
+  }
+});
+
+// ---------------------------------------------------------------------------
+// W10-R2-F3: the release lane must compare the committed assetlinks.json
+// customer fingerprint with the certificate it signs with. The generator's
+// cross-check is unit-tested in scripts/generate-assetlinks.test.mjs; this pins
+// the wiring: the step exists, receives the secret through env:, runs with
+// --require-release-cert, and sits before the keystore is decoded.
+// ---------------------------------------------------------------------------
+
+test("android release lane fails closed when assetlinks disagrees with RELEASE_CERT_SHA256", () => {
+  const workflow = parseWorkflow(".github/workflows/android-build.yml");
+  const job = workflow.jobs && workflow.jobs["build-android"];
+  assert.ok(job, "android-build.yml must keep the build-android job");
+  const steps = Array.isArray(job.steps) ? job.steps : [];
+  const index = steps.findIndex((step) =>
+    stepRunText(step).includes("scripts/generate-assetlinks.mjs"),
+  );
+  assert.ok(index !== -1, "the release lane must run scripts/generate-assetlinks.mjs");
+  const step = steps[index];
+  assert.match(
+    stepRunText(step),
+    /--check\b/,
+    "the release lane verifies the committed file, it does not rewrite it",
+  );
+  assert.match(
+    stepRunText(step),
+    /--require-release-cert\b/,
+    "an absent pin must fail the release lane, not silently skip the cross-check",
+  );
+  assert.equal(
+    (step.env || {}).RELEASE_CERT_SHA256,
+    "${{ secrets.RELEASE_CERT_SHA256 }}",
+    "the pin must reach the cross-check through env:, never interpolated into run:",
+  );
+  assert.ok(!stepRunText(step).includes("${{"), "no GitHub expression may reach the shell");
+
+  const decodeIndex = steps.findIndex((candidate) => stepRunText(candidate).includes("base64 -d"));
+  assert.ok(decodeIndex !== -1, "the keystore decode step must survive");
+  assert.ok(
+    index < decodeIndex,
+    "the assetlinks cross-check must run before signing material is decoded",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// W10-R2-F5: firebase.json claimed it "intentionally has no deploy targets"
+// while carrying a firestore rules entry, and .firebaserc silently defaulted to
+// the STAGING project (burgonomics-7faa8). Read together, that is a deploy
+// footgun: `firebase deploy` from this directory aimed at staging. The file is
+// now labelled as the local emulator config it is, and no default project is
+// bound, so a deploy must name its target explicitly (cross-repo rule).
+// ---------------------------------------------------------------------------
+
+test("customer firebase config is emulator-only and binds no default project", () => {
+  const config = JSON.parse(read("firebase.json"));
+  for (const target of [
+    "hosting",
+    "functions",
+    "storage",
+    "database",
+    "remoteconfig",
+    "extensions",
+  ]) {
+    assert.ok(
+      !Object.prototype.hasOwnProperty.call(config, target),
+      `firebase.json must not declare a ${target} deploy target: it is the local emulator config`,
+    );
+  }
+  assert.equal(
+    config.firestore.rules,
+    "firestore.rules",
+    "the emulator must keep loading this repo's rules mirror",
+  );
+  const claim = String(config["//"] || "");
+  assert.match(claim, /EMULATOR/i, "the header must state what the file is for");
+  assert.ok(
+    !/intentionally has no deploy targets/i.test(claim),
+    "the false claim must not come back: the file DOES carry a firestore entry",
+  );
+
+  const rc = JSON.parse(read(".firebaserc"));
+  assert.deepEqual(
+    rc.projects,
+    {},
+    "no default project may be bound here: a deploy from this directory must fail closed " +
+      "instead of silently aiming at the staging project (W10-R2-F5)",
+  );
+  assert.ok(
+    !/7faa8/.test(read(".firebaserc")),
+    "the staging project id must not survive in .firebaserc",
+  );
+
+  // Every emulator invocation names its project explicitly, so removing the
+  // default changes no working lane.
+  assert.match(
+    read("scripts/test-rules.mjs"),
+    /"--project",/,
+    "the local rules runner must pass --project explicitly",
+  );
+  assert.match(
+    read(".github/workflows/ci.yml"),
+    /--project burgonomics-test-rules/,
+    "the CI rules job must pass --project explicitly",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// W10-R2 proactive: the customer AGENTS.md gate was `npx tsc --noEmit && npm
+// run build` — `&&` does not exist in Windows PowerShell 5.1, so the documented
+// gate could not run here, and `npm run build` is a production build that
+// fails closed without release env. One command per line, package-appropriate.
+// ---------------------------------------------------------------------------
+
+test("AGENTS.md verification gate is PowerShell-safe and package-appropriate", () => {
+  const agents = read("AGENTS.md").replace(/\r\n?/g, "\n");
+  const heading = agents.indexOf("Mandatory Verification Gate");
+  assert.ok(heading !== -1, "AGENTS.md must keep the mandatory verification gate");
+  const block = /```bash\n([\s\S]*?)```/.exec(agents.slice(heading));
+  assert.ok(block, "the gate must be a bash code block");
+  const commands = block[1]
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && !line.startsWith("#"));
+  assert.ok(commands.length >= 5, `the gate must keep its lanes, saw ${commands.length} commands`);
+  for (const command of commands) {
+    assert.ok(
+      !command.includes("&&"),
+      `"${command}" chains with &&: this workspace is Windows PowerShell 5.1`,
+    );
+  }
+  for (const expected of [
+    "npx tsc -p tsconfig.json --noEmit",
+    "npx tsc -p tsconfig.test.json --noEmit",
+    "npm run lint",
+    "npm test",
+    'node --test "scripts/*.test.cjs" "scripts/*.test.mjs"',
+    "npm run build -- --mode staging",
+  ]) {
+    assert.ok(commands.includes(expected), `the gate must run \`${expected}\``);
+  }
 });

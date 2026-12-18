@@ -34,20 +34,20 @@
  * committed baseline and one total budget cover both. The committed baseline
  * lists 40 stable names whose chunkCount values sum to 42 chunks (index.esm
  * appears as 3 chunks), including `pricingEngine` (1,333 B, admitted by
- * `defaultAllowanceBytes` when it was new), refreshed with a documented Wave 9
- * AppShell growth measurement.
+ * `defaultAllowanceBytes` when it was new), refreshed with the documented
+ * Wave 10 build measurement.
  *
  * The totals below are PROVENANCE, re-measured on every run by this script:
- * 1,456,594 B raw / 457,388 B gzip in `dist` and 1,456,594 B raw / 457,346 B
- * gzip in `dist/mobile` (staging-mode builds after the Wave 9 consent-pending
- * queue for all purposes, pre-request pending flag and honesty/config fixes,
- * checked 2026-12-18). They are deliberately NOT the
- * sum of scripts/boot-budget-baseline.json: that file is an earlier ceiling
- * snapshot of the same chunk groups (its sum is ~400 B lower, mostly
- * OfferRepository +258 and boot +98), and a ceiling does not have to equal the
- * current build. The gate compares each group against its own ceiling plus
- * tolerance, so a rebuild that shrinks or grows a group by a few hundred bytes
- * neither rewrites the baseline nor invalidates this comment.
+ * 1,457,374 B raw / 457,677 B gzip in `dist` and 1,457,374 B raw / 457,664 B
+ * gzip in `dist/mobile` (staging-mode builds after the Wave 10 consent queue
+ * storage extraction, settings refusal consistency and dead-stub cleanup fixes,
+ * checked 2026-12-18). The `dist` total is exactly the sum of
+ * scripts/boot-budget-baseline.json, because that file was regenerated from this
+ * same build with `--write-baseline` (40 stable names, 42 chunks, 457,677 B);
+ * the `dist/mobile` total is 13 B lower. That equality is a snapshot, not a
+ * coupling: the gate compares each group against its own ceiling plus tolerance,
+ * so a rebuild that shrinks or grows a group by a few hundred bytes neither
+ * rewrites the baseline nor invalidates this comment.
  *
  * The earlier comment here called chunking "mode-independent"; that was an
  * untested claim. What is actually enforced is the STAGING-mode build of both
@@ -76,10 +76,10 @@ import { fileURLToPath } from "node:url";
  * GZIP bytes budget for the web boot closure, measured on 2026-12-18 from the
  * latest successful staging-mode builds (`npm run build -- --mode staging` and
  * `npm run build:mobile:staging`, no env block, no credentials) after the
- * Wave 8 consent/favorites/guard changes:
+ * Wave 10 consent-queue/refusal-consistency fixes:
  *
- *   42 chunks, 1,456,594 B raw / 457,388 B gzip  in `dist`        (CI web build)
- *   42 chunks, 1,456,594 B raw / 457,346 B gzip  in `dist/mobile` (shipped build)
+ *   42 chunks, 1,457,374 B raw / 457,677 B gzip  in `dist`        (CI web build)
+ *   42 chunks, 1,457,374 B raw / 457,664 B gzip  in `dist/mobile` (shipped build)
  *
  * `dist/mobile` is what production hosting publishes (repository-root
  * firebase.json, hosting target `burgonomics-app`); `dist` exists for the CI
@@ -93,20 +93,22 @@ import { fileURLToPath } from "node:url";
  *
  * The two byte counts are provenance, not a pin: they move by tens of bytes as
  * unrelated reviewed changes land, and every CI run re-measures both artifacts.
- * They are also NOT the sum of scripts/boot-budget-baseline.json: that file is
- * an earlier per-chunk ceiling snapshot of the same 39 stable names (~400 B
- * lower today), and the ceiling does not have to equal the build it guards.
+ * The `dist` total equals the sum of scripts/boot-budget-baseline.json (the
+ * baseline was regenerated from this build: 40 stable names / 42 chunks), while
+ * `dist/mobile` measures 13 B lower. The gate still compares each group against
+ * its own ceiling plus tolerance, so a few-hundred-byte rebuild neither rewrites
+ * the baseline nor invalidates this note.
  *
  * The customer entry momentarily awaits `import("./boot")` before first
  * render (src/mobile-entry.tsx), so that dynamic import and its static closure
  * are measured here; router-lazy route chunks are not.
  *
- * Measured value: the earlier 456,391 / 456,428 B measurements left only
- * ~600 B of headroom, which the reviewed Wave 9 consent-pending queue for all
- * purposes, pre-request pending flag and honesty/config fixes consumed (now
- * 457,388 B dist / 457,346 B mobile; 42 chunks), so this ceiling is rounded
- * up to a clean 458 KB (654 B mobile headroom) with no additional policy
- * headroom granted.
+ * Measured value: the earlier Wave 9 measurements (457,388 B dist / 457,346 B
+ * mobile, 42 chunks) grew by 289 B dist / 318 B mobile from the Wave 10 consent
+ * queue storage extraction and settings refusal consistency fixes (now 457,677 B
+ * dist / 457,664 B mobile; 42 chunks), leaving 323 B / 336 B of headroom under
+ * this ceiling, so 458 KB is retained with no additional policy headroom
+ * granted.
  * It buys import cost, NOT new
  * features: a change that needs a larger boot closure must justify the change
  * in its PR by editing this constant (with a new measurement in the comment).
@@ -119,13 +121,14 @@ export const BOOT_GZIP_BUDGET_BYTES = 458_000;
 export const BOOT_DEFAULT_DIST_RELATIVE_PATH = "dist";
 
 /**
- * Per-chunk ceilings refreshed from the Wave 9 build (2026-12-18):
+ * Per-chunk ceilings refreshed from the Wave 10 build (2026-12-18):
  * scripts/boot-budget-baseline.json lists 40 stable names whose chunkCount
  * values sum to 42 chunks (index.esm appears as 3 chunks), including
  * `pricingEngine` (1,333 B, newly admitted under `defaultAllowanceBytes`). The
- * refresh recorded the reviewed Wave 9 AppShell growth (10,516 -> 11,912 B) and
- * the other consent-pending/honesty deltas; it was written once with
- * `--write-baseline`, never per run. The total is re-measured every CI run while
+ * refresh recorded the reviewed Wave 10 consent-queue/refusal-consistency
+ * deltas (boot +56, scopedPersistence +512, MenuRepository +2, and AppShell
+ * 11,912 -> 11,657) and the other current-build ceilings; it was written once
+ * with `--write-baseline`, never per run. The total is re-measured every CI run while
  * the per-chunk ceilings remain committed policy that only a PR may raise. A
  * chunk with no baseline entry is only allowed under `defaultAllowanceBytes`; a
  * listed chunk may grow by at most `growthToleranceBytes` before the guard
