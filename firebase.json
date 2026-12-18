@@ -1,5 +1,5 @@
 {
-  "//": "LOCAL EMULATOR CONFIG ONLY. The `firestore` entry names this repository's mirror of the deployed rules so the local Firestore emulator (scripts/test-rules.mjs, .github/workflows/customer-emulator-lane.yml) loads the committed bytes. This file declares NO hosting, functions or deploy target: production rules and indexes deploy from the repository-root firebase.json, and .firebaserc binds no default project, so a deploy command run from this directory must name its project and config explicitly.",
+  "//": "LOCAL EMULATOR CONFIG. The `firestore` entry names this repository's mirror of the deployed rules so the local Firestore emulator (scripts/test-rules.mjs, .github/workflows/customer-emulator-lane.yml) loads the committed bytes. Do not deploy rules from this app checkout: production rules and indexes deploy from the repository-root firebase.json (this file declares no hosting or functions target), and .firebaserc binds no default project, so every deploy or emulator command must name its project and config explicitly.",
   "firestore": {
     "rules": "firestore.rules"
   },
