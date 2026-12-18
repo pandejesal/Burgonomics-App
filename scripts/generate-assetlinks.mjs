@@ -37,6 +37,13 @@
  *   too, which is what the Android release workflow runs. Staging/dev lanes
  *   never sign with the release key, so an absent pin is allowed there — a
  *   present one is always checked.
+ * - PLAY_APP_SIGNING_CERT_SHA256 is the certificate Google Play uses to sign the
+ *   INSTALLED app when Play App Signing is enabled. Android verifies App Links
+ *   against that certificate, not the upload key, so when this pin is set it
+ *   decides the assetlinks match (precedence over RELEASE_CERT_SHA256) and must
+ *   be published. RELEASE_CERT_SHA256 stays the artifact-signing pin
+ *   (verify-release-cert.sh) and is still shape-checked. A malformed Play pin
+ *   never falls back to the upload pin: that would prove the wrong certificate.
  *
  * USAGE
  *   node scripts/generate-assetlinks.mjs            # verify the committed file
@@ -44,12 +51,14 @@
  *   node scripts/generate-assetlinks.mjs --write    # regenerate after a key rotation
  *   node scripts/generate-assetlinks.mjs --check --require-release-cert
  *                                                   # release lane: the committed
- *                                                   # customer pin MUST equal
- *                                                   # RELEASE_CERT_SHA256
+ *                                                   # customer pin MUST include
+ *                                                   # the configured signing cert
  *
  * ENV (override for a deliberate rotation; same shape as the pins):
  *   ANDROID_ASSETLINKS_PINS='{"com.burgonomics":["AA:.."],"com.burgonomics.partner":["BB:.."]}'
- *   RELEASE_CERT_SHA256='15:3F:..'   # optional; compared, never written or logged
+ *   RELEASE_CERT_SHA256='15:3F:..'          # upload cert; compared, never logged
+ *   PLAY_APP_SIGNING_CERT_SHA256='AB:..'    # Play app-signing cert; takes
+ *                                          # precedence for the assetlinks check
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -74,6 +83,14 @@ export const CUSTOMER_PACKAGE = "com.burgonomics";
 
 /** The signing lane's upload-certificate pin (android-build.yml, verify-release-cert.sh). */
 export const RELEASE_CERT_ENV_VAR = "RELEASE_CERT_SHA256";
+
+/**
+ * The Play app-signing certificate pin. When Play App Signing is enabled, the
+ * installed app is re-signed by Google, so this -- not the upload certificate --
+ * is what Android verifies App Links against. Optional: an app that is not
+ * enrolled is installed with the upload certificate itself.
+ */
+export const PLAY_APP_SIGNING_CERT_ENV_VAR = "PLAY_APP_SIGNING_CERT_SHA256";
 
 /** Normalise one fingerprint to the upper-case, colon-separated form. */
 export function normalizeFingerprint(value) {
@@ -218,58 +235,89 @@ export function diffAssetLinks(committed, pins) {
 }
 
 /**
- * Cross-check the published customer fingerprint against the release
- * certificate the signing lane configures. Returns a list of human-readable
- * problems; empty means consistent.
+ * Normalise one configured pin, recording a problem instead of throwing.
+ * An absent value returns undefined without a problem (presence is judged by
+ * the caller); a malformed one is always a problem, never a guess.
+ * @param {string | undefined} rawValue
+ * @param {string} name
+ * @param {string[]} problems
+ * @returns {string | undefined}
+ */
+function parsePin(rawValue, name, problems) {
+  const raw = String(rawValue ?? "").trim();
+  if (raw === "") return undefined;
+  try {
+    return normalizeFingerprint(raw);
+  } catch (error) {
+    problems.push(`${name} is not a usable fingerprint: ${error.message}`);
+    return undefined;
+  }
+}
+
+/**
+ * Cross-check the published customer fingerprint against the certificate pins
+ * the signing lane configures. Returns a list of human-readable problems;
+ * empty means consistent.
  *
  * The rules are explicit so no lane is ambiguous:
- * - absent pin and `required: false` (local dev, PR CI, staging) -> no problem:
- *   those lanes never sign with the release key, so there is nothing to match;
- * - absent pin and `required: true` (the Android release lane) -> problem: a
- *   release that cannot name its upload certificate cannot be verified;
+ * - absent pins and `required: false` (local dev, PR CI, staging) -> no
+ *   problem: those lanes never sign with the release key, so there is nothing
+ *   to match;
+ * - absent RELEASE_CERT_SHA256 and `required: true` (the Android release lane)
+ *   -> problem: a release that cannot name its upload certificate cannot be
+ *   verified;
  * - malformed pin -> problem, never normalised into a guess;
- * - pin present but not among the published `com.burgonomics` fingerprints ->
- *   problem: App Links would verify against a certificate the release does not
- *   sign with.
+ * - the expected certificate is RELEASE_CERT_SHA256 unless
+ *   PLAY_APP_SIGNING_CERT_SHA256 is configured. With Play App Signing the
+ *   installed app carries Google's app-signing certificate, so the Play pin
+ *   takes precedence; a malformed Play pin does NOT fall back to the upload pin
+ *   (that would prove the wrong certificate);
+ * - expected pin present but not among the published `com.burgonomics`
+ *   fingerprints -> problem: App Links would verify against a certificate the
+ *   installed app is not signed with.
  * @param {Record<string, string[]>} pins resolved package -> fingerprint map
  * @param {string | undefined} rawValue RELEASE_CERT_SHA256 as configured
- * @param {{ required?: boolean }} [options]
+ * @param {{ required?: boolean, playAppSigningCert?: string | undefined }} [options]
  * @returns {string[]}
  */
 export function crossCheckReleaseCert(pins, rawValue, options = {}) {
   const required = options.required === true;
-  const raw = String(rawValue ?? "").trim();
-  if (raw === "") {
-    return required
-      ? [
-          `${RELEASE_CERT_ENV_VAR} is not set — the release lane must configure the upload ` +
-            `certificate it signs with, or the published assetlinks.json cannot be verified`,
-        ]
-      : [];
+  const problems = [];
+
+  const release = parsePin(rawValue, RELEASE_CERT_ENV_VAR, problems);
+  if (release === undefined && String(rawValue ?? "").trim() === "" && required) {
+    problems.push(
+      `${RELEASE_CERT_ENV_VAR} is not set — the release lane must configure the upload ` +
+        `certificate it signs with, or the published assetlinks.json cannot be verified`,
+    );
   }
-  let expected;
-  try {
-    expected = normalizeFingerprint(raw);
-  } catch (error) {
-    return [`${RELEASE_CERT_ENV_VAR} is not a usable fingerprint: ${error.message}`];
-  }
+
+  const playRaw = String(options.playAppSigningCert ?? "").trim();
+  const play = parsePin(playRaw, PLAY_APP_SIGNING_CERT_ENV_VAR, problems);
+  if (playRaw !== "" && play === undefined) return problems;
+
+  const expected = play ?? release;
+  const expectedName = play !== undefined ? PLAY_APP_SIGNING_CERT_ENV_VAR : RELEASE_CERT_ENV_VAR;
+  if (expected === undefined) return problems;
+
   const published = pins?.[CUSTOMER_PACKAGE] ?? [];
   if (published.length === 0) {
-    return [
+    problems.push(
       `assetlinks.json has no ${CUSTOMER_PACKAGE} fingerprint to compare with ` +
-        `${RELEASE_CERT_ENV_VAR} — every App Link would verify against nothing`,
-    ];
+        `${expectedName} — every App Link would verify against nothing`,
+    );
+    return problems;
   }
   if (!published.includes(expected)) {
-    return [
+    problems.push(
       `${CUSTOMER_PACKAGE} assetlinks fingerprints (${published.join(", ")}) do not include ` +
-        `${RELEASE_CERT_ENV_VAR} (${expected}) — App Links would verify against a certificate ` +
-        `this release does not sign with. Rotate the pin deliberately: update PINNED_FINGERPRINTS ` +
-        `and the signing secret in the same review, then run ` +
+        `${expectedName} (${expected}) — App Links would verify against a certificate ` +
+        `the installed app is not signed with. Rotate the pin deliberately: update ` +
+        `PINNED_FINGERPRINTS and the signing secret in the same review, then run ` +
         `\`ANDROID_ASSETLINKS_PINS=... node scripts/generate-assetlinks.mjs --write\`.`,
-    ];
+    );
   }
-  return [];
+  return problems;
 }
 
 function main(argv, env = process.env) {
@@ -287,12 +335,14 @@ function main(argv, env = process.env) {
   const requireReleaseCert = flags.has("--require-release-cert");
   const pins = resolvePins(env);
   const target = path.resolve(ASSETLINKS_PATH);
+  const playAppSigningCert = env[PLAY_APP_SIGNING_CERT_ENV_VAR];
   if (write) {
     // A regeneration must not publish a fingerprint that contradicts the pin the
     // signing lane is configured with. An absent pin is still allowed: the write
     // is a deliberate rotation step and CI never runs it.
     const certProblems = crossCheckReleaseCert(pins, env[RELEASE_CERT_ENV_VAR], {
       required: requireReleaseCert,
+      playAppSigningCert,
     });
     if (certProblems.length > 0) {
       for (const problem of certProblems) console.error(`::error::${problem}`);
@@ -307,7 +357,10 @@ function main(argv, env = process.env) {
 
   const problems = [
     ...diffAssetLinks(readCommitted(target), pins),
-    ...crossCheckReleaseCert(pins, env[RELEASE_CERT_ENV_VAR], { required: requireReleaseCert }),
+    ...crossCheckReleaseCert(pins, env[RELEASE_CERT_ENV_VAR], {
+      required: requireReleaseCert,
+      playAppSigningCert,
+    }),
   ];
   if (problems.length > 0) {
     for (const problem of problems) console.error(`::error::${problem}`);
@@ -319,9 +372,11 @@ function main(argv, env = process.env) {
     return;
   }
   const certNote =
-    String(env[RELEASE_CERT_ENV_VAR] ?? "").trim() === ""
-      ? " (no RELEASE_CERT_SHA256 configured: staging/dev lane)"
-      : ` (matches RELEASE_CERT_SHA256)`;
+    String(playAppSigningCert ?? "").trim() !== ""
+      ? ` (matches ${PLAY_APP_SIGNING_CERT_ENV_VAR})`
+      : String(env[RELEASE_CERT_ENV_VAR] ?? "").trim() === ""
+        ? " (no certificate pin configured: staging/dev lane)"
+        : ` (matches ${RELEASE_CERT_ENV_VAR})`;
   console.log(
     `assetlinks.json matches the pinned fingerprints (${Object.keys(pins).length} packages)${certNote}`,
   );

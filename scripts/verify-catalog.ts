@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { cert, getApps, initializeApp, type ServiceAccount } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
+import { catalogBanner, resolveCatalogProjectId } from "./catalog-project.mjs";
 
 // SEC (anonymous public-reads audit): firestore.rules now allows reads of the
 // legacy `petpooja_*` mirrors to isStaff() only, and writes are server-only.
@@ -26,20 +27,26 @@ try {
   );
 }
 
+// Resolved ONCE and reused for both the connection and the banner: the old
+// banner hardcoded the staging id as "LIVE" while initializeApp honoured the
+// env override, so a run against another project printed the wrong identity.
+const configuredProjectId = resolveCatalogProjectId();
 const app =
   getApps()[0] ??
   initializeApp({
     credential: cert(serviceAccount),
-    projectId: process.env.FIREBASE_PROJECT_ID || "burgonomics-7faa8",
+    projectId: configuredProjectId,
   });
+// An already-initialised app is the truth; the configured id is only the plan.
+const projectId = app.options.projectId ?? configuredProjectId;
 const db = getFirestore(app);
 
 async function main() {
-  console.log("Fetching collections from live Firestore...");
+  console.log("Fetching collections from Firestore...");
   const catSnap = await db.collection("petpooja_categories").get();
   const prodSnap = await db.collection("petpooja_products").get();
 
-  console.log(`\n=== LIVE CATALOG VERIFICATION (burgonomics-7faa8) ===`);
+  console.log(`\n${catalogBanner(projectId)}`);
   console.log(`Categories count: ${catSnap.size}`);
   catSnap.docs.forEach((d) => {
     const c = d.data();

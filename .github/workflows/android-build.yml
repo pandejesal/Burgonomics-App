@@ -156,9 +156,17 @@ jobs:
       # published com.burgonomics fingerprint. Staging/PR lanes do not pass
       # --require-release-cert, so an absent pin stays legal there; a present one
       # is always compared.
-      - name: Verify assetlinks fingerprint matches the release certificate
+      #
+      # W11-R2-F2: with Play App Signing enabled, the installed app carries
+      # Google's app-signing certificate, not this lane's upload key -- so
+      # PLAY_APP_SIGNING_CERT_SHA256 (optional; Play Console > App integrity)
+      # takes precedence for this App Links check when configured. Its shape is
+      # validated by the generator (fail closed on malformed). RELEASE_CERT_SHA256
+      # remains the artifact-signing pin verified after the Gradle build.
+      - name: Verify assetlinks fingerprints match the signing certificates
         env:
           RELEASE_CERT_SHA256: ${{ secrets.RELEASE_CERT_SHA256 }}
+          PLAY_APP_SIGNING_CERT_SHA256: ${{ secrets.PLAY_APP_SIGNING_CERT_SHA256 }}
         run: node scripts/generate-assetlinks.mjs --check --require-release-cert
 
       - name: 🔑 Decode Release Keystore (from secret)

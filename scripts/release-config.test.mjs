@@ -13,6 +13,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   NON_PRODUCTION_PROJECT_IDS,
   PRODUCTION_PROJECT_ID,
@@ -141,4 +142,39 @@ test("staging is untouched: it still accepts the staging project and test keys",
 
 test("development is never gated", () => {
   assert.doesNotThrow(() => assertReleaseConfig("development", {}));
+});
+
+// ---------------------------------------------------------------------------
+// W11-R2-F5: .env.example shipped VITE_APP_ENV=production while its own footer
+// called it a staging/dev template and its Firebase project id was the staging
+// one. The two lines describe different backends, so a reader who copied the
+// file believed it was production-shaped. The pairing is now pinned: the
+// staging project id may only appear with a staging app env.
+// ---------------------------------------------------------------------------
+
+/** One `NAME=value` entry of the env template. */
+function exampleValue(name) {
+  const example = readFileSync(new URL("../.env.example", import.meta.url), "utf8");
+  const match = new RegExp(`^${name}=(.*)$`, "m").exec(example);
+  assert.ok(match, `.env.example must declare ${name}`);
+  return match[1].trim();
+}
+
+test(".env.example pairs the staging project id with VITE_APP_ENV=staging", () => {
+  const projectId = exampleValue("VITE_FIREBASE_PROJECT_ID");
+  assert.equal(projectId, STAGING_PROJECT_ID, "the example ships the staging project");
+  assert.equal(
+    exampleValue("VITE_APP_ENV"),
+    "staging",
+    "the app env must agree with the staging backend, not claim production",
+  );
+  // Production refuses that pair, so the template cannot be mistaken for one.
+  assert.throws(
+    () =>
+      assertReleaseConfig("production", {
+        ...validProduction,
+        VITE_FIREBASE_PROJECT_ID: projectId,
+      }),
+    /staging/i,
+  );
 });

@@ -19,6 +19,7 @@ import {
   ASSETLINKS_PATH,
   CUSTOMER_PACKAGE,
   PINNED_FINGERPRINTS,
+  PLAY_APP_SIGNING_CERT_ENV_VAR,
   RELEASE_CERT_ENV_VAR,
   buildAssetLinks,
   crossCheckReleaseCert,
@@ -38,9 +39,14 @@ const run = (cwd, args, env = {}) =>
     cwd,
     encoding: "utf8",
     timeout: 120000,
-    // Hermetic: a developer's exported RELEASE_CERT_SHA256 must not change what
-    // these tests assert. Individual tests opt in by passing it explicitly.
-    env: { ...process.env, [RELEASE_CERT_ENV_VAR]: "", ...env },
+    // Hermetic: a developer's exported certificate pins must not change what
+    // these tests assert. Individual tests opt in by passing them explicitly.
+    env: {
+      ...process.env,
+      [RELEASE_CERT_ENV_VAR]: "",
+      [PLAY_APP_SIGNING_CERT_ENV_VAR]: "",
+      ...env,
+    },
   });
 
 test("the committed assetlinks.json matches the pinned release fingerprints", () => {
@@ -129,6 +135,67 @@ test("the release certificate pin must match the published customer fingerprint"
   assert.match(crossCheckReleaseCert({}, published).join("\n"), /no com\.burgonomics fingerprint/);
 });
 
+// ---------------------------------------------------------------------------
+// W11-R2-F2: Android verifies App Links against the certificate the INSTALLED
+// app is signed with. With Play App Signing that is Google's app-signing
+// certificate, not the upload key RELEASE_CERT_SHA256 names -- so the upload
+// pin alone both false-passes and false-fails depending on enrollment.
+// PLAY_APP_SIGNING_CERT_SHA256 is optional and, when set, decides the
+// assetlinks match; the upload pin stays the artifact-signing pin. A malformed
+// Play pin never falls back to the upload pin: that would prove the wrong
+// certificate.
+// ---------------------------------------------------------------------------
+
+test("the Play app-signing pin takes precedence over the upload pin for assetlinks", () => {
+  const upload = PINNED_FINGERPRINTS[CUSTOMER_PACKAGE][0];
+  const play = "AB:".repeat(31) + "AB";
+  // Enrolled: assetlinks publishes the Play app-signing certificate.
+  const enrolled = { [CUSTOMER_PACKAGE]: [play] };
+
+  assert.deepEqual(
+    crossCheckReleaseCert(enrolled, upload, { playAppSigningCert: play }),
+    [],
+    "precedence: a matching Play pin passes even though the upload pin is not published",
+  );
+  assert.match(
+    crossCheckReleaseCert(PINNED_FINGERPRINTS, upload, { playAppSigningCert: play }).join("\n"),
+    /do not include PLAY_APP_SIGNING_CERT_SHA256/,
+    "precedence: a Play pin that disagrees with assetlinks fails even when the upload pin matches",
+  );
+
+  // Not enrolled: no Play pin configured, the upload pin is the app certificate.
+  assert.deepEqual(crossCheckReleaseCert(PINNED_FINGERPRINTS, upload), []);
+
+  // Missing Play pin is optional off the release lane...
+  assert.deepEqual(crossCheckReleaseCert(enrolled, undefined, { playAppSigningCert: "" }), []);
+  // ...but it never excuses the release lane's own upload pin: artifact
+  // verification (verify-release-cert.sh) still needs a certificate to check.
+  assert.match(
+    crossCheckReleaseCert(enrolled, "", { required: true, playAppSigningCert: play }).join("\n"),
+    /RELEASE_CERT_SHA256 is not set/,
+  );
+
+  // Malformed Play pin fails closed and does NOT fall back to the upload pin,
+  // even when the upload pin is valid and published.
+  for (const value of ["not-a-fingerprint", "AA:BB", "0".repeat(63), "G".repeat(64)]) {
+    const problems = crossCheckReleaseCert(PINNED_FINGERPRINTS, upload, {
+      playAppSigningCert: value,
+    }).join("\n");
+    assert.match(
+      problems,
+      /PLAY_APP_SIGNING_CERT_SHA256 is not a usable fingerprint/,
+      String(value),
+    );
+    assert.doesNotMatch(problems, /RELEASE_CERT_SHA256/, "no fallback to the upload pin");
+  }
+
+  // A malformed upload pin stays a problem even when the Play pin decides the match.
+  assert.match(
+    crossCheckReleaseCert(enrolled, "AA:BB", { playAppSigningCert: play }).join("\n"),
+    /RELEASE_CERT_SHA256 is not a usable fingerprint/,
+  );
+});
+
 test("CLI --require-release-cert fails closed on absent, malformed and mismatched pins", () => {
   const published = PINNED_FINGERPRINTS[CUSTOMER_PACKAGE][0];
   const matched = run(CUSTOMER_ROOT, ["--check", "--require-release-cert"], {
@@ -154,6 +221,20 @@ test("CLI --require-release-cert fails closed on absent, malformed and mismatche
   });
   assert.notEqual(mismatched.status, 0, "a pin that disagrees with assetlinks must fail");
   assert.match(mismatched.stderr, /do not include RELEASE_CERT_SHA256/);
+
+  // The Play app-signing pin is read from the same contract and reported
+  // honestly: the committed fingerprint it names passes, a malformed one fails.
+  const playPin = run(CUSTOMER_ROOT, ["--check"], {
+    [PLAY_APP_SIGNING_CERT_ENV_VAR]: PINNED_FINGERPRINTS[CUSTOMER_PACKAGE][0],
+  });
+  assert.equal(playPin.status, 0, `matching Play pin failed:\n${playPin.stderr}`);
+  assert.match(playPin.stdout, /matches PLAY_APP_SIGNING_CERT_SHA256/);
+
+  const malformedPlay = run(CUSTOMER_ROOT, ["--check"], {
+    [PLAY_APP_SIGNING_CERT_ENV_VAR]: "AA:BB",
+  });
+  assert.notEqual(malformedPlay.status, 0, "a malformed Play pin must fail closed");
+  assert.match(malformedPlay.stderr, /PLAY_APP_SIGNING_CERT_SHA256 is not a usable fingerprint/);
 });
 
 test("no fingerprint source fails closed: no empty or placeholder file is produced", () => {

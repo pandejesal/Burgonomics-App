@@ -2198,3 +2198,124 @@ test("AGENTS.md verification gate is PowerShell-safe and package-appropriate", (
     assert.ok(commands.includes(expected), `the gate must run \`${expected}\``);
   }
 });
+
+// ===========================================================================
+// WAVE 11 (2026-12-18) -- release-secret documentation and App Signing truth.
+// ===========================================================================
+
+// ---------------------------------------------------------------------------
+// W11-R2-F1/F6: NATIVE-RELEASE.md is the operator inventory of native release
+// secrets, but it omitted RELEASE_CERT_SHA256 (required by android-build.yml
+// and verify-release-cert.sh) and the optional demo-lane staging secrets. A
+// secret a workflow consumes but no document names is how an operator learns
+// it after a failed release. The scan reads EVERY workflow, so a newly wired
+// secret cannot stay undocumented.
+// ---------------------------------------------------------------------------
+
+/** Secret names referenced as `secrets.NAME` by one workflow file. */
+function workflowSecretNames(relative) {
+  return [
+    ...new Set(
+      [...read(relative).matchAll(/\bsecrets\.([A-Za-z_][A-Za-z0-9_]*)/g)].map((match) => match[1]),
+    ),
+  ];
+}
+
+/** Names from `names` that `doc` does not mention as whole words. */
+function undocumentedSecrets(doc, names) {
+  return [...names].filter((name) => !new RegExp(`\\b${name}\\b`).test(doc)).sort();
+}
+
+test("every secret a workflow consumes is documented in NATIVE-RELEASE.md", () => {
+  const doc = read("NATIVE-RELEASE.md");
+  const workflows = fs
+    .readdirSync(path.join(ROOT, ".github/workflows"))
+    .filter((name) => /\.ya?ml$/.test(name));
+  assert.ok(workflows.length >= 5, `only ${workflows.length} workflows found -- scan is vacuous`);
+
+  const referenced = new Map();
+  for (const workflow of workflows) {
+    for (const name of workflowSecretNames(`.github/workflows/${workflow}`)) {
+      // GITHUB_TOKEN is minted per run by GitHub, not configured by the owner.
+      if (name === "GITHUB_TOKEN") continue;
+      if (!referenced.has(name)) referenced.set(name, []);
+      referenced.get(name).push(workflow);
+    }
+  }
+  // Non-vacuity: both release lanes and the optional demo lane are covered.
+  for (const name of [
+    "RELEASE_CERT_SHA256",
+    "PLAY_APP_SIGNING_CERT_SHA256",
+    "MOBILE_PRODUCTION_ENV",
+    "MOBILE_STAGING_ENV",
+    "STAGING_GOOGLE_SERVICE_INFO_PLIST_BASE64",
+  ]) {
+    assert.ok(referenced.has(name), `${name} must be referenced by a workflow`);
+  }
+
+  const undocumented = undocumentedSecrets(doc, referenced.keys());
+  assert.deepStrictEqual(
+    undocumented,
+    [],
+    "workflow secrets missing from NATIVE-RELEASE.md:\n  " +
+      undocumented.map((name) => `${name} (${referenced.get(name).join(", ")})`).join("\n  "),
+  );
+
+  // Negative control: a name the document does not carry is reported.
+  assert.deepStrictEqual(undocumentedSecrets(doc, ["RELEASE_CERT_SHA256", "MADE_UP_SECRET"]), [
+    "MADE_UP_SECRET",
+  ]);
+
+  // The RELEASE_CERT_SHA256 entry must state the shape and the App Links rule,
+  // not merely carry the name.
+  assert.match(
+    doc,
+    /RELEASE_CERT_SHA256: 64-hex SHA-256/,
+    "the doc must state the 64-hex shape the workflow preflight enforces",
+  );
+  assert.match(
+    doc,
+    /RELEASE_CERT_SHA256[\s\S]{0,600}assetlinks/,
+    "the doc must state how the upload pin relates to assetlinks.json",
+  );
+  // Play App Signing is an owner decision the repo cannot know: the doc must
+  // say who confirms it and that a distinct pin may govern App Links.
+  assert.match(doc, /PLAY_APP_SIGNING_CERT_SHA256/, "the Play app-signing pin must be documented");
+  assert.match(
+    doc,
+    /Play App Signing[\s\S]{0,2000}(?:owner|Play Console)/i,
+    "the doc must say the owner confirms Play App Signing and supplies the pin",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// W11-R2-F4: the popup kept setJavaScriptCanOpenWindowsAutomatically(true) and
+// a comment claiming nested bank/OTP windows were supported, but its
+// WebChromeClient had no onCreateWindow -- so the multiple-window flags created
+// nothing. Both window hosts now route through the one openPopup policy.
+// ---------------------------------------------------------------------------
+
+test("nested popups are routed through the same openPopup policy", () => {
+  const java = read("android/app/src/main/java/com/burgonomics/MainActivity.java");
+  assert.equal(
+    (java.match(/public boolean onCreateWindow\(/g) ?? []).length,
+    2,
+    "both the bridge document and the popup it opens must handle onCreateWindow",
+  );
+  assert.equal(
+    (java.match(/return openPopup\(view, resultMsg\);/g) ?? []).length,
+    2,
+    "every onCreateWindow must route through openPopup, never create an unguarded window",
+  );
+
+  // The nested route lives in the popup's own WebChromeClient, not only in the
+  // bridge one: that is exactly the gap this finding closed.
+  const start = java.indexOf("popup.setWebChromeClient(");
+  const end = java.indexOf("dialog.show();", start);
+  assert.ok(start !== -1 && end > start, "the popup's WebChromeClient block must exist");
+  assert.match(
+    java.slice(start, end),
+    /public boolean onCreateWindow\(/,
+    "the popup's WebChromeClient must implement onCreateWindow for nested windows",
+  );
+});

@@ -237,10 +237,10 @@ compile time.
 ## 12. Typed Navigation
 
 `@/shared/navigation/routes` exports `ROUTES` (route path constants,
-seeded from `core/constants/screens`), `RoutePath` / `RouteId`,
-`routePath(path, params)` for `$param` substitution, and
-`PRIMARY_TABS` for the bottom-tab surface. Feature code must import
-from this module rather than hardcoding path strings.
+seeded from `core/constants/screens`), `RoutePath` / `RouteId`, and
+`routePath(path, params)` for `$param` substitution. The bottom-tab items live
+in `BottomTabBar`. Feature code must import from this module rather than
+hardcoding path strings.
 
 ## 13. Error System
 

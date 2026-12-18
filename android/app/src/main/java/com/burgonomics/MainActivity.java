@@ -169,6 +169,19 @@ public class MainActivity extends BridgeActivity {
         );
         popup.setWebChromeClient(
             new WebChromeClient() {
+                // Nested windows (the settings above keep automatic windows on
+                // for bank/issuer pages) are routed through the SAME openPopup
+                // policy: without this override the multiple-window flags were
+                // inert -- a nested window.open() was silently refused -- and
+                // the comment claimed support the code did not provide. Each
+                // nested popup gets its own navigation allowlist (only https
+                // stays in-popup) and its own dialog, dismissed by its own
+                // onCloseWindow/back handling.
+                @Override
+                public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
+                    return openPopup(view, resultMsg);
+                }
+
                 @Override
                 public void onCloseWindow(WebView window) {
                     dialog.dismiss();
