@@ -29,8 +29,7 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true,
     "paths": {
-      "@/*": ["./src/*"],
-      "@burgonomics/shared/*": ["../../shared/src/*"]
+      "@/*": ["./src/*"]
     }
   }
 }

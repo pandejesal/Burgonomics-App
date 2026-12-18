@@ -13,9 +13,11 @@
  *
  * PINNED FINGERPRINTS
  * -------------------
- * The upload-certificate SHA-256 values below are the release keys already
- * recorded in the repository (STORE_SUBMISSION_GUIDE.md and the previous
- * committed assetlinks.json). They are pins, not secrets: fingerprints are
+ * The upload-certificate SHA-256 values below are the release keys the
+ * committed `public/.well-known/assetlinks.json` already publishes, and the
+ * same values the workspace-level store submission guide records
+ * (`../STORE_SUBMISSION_GUIDE.md` — parent workspace only, not in this clone,
+ * so this script never reads it). They are pins, not secrets: fingerprints are
  * public by design (they are served from `/.well-known/`). A rotation must
  * update this constant in the same review as the store upload, or every App
  * Link silently fails verification.

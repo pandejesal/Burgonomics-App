@@ -30,14 +30,18 @@
  * `burgonomics-foundation-core/dist/mobile` (vite.mobile.config.ts,
  * `npm run build:mobile`), so CI also runs this guard with
  * `--dist=dist/mobile` on the mobile staging build. Both configs emit the same
- * 41-chunk boot closure over the same 39 stable names, so one committed
- * baseline and one total budget cover both.
+ * boot closure — 42 chunks over the same 40 stable names today — so one
+ * committed baseline and one total budget cover both. The baseline file is an
+ * EARLIER snapshot of that closure: it lists 39 stable names whose chunkCount
+ * values sum to 41 chunks (index.esm appears as 3 chunks) and has no
+ * `pricingEngine` entry, which is the 40th name and the 42nd chunk, admitted by
+ * `defaultAllowanceBytes` because it is new since the snapshot.
  *
  * The totals below are PROVENANCE, re-measured on every run by this script:
- * 1,454,124 B raw / 456,391 B gzip in `dist` and 1,454,124 B raw / 456,428 B
- * gzip in `dist/mobile` (staging-mode builds after the Wave 8 consent-evidence
- * pending-sync, favorites, guard and dead-integration cleanup changes, checked
- * 2026-12-18). They are deliberately NOT the
+ * 1,456,594 B raw / 457,388 B gzip in `dist` and 1,456,594 B raw / 457,346 B
+ * gzip in `dist/mobile` (staging-mode builds after the Wave 9 consent-pending
+ * queue for all purposes, pre-request pending flag and honesty/config fixes,
+ * checked 2026-12-18). They are deliberately NOT the
  * sum of scripts/boot-budget-baseline.json: that file is an earlier ceiling
  * snapshot of the same chunk groups (its sum is ~400 B lower, mostly
  * OfferRepository +258 and boot +98), and a ceiling does not have to equal the
@@ -74,8 +78,8 @@ import { fileURLToPath } from "node:url";
  * `npm run build:mobile:staging`, no env block, no credentials) after the
  * Wave 8 consent/favorites/guard changes:
  *
- *   42 chunks, 1,454,124 B raw / 456,391 B gzip  in `dist`        (CI web build)
- *   42 chunks, 1,454,124 B raw / 456,428 B gzip  in `dist/mobile` (shipped build)
+ *   42 chunks, 1,456,594 B raw / 457,388 B gzip  in `dist`        (CI web build)
+ *   42 chunks, 1,456,594 B raw / 457,346 B gzip  in `dist/mobile` (shipped build)
  *
  * `dist/mobile` is what production hosting publishes (repository-root
  * firebase.json, hosting target `burgonomics-app`); `dist` exists for the CI
@@ -97,31 +101,35 @@ import { fileURLToPath } from "node:url";
  * render (src/mobile-entry.tsx), so that dynamic import and its static closure
  * are measured here; router-lazy route chunks are not.
  *
- * Measured value: the earlier 455,284 / 455,253 B measurements left only
- * ~700 B of headroom, which the reviewed Wave 8 consent-evidence pending-sync,
- * favorites double-tap guard and honesty/security cleanup changes consumed
- * (now 456,391 B dist / 456,428 B mobile; 42 chunks), so this ceiling is
- * rounded up to a clean 457 KB (572 B mobile headroom) with no additional
- * policy headroom granted.
+ * Measured value: the earlier 456,391 / 456,428 B measurements left only
+ * ~600 B of headroom, which the reviewed Wave 9 consent-pending queue for all
+ * purposes, pre-request pending flag and honesty/config fixes consumed (now
+ * 457,388 B dist / 457,346 B mobile; 42 chunks), so this ceiling is rounded
+ * up to a clean 458 KB (654 B mobile headroom) with no additional policy
+ * headroom granted.
  * It buys import cost, NOT new
  * features: a change that needs a larger boot closure must justify the change
  * in its PR by editing this constant (with a new measurement in the comment).
  * CI always runs with this default; the --budget flag exists for verification
  * and local experiments only.
  */
-export const BOOT_GZIP_BUDGET_BYTES = 457_000;
+export const BOOT_GZIP_BUDGET_BYTES = 458_000;
 
 /** Default output directory, relative to the repository root (`npm run build`). */
 export const BOOT_DEFAULT_DIST_RELATIVE_PATH = "dist";
 
 /**
- * Per-chunk ceilings, an EARLIER snapshot than the totals above (2026-12-18,
- * same 41-chunk / 39-stable-name closure, before the reviewed Offer/boot drift
- * of ~400 B). Stored in scripts/boot-budget-baseline.json and never re-derived
- * from the totals this script prints on each run: the total is re-measured, the
- * per-chunk ceilings are a committed policy that only a PR may raise. A chunk
- * with no baseline entry is only allowed under `defaultAllowanceBytes`; a listed
- * chunk may grow by at most `growthToleranceBytes` before the guard fails.
+ * Per-chunk ceilings, an EARLIER snapshot than the totals above (2026-12-18):
+ * scripts/boot-budget-baseline.json lists 39 stable names whose chunkCount
+ * values sum to 41 chunks (index.esm appears as 3 chunks), measured before the
+ * reviewed Offer/boot drift of ~400 B. The current build measures 42 chunks over
+ * 40 stable names — the same 39 names plus `pricingEngine`, a new group that is
+ * admitted only because it sits under `defaultAllowanceBytes`. The ceilings are
+ * never re-derived from the totals this script prints on each run: the total is
+ * re-measured, the per-chunk ceilings are a committed policy that only a PR may
+ * raise. A chunk with no baseline entry is only allowed under
+ * `defaultAllowanceBytes`; a listed chunk may grow by at most
+ * `growthToleranceBytes` before the guard fails.
  *
  * These are defaults for a baseline file that omits the keys. The committed
  * file states both explicitly so the policy is visible in review.

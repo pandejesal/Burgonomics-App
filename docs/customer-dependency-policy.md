@@ -44,10 +44,12 @@ unreviewed. Packages in this tree that declare install scripts:
 `@firebase/util`, `esbuild`, `fsevents` (optional), `protobufjs`, `re2`
 (optional), `sharp`.
 
-The CI emulator lane applies the same rule to **both** of its installs — the
-workspace `npm ci --ignore-scripts` and the ephemeral
-`npm install --prefix … --ignore-scripts` toolchain. A static test asserts no
-`npm ci`/`npm install` in that workflow can omit the flag.
+The CI emulator lane applies the same rule to **both** of its installs: the
+workspace `npm ci --ignore-scripts --legacy-peer-deps`, and the ephemeral
+`npm install --prefix … --ignore-scripts` toolchain, which installs outside this
+repository's `.npmrc` so only lifecycle scripts are at stake there. A static test
+asserts no `npm ci` in `.github/workflows` can omit either flag, and that no
+install in that workflow can omit `--ignore-scripts`.
 
 `esbuild` and `sharp` ship prebuilt binaries through a postinstall step. If a
 build later fails on a missing binary, the remedy is a **named, reviewed**

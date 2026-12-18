@@ -324,7 +324,20 @@ npm run build:mobile
 
 ### Native App Store & Play Store Release
 
-See [`RELEASE_AND_INTEGRATION_GUIDE.md`](../RELEASE_AND_INTEGRATION_GUIDE.md) and [`STORE_SUBMISSION_GUIDE.md`](../STORE_SUBMISSION_GUIDE.md) for full publication instructions:
+The release inputs shipped in this clone are documented in
+[`NATIVE-RELEASE.md`](NATIVE-RELEASE.md) (store association, signing inputs) and
+[`MAC_INSTRUCTIONS.txt`](MAC_INSTRUCTIONS.txt) (Mac build / archive / IPA
+export). The full publication walkthrough lives in the parent Burgonomics
+workspace:
+
+**Workspace-level only (not in this clone)** — these files sit beside this
+checkout, in the monorepo parent, so a standalone `git clone` of the customer app
+cannot resolve them. They are plain paths, not links, on purpose:
+
+- `../RELEASE_AND_INTEGRATION_GUIDE.md` — end-to-end release and integration guide
+- `../STORE_SUBMISSION_GUIDE.md` — App Store / Play Store submission guide
+
+The release facts that must hold regardless of which guide you follow:
 
 - **Package / Bundle ID**: `com.burgonomics`
 - **Android Release AAB**: `npm run build:mobile && npx cap sync android && cd android && ./gradlew bundleRelease`

@@ -79,7 +79,7 @@ jobs:
           java-version: "21"
 
       - name: Install workspace dependencies (clean, lockfile-pinned)
-        run: npm ci --ignore-scripts
+        run: npm ci --ignore-scripts --legacy-peer-deps
 
       - name: Install exact pinned lane tooling into an ephemeral prefix
         run: |

@@ -133,7 +133,11 @@ test("toolchain: Node 22, JDK21 temurin, exact pinned firebase-tools/@playwright
   // 15.34.2 is the cross-repo CLI pin (root + partner + customer lanes).
   assert.match(CODE, /firebase-tools@15\.34\.2/);
   assert.match(CODE, /@playwright\/test@1\.63\.0/);
-  assert.doesNotMatch(CODE, /--legacy-peer-deps/);
+  // The workspace install must name `--legacy-peer-deps` explicitly: the app's
+  // React 19 / TanStack peer ranges have no conflict-free npm 10 tree, so the
+  // lane has to resolve the same graph CI does instead of failing on peers.
+  // The ephemeral tool prefix is a fresh tree and deliberately does not need it.
+  assert.match(CODE, /npm ci --ignore-scripts --legacy-peer-deps/);
   assert.doesNotMatch(CODE, /firebase-tools@\^[0-9]+/, "pin must be exact, not a caret range");
   assert.doesNotMatch(CODE, /firebase-tools@~[0-9]+/, "pin must be exact, not a tilde range");
   // The ephemeral workspace install must not execute package lifecycle scripts.

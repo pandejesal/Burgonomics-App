@@ -74,6 +74,29 @@ test("every `npm ci` in .github/workflows and mac-build.sh disables lifecycle sc
     "lifecycle scripts must be disabled:\n" + offenders.join("\n"),
   );
 
+  // W9-R2-F3: docs/customer-dependency-policy.md states that a lock built with
+  // --legacy-peer-deps must be installed with the same flag, explicitly. The
+  // generic ci.yml jobs and the emulator lane relied on .npmrc alone while the
+  // iOS/Android release lanes passed it, so the same commit could shape a
+  // different peer graph depending on which job installed it. Every `npm ci` in
+  // .github/workflows now names both flags; this is the guard that keeps it so.
+  const missingPeerFlag = [];
+  for (const name of workflows) {
+    const rel = `.github/workflows/${name}`;
+    for (const [index, line] of executableLines(read(rel)).entries()) {
+      if (!/(?:^|[\s;&|(])npm\s+ci\b/.test(line)) continue;
+      if (line.includes("--legacy-peer-deps")) continue;
+      missingPeerFlag.push(`${rel}:${index + 1}: ${line.trim()}`);
+    }
+  }
+  assert.deepStrictEqual(
+    missingPeerFlag,
+    [],
+    "every `npm ci` must pass --legacy-peer-deps explicitly (the lock was built with it; " +
+      ".npmrc alone is not the contract):\n" +
+      missingPeerFlag.join("\n"),
+  );
+
   // mac-build.sh is the Mac archive/notarize path: the one place a postinstall
   // hook would run on a signing machine with the release keychain unlocked.
   const macBuild = read("mac-build.sh");
@@ -982,15 +1005,21 @@ test("dependency policy names the real firebase-tools triad", () => {
 test("docs describe the static Vite SPA and link with repo-relative paths", () => {
   const readme = read("README.md");
   const capacitor = read("capacitor.config.ts");
+  const eslintConfig = read("eslint.config.js");
   for (const [name, text] of [
     ["README.md", readme],
     ["capacitor.config.ts", capacitor],
+    // W9-R2-F2: the lint config's own `no-restricted-imports` message told the
+    // reader this app was TanStack Start and to mark server modules with
+    // @tanstack/react-start/server-only — a package this SPA must never carry.
+    ["eslint.config.js", eslintConfig],
   ]) {
     for (const claim of [
       /TanStack Start/,
       /\bNitro\b/,
       /\bSSR\b/,
       /server-rendered (?:app|frontend)/,
+      /@tanstack\/react-start/,
     ]) {
       assert.ok(
         !claim.test(text),
@@ -1000,6 +1029,13 @@ test("docs describe the static Vite SPA and link with repo-relative paths", () =
   }
   assert.match(readme, /single-page app/i, "README must state the real architecture");
   assert.match(capacitor, /static Vite single-page app/, "capacitor.config.ts must match it");
+  // The ban on `server-only` stays (the package breaks a browser bundle), but its
+  // reason is the missing server boundary, not a Start convention.
+  assert.match(
+    eslintConfig,
+    /no server runtime and no .*server-only/,
+    "eslint.config.js must state the real reason: a static SPA has no server boundary",
+  );
 
   // A test count in prose drifts on the first added test; the script is the source.
   assert.ok(
@@ -1010,8 +1046,62 @@ test("docs describe the static Vite SPA and link with repo-relative paths", () =
 
   // Absolute Windows file URLs break for every other checkout and for GitHub.
   assert.ok(!/file:\/\/\/c:\/Users/i.test(readme), "README must not link file:///c:/Users paths");
-  for (const target of ["../RELEASE_AND_INTEGRATION_GUIDE.md", "../STORE_SUBMISSION_GUIDE.md"]) {
-    assert.ok(readme.includes(`](${target})`), `README must link ${target} repo-relatively`);
+
+  // W9-R2-F1: README linked `../RELEASE_AND_INTEGRATION_GUIDE.md` and
+  // `../STORE_SUBMISSION_GUIDE.md`, which exist only in the monorepo parent. A
+  // standalone clone resolved neither, which is the same dead-link class the
+  // AGENTS.md guard already fixed for the workspace docs. Every Markdown link in
+  // README must now resolve INSIDE this clone; the parent-only guides may appear
+  // only as plain backticked paths under the labelled workspace block.
+  assert.ok(
+    !/\]\(\.\.\//.test(readme),
+    "README must not link ../ paths: they do not exist in a standalone clone",
+  );
+  const links = [...readme.matchAll(/\]\(([^)\s]+)\)/g)]
+    .map((match) => match[1])
+    .filter((target) => !/^(?:https?:|mailto:|#)/.test(target))
+    .map((target) => target.split("#")[0]);
+  assert.ok(links.length >= 2, `expected README's in-repo links, saw ${links.length}`);
+  for (const target of links) {
+    const resolved = path.resolve(ROOT, target);
+    assert.ok(
+      resolved === ROOT || resolved.startsWith(ROOT + path.sep),
+      `${target} escapes the repository root; a standalone clone cannot resolve it`,
+    );
+    assert.ok(fs.existsSync(resolved), `${target} does not exist inside this clone`);
+  }
+  assert.match(
+    readme,
+    /Workspace-level only \(not in this clone\)/,
+    "the parent-workspace guides need the explicit label so a reader knows why they are paths",
+  );
+  for (const workspaceDoc of [
+    "../RELEASE_AND_INTEGRATION_GUIDE.md",
+    "../STORE_SUBMISSION_GUIDE.md",
+  ]) {
+    assert.ok(
+      readme.includes(`\`${workspaceDoc}\``),
+      `${workspaceDoc} must be listed as a plain backticked path`,
+    );
+    assert.ok(
+      !readme.includes(`](${workspaceDoc})`),
+      `${workspaceDoc} must NOT be a Markdown link: it does not exist in this clone`,
+    );
+  }
+
+  // The same provenance claim lived in the assetlinks generator's header, which
+  // said the pins were "recorded in the repository (STORE_SUBMISSION_GUIDE.md)".
+  const assetlinks = read("scripts/generate-assetlinks.mjs");
+  assert.ok(
+    !/recorded in the repository \(STORE_SUBMISSION_GUIDE\.md/.test(assetlinks),
+    "the assetlinks header must not claim the store guide ships in this repository",
+  );
+  if (assetlinks.includes("STORE_SUBMISSION_GUIDE.md")) {
+    assert.match(
+      assetlinks,
+      /STORE_SUBMISSION_GUIDE\.md`?[^.\n]*(?:parent workspace|not in this clone)/,
+      "a mention of the store guide must say it is workspace-level, not in this clone",
+    );
   }
 });
 
@@ -1682,4 +1772,180 @@ test("gesture-less popup windows stay enabled only with a stated reason and limi
   ].join("\n");
   assert.equal(windowFlagSites(decoy).length, 2, "the decoy must contain both flag sites");
   assert.equal(windowFlagsJustified(decoy), false, "an unjustified flag site must fail the guard");
+});
+
+// ===========================================================================
+// WAVE 9 (2026-12-18) — path, sitemap and boot-budget-prose guards.
+// ===========================================================================
+
+// ---------------------------------------------------------------------------
+// W9-R2-F4: tsconfig.json declared `@burgonomics/shared/*` ->
+// `../../shared/src/*`, a path alias that escapes this repository and that no
+// module imports. In a standalone clone it resolves to nothing, and a stale
+// compiler alias is worse than absent: it typechecks a file that will never be
+// bundled. The alias is deleted; this guard keeps every remaining paths entry
+// inside the checkout and keeps the escaped one from coming back.
+// ---------------------------------------------------------------------------
+
+test("tsconfig path aliases never escape the repository", () => {
+  // tsconfig is JSONC: drop whole comment lines only (a block-comment strip
+  // would eat the `/**/` inside the glob "src/**/*.ts").
+  const config = JSON.parse(
+    read("tsconfig.json")
+      .split("\n")
+      .filter((line) => !/^\s*(?:\/\/|\/\*|\*)/.test(line))
+      .join("\n"),
+  );
+  const paths = config.compilerOptions?.paths ?? {};
+  assert.ok(Object.keys(paths).length >= 1, "the @/* alias must survive — the app imports it");
+  assert.ok(
+    !("@burgonomics/shared/*" in paths),
+    "@burgonomics/shared/* pointed at ../../shared/src/* — a path outside this clone that nothing imports",
+  );
+  for (const [alias, targets] of Object.entries(paths)) {
+    assert.ok(
+      Array.isArray(targets) && targets.length > 0,
+      `${alias} must map to at least one path`,
+    );
+    for (const target of targets) {
+      assert.ok(
+        !/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(String(target)) && !/^[A-Za-z]:/.test(String(target)),
+        `${alias} -> ${target} escapes the repository root: a standalone clone cannot resolve it`,
+      );
+    }
+  }
+});
+
+// ---------------------------------------------------------------------------
+// W9-R2-F5: public/sitemap.xml listed /menu, /offers, /stores and /support.
+// The app is one static shell: hosting answers each of those paths with the same
+// index.html, whose canonical is https://burgonomics.web.app/, so the sitemap
+// advertised four duplicates of one page. A <loc> is now valid only when the
+// deploy serves a document of its own — the root shell, or a page committed
+// under public/.
+// ---------------------------------------------------------------------------
+
+test("sitemap.xml lists only documents hosting serves, never client routes", () => {
+  const sitemap = read("public/sitemap.xml");
+  const locations = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => new URL(match[1]));
+  assert.ok(locations.length >= 2, `only ${locations.length} sitemap URLs — the scan is vacuous`);
+
+  const paths = locations.map((url) => url.pathname);
+  for (const url of locations) {
+    assert.equal(url.protocol, "https:", `${url.href} must be https`);
+    assert.equal(
+      url.hostname,
+      "burgonomics.web.app",
+      `${url.href} must name the deployed hosting origin`,
+    );
+  }
+
+  // The shell is listed once, first, and it is the canonical the document declares.
+  assert.deepEqual(
+    paths.filter((pathname) => pathname === "/"),
+    ["/"],
+    "the SPA shell belongs in the sitemap exactly once",
+  );
+  assert.equal(paths[0], "/", "the root shell must be the first sitemap entry");
+  const canonical = /<link\b[^>]*rel="canonical"[^>]*href="([^"]+)"/.exec(read("index.html"))?.[1];
+  assert.equal(
+    new URL(canonical).href,
+    locations[0].href,
+    "the sitemap root entry must equal the canonical index.html declares",
+  );
+
+  for (const pathname of paths) {
+    const document =
+      pathname === "/"
+        ? path.join(ROOT, "index.html")
+        : path.join(ROOT, "public", pathname.replace(/^\//, ""), "index.html");
+    assert.ok(
+      fs.existsSync(document),
+      `${pathname} has no document of its own (${path.relative(ROOT, document)} is missing); ` +
+        "only the root shell and pre-rendered public/ pages may be listed",
+    );
+  }
+
+  // The client routes that were removed must not come back as sitemap entries.
+  for (const route of ["/menu", "/offers", "/stores", "/support"]) {
+    assert.ok(
+      !paths.includes(route),
+      `${route} is a client route whose shell canonicalises to /; it must not be in the sitemap`,
+    );
+  }
+
+  // Coverage: every committed legal document is listed, so a new page cannot
+  // ship invisible to search engines (and delete-account cannot be dropped).
+  const legalRoot = path.join(ROOT, "public", "legal");
+  const legalPages = fs
+    .readdirSync(legalRoot, { withFileTypes: true })
+    .filter(
+      (entry) =>
+        entry.isDirectory() && fs.existsSync(path.join(legalRoot, entry.name, "index.html")),
+    )
+    .map((entry) => `/legal/${entry.name}/`)
+    .sort();
+  assert.ok(legalPages.length >= 5, `only ${legalPages.length} legal pages found`);
+  assert.deepEqual(
+    [...paths].sort(),
+    ["/", "/legal/", ...legalPages].sort(),
+    "the sitemap must list the shell plus every committed legal document, and nothing else",
+  );
+  assert.match(
+    read("public/robots.txt"),
+    /^Sitemap: https:\/\/burgonomics\.web\.app\/sitemap\.xml$/m,
+    "robots.txt must point crawl at the same sitemap",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// W9-R2-F6: the boot-budget narrative said "41-chunk boot closure over the same
+// 39 stable names" while its own measurement paragraph said 42 chunks, and the
+// committed baseline is an EARLIER snapshot: 39 stable names summing to 41
+// chunks (index.esm x3), with the current build measuring 42 chunks over 40
+// names because `pricingEngine` is newer than the snapshot. Prose that
+// contradicts the JSON is how an operator "fixes" a value that was never wrong.
+// ---------------------------------------------------------------------------
+
+test("the boot-budget narrative agrees with the committed baseline shape", () => {
+  const script = read("scripts/check-boot-budget.mjs");
+  // Comment lines are re-wrapped at 80 columns, so assertions read the prose
+  // with the leading ` * ` decoration and the line breaks flattened away.
+  const prose = script.replace(/^\s*\*\s?/gm, "").replace(/\s+/g, " ");
+  const baseline = JSON.parse(read("scripts/boot-budget-baseline.json"));
+  const entries = Object.entries(baseline.chunks);
+  const names = entries.length;
+  const chunkSum = entries.reduce((total, [, entry]) => total + entry.chunkCount, 0);
+
+  assert.ok(
+    names > 0 && chunkSum >= names,
+    `the baseline must describe its groups (${names} names, ${chunkSum} chunks)`,
+  );
+  // The doc's baseline sentence must quote the file it describes.
+  assert.ok(
+    prose.includes(`${names} stable names`),
+    `the narrative must name the baseline's ${names} stable names`,
+  );
+  assert.ok(
+    prose.includes(`sum to ${chunkSum} chunks`),
+    `the narrative must state that those names sum to ${chunkSum} chunks`,
+  );
+  // The stale single-closure claim is gone, and the measured size is stated.
+  assert.ok(
+    !/41-chunk boot closure/.test(prose),
+    "the narrative must not call the current closure 41 chunks: it measures 42",
+  );
+  assert.match(
+    prose,
+    /42 chunks over (?:the same )?40 stable names/,
+    "the narrative must distinguish the current measurement (42 chunks / 40 names)",
+  );
+  assert.ok(
+    prose.includes("pricingEngine"),
+    "the narrative must name the group that is new since the baseline snapshot",
+  );
+  // The budget itself is a separate decision: Wave 9 updated it to 458,000 B
+  // with a fresh measurement in the comment, and the guard pins that value so
+  // an accidental change still requires an explicit edit here.
+  assert.match(script, /BOOT_GZIP_BUDGET_BYTES = 458_000;/, "the 458,000 B budget must not drift silently");
 });

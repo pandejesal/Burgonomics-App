@@ -50,7 +50,7 @@ const RULES_JOB = "rules";
  */
 const EXPECTED_WEB_RUNS = [
   // Lifecycle scripts stay disabled in every lane (DEPENDENCIES policy).
-  "npm ci --ignore-scripts",
+  "npm ci --ignore-scripts --legacy-peer-deps",
   "node --test tests/ci/customer-unit-rules-split.workflow.test.mjs",
   // 2026-11-30: the native/release static guards (scripts/*.test.{cjs,mjs})
   // and the stdlib Python archive/privacy guards (scripts/test_*.py) run as

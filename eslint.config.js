@@ -27,7 +27,7 @@ export default tseslint.config(
             {
               name: "server-only",
               message:
-                "TanStack Start does not use the Next.js `server-only` package. Rename the module to `*.server.ts` or mark it with `@tanstack/react-start/server-only`.",
+                "This app is a static Vite single-page app: there is no server runtime and no server-only module boundary. The `server-only` package throws in a browser bundle. Keep the module in the bundle, or move server work to a Cloud Function.",
             },
           ],
         },
