@@ -40,6 +40,16 @@ ENTITLEMENTS = APP_ROOT / "ios" / "App" / "App" / "App.entitlements"
 
 USER_DEFAULTS_CATEGORY = "NSPrivacyAccessedAPICategoryUserDefaults"
 
+# Hosts loaded only as ordinary subresources (fetch/XHR). WebKit checks
+# App-Bound Domains for the top-level frame only, so these are governed by the
+# CSP in index.html and by App Transport Security -- they must stay out of the
+# 10-domain WKAppBoundDomains budget and be named as such in the plist comment.
+SUBRESOURCE_ONLY_HOSTS = (
+    "cloudfunctions.net",
+    "googleapis.com",
+    "nominatim.openstreetmap.org",
+)
+
 # Categories that were declared without any supporting call site in the app or
 # its installed plugins. Each must be absent, not merely re-reasoned.
 UNSUPPORTED_CATEGORIES = {
@@ -199,6 +209,30 @@ class AppBundleConfiguration(unittest.TestCase):
                 domains,
                 f"{host} does not serve our association files and must not be declared",
             )
+
+        # W12-R2-F6: the list is the top-level navigation/payment/Auth set, not
+        # a complete host inventory. WebKit caps it at 10 domains and applies
+        # App-Bound Domains only to the top-level frame, so fetch-only hosts
+        # stay out (CSP + ATS govern them).
+        self.assertLessEqual(len(domains), 10, "WKAppBoundDomains is capped at 10 domains")
+        for host in SUBRESOURCE_ONLY_HOSTS:
+            self.assertFalse(
+                any(host in domain for domain in domains),
+                f"{host} is a subresource host; CSP/ATS govern it, not App-Bound Domains",
+            )
+
+        # The adjacent comment and the list must agree, under test: the comment
+        # states the top-level-frame scope and names the subresource hosts it
+        # deliberately omits.
+        raw = INFO_PLIST.read_text(encoding="utf-8")
+        comment = raw[raw.index("WKAppBoundDomains") :]
+        comment = comment[: comment.index("<array>")]
+        self.assertIn("top-level", comment.lower())
+        self.assertIn("CSP", comment)
+        self.assertRegex(comment, r"App Transport Security|ATS")
+        self.assertNotIn("every host", comment.lower())
+        for host in SUBRESOURCE_ONLY_HOSTS:
+            self.assertIn(host, comment)
 
     def test_no_unused_fetch_background_mode(self):
         with INFO_PLIST.open("rb") as handle:

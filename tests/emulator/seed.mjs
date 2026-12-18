@@ -33,8 +33,7 @@ const PORT = 8099;
 
 const RULES_PATH = path.join(PROJECT_ROOT, "firestore.rules");
 const CANONICAL_RULES_PATH =
-  process.env.EMULATOR_CANONICAL_RULES ??
-  path.resolve(PROJECT_ROOT, "..", "polish-backend-20261025", "firestore.rules");
+  process.env.EMULATOR_CANONICAL_RULES ?? path.resolve(PROJECT_ROOT, "..", "firestore.rules");
 
 const ARTIFACTS_DIR =
   process.env.EMULATOR_LANE_ARTIFACTS ??

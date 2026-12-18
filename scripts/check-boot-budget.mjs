@@ -35,19 +35,19 @@
  * lists 40 stable names whose chunkCount values sum to 42 chunks (index.esm
  * appears as 3 chunks), including `pricingEngine` (1,334 B, admitted by
  * `defaultAllowanceBytes` when it was new), refreshed with the documented
- * Wave 11 build measurement.
+ * Wave 12 build measurement.
  *
  * The totals below are PROVENANCE, re-measured on every run by this script:
- * 1,455,482 B raw / 457,321 B gzip in `dist` and 1,455,482 B raw / 457,304 B
- * gzip in `dist/mobile` (staging-mode builds after the Wave 11 customer-app
- * consent identity, tracking and dead-code fixes, checked 2026-12-18). The
- * `dist` total is exactly the sum of scripts/boot-budget-baseline.json, because
- * that file was regenerated from this same build with `--write-baseline`
- * (40 stable names, 42 chunks, 457,321 B); the `dist/mobile` total is 17 B lower.
- * That equality is a snapshot, not a coupling: the gate compares each group
- * against its own ceiling plus tolerance, so a rebuild that shrinks or grows a
- * group by a few hundred bytes neither rewrites the baseline nor invalidates
- * this comment.
+ * 1,456,218 B raw / 457,656 B gzip in `dist` and 1,456,218 B raw / 457,616 B
+ * gzip in `dist/mobile` (staging-mode builds after the Wave 12 customer-app
+ * read-limit, fulfilment-copy and error-redaction fixes, checked 2026-12-18).
+ * The `dist` total is exactly the sum of scripts/boot-budget-baseline.json,
+ * because that file was regenerated from this same build with
+ * `--write-baseline` (40 stable names, 42 chunks, 457,656 B); the `dist/mobile`
+ * total is 40 B lower. That equality is a snapshot, not a coupling: the gate
+ * compares each group against its own ceiling plus tolerance, so a rebuild that
+ * shrinks or grows a group by a few hundred bytes neither rewrites the baseline
+ * nor invalidates this comment.
  *
  * The earlier comment here called chunking "mode-independent"; that was an
  * untested claim. What is actually enforced is the STAGING-mode build of both
@@ -76,10 +76,10 @@ import { fileURLToPath } from "node:url";
  * GZIP bytes budget for the web boot closure, measured on 2026-12-18 from the
  * latest successful staging-mode builds (`npm run build -- --mode staging` and
  * `npm run build:mobile:staging`, no env block, no credentials) after the
- * Wave 11 customer-app consent-identity/tracking/dead-code fixes:
+ * Wave 12 customer-app read-limit, fulfilment-copy and error-redaction fixes:
  *
- *   42 chunks, 1,455,482 B raw / 457,321 B gzip  in `dist`        (CI web build)
- *   42 chunks, 1,455,482 B raw / 457,304 B gzip  in `dist/mobile` (shipped build)
+ *   42 chunks, 1,456,218 B raw / 457,656 B gzip  in `dist`        (CI web build)
+ *   42 chunks, 1,456,218 B raw / 457,616 B gzip  in `dist/mobile` (shipped build)
  *
  * `dist/mobile` is what production hosting publishes (repository-root
  * firebase.json, hosting target `burgonomics-app`); `dist` exists for the CI
@@ -95,7 +95,7 @@ import { fileURLToPath } from "node:url";
  * unrelated reviewed changes land, and every CI run re-measures both artifacts.
  * The `dist` total equals the sum of scripts/boot-budget-baseline.json (the
  * baseline was regenerated from this build: 40 stable names / 42 chunks), while
- * `dist/mobile` measures 17 B lower. The gate still compares each group against
+ * `dist/mobile` measures 40 B lower. The gate still compares each group against
  * its own ceiling plus tolerance, so a few-hundred-byte rebuild neither rewrites
  * the baseline nor invalidates this note.
  *
@@ -103,10 +103,10 @@ import { fileURLToPath } from "node:url";
  * render (src/mobile-entry.tsx), so that dynamic import and its static closure
  * are measured here; router-lazy route chunks are not.
  *
- * Measured value: the Wave 10 measurements (457,677 B dist / 457,664 B mobile,
- * 42 chunks) shrank by 356 B dist / 360 B mobile after the Wave 11 customer-app
- * fixes (now 457,321 B dist / 457,304 B mobile; 42 chunks), leaving 679 B /
- * 696 B of headroom under this ceiling, so 458 KB is retained with no additional
+ * Measured value: the Wave 11 measurements (457,321 B dist / 457,304 B mobile,
+ * 42 chunks) grew by 335 B dist / 312 B mobile after the Wave 12 customer-app
+ * fixes (now 457,656 B dist / 457,616 B mobile; 42 chunks), leaving 344 B /
+ * 384 B of headroom under this ceiling, so 458 KB is retained with no additional
  * policy headroom granted.
  * It buys import cost, NOT new
  * features: a change that needs a larger boot closure must justify the change
@@ -120,15 +120,16 @@ export const BOOT_GZIP_BUDGET_BYTES = 458_000;
 export const BOOT_DEFAULT_DIST_RELATIVE_PATH = "dist";
 
 /**
- * Per-chunk ceilings refreshed from the Wave 11 build (2026-12-18):
+ * Per-chunk ceilings refreshed from the Wave 12 build (2026-12-18):
  * scripts/boot-budget-baseline.json lists 40 stable names whose chunkCount
  * values sum to 42 chunks (index.esm appears as 3 chunks), including
  * `pricingEngine` (1,334 B, newly admitted under `defaultAllowanceBytes`). The
- * refresh recorded the reviewed Wave 11 customer-app deltas (AppShell
- * 11,657 -> 11,696, plus small per-chunk gzip changes from the consent,
- * tracking and error-boundary fixes) and the other current-build ceilings; it
- * was written once with `--write-baseline`, never per run. The total is
- * re-measured every CI run while
+ * refresh recorded the reviewed Wave 12 customer-app deltas
+ * (functionsBase +218, AppShell 11,696 -> 11,762, OfferRepository +19, boot +23,
+ * plus small per-chunk gzip changes from the read-limit, fulfilment-copy and
+ * error-redaction fixes) and the other current-build ceilings; it was written
+ * once with `--write-baseline`, never per run. The total is re-measured every
+ * CI run while
  * the per-chunk ceilings remain committed policy that only a PR may raise. A
  * chunk with no baseline entry is only allowed under `defaultAllowanceBytes`; a
  * listed chunk may grow by at most `growthToleranceBytes` before the guard

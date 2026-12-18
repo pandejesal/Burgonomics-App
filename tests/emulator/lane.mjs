@@ -43,8 +43,7 @@ const EXPECTED_HOST_PORT = "127.0.0.1:8099";
 const NEGATIVE = process.argv.includes("--negative");
 
 const CANONICAL_RULES_PATH =
-  process.env.EMULATOR_CANONICAL_RULES ??
-  path.resolve(PROJECT_ROOT, "..", "polish-backend-20261025", "firestore.rules");
+  process.env.EMULATOR_CANONICAL_RULES ?? path.resolve(PROJECT_ROOT, "..", "firestore.rules");
 
 const CUSTOMER_RULES_PATH = path.join(PROJECT_ROOT, "firestore.rules");
 const SEED_PROOF_PATH = path.join(ARTIFACTS_DIR, "seed-proof.json");
@@ -87,7 +86,7 @@ async function verifyRulesParity() {
     canonical,
     customerPath: CUSTOMER_RULES_PATH,
     canonicalPath: CANONICAL_RULES_PATH,
-    source: process.env.EMULATOR_CANONICAL_RULES ? "env" : "default-peer-worktree",
+    source: process.env.EMULATOR_CANONICAL_RULES ? "env" : "default-workspace-root",
   };
 }
 

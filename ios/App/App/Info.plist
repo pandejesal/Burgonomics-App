@@ -86,10 +86,16 @@
 	<key>NSCameraUsageDescription</key>
 	<string>BURGONOMICS uses the camera only when you choose to take a photo to attach to a support request.</string>
 	<key>WKAppBoundDomains</key>
-	<!-- Navigation allowlist, NOT an App-Link list. It covers every host the
-	     WebView loads: this app's own host, the Firebase project domains
-	     (-7faa8.firebaseapp.com for Auth, -prod for hosting) and the payment/
-	     auth subresources below. Associated domains (AASA) are the separate list
+	<!-- Top-level navigation allowlist, NOT an App-Link list and NOT a
+	     subresource allowlist. WebKit checks App-Bound Domains only for the
+	     top-level frame: this list names the hosts the shell itself may navigate
+	     to (this app's own host, the Firebase project domains -7faa8 for
+	     staging and -prod for production, both used by Auth) plus the payment/
+	     auth hosts that need injected-script and cookie access. Ordinary
+	     subresource traffic (cloudfunctions.net, *.googleapis.com,
+	     nominatim.openstreetmap.org) is governed by the CSP in index.html and
+	     by App Transport Security, not by this list, so those hosts are
+	     deliberately absent. Associated domains (AASA) are the separate list
 	     in App.entitlements, which names only burgonomics.web.app — the one host
 	     verified to serve our association files (assetlinks.json today; the AASA
 	     needs a TEAM_ID deploy and is still externally blocked). The old names
@@ -99,8 +105,9 @@
 	     not belong in the customer shell. -->
 	<array>
 		<string>burgonomics.web.app</string>
-		<!-- Payment + auth subresources loaded inside the shell. Without these,
-		     iOS App-Bound Domains blocks Razorpay checkout and reCAPTCHA. -->
+		<!-- Payment + auth hosts the shell navigates to or needs script/cookie
+		     access on. Without them the checkout redirect or the Auth flow dies
+		     with an App-bound domain failure. -->
 		<string>checkout.razorpay.com</string>
 		<string>api.razorpay.com</string>
 		<string>apis.google.com</string>

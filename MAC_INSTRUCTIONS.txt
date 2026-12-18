@@ -109,6 +109,8 @@ App Store submission will fail without them:
    are still only doing local builds. It will not invent a Team ID for you.
 
 Do not turn off App-Bound Domains (`ios.limitsNavigationsToAppBoundDomains` in
-`capacitor.config.ts`). Payment and captcha subresources genuinely load from the
-WKAppBoundDomains entries, and Apple's App Store review checks that the list is
-justified.
+`capacitor.config.ts`). WebKit checks the WKAppBoundDomains list for top-level
+navigation (this app's hosts plus the payment/auth hosts that need injected
+script and cookie access). Ordinary subresource traffic is governed by the CSP
+in `index.html` and App Transport Security, not this list, and Apple's App Store
+review checks that the listed hosts are justified.

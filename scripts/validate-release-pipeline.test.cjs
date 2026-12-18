@@ -165,12 +165,76 @@ test(".gitleaks.toml extends the default rule set and exempts nothing by path", 
     );
 });
 
+/** The `<string>` values of one `<key>…</key><array>` block of Info.plist. */
+const plistArray = (plist, key) => {
+  const keyIndex = plist.indexOf(`<key>${key}</key>`);
+  assert.ok(keyIndex !== -1, `${key} missing from Info.plist`);
+  const start = plist.indexOf("<array>", keyIndex);
+  const end = plist.indexOf("</array>", start);
+  assert.ok(start !== -1 && end > start, `${key} has no <array> block`);
+  return [...plist.slice(start, end).matchAll(/<string>([^<]+)<\/string>/g)].map((m) => m[1]);
+};
+
+/**
+ * The exact WKAppBoundDomains set. App-Bound Domains is checked only for the
+ * top-level frame and WebKit caps the list at 10 domains, so this is the
+ * navigation/payment/Auth set -- deliberately not every host the app fetches.
+ */
+const WK_APP_BOUND_DOMAINS = [
+  "burgonomics.web.app",
+  "checkout.razorpay.com",
+  "api.razorpay.com",
+  "apis.google.com",
+  "www.google.com",
+  "www.gstatic.com",
+  "burgonomics-7faa8.firebaseapp.com",
+  "burgonomics-prod.firebaseapp.com",
+];
+
+/**
+ * Hosts loaded only as ordinary subresources (fetch/XHR). WebKit does not
+ * apply App-Bound Domains to them; the CSP and ATS do. They must stay out of
+ * the 10-domain budget and be named as such in the plist comment.
+ */
+const SUBRESOURCE_ONLY_HOSTS = [
+  "cloudfunctions.net",
+  "googleapis.com",
+  "nominatim.openstreetmap.org",
+];
+
 test("customer WKAppBoundDomains align with customer hosts (no partner host)", () => {
   const plist = read("ios/App/App/Info.plist");
-  const block = plist.slice(plist.indexOf("WKAppBoundDomains"));
-  for (const host of ["burgonomics.web.app", "checkout.razorpay.com"]) {
-    assert.ok(block.includes(`<string>${host}</string>`), `${host} missing from WKAppBoundDomains`);
+  const domains = plistArray(plist, "WKAppBoundDomains");
+  assert.deepStrictEqual(
+    domains,
+    WK_APP_BOUND_DOMAINS,
+    "the App-Bound Domains list changed; update the pinned navigation set deliberately",
+  );
+  assert.ok(domains.length <= 10, "WebKit caps WKAppBoundDomains at 10 domains");
+
+  // The comment and the list must tell the same story: WebKit checks
+  // App-Bound Domains for the top-level frame only, so the comment may not
+  // claim to inventory every loaded host, and the fetch-only hosts stay out.
+  const commentStart = plist.indexOf("<!--", plist.indexOf("WKAppBoundDomains"));
+  const comment = plist.slice(commentStart, plist.indexOf("-->", commentStart));
+  assert.match(comment, /top-level/i, "the comment must state the top-level-frame scope");
+  assert.match(comment, /CSP/, "the comment must name the CSP that governs subresources");
+  assert.match(comment, /App Transport Security|ATS/, "the comment must name ATS");
+  assert.ok(
+    !/every host/i.test(comment),
+    "the list is not a complete host inventory; the comment must not claim it is",
+  );
+  for (const host of SUBRESOURCE_ONLY_HOSTS) {
+    assert.ok(
+      !domains.some((domain) => domain.includes(host)),
+      `${host} is a subresource host; it must not spend one of the 10 domain slots`,
+    );
+    assert.ok(
+      comment.includes(host),
+      `the comment must name ${host} as CSP/ATS-governed so its absence is not read as an omission`,
+    );
   }
+
   // The navigation allowlist must not keep claiming the hosts that serve no
   // association file of ours (W5-R2-F2): burgonomics.com is not attached and
   // rewrites every path to the SPA shell, burgonomics.netlify.app publishes a
@@ -182,7 +246,7 @@ test("customer WKAppBoundDomains align with customer hosts (no partner host)", (
     "partner.burgonomics.com",
   ]) {
     assert.ok(
-      !block.includes(`<string>${host}</string>`),
+      !domains.includes(host),
       `${host} must not be in the customer shell's WKAppBoundDomains`,
     );
   }
@@ -289,15 +353,6 @@ test("verify-release-cert.sh fails closed without a 64-hex pin", () => {
 // AndroidManifest actually locks portrait. iPhone is now portrait-only and the
 // comment cites the real lock; the iPad array stays legal for App Review.
 // ---------------------------------------------------------------------------
-
-const plistArray = (plist, key) => {
-  const keyIndex = plist.indexOf(`<key>${key}</key>`);
-  assert.ok(keyIndex !== -1, `${key} missing from Info.plist`);
-  const start = plist.indexOf("<array>", keyIndex);
-  const end = plist.indexOf("</array>", start);
-  assert.ok(start !== -1 && end > start, `${key} has no <array> block`);
-  return [...plist.slice(start, end).matchAll(/<string>([^<]+)<\/string>/g)].map((m) => m[1]);
-};
 
 test("customer iPhone is portrait-only and mirrors the real Android portrait lock", () => {
   const plist = read("ios/App/App/Info.plist");
@@ -2317,5 +2372,83 @@ test("nested popups are routed through the same openPopup policy", () => {
     java.slice(start, end),
     /public boolean onCreateWindow\(/,
     "the popup's WebChromeClient must implement onCreateWindow for nested windows",
+  );
+});
+
+// ===========================================================================
+// WAVE 12 (2026-12-18) -- untested helper wiring and a drifting test inventory.
+// ===========================================================================
+
+// ---------------------------------------------------------------------------
+// W12-R2-F3: verify-catalog.ts was fixed to resolve ONE project id through
+// catalog-project.mjs and to print the banner for that same id (the old banner
+// hardcoded the staging id as "LIVE" while initializeApp honoured the env
+// override). Nothing pinned the wiring, so a later edit could re-hardcode the
+// staging id and every test would stay green.
+// ---------------------------------------------------------------------------
+
+test("verify-catalog resolves one project id and prints the matching banner", () => {
+  const source = read("scripts/verify-catalog.ts");
+  assert.match(
+    source,
+    /from "\.\/catalog-project\.mjs"/,
+    "verify-catalog must import the shared catalog-project helper",
+  );
+  assert.match(source, /resolveCatalogProjectId\(\)/, "it must resolve through the helper");
+  assert.match(
+    source,
+    /projectId: configuredProjectId/,
+    "initializeApp must receive the resolved id, not a literal",
+  );
+  assert.match(
+    source,
+    /catalogBanner\(projectId\)/,
+    "the banner must describe the effective project id",
+  );
+  assert.ok(
+    !/burgonomics-7faa8/.test(source),
+    "no project id may be hardcoded in verify-catalog: a literal is how the banner lied about the backend",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// W12-R2-F4: tests/playwright/README.md said ui-a11y-gestures.config.ts was not
+// present (it is) and that the prebuilt AppButton harness need not be committed
+// (it is). A hand-maintained inventory drifts on the first added config, so the
+// truth is derived from disk: every config is listed with its testMatch spec,
+// no stale name survives, and the harness is described as committed-but-unused.
+// ---------------------------------------------------------------------------
+
+test("tests/playwright README inventory matches the configs on disk", () => {
+  const dir = path.join(ROOT, "tests", "playwright");
+  const readme = read("tests/playwright/README.md");
+  const configs = fs.readdirSync(dir).filter((name) => name.endsWith(".config.ts"));
+  assert.ok(configs.length >= 4, `only ${configs.length} configs found -- the scan is vacuous`);
+
+  for (const configName of configs) {
+    const config = fs.readFileSync(path.join(dir, configName), "utf8");
+    const match = /testMatch:\s*"([^"]+)"/.exec(config);
+    assert.ok(match, `${configName} must declare a literal testMatch`);
+    const spec = match[1].replace(/^\*\*\//, "");
+    assert.ok(fs.existsSync(path.join(dir, spec)), `${configName} points at missing spec ${spec}`);
+    assert.ok(readme.includes(configName), `README must list ${configName}`);
+    assert.ok(readme.includes(spec), `README must list ${spec}`);
+  }
+
+  // No stale name may survive: every *.config.ts the README names exists.
+  for (const [, mentioned] of readme.matchAll(/`([A-Za-z0-9_.-]+\.config\.ts)`/g)) {
+    assert.ok(configs.includes(mentioned), `README names ${mentioned}, which does not exist`);
+  }
+
+  // The generated harness is committed; the suite builds its own copy in %TEMP%.
+  assert.ok(
+    fs.existsSync(path.join(dir, "app-button-harness.html")),
+    "the generated harness is committed",
+  );
+  assert.ok(!/does not need to be committed/.test(readme), "the harness IS committed");
+  assert.match(
+    readme,
+    /never reads it/,
+    "the README must say the suite ignores the committed HTML",
   );
 });

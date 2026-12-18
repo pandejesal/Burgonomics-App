@@ -4,14 +4,16 @@
 It is not a deploy target, it is never imported by `src/**`, and it proves nothing
 about production data, payments, POS or a deployed environment.
 
-Design: `polish-plan-20261025/stages/02_firebase_firestore/output/local-emulator-browser-contract.md`.
+Design (workspace-level, not in this clone): `../stages/02_firebase_firestore/output/local-emulator-browser-contract.md`.
 
 ## Run
 
 ```powershell
-# Required once per checkout/CI job: the canonical rules artifact.
-# Fail-closed when absent — the lane never skips the parity gate.
-$env:EMULATOR_CANONICAL_RULES = "..\polish-backend-20261025\firestore.rules"
+# Optional override: the canonical rules artifact. Default: the workspace-root
+# ../firestore.rules (the same rules this app mirrors). A standalone clone has
+# no parent checkout, so set it explicitly there. Fail-closed when absent —
+# the lane never skips the parity gate.
+$env:EMULATOR_CANONICAL_RULES = "..\firestore.rules"
 
 node tests/emulator/run-lane.mjs
 ```
@@ -106,8 +108,10 @@ collect; the unit files are `*.test.ts`.
    writes an effective config into the artifacts dir whose `firestore.rules` is an
    absolute, hash-verified path. The committed `firebase.emulator.json` points at
    `deny-all.rules` so using it directly is fail-closed, never allow-all.
-   CI should pin the canonical rules artifact in Phase 4; the default peer-worktree
-   path is a convenience, and a missing path is an explicit BLOCKED.
+   CI pins the canonical rules artifact explicitly
+   (`EMULATOR_CANONICAL_RULES=$GITHUB_WORKSPACE/firestore.rules`); the default
+   workspace-root path is a local convenience, and a missing path is an explicit
+   BLOCKED.
 2. **One tolerated connectivity probe in the negative phase only.** When the
    emulator is unreachable, Google Closure's WebChannel transport requests
    `www.google.com/images/cleardot.gif` (an image probe, no project data, CSP

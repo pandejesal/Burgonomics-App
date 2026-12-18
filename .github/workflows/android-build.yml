@@ -115,6 +115,9 @@ jobs:
         # without a 64-hex pin, so an operator who forgot the secret otherwise
         # learns it after the whole release build. Its shape is checked here so a
         # typo fails in the first minute, not after both artifacts are built.
+        # Non-hex separators are stripped before the shape check, exactly like
+        # verify-release-cert.sh's normalize(), so the compact form and the
+        # colon-separated form keytool/apksigner print are both accepted.
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
@@ -142,7 +145,7 @@ jobs:
             echo "::error::RELEASE_CERT_SHA256 secret is empty or missing";
             exit 1;
           fi
-          if ! printf '%s' "${RELEASE_CERT_SHA256:-}" | grep -Eq '^[0-9a-fA-F]{64}$'; then
+          if ! printf '%s' "${RELEASE_CERT_SHA256:-}" | tr -cd '0-9a-fA-F' | grep -Eq '^[0-9a-fA-F]{64}$'; then
             echo "::error::RELEASE_CERT_SHA256 must be a 64-hex SHA-256 fingerprint";
             exit 1;
           fi

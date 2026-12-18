@@ -65,8 +65,7 @@ const GLOBAL_DEADLINE_MS = 600_000;
 
 const CUSTOMER_RULES_PATH = path.join(PROJECT_ROOT, "firestore.rules");
 const CANONICAL_RULES_PATH =
-  process.env.EMULATOR_CANONICAL_RULES ??
-  path.resolve(PROJECT_ROOT, "..", "polish-backend-20261025", "firestore.rules");
+  process.env.EMULATOR_CANONICAL_RULES ?? path.resolve(PROJECT_ROOT, "..", "firestore.rules");
 const COMMITTED_EMULATOR_CONFIG = path.join(HERE, "firebase.emulator.json");
 const EFFECTIVE_CONFIG = path.join(ARTIFACTS_DIR, "effective.firebase.json");
 const LANE_SCRIPT = path.join(HERE, "lane.mjs");
@@ -316,7 +315,7 @@ function verifyRules() {
     canonicalSha256: canonical,
     parity: customer === canonical,
     bytes: statSync(CUSTOMER_RULES_PATH).size,
-    source: process.env.EMULATOR_CANONICAL_RULES ? "env" : "default-peer-worktree",
+    source: process.env.EMULATOR_CANONICAL_RULES ? "env" : "default-workspace-root",
   };
   if (customer !== canonical) {
     blocked(

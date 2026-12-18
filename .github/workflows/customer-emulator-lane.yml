@@ -23,9 +23,9 @@
 #     version; the workflow asserts exact versions and fails-closed on mismatch.
 #
 # Integration note: `tests/emulator/**` (run-lane.mjs, lane.mjs, gates, specs)
-# is authored on the actions lane branch and lands on live branches before this
-# workflow becomes meaningful on a PR; until then, PRs touching the filtered
-# paths fail this job with the harness' own BLOCKED result — intended.
+# ships in this repository, so this workflow exercises the real harness on a PR.
+# The lane still fails closed with its own BLOCKED result when a preflight input
+# (pinned toolchain, JDK 21, emulator JAR, canonical rules) is missing.
 # =============================================================================
 
 name: Customer Emulator Lane

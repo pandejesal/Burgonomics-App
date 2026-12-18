@@ -1,26 +1,26 @@
 # tests/playwright — how to run these suites
 
-`@playwright/test` is declared as a devDependency (`1.63.0`) for the
-sticky-scrollport gate. Other configs in this folder still rely on a workspace
-root install; run every command **from this app's directory**.
+`@playwright/test` is declared as a devDependency (`1.63.0`) of this app. Every
+config here has a non-default name, so plain `npx playwright test` never
+auto-discovers one by accident: name the config explicitly. Run every command
+**from this app's directory**.
 
 ## Suite inventory (glob-verified: `tests/playwright/*config.ts`)
 
-| Config                                    | Spec                            | Needs a server?                                       |
-| ----------------------------------------- | ------------------------------- | ----------------------------------------------------- |
-| `playwright.sticky-scroll.config.ts`      | `sticky-scrollport.spec.ts`     | **Yes** — a served production build via `UI_BASE_URL` |
-| `playwright.directional-scroll.config.ts` | `ui-directional-scroll.spec.ts` | No — offline `file://` fixture, real Chromium touch   |
-| `playwright.appbutton.config.ts`          | `app-button-submit.spec.ts`     | No — harness is bundled at test time                  |
+| Config                                    | Spec                            | Needs a server?                                     |
+| ----------------------------------------- | ------------------------------- | --------------------------------------------------- |
+| `playwright.sticky-scroll.config.ts`      | `sticky-scrollport.spec.ts`     | **Yes** — a served build via `UI_BASE_URL`           |
+| `playwright.directional-scroll.config.ts` | `ui-directional-scroll.spec.ts` | No — offline `file://` fixture, real Chromium touch  |
+| `ui-a11y-gestures.config.ts`              | `ui-a11y-gestures.spec.ts`      | No — offline `file://` fixture, real Chromium touch  |
+| `playwright.appbutton.config.ts`          | `app-button-submit.spec.ts`     | No — harness is bundled at test time                 |
 
-Historical note: the pre-iteration README referenced
-`ui-a11y-gestures.config.ts`. That file is **not present** in this tree. The
-existing offline gesture suite is `playwright.directional-scroll.config.ts`
-(spec `ui-directional-scroll.spec.ts`); use the recipe below instead of the old
-filename.
+The inventory is guarded by `scripts/validate-release-pipeline.test.cjs`: every
+`*config.ts` on disk must appear here with the spec its `testMatch` names, and a
+stale config name in this file fails the guard.
 
 ## Commands
 
-### Sticky-scrollport gate (served production build)
+### Sticky-scrollport gate (served build)
 
 ```powershell
 $env:UI_BASE_URL = "http://127.0.0.1:5194"
@@ -40,7 +40,7 @@ Gate semantics:
 - A blank page fails; a content-bearing short `/search` at 375 is an explicit
   data-dependent skip, and the 375 proof is carried by `/privacy`.
 
-### Directional-scroll / gesture fixture (offline, no `UI_BASE_URL`)
+### Directional-scroll fixture (offline, no `UI_BASE_URL`)
 
 ```powershell
 # Category-rail swipe fixture: bundles the shipped useDirectionalScroll hook
@@ -53,6 +53,17 @@ synthetic but the hook under test is the shipped module. There is no
 public-route/`UI_BASE_URL` variant for this config in the current tree. It does
 not skip on its own; a failure is a failure.
 
+### Gesture / a11y fixture (offline, no `UI_BASE_URL`)
+
+```powershell
+# Bundles the shipped gesture surface and drives it over file:// with Chromium
+# touch events (390x844, mobile emulation, service workers blocked).
+npx --no-install playwright test -c tests/playwright/ui-a11y-gestures.config.ts
+```
+
+Self-contained: no dev server, no Firebase env, no ports. A failure is a
+failure; the suite declares no skip path.
+
 ### AppButton native submit contract (offline)
 
 ```powershell
@@ -62,10 +73,12 @@ npx --no-install playwright test -c tests/playwright/playwright.appbutton.config
 
 ## Notes
 
-- The AppButton harness is compiled from `app-button-harness.tsx` on every run
-  into `%TEMP%`. The old prebuilt `app-button-harness.html` is **not** read by
-  the suite and does not need to be committed; `build-harness.mjs` is a manual
-  debugging aid only.
+- The AppButton harness is compiled from `app-button-harness.tsx` and
+  `app-button-harness.template.html` into `%TEMP%` on every run. The committed
+  `app-button-harness.html` is the generated output of `build-harness.mjs`: the
+  suite never reads it, so do not edit it by hand or treat it as the source.
+  Change the `.tsx`/template instead, and regenerate only when you want a static
+  page for manual inspection.
 - The fallback leg of the sticky suite serves the same build with its
   `@supports (overflow: clip)` block removed. That is a Chromium syntax-branch
   simulation, **not** an iOS 15 / Safari 15 device proof. The fulfill path

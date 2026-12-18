@@ -178,3 +178,35 @@ test(".env.example pairs the staging project id with VITE_APP_ENV=staging", () =
     /staging/i,
   );
 });
+
+// ---------------------------------------------------------------------------
+// W12-R2-F2: .env.example paired VITE_APP_ENV=staging with a LIVE-key-looking
+// Razorpay placeholder (rzp_live_...), so copying the template into a staging
+// build failed with "Staging cannot use a Razorpay LIVE key" instead of the
+// missing-config error the reader actually has. The placeholder is a TEST token
+// now; the staging guard must accept it, and production must still refuse it.
+// ---------------------------------------------------------------------------
+
+test(".env.example's Razorpay placeholder is staging-safe, not a live key", () => {
+  const key = exampleValue("VITE_RAZORPAY_KEY_ID");
+  assert.ok(
+    !key.startsWith("rzp_live_"),
+    `the template ships VITE_APP_ENV=staging, so its key placeholder must not look live: ${key}`,
+  );
+  assert.match(key, /^rzp_test_/, "the placeholder must be an explicit TEST token");
+  // A copied staging env must not trip the LIVE-key guard.
+  assert.doesNotThrow(
+    () => assertReleaseConfig("staging", { VITE_RAZORPAY_KEY_ID: key }),
+    "a staging env copied from the template must not be rejected as LIVE",
+  );
+  // The production gate still refuses it (it is not a live key).
+  assert.throws(
+    () =>
+      assertReleaseConfig("production", {
+        ...validProduction,
+        VITE_FIREBASE_PROJECT_ID: PRODUCTION_PROJECT_ID,
+        VITE_RAZORPAY_KEY_ID: key,
+      }),
+    /VITE_RAZORPAY_KEY_ID/,
+  );
+});

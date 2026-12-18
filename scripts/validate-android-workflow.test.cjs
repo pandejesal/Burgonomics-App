@@ -19,8 +19,11 @@
 //      RELEASE_CERT_SHA256 (the artifact pin verify-release-cert.sh enforces)
 //      additionally carries one exact 64-hex shape check, so a typo in that
 //      secret fails in the first minute instead of after the whole release
-//      build. The shape check reads the value through `printf '%s'` into
-//      `grep -Eq`, which prints nothing on a match and nothing on a miss.
+//      build. The shape check reads the value through `printf '%s'`, strips
+//      non-hex separators with `tr -cd '0-9a-fA-F'` (verify-release-cert.sh's
+//      normalize(), so the compact and the colon-separated keytool forms are
+//      both accepted) and matches `grep -Eq`, which prints nothing on a match
+//      and nothing on a miss.
 //   B. DETERMINISTIC NODE INSTALL
 //      The job pins the exact Node patch '22.23.4' and the install step's whole
 //      executable body is exactly `npm ci --ignore-scripts --legacy-peer-deps`,
@@ -113,6 +116,7 @@ const REQUIRED_SECRETS = [
  */
 const FORMAT_CHECKED_SECRETS = ["RELEASE_CERT_SHA256"];
 const CERT_SHA256_PATTERN = "^[0-9a-fA-F]{64}$";
+const CERT_SHA256_NORMALIZE = "tr -cd '0-9a-fA-F'";
 const secretExpression = (name) => `\${{ secrets.${name} }}`;
 
 /** Matches a shell reference to one variable, braced or bare, not a longer name. */
@@ -148,12 +152,14 @@ function acceptedCheckBlock(name) {
 /**
  * The accepted value-shape guard for a FORMAT_CHECKED_SECRETS entry. Exact
  * lines again: the value is streamed through `printf '%s'` (never echoed by a
- * shell builtin that could interpret it) into `grep -Eq`, which emits nothing
- * on a match and nothing on a miss, so the secret never reaches the log.
+ * shell builtin that could interpret it), separators are stripped with the same
+ * `tr -cd '0-9a-fA-F'` verify-release-cert.sh uses, and the result goes into
+ * `grep -Eq`, which emits nothing on a match and nothing on a miss, so the
+ * secret never reaches the log.
  */
 function acceptedFormatBlock(name, pattern = CERT_SHA256_PATTERN) {
   return [
-    `if ! printf '%s' "\${${name}:-}" | grep -Eq '${pattern}'; then`,
+    `if ! printf '%s' "\${${name}:-}" | ${CERT_SHA256_NORMALIZE} | grep -Eq '${pattern}'; then`,
     `echo "::error::${name} must be a 64-hex SHA-256 fingerprint"`,
     "exit 1",
     "fi",
@@ -316,7 +322,7 @@ function preflightScript(names = REQUIRED_SECRETS, template = (name) => `"\${${n
   // is a DIFFERENT body and must fail the whole-body comparison.
   const shapes = FORMAT_CHECKED_SECRETS.map(
     (name) =>
-      `if ! printf '%s' "\${${name}:-}" | grep -Eq '${CERT_SHA256_PATTERN}'; then\n  echo "::error::${name} must be a 64-hex SHA-256 fingerprint"\n  exit 1\nfi`,
+      `if ! printf '%s' "\${${name}:-}" | ${CERT_SHA256_NORMALIZE} | grep -Eq '${CERT_SHA256_PATTERN}'; then\n  echo "::error::${name} must be a 64-hex SHA-256 fingerprint"\n  exit 1\nfi`,
   );
   return [...checks, ...shapes].join("\n");
 }
@@ -474,7 +480,7 @@ test("preflight guard: requires the RELEASE_CERT_SHA256 shape guard and keeps it
   // Dropping the shape guard leaves a body that only checks non-emptiness; the
   // pin would then be rejected by verify-release-cert.sh after the full build.
   const withoutShape = preflightScript().replace(
-    `\nif ! printf '%s' "\${RELEASE_CERT_SHA256:-}" | grep -Eq '${CERT_SHA256_PATTERN}'; then\n  echo "::error::RELEASE_CERT_SHA256 must be a 64-hex SHA-256 fingerprint"\n  exit 1\nfi`,
+    `\nif ! printf '%s' "\${RELEASE_CERT_SHA256:-}" | ${CERT_SHA256_NORMALIZE} | grep -Eq '${CERT_SHA256_PATTERN}'; then\n  echo "::error::RELEASE_CERT_SHA256 must be a 64-hex SHA-256 fingerprint"\n  exit 1\nfi`,
     "",
   );
   assert.match(preflightProblems({ run: withoutShape }), /preflight body/);
@@ -505,6 +511,44 @@ test("preflight guard: requires the RELEASE_CERT_SHA256 shape guard and keeps it
         .join("\n"),
     }),
     /does not exit non-zero|preflight body/,
+  );
+});
+
+test("preflight guard: accepts compact and colon-separated cert pins like verify-release-cert.sh", () => {
+  // keytool/apksigner print "AA:BB:...", while a compact pin is the same value.
+  // The preflight strips separators before the shape check, exactly as the
+  // verifier's normalize() does, so both forms an operator may paste pass.
+  const normalize = (value) =>
+    String(value)
+      .replace(/[^0-9a-fA-F]/g, "")
+      .toLowerCase();
+  const compact = "ab".repeat(32);
+  const colonSeparated = compact.toUpperCase().match(/.{2}/g).join(":");
+  assert.equal(colonSeparated.length, 95, "the colon form spans 95 characters");
+  assert.equal(normalize(colonSeparated), compact);
+  for (const [label, value] of [
+    ["compact", compact],
+    ["colon-separated", colonSeparated],
+  ]) {
+    assert.match(normalize(value), /^[0-9a-f]{64}$/, `${label} pin must satisfy the shape check`);
+  }
+  assert.doesNotMatch(normalize("ab:cd"), /^[0-9a-f]{64}$/, "a truncated pin must fail closed");
+
+  // Both sides must share the normalization, or the preflight could accept a
+  // value the verifier later rejects (or the reverse).
+  const preflight = jobSteps(loadYaml(WORKFLOW), JOB).find((step) =>
+    /preflight/i.test(String(step.name)),
+  );
+  assert.ok(preflight, "preflight step missing");
+  assert.ok(
+    stepRun(preflight).includes(CERT_SHA256_NORMALIZE),
+    `the preflight must normalize with ${CERT_SHA256_NORMALIZE}`,
+  );
+  assert.ok(
+    fs
+      .readFileSync(path.join(ROOT, "scripts", "verify-release-cert.sh"), "utf8")
+      .includes(CERT_SHA256_NORMALIZE),
+    "verify-release-cert.sh must normalize the pin the same way",
   );
 });
 
