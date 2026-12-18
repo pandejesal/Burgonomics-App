@@ -29,8 +29,9 @@ import { useCartStore, selectHasItems, cartRepository } from "@/features/cart";
  * SCR — Offers.
  *
  * 100% repository-driven. This screen NEVER authors an offer: it
- * requests them from `OfferRepository` (which will call PETPOOJA via
- * the backend) and renders whatever comes back grouped by `type`.
+ * requests them from `OfferRepository`, which calls the live coupon
+ * endpoints (`GET /coupons/available`, `POST /coupons/quote`) through the
+ * backend, and renders whatever comes back grouped by `type`.
  * Sections only appear when the repository returns at least one item.
  */
 export const Route = createFileRoute("/offers")({

@@ -172,6 +172,25 @@ describe("FAQ answers are grounded in the app's own statements", () => {
   });
 });
 
+describe("support UI promises no unquantified service level", () => {
+  const formSrc = read("../src/features/support/components/CreateTicketForm.tsx");
+
+  it("never promises rapid or fast resolution", () => {
+    // W9-R1-F9: the form header read "Submit details for rapid resolution with
+    // our branch manager" — a speed promise nothing in the app measures or
+    // guarantees. A ticket is routed to the store's team; that is all that is
+    // known.
+    expect(formSrc).not.toMatch(/rapid(?:ly)? resolution/i);
+    expect(formSrc).not.toMatch(/fast(?:er)? (?:response|resolution|reply|turnaround)/i);
+    expect(formSrc).not.toMatch(/quick(?:ly)? resolution/i);
+  });
+
+  it("states the routing the server really performs", () => {
+    expect(formSrc).toMatch(/route this ticket/i);
+    expect(formSrc).toMatch(/Your Tickets/);
+  });
+});
+
 describe("FAQs invent no unsupported facts", () => {
   it("contains no invented delivery timeline or promised minutes", () => {
     for (const f of LOCAL_FAQS) {

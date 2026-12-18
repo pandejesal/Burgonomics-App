@@ -271,8 +271,10 @@ function Body() {
               Privacy & Analytics
             </h2>
             <p className="type-caption text-text-secondary">
-              Your choices are saved on this device, and the decision is recorded on your account as
-              consent evidence. You can change them at any time. See the{" "}
+              Your choices are saved on this device and recorded on your account as consent
+              evidence. If your account can&apos;t be reached at the moment you change a choice, it
+              stays saved here and is recorded on your account the next time the app can reach it —
+              the app retries instead of dropping it. You can change them at any time. See the{" "}
               <Link
                 to="/privacy"
                 className="font-medium text-primary underline-offset-2 hover:underline"

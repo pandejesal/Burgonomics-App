@@ -12,8 +12,9 @@
  * the screen nor the policy can drift back to "device only".
  */
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { CONSENT_NOTICE_VERSION } from "../src/features/settings/services/consentService";
 
 const read = (relativePath: string) => readFileSync(resolve(__dirname, relativePath), "utf8");
 
@@ -39,5 +40,32 @@ describe("privacy-choice copy is honest about the server-side consent record", (
   it("the privacy policy discloses the consent record", () => {
     expect(legalContent).toContain("record the purpose, the choice, the notice version");
     expect(privacyHtml).toContain("as evidence that the consent was given or withdrawn");
+  });
+
+  // W9-R1-F1: the client now names the notice version it sends, so a decision
+  // queued offline and replayed later is stamped with the notice the customer
+  // actually saw. The server validates against an append-only allowlist; if the
+  // two files drift the queue would start failing with INVALID_NOTICE_VERSION.
+  it("the client's notice version is one the server accepts", () => {
+    const serverPath = resolve(__dirname, "../../functions/src/modules/consent/consent.ts");
+    // A standalone clone of this repo has no sibling functions/ checkout; the
+    // copy assertions above still run.
+    if (!existsSync(serverPath)) return;
+    const server = readFileSync(serverPath, "utf8");
+    const serverVersion = server.match(/CONSENT_NOTICE_VERSION\s*=\s*"([^"]+)"/)?.[1];
+    expect(serverVersion, "server CONSENT_NOTICE_VERSION").toBeTruthy();
+    expect(serverVersion).toBe(CONSENT_NOTICE_VERSION);
+  });
+
+  // W9-R1-F1: the settings copy may only claim an account record because a
+  // device-only outcome is now queued and replayed (see consentPending).
+  it("the device-only path really queues and retries for every purpose", () => {
+    const pending = read("../src/features/settings/services/consentPending.ts");
+    expect(pending).toContain("queuePendingConsent");
+    expect(pending).toContain("flushPendingConsentSync");
+    expect(pending).toContain("onAuthUidChange");
+    expect(pending).toContain("noticeVersion");
+    const settingsRepository = read("../src/features/settings/repositories/SettingsRepository.ts");
+    expect(settingsRepository).toContain("recordConsentDurably");
   });
 });

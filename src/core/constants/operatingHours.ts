@@ -16,12 +16,24 @@
  * constants below remain exported for copy/reference only and are never used
  * to open an outlet.
  *
- * The backend does NOT run this resolver. Its only open/closed gate is the
- * staff close (`storeStatusOverride` / `isOpen`, in
- * functions/src/modules/payments/outletStatus.ts), so an order sent outside
- * these hours by anything other than this app is not refused on hours.
- * Verified 28 Nov 2026; server-side hours enforcement is a tracked, held item.
- * An earlier version of this comment claimed the two ran the same resolver.
+ * The backend has a SEPARATE hours gate, not this resolver: `isStorefrontOpen`
+ * in `functions/src/modules/payments/outletStatus.ts` (the gate behind
+ * `POST /checkout/fees`, `createPaymentOrder` and `createCashOrder`) evaluates
+ * `stores/{id}.hours` in IST and refuses an online order outside them with
+ * `STORE_CLOSED`. The two are expected to AGREE on the same document: same IST
+ * clock, same overnight (`close < open`) rule, same "configured but unreadable
+ * = closed", same staff/POS-close precedence. They are still separate code
+ * paths, so a rule change must be made in both places.
+ *
+ * Documented divergence: only the client gate fails closed on a schedule-less
+ * outlet. The server keeps the legacy explicit `isOpen` switch for stores with
+ * no `hours` (see `isStorefrontOpen`); this app holds such an outlet CLOSED
+ * with `hoursUnconfigured` until hours are configured (fail-closed decision,
+ * 2026-11-30). That asymmetry is deliberate and always errs on the side of not
+ * taking an order.
+ *
+ * Verified 18 Dec 2026 against the server implementation. An earlier version of
+ * this comment claimed the backend had no hours gate at all; it does.
  *
  * Hours are always interpreted in Asia/Kolkata, regardless of the device
  * timezone. A handset set to UTC must not see the kitchen open at 05:30.
@@ -244,8 +256,9 @@ export function istMinutesSinceMidnight(now: Date = new Date()): number {
 }
 
 /**
- * The one pure ordering-gate resolver in the customer app. The backend has no
- * equivalent (see the file header). Staff closes win before any hours; hours
+ * The one pure ordering-gate resolver in the customer app. The server has its
+ * own IST implementation, `isStorefrontOpen` (see the file header); this one is
+ * what every customer screen gates on. Staff closes win before any hours; hours
  * are then read in store → admin_store → branch order. When no source carries
  * a schedule the outlet is CLOSED (`hoursUnconfigured`); a
  * configured-but-unreadable schedule is also CLOSED (`hoursInvalid`). No

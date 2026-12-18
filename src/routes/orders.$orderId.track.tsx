@@ -48,6 +48,7 @@ import {
   RiderContactCard,
   usePorterLiveTracking,
 } from "@/features/tracking";
+import { CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS } from "@/features/legal/content/legalContent";
 
 export const Route = createFileRoute("/orders/$orderId/track")({
   head: () => ({
@@ -684,7 +685,7 @@ export function CancellationGraceCard({ order, onOrderCancelled }: CancellationG
   const elapsed = Number.isFinite(placedAtMs)
     ? Math.max(0, Math.floor((Date.now() - placedAtMs) / 1000))
     : Number.MAX_SAFE_INTEGER;
-  const remainingSec = Math.max(0, 60 - elapsed);
+  const remainingSec = Math.max(0, CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS - elapsed);
 
   const statusCode = order.status.code.toUpperCase();
   // A captured online payment changes what the grace card may promise: the
@@ -798,13 +799,15 @@ export function CancellationGraceCard({ order, onOrderCancelled }: CancellationG
           role="progressbar"
           aria-label="Cancellation grace period"
           aria-valuemin={0}
-          aria-valuemax={60}
+          aria-valuemax={CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS}
           aria-valuenow={remainingSec}
           className="h-1.5 w-full overflow-hidden rounded-full bg-bg-secondary"
         >
           <div
             className="h-full rounded-full bg-warning transition-all duration-1000 ease-linear"
-            style={{ width: `${(remainingSec / 60) * 100}%` }}
+            style={{
+              width: `${(remainingSec / CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS) * 100}%`,
+            }}
           />
         </div>
 

@@ -36,8 +36,6 @@
  *                                            (compiled OUT of production:
  *                                            release builds never move an
  *                                            order's status on-device)
- *   POST   /v1/orders/:id/reorder          → reorder (placeholder: rebuilds
- *                                            cart via menu, backend to follow)
  *
  * Push / WebSocket surfaces will layer on top of `getTracking` without
  * changing the repository interface (see `OrderRepository.subscribe`).
@@ -1815,17 +1813,6 @@ export const ordersService = {
         transport?.status === undefined || transport.status >= 500,
       );
     }
-  },
-
-  /** Placeholder — real reorder will re-create a cart on the backend. */
-  async reorder(id: string): Promise<ApiResult<{ items: Order["items"]; storeId: string } | null>> {
-    await delay(150);
-    const { auth } = await import("@/core/config/firebase");
-    // Per-account cache (R03): re-anchor before the read below.
-    syncCacheScope(auth.currentUser);
-    const existing = orders.get(id);
-    if (!existing) return ok(null);
-    return ok({ items: existing.items, storeId: existing.store.id });
   },
 
   // -- Utilities --------------------------------------------------------

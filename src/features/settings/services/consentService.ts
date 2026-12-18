@@ -12,13 +12,23 @@
  * banner cleared its pending-sync flag after a signed-out accept and the
  * device consent never reached the account. The success payload now says
  * whether the record was actually synced (`{ synced: boolean }`).
+ *
+ * W9-R1-F1: this module only reports the outcome. Deciding what to do with a
+ * `synced: false` / failure — queue the purpose and retry on the next
+ * authenticated session — lives in `consentPending.ts`, which every write path
+ * (banner and Settings toggles) goes through.
  */
 import { fail, ok, type ApiResult } from "@/core/network/http";
 import { fetchWithTimeout } from "@/core/network/fetchWithTimeout";
 import { functionsApiRoot } from "@/core/config/functionsBase";
+import { CONSENT_NOTICE_VERSION } from "@/features/settings/services/consentNotice";
 
 export type ConsentPurpose =
   "essential" | "analytics" | "personalized_ads" | "whatsapp_updates" | "marketing";
+
+// Re-exported so callers/tests that already import the consent wire module do
+// not need a second import path.
+export { CONSENT_NOTICE_VERSION };
 
 /**
  * Success payload for a consent write.
@@ -45,6 +55,7 @@ export async function recordConsent(
   purpose: ConsentPurpose,
   granted: boolean,
   method: string,
+  noticeVersion: string | null = CONSENT_NOTICE_VERSION,
 ): Promise<ApiResult<ConsentSyncOutcome>> {
   try {
     const { auth, getAppCheckToken } = await import("@/core/config/firebase");
@@ -64,7 +75,15 @@ export async function recordConsent(
         Authorization: `Bearer ${token}`,
         ...(appCheckToken ? { "X-Firebase-AppCheck": appCheckToken } : {}),
       },
-      body: JSON.stringify({ purpose, granted, method }),
+      // The version is evidence of WHICH notice was accepted; the server
+      // validates it against its append-only allowlist and stamps its own
+      // current version when the field is absent.
+      body: JSON.stringify({
+        purpose,
+        granted,
+        method,
+        ...(noticeVersion ? { noticeVersion } : {}),
+      }),
     });
 
     if (!res.ok) {
@@ -76,8 +95,9 @@ export async function recordConsent(
         body = null;
       }
       // 404 is "this build's Functions app does not serve the route": keep the
-      // local choice instead of making the settings toggle look broken; the
-      // next authenticated change records it.
+      // local choice instead of making the settings toggle look broken. The
+      // caller (`consentPending.recordConsentDurably`) keeps the queue entry,
+      // so the next authenticated session records it.
       //
       // W6-R5-F1: a 503 is NOT proof the route is absent — the live
       // PETPOOJA_ONLY profile answers 503 while the Functions app is deployed,

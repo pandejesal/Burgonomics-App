@@ -1,17 +1,17 @@
 /**
  * CartRepository — the sole entry point UI components use to mutate or
- * read the cart. Wraps the persisted Zustand store today; tomorrow it
- * will additionally sync mutations to PETPOOJA via the backend.
+ * read the cart.
  *
- * Contract mirrors the future REST surface:
- *   POST   /v1/cart/items           → addItem
- *   PATCH  /v1/cart/items/:lineId   → updateQuantity / updateNotes
- *   DELETE /v1/cart/items/:lineId   → removeItem
- *   DELETE /v1/cart                 → clear
- *   POST   /v1/cart/calculate       → calculateTotals
- *   POST   /v1/cart/promo           → applyPromo
- *   POST   /v1/cart/validate        → validateCart
- *   POST   /v1/cart/checkout/prepare→ prepareCheckout
+ * The basket itself is DEVICE state: the persisted Zustand `cartStore`, priced
+ * locally by the shared `pricingEngine`. No server-side cart exists, so writes
+ * here are synchronous device writes, not REST mutations, and the totals they
+ * produce are advisory — the server re-prices the basket at checkout.
+ *
+ * Coupon authority belongs to the backend: `applyPromo` / `validateCart` ask
+ * `OfferRepository`, which quotes (`POST /coupons/quote`, `GET /coupons/available`)
+ * against the real basket, and the server re-quotes before payment. Petpooja
+ * sees the confirmed ORDER (through the server's POS push), never cart lines.
+ * `prepareCheckout` snapshots this basket for the checkout flow.
  */
 import type { ApiResult } from "@/core/network/http";
 import { ok } from "@/core/network/http";

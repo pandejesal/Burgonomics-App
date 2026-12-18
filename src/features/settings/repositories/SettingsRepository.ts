@@ -7,6 +7,9 @@
  * build, so `update()` performs the real local write and mirrors the two
  * optional-purpose toggles to the consent ledger — it never awaits a fake
  * PATCH (W7-R1-F5 removed one that only slept 80ms and echoed the patch back).
+ * When the ledger cannot be written (signed out, 404 build, offline) the
+ * choice is queued by `consentPending` and replayed on the next authenticated
+ * session rather than being reported as recorded (W9-R1-F1).
  *
  * Notification preferences are per-account/device (contract C-01): they live
  * in `useNotificationPrefsStore` keyed by uid and sync through the real
@@ -14,7 +17,8 @@
  * server success.
  */
 import { fail, ok, type ApiResult } from "@/core/network/http";
-import { recordConsent, type ConsentPurpose } from "@/features/settings/services/consentService";
+import { recordConsentDurably } from "@/features/settings/services/consentPending";
+import type { ConsentPurpose } from "@/features/settings/services/consentService";
 import { isValidSettingsPatch, useSettingsStore } from "@/features/settings/state/settingsStore";
 import { useNotificationPrefsStore } from "@/features/settings/state/notificationPrefsStore";
 import type { AppSettings, NotificationPreferences } from "@/features/settings/models";
@@ -73,7 +77,11 @@ export class SettingsRepository {
     useSettingsStore.getState().update(patch);
 
     // DPDP: analytics/ads are optional purposes, so a toggle is a consent
-    // decision. Mirror it to the server as durable evidence. A failed write
+    // decision. `recordConsentDurably` mirrors it to the server as durable
+    // evidence AND queues purpose+value+noticeVersion before the POST, so a
+    // device-only outcome (`synced: false`, 404 build, offline) is retried on
+    // the next authenticated session instead of leaving the "recorded on your
+    // account" copy untrue with nothing scheduled (W9-R1-F1). A failed write
     // is returned to the caller so the UI can restore the previous switch.
     const consentKeys: ReadonlyArray<[keyof AppSettings, ConsentPurpose]> = [
       ["analyticsOptIn", "analytics"],
@@ -82,7 +90,7 @@ export class SettingsRepository {
     for (const [key, purpose] of consentKeys) {
       const value = patch[key];
       if (typeof value === "boolean") {
-        const consent = await recordConsent(purpose, value, "settings");
+        const consent = await recordConsentDurably(purpose, value, "settings");
         if (!consent.success) return consent;
       }
     }

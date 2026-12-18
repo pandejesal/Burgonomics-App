@@ -3,7 +3,12 @@ import { Link } from "@tanstack/react-router";
 import { ShieldCheck, X } from "lucide-react";
 import { fail, type ApiResult } from "@/core/network/http";
 import type { ConsentSyncOutcome } from "@/features/settings/services/consentService";
-import { onAuthUidChange } from "@/features/auth/utils/scopedPersistence";
+import {
+  CONSENT_PENDING_SYNC_KEY,
+  flushPendingConsentSync,
+  isConsentSyncPending,
+  recordConsentDurably,
+} from "@/features/settings/services/consentPending";
 import { AppButton } from "./AppButton";
 import { Text } from "./Text";
 
@@ -18,11 +23,16 @@ export const CONSENT_KEY = "burg.dpdp_consent_granted";
 export const CONSENT_DISMISS_KEY = "burg.dpdp_consent_dismissed";
 
 /**
- * Device flag: the local consent stands, but the account-scoped server record
- * did not land (retryable failure, or the visitor was signed out). It is
+ * Device flag/queue: the local consent stands, but the account-scoped server
+ * record did not land (retryable failure, or the visitor was signed out). It is
  * flushed on the next authenticated session instead of being forgotten.
+ *
+ * W9-R1-F1: the flag is no longer one boolean owned by this component — it is
+ * the `consentPending` queue, which carries purpose+value+noticeVersion so the
+ * Settings toggles queue exactly like the banner. Re-exported here because this
+ * module is the consent surface screens and tests already import.
  */
-export const CONSENT_PENDING_SYNC_KEY = "burg.dpdp_consent_pending_sync";
+export { CONSENT_PENDING_SYNC_KEY, flushPendingConsentSync, isConsentSyncPending };
 
 function hasStorage(kind: "localStorage" | "sessionStorage"): boolean {
   return typeof window !== "undefined" && !!window[kind];
@@ -38,43 +48,18 @@ export function isDismissedThisSession(): boolean {
   return hasStorage("sessionStorage") && !!window.sessionStorage.getItem(CONSENT_DISMISS_KEY);
 }
 
-/** True while the device consent still needs a server-side record. */
-export function isConsentSyncPending(): boolean {
-  return hasStorage("localStorage") && !!window.localStorage.getItem(CONSENT_PENDING_SYNC_KEY);
-}
-
-function setConsentSyncPending(pending: boolean): void {
-  if (!hasStorage("localStorage")) return;
-  try {
-    if (pending) window.localStorage.setItem(CONSENT_PENDING_SYNC_KEY, "true");
-    else window.localStorage.removeItem(CONSENT_PENDING_SYNC_KEY);
-  } catch {
-    // Quota/private-mode: the device flag is best-effort bookkeeping only.
-  }
-}
-
 /**
- * Mirrors the device consent to the signed-in account. A signed-out visitor
- * (recordConsent answers `{ synced: false }`) or a 404 build keeps the local
- * choice AND the pending flag: the next authenticated session retries rather
- * than silently dropping the evidence. Only a server-confirmed record clears
- * the pending flag. Any real refusal leaves it set too.
+ * Mirrors the device consent to the signed-in account. `recordConsentDurably`
+ * queues the decision BEFORE the POST (W9-R1-F2), so closing the tab while the
+ * request is in flight keeps the evidence, and clears it only on a
+ * server-confirmed record. A signed-out visitor (`synced: false`), a 404 build
+ * or any refusal therefore keeps the queue entry for the next authenticated
+ * flush instead of losing it.
  */
 async function syncConsentToServer(): Promise<ApiResult<ConsentSyncOutcome>> {
   try {
-    const { recordConsent } = await import("@/features/settings/services/consentService");
-    const res = await recordConsent("essential", true, "banner");
-    if (res.success) {
-      // W8-R1-F1: a local-only write (signed out / 404 build) is not proof the
-      // account record landed — keep the flag so the next authenticated
-      // session flushes exactly that record.
-      setConsentSyncPending(!res.data.synced);
-      return res;
-    }
-    setConsentSyncPending(true);
-    return res;
+    return await recordConsentDurably("essential", true, "banner");
   } catch {
-    setConsentSyncPending(true);
     return fail(
       "CONSENT_SYNC_FAILED",
       "Your choice is saved on this device, but we couldn't save it to your account. Please try again.",
@@ -102,31 +87,11 @@ export function grantConsent(): Promise<ApiResult<ConsentSyncOutcome>> {
  * Retries a consent that only made it to the device. Called on the next
  * authenticated session (sign-in after a signed-out accept, or a later launch).
  *
- * W8-R1-F1: auth listeners can fire more than once for the same session (token
- * refresh), and the first flush may still be in flight. Concurrent callers
- * share the one POST; the flag is only cleared by a server-confirmed record.
+ * W9-R1-F1/F2: the queue (see `consentPending.ts`) replays EVERY pending
+ * purpose — banner accept and Settings toggles alike — with one POST per
+ * purpose. The auth listener lives there so a settings-only session flushes
+ * too; this re-export exists because the banner was the historical entry point.
  */
-let flushInFlight: Promise<void> | null = null;
-
-export async function flushPendingConsentSync(): Promise<void> {
-  if (!isConsentSyncPending()) return;
-  if (flushInFlight) return flushInFlight;
-  flushInFlight = (async () => {
-    try {
-      await syncConsentToServer();
-    } finally {
-      flushInFlight = null;
-    }
-  })();
-  return flushInFlight;
-}
-
-// A consent recorded while signed out (or while the ledger was unreachable)
-// must reach the account as soon as one exists.
-onAuthUidChange((uid) => {
-  if (!uid) return;
-  void flushPendingConsentSync();
-});
 
 /** X — hides the banner for this session only; records NO consent. */
 export function dismissForSession(): void {

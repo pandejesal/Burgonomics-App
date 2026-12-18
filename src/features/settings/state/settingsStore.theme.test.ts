@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CONSENT_NOTICE_VERSION } from "../services/consentNotice";
 
 // Repository also imports the notification/Firebase surface; the theme contract
 // test only needs its validation boundary, so keep those side effects out.
@@ -268,7 +269,12 @@ describe("settings theme authority", () => {
 
     expect(result).toMatchObject({ success: true });
     expect(useSettingsStore.getState().analyticsOptIn).toBe(true);
-    expect(vi.mocked(recordConsent)).toHaveBeenCalledWith("analytics", true, "settings");
+    expect(vi.mocked(recordConsent)).toHaveBeenCalledWith(
+      "analytics",
+      true,
+      "settings",
+      CONSENT_NOTICE_VERSION,
+    );
   });
 
   it("returns a refused consent write so the caller can restore the switch", async () => {
@@ -290,6 +296,11 @@ describe("settings theme authority", () => {
     // The optimistic local write stays until the screen restores it — the
     // repository never claims the consent was recorded.
     expect(useSettingsStore.getState().personalizedAdsOptIn).toBe(true);
-    expect(vi.mocked(recordConsent)).toHaveBeenCalledWith("personalized_ads", true, "settings");
+    expect(vi.mocked(recordConsent)).toHaveBeenCalledWith(
+      "personalized_ads",
+      true,
+      "settings",
+      CONSENT_NOTICE_VERSION,
+    );
   });
 });

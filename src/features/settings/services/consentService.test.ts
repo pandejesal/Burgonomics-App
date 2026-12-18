@@ -34,7 +34,7 @@ vi.mock("@/core/network/fetchWithTimeout", () => ({
   fetchWithTimeout: mocks.fetch,
 }));
 
-import { recordConsent } from "./consentService";
+import { CONSENT_NOTICE_VERSION, recordConsent } from "./consentService";
 
 const response = (status: number, body: unknown) => ({
   ok: status >= 200 && status < 300,
@@ -103,6 +103,38 @@ describe("consentService sync outcomes", () => {
     expect(res.success).toBe(true);
     if (!res.success) return;
     expect(res.data).toEqual({ synced: true });
+  });
+
+  // W9-R1-F1: the queued decision must carry the notice the customer actually
+  // saw, so a replay days later cannot be stamped with a newer notice.
+  it("sends the notice version with the decision", async () => {
+    mocks.fetch.mockResolvedValue(
+      response(200, {
+        consent: { purpose: "analytics", granted: true, noticeVersion: CONSENT_NOTICE_VERSION },
+      }),
+    );
+
+    await recordConsent("analytics", true, "settings");
+
+    const body = JSON.parse(String((mocks.fetch.mock.calls[0][1] as { body: string }).body));
+    expect(body).toEqual({
+      purpose: "analytics",
+      granted: true,
+      method: "settings",
+      noticeVersion: CONSENT_NOTICE_VERSION,
+    });
+  });
+
+  it("omits the field instead of inventing a version it cannot name", async () => {
+    mocks.fetch.mockResolvedValue(
+      response(200, { consent: { purpose: "analytics", granted: true, noticeVersion: "1" } }),
+    );
+
+    await recordConsent("analytics", true, "settings", null);
+
+    const body = JSON.parse(String((mocks.fetch.mock.calls[0][1] as { body: string }).body));
+    expect(body).not.toHaveProperty("noticeVersion");
+    expect(body).toEqual({ purpose: "analytics", granted: true, method: "settings" });
   });
 
   it("a 200 that does not confirm the choice is a retryable failure", async () => {

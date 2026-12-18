@@ -998,14 +998,6 @@ export class OrderRepository {
     return res;
   }
 
-  /**
-   * Placeholder reorder flow. Returns the source line-items and store
-   * id so the caller can decide to rebuild the cart / prompt the user.
-   */
-  async reorder(id: string) {
-    return this.service.reorder(id);
-  }
-
   /** Placeholder — Support screen hand-off. */
   async contactStore(id: string): Promise<ApiResult<{ phone: string | null }>> {
     const res = await this.getOrder(id);

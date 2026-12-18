@@ -517,7 +517,12 @@ export const paymentsService = {
 
         const normalized: PaymentVerification = {
           verified,
-          confirmedOrderId: verified ? confirmedOrderId : confirmedOrderId || "",
+          // W9-R1-F8: both ternary branches returned the same string, so the
+          // expression only implied a withholding that never happened. The
+          // confirmed id is reported as-is; every payment CLAIM is gated on
+          // `verified` by the callers (and `deliveryOtp`/`transfer` are
+          // withheld below), so the id alone is not treated as proof.
+          confirmedOrderId,
           razorpayOrderId,
           paymentId: backendPaymentId,
           deliveryOtp: verified ? deliveryOtp : undefined,

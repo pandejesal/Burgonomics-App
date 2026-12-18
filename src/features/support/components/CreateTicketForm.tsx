@@ -272,7 +272,8 @@ export function CreateTicketForm({
           <span>Report an Issue / Support Ticket</span>
         </h2>
         <p className="mt-1 text-sm leading-relaxed text-text-secondary">
-          Submit details for rapid resolution with our branch manager
+          Send the details below and we&apos;ll route this ticket to the team for the store it
+          concerns. You can follow the reply under Your Tickets.
         </p>
       </div>
 

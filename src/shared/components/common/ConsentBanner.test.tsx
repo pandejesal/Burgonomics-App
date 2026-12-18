@@ -14,6 +14,7 @@ vi.mock("@tanstack/react-router", () => ({
   ),
 }));
 vi.mock("@/features/settings/services/consentService", () => ({
+  CONSENT_NOTICE_VERSION: "2026-12-14",
   recordConsent: consent.recordConsent,
 }));
 
@@ -73,7 +74,7 @@ describe("ConsentBanner consumes the consent-sync result", () => {
     await act(async () => acceptButton(host).click());
     await act(async () => {});
 
-    expect(consent.recordConsent).toHaveBeenCalledWith("essential", true, "banner");
+    expect(consent.recordConsent).toHaveBeenCalledWith("essential", true, "banner", "2026-12-14");
     expect(host.textContent).not.toContain("Your Privacy Matters");
     expect(hasGrantedConsent()).toBe(true);
     expect(isConsentSyncPending()).toBe(false);
@@ -99,7 +100,7 @@ describe("ConsentBanner consumes the consent-sync result", () => {
     expect(alert?.textContent).toBe("Couldn't save that privacy choice. Please try again.");
     // The device choice stands; the server copy is pending, not recorded.
     expect(hasGrantedConsent()).toBe(true);
-    expect(localStorage.getItem(CONSENT_PENDING_SYNC_KEY)).toBe("true");
+    expect(isConsentSyncPending()).toBe(true);
     // The button is usable again for the retry.
     expect(acceptButton(host).disabled).toBe(false);
   });
@@ -132,7 +133,10 @@ describe("ConsentBanner consumes the consent-sync result", () => {
     });
 
     expect(consent.recordConsent).toHaveBeenCalledTimes(1);
-    expect(consent.recordConsent).toHaveBeenCalledWith("essential", true, "banner");
+    // A legacy pending flag ("true") carries no notice version: the server
+    // stamps the notice current at write time rather than the client inventing
+    // one it never recorded.
+    expect(consent.recordConsent).toHaveBeenCalledWith("essential", true, "banner", null);
     expect(isConsentSyncPending()).toBe(false);
   });
 

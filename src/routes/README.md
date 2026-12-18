@@ -1,9 +1,13 @@
 # Routes
 
-TanStack Start uses **file-based routing**. Every `.tsx` file in this directory
-defines a route. Do **not** create `src/pages/`, `src/routes/_app/index.tsx`, or
-`app/layout.tsx` — those are Next.js / Remix conventions. The only root layout
-is `src/routes/__root.tsx`.
+TanStack **Router** generates this route tree at build time from the files in
+this directory (`@tanstack/router-plugin/vite` writes `src/routeTree.gen.ts`),
+and `src/router.tsx` mounts that tree on a hash-history `createRouter` as a
+static SPA (`dist` for CI, `dist/mobile` for the deployed artifact). There is no
+server runtime and no SSR. Every `.tsx` file here (except
+`*.test.tsx`) defines a route. Do **not** create `src/pages/`,
+`src/routes/_app/index.tsx`, or `app/layout.tsx` — those are Next.js / Remix
+conventions. The only root layout is `src/routes/__root.tsx`.
 
 ## Conventions
 

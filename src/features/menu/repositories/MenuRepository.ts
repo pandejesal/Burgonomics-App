@@ -16,8 +16,12 @@ import type { ApiResult } from "@/core/network/http";
 
 /**
  * MenuRepository is the ONLY layer feature UI code may consume for
- * menu / product / customization data. Swapping the mock service for
- * the PETPOOJA-backed HTTP client happens here — UI is unaffected.
+ * menu / product / customization data. It delegates to the live
+ * `menuService`, which reads the `products` collection written by the
+ * server-side Petpooja sync and scoped to this outlet's POS id through the
+ * store's menu scope (`outletConfigService`). There is no mock service awaiting
+ * a swap and no second HTTP catalogue: a transport change would land inside
+ * `menuService` and the UI would be unaffected.
  */
 export class MenuRepository {
   readonly name = "MenuRepository";

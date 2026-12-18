@@ -166,9 +166,20 @@ describe("3. the cancellation copy matches the app and the server", () => {
   const cancelServer = existsSync(cancelServerPath) ? readFileSync(cancelServerPath, "utf8") : "";
 
   it("advertises exactly the 60-second window the order screen implements", () => {
-    const routeWindow = trackRoute.match(/Math\.max\(0,\s*(\d+)\s*-\s*elapsed\)/);
+    // W9-R1-F6: the screen must DERIVE the window from the shared constant.
+    // The old bare `60` (countdown, aria-valuemax and progress width) could
+    // drift from the legal copy without any test noticing a divergence.
+    const routeWindow = trackRoute.match(/Math\.max\(0,\s*([A-Z][A-Z0-9_]*)\s*-\s*elapsed\)/);
     expect(routeWindow, "order screen countdown constant").not.toBeNull();
-    expect(Number(routeWindow?.[1])).toBe(CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS);
+    expect(routeWindow?.[1]).toBe("CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS");
+    expect(trackRoute).toContain(
+      'import { CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS } from "@/features/legal/content/legalContent"',
+    );
+    expect(trackRoute, "no bare 60-second countdown literal").not.toMatch(/Math\.max\(0,\s*60\s*-/);
+    expect(trackRoute, "aria-valuemax must use the constant").not.toMatch(/aria-valuemax=\{60\}/);
+    expect(trackRoute, "progress width must use the constant").not.toMatch(
+      /remainingSec\s*\/\s*60\b/,
+    );
     expect(refund).toContain(`${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS} seconds`);
     expect(terms).toContain(`${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS} seconds`);
   });
