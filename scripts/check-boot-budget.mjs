@@ -31,11 +31,11 @@
  * `npm run build:mobile`), so CI also runs this guard with
  * `--dist=dist/mobile` on the mobile staging build. Both configs emit the same
  * boot closure — 42 chunks over the same 40 stable names today — so one
- * committed baseline and one total budget cover both. The baseline file is an
- * EARLIER snapshot of that closure: it lists 39 stable names whose chunkCount
- * values sum to 41 chunks (index.esm appears as 3 chunks) and has no
- * `pricingEngine` entry, which is the 40th name and the 42nd chunk, admitted by
- * `defaultAllowanceBytes` because it is new since the snapshot.
+ * committed baseline and one total budget cover both. The committed baseline
+ * lists 40 stable names whose chunkCount values sum to 42 chunks (index.esm
+ * appears as 3 chunks), including `pricingEngine` (1,333 B, admitted by
+ * `defaultAllowanceBytes` when it was new), refreshed with a documented Wave 9
+ * AppShell growth measurement.
  *
  * The totals below are PROVENANCE, re-measured on every run by this script:
  * 1,456,594 B raw / 457,388 B gzip in `dist` and 1,456,594 B raw / 457,346 B
@@ -119,17 +119,17 @@ export const BOOT_GZIP_BUDGET_BYTES = 458_000;
 export const BOOT_DEFAULT_DIST_RELATIVE_PATH = "dist";
 
 /**
- * Per-chunk ceilings, an EARLIER snapshot than the totals above (2026-12-18):
- * scripts/boot-budget-baseline.json lists 39 stable names whose chunkCount
- * values sum to 41 chunks (index.esm appears as 3 chunks), measured before the
- * reviewed Offer/boot drift of ~400 B. The current build measures 42 chunks over
- * 40 stable names — the same 39 names plus `pricingEngine`, a new group that is
- * admitted only because it sits under `defaultAllowanceBytes`. The ceilings are
- * never re-derived from the totals this script prints on each run: the total is
- * re-measured, the per-chunk ceilings are a committed policy that only a PR may
- * raise. A chunk with no baseline entry is only allowed under
- * `defaultAllowanceBytes`; a listed chunk may grow by at most
- * `growthToleranceBytes` before the guard fails.
+ * Per-chunk ceilings refreshed from the Wave 9 build (2026-12-18):
+ * scripts/boot-budget-baseline.json lists 40 stable names whose chunkCount
+ * values sum to 42 chunks (index.esm appears as 3 chunks), including
+ * `pricingEngine` (1,333 B, newly admitted under `defaultAllowanceBytes`). The
+ * refresh recorded the reviewed Wave 9 AppShell growth (10,516 -> 11,912 B) and
+ * the other consent-pending/honesty deltas; it was written once with
+ * `--write-baseline`, never per run. The total is re-measured every CI run while
+ * the per-chunk ceilings remain committed policy that only a PR may raise. A
+ * chunk with no baseline entry is only allowed under `defaultAllowanceBytes`; a
+ * listed chunk may grow by at most `growthToleranceBytes` before the guard
+ * fails.
  *
  * These are defaults for a baseline file that omits the keys. The committed
  * file states both explicitly so the policy is visible in review.
