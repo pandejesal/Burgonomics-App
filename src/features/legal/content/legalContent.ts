@@ -24,7 +24,13 @@
  *     cancellation up to PREPARING and refuses once a rider is assigned or the
  *     order is ready or later. The server accepts everything the button offers
  *     (and more), so the copy below describes the button the customer actually
- *     gets and never promises a window the app does not show;
+ *     gets and never promises a window the app does not show. An order whose
+ *     payment has NOT completed additionally keeps a Cancel order action on
+ *     its Order Details screen (`src/routes/orders.$orderId.index.tsx`, gated on
+ *     `paymentState === "unpaid"`) for as long as it stays unpaid: no money
+ *     moved, so no refund is involved. The copy names that route explicitly so
+ *     a reviewer never sees the 60-second window contradict a button that is
+ *     still on screen;
  *   - refund routing: a cancelled PAID order queues one refund row for human
  *     approval, then Razorpay returns the money to the original method
  *     (`functions/src/modules/orders/cancelRefundObligation.ts`);
@@ -419,7 +425,7 @@ export const TERMS_OF_USE: LegalDocument = {
       blocks: [
         {
           kind: "paragraph",
-          text: `You can cancel an order yourself from its order screen for the first ${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS} seconds after you place it, while the order is still waiting for the kitchen (the placed, pending or confirmed stage). No cancellation fee applies inside that window. When the ${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS} seconds run out, or the kitchen accepts the order, the screen stops offering the Cancel button and gives you the outlet's phone number and a support ticket instead; the store then decides what can still be done. Behind the app, our server refuses a customer cancellation once a rider has been assigned to the order, or once the order is ready, picked up or out for delivery. Any payment you made comes back under the Refund & Cancellation Policy, which forms part of these terms.`,
+          text: `You can cancel an order yourself from its order screen for the first ${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS} seconds after you place it, while the order is still waiting for the kitchen (the placed, pending or confirmed stage). No cancellation fee applies inside that window. When the ${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS} seconds run out, or the kitchen accepts the order, the screen stops offering the Cancel button and gives you the outlet's phone number and a support ticket instead; the store then decides what can still be done. Behind the app, our server refuses a customer cancellation once a rider has been assigned to the order, or once the order is ready, picked up or out for delivery. Any payment you made comes back under the Refund & Cancellation Policy, which forms part of these terms. An order whose payment has not completed is not bound by that ${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS}-second window: its Order Details screen keeps offering Cancel order for as long as the order stays unpaid, and cancelling it involves no refund because nothing was charged. Once the payment completes, the window and status rules above apply to that order.`,
         },
         {
           kind: "note",
@@ -478,6 +484,10 @@ export const REFUND_POLICY: LegalDocument = {
         {
           kind: "paragraph",
           text: `Your order screen shows a Cancel button for the first ${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS} seconds after you place the order, while it is still waiting for the kitchen (the placed, pending or confirmed stage). Tap it inside that window and the order is cancelled on the server, not only on your phone, so the kitchen and the courier see the same state. The button works before a rider has been assigned to the order: if a delivery partner was assigned inside those ${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS} seconds, the server refuses the cancellation and tells you to contact the store.`,
+        },
+        {
+          kind: "paragraph",
+          text: "An order whose payment never completed is separate from that window: its Order Details screen keeps offering Cancel order for as long as the order stays unpaid — and, like any order, only until the store has moved it past preparation or assigned a delivery partner. Cancelling an unpaid order involves no refund because nothing was charged. Once the payment completes, the window and status rules above apply to that order.",
         },
         {
           kind: "list",

@@ -95,14 +95,18 @@ export const LOCAL_FAQS: FaqItem[] = [
     // 60 seconds from the order screen while the order is placed/pending/
     // confirmed. After that the screen offers the store's phone + a ticket;
     // the server still refuses self-serve cancellation once a rider is
-    // assigned or the order is ready/picked up/out for delivery.
+    // assigned or the order is ready/picked up/out for delivery. An order whose
+    // payment never completed keeps the Cancel order action on its Order
+    // Details screen for as long as it stays unpaid (no refund involved).
     answer:
       `Yes — cancel it yourself from the order screen for the first ${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS} seconds ` +
       "after you place it, while the order is still placed, pending or confirmed. No cancellation fee applies " +
       "inside that window. After that, or once the kitchen accepts the order, the app stops offering the Cancel " +
       "button and gives you the store's phone number and a support ticket instead; the store then decides what " +
       "can still be done. Our server also refuses a customer cancellation once a rider has been assigned, or " +
-      "once the order is ready, picked up or out for delivery.",
+      "once the order is ready, picked up or out for delivery. An order whose payment never completed is " +
+      "different: its Order Details screen keeps offering Cancel order while it stays unpaid, and cancelling " +
+      "it involves no refund because nothing was charged.",
   },
   {
     id: "faq-refund",

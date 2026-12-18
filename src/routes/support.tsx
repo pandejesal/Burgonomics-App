@@ -25,7 +25,10 @@ import { cn } from "@/lib/utils";
 import { useRovingRadioGroup } from "@/shared/a11y/useRovingRadioGroup";
 import { isSafeTelNumber, isSafeEmail } from "@/shared/utils/urlSafety";
 import { supportRepository } from "@/features/support/repositories/SupportRepository";
-import { validateSupportSearch } from "@/features/support/utils/supportSearch";
+import {
+  validateSupportSearch,
+  buildPaymentTicketDescription,
+} from "@/features/support/utils/supportSearch";
 import { useCustomerTickets } from "@/features/support/hooks/useCustomerTickets";
 import { CreateTicketForm } from "@/features/support/components/CreateTicketForm";
 import { TicketListAccordion } from "@/features/support/components/TicketListAccordion";
@@ -75,7 +78,13 @@ function Page() {
   // ticket drawer prefilled with the payment id so the customer never has to
   // retype it — and support gets the one field they need to trace the money.
   const search = Route.useSearch();
-  const paymentPrefill = search.topic === "payment" && search.paymentId ? search : null;
+  // A payment-failure deep link carries the gateway payment id AND the failure
+  // the customer saw (`message`, W7-R1-F7). Either one is enough to open the
+  // prefilled drawer — a gateway-init failure may have no payment id at all.
+  const paymentContext = search.topic === "payment" ? search : null;
+  const paymentPrefill =
+    paymentContext && (paymentContext.paymentId || paymentContext.message) ? paymentContext : null;
+  const paymentTicketDescription = buildPaymentTicketDescription(search);
   // FAQs, channels and categories are LOCAL app data (features/support/data):
   // there is no /v1/support/* route, and they cannot fail, so there is no
   // loading and no error state for them. Only genuinely remote work (tickets,
@@ -98,7 +107,7 @@ function Page() {
   // when the deep-link target actually changes, so closing the drawer does
   // not make it bounce straight back on the next render.
   const deepLinkKey = paymentPrefill
-    ? `pay:${paymentPrefill.paymentId}`
+    ? `pay:${paymentPrefill.paymentId ?? ""}:${paymentPrefill.message ?? ""}`
     : search.orderId
       ? `order:${search.orderId}`
       : null;
@@ -341,7 +350,7 @@ function Page() {
         <CreateTicketForm
           key={
             paymentPrefill
-              ? `pay-${paymentPrefill.paymentId}`
+              ? `pay-${paymentPrefill.paymentId ?? "no-id"}`
               : search.orderId
                 ? `order-${search.orderId}`
                 : "blank"
@@ -357,11 +366,7 @@ function Page() {
           onSubmit={handleTicketSubmit}
           onCancel={() => setOpenTicket(false)}
           initialCategory={paymentPrefill ? "PAYMENT_ISSUE" : undefined}
-          initialDescription={
-            paymentPrefill
-              ? `I need help with payment ${paymentPrefill.paymentId}. My order was not created. Note: the app may not have confirmed this payment — please check its real status before treating it as successful, and create the order or refund me accordingly.`
-              : undefined
-          }
+          initialDescription={paymentTicketDescription}
         />
       </BottomSheet>
 

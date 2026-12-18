@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Download, FileText, CheckCircle2, Printer } from "lucide-react";
 import { formatINR } from "@/core/utils/format";
 import { APP, isUnsetRegistrationValue } from "@/core/constants/app";
+import { GST_ADDED_AT_CHECKOUT_NOTE } from "@/shared/pricing/gstDisclosure";
 import { orderTaxModel, resolveReceiptMoney } from "../utils/receiptMoney";
 import { invoicePrintButtonOnClick, invoicePrintScript } from "../utils/invoicePrint";
 import type { Order } from "../models";
@@ -196,7 +197,7 @@ export function InvoiceDownloadButton({
             // its breakdown rows are withheld as unverified, and a legacy
             // inclusive order never claims GST was added.
             orderTaxModel(currentOrder) === "exclusive"
-              ? "GST (5%) is added at checkout, including on the packaging fee."
+              ? GST_ADDED_AT_CHECKOUT_NOTE
               : "GST is already included in item prices and is not added again."
           }</div>
         </div>

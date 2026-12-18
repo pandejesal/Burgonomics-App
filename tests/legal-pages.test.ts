@@ -148,6 +148,9 @@ describe("3. the cancellation copy matches the app and the server", () => {
   // so a change to the implemented window fails here instead of silently making
   // the published copy wrong.
   const trackRoute = read("../src/routes/orders.$orderId.track.tsx");
+  // The Order Details screen, which keeps a Cancel order action on an UNPAID
+  // order (W7-R1-F2). The legal copy names that route, so it is pinned here too.
+  const detailRoute = read("../src/routes/orders.$orderId.index.tsx");
   // The server that decides a customer cancellation. It lives in the sibling
   // `functions/` package; when this repo is checked out alone the copy
   // assertions below still run and the constants pin is skipped.
@@ -202,6 +205,23 @@ describe("3. the cancellation copy matches the app and the server", () => {
     expect(refund).toMatch(/refuses the cancellation/i);
     expect(refund).toMatch(/re-checks ownership/i);
     expect(refund).toMatch(/on the server, not only on your phone/i);
+  });
+
+  it("states the unpaid-order cancel route honestly", () => {
+    // W7-R1-F2: Order Details offers Cancel order on an unpaid order for as
+    // long as it stays unpaid, which the 60-second window alone contradicted.
+    // The copy must name that screen, say no money moved and no refund is due,
+    // and never promise an unbounded window on a PAID order.
+    expect(detailRoute).toMatch(/paymentState === "unpaid"/);
+    expect(detailRoute).toMatch(/handleCancelUnpaid/);
+    for (const text of [refund, terms]) {
+      expect(text).toMatch(/Order Details/i);
+      expect(text).toMatch(/unpaid/i);
+      expect(text).toMatch(/no refund|nothing was charged/i);
+    }
+    expect(refund).toMatch(/past preparation|moved it past preparation/i);
+    expect(refund).not.toMatch(/cancel any time/i);
+    expect(terms).not.toMatch(/cancel any time/i);
   });
 
   it("states the human refund-approval step and the Razorpay route", () => {

@@ -80,6 +80,7 @@ import {
   isNonRetryableOrderFailure,
 } from "@/features/payments/utils/paymentFailure";
 import { payCtaPolicy } from "@/features/payments/utils/payCtaPolicy";
+import { GST_INCLUDED_LABEL, GST_RATE_LABEL } from "@/shared/pricing/gstDisclosure";
 import {
   describePaymentRecovery,
   isRecoveryReason,
@@ -2637,9 +2638,9 @@ function PaymentPage() {
                       carried GST, so the row is informational only and the
                       stored inclusive Grand Total is printed as-is. */}
                   {gstIsExclusive ? (
-                    <SummaryRow label="GST (5%)" value={totals.taxes} />
+                    <SummaryRow label={GST_RATE_LABEL} value={totals.taxes} />
                   ) : (
-                    <SummaryRow label="Incl. GST (5%)" value={totals.taxes} />
+                    <SummaryRow label={GST_INCLUDED_LABEL} value={totals.taxes} />
                   )}
                   {acceptedDelta !== 0 && (
                     <SummaryRow

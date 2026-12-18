@@ -68,6 +68,7 @@ vi.mock("@/features/orders/repositories/OrderRepository", () => ({
     getTracking: vi.fn(),
     buildShareMessage: vi.fn(),
     buildTrackUrl: vi.fn(),
+    cancelOrder: vi.fn(),
   },
 }));
 
@@ -237,6 +238,86 @@ describe("OrderDetailsPage — hook order (P1-1)", () => {
     expect(container.textContent).toContain("Couldn't load this order");
     expect(container.textContent).not.toContain("Order not found");
     await unmount();
+  });
+
+  // W7-R1-F2 — the unpaid-order cancel on THIS page used to run with no
+  // try/catch and no finally: a rejection stranded the button at
+  // "Cancelling…" forever, and every server refusal was replaced with generic
+  // retry copy. These pin both directions, mirroring the tracking card.
+  describe("unpaid order cancellation (W7-R1-F2)", () => {
+    const unpaidOrder = () =>
+      buildOrder({
+        payment: { method: "online", label: "Awaiting payment", status: "pending" },
+      });
+
+    async function openCancelDialog(container: HTMLElement) {
+      const opener = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent?.trim() === "Cancel order",
+      );
+      expect(opener, "Cancel order button").toBeTruthy();
+      await act(async () => opener!.click());
+      const dialog = [...document.body.querySelectorAll('[role="dialog"]')].find((candidate) =>
+        candidate.textContent?.includes("Cancel this unpaid order?"),
+      );
+      expect(dialog, "cancel confirmation dialog").toBeTruthy();
+      const confirm = [...dialog!.querySelectorAll("button")].find(
+        (button) => button.textContent?.trim() === "Cancel order",
+      );
+      expect(confirm, "confirm cancellation button").toBeTruthy();
+      return confirm as HTMLButtonElement;
+    }
+
+    function cancelButton(container: HTMLElement): HTMLButtonElement {
+      const button = [...container.querySelectorAll("button")].find((candidate) =>
+        candidate.textContent?.trim().startsWith("Cancel"),
+      );
+      expect(button, "Cancel order button after the attempt").toBeTruthy();
+      return button as HTMLButtonElement;
+    }
+
+    it("re-enables the button and reports the failure when cancellation throws", async () => {
+      vi.mocked(orderRepository.getOrder).mockResolvedValue({
+        success: true,
+        data: unpaidOrder(),
+      } as any);
+      vi.mocked(orderRepository.cancelOrder).mockRejectedValue(new Error("network down"));
+
+      const { container, unmount } = await mount();
+      const confirm = await openCancelDialog(container);
+      await act(async () => confirm.click());
+      await act(async () => {});
+
+      const button = cancelButton(container);
+      expect(button.disabled).toBe(false);
+      expect(button.textContent).not.toMatch(/cancelling/i);
+      const alert = container.querySelector('[data-testid="cancel-error"][role="alert"]');
+      expect(alert).not.toBeNull();
+      expect(alert?.textContent).toBe("We couldn't cancel this order. Please try again.");
+      await unmount();
+    });
+
+    it("renders the server's refusal verbatim instead of generic retry copy", async () => {
+      const refusal =
+        "A delivery partner is already assigned — please contact the store to cancel this order.";
+      vi.mocked(orderRepository.getOrder).mockResolvedValue({
+        success: true,
+        data: unpaidOrder(),
+      } as any);
+      vi.mocked(orderRepository.cancelOrder).mockResolvedValue({
+        success: false,
+        error: { code: "ORDER_NOT_CANCELLABLE", message: refusal },
+      } as any);
+
+      const { container, unmount } = await mount();
+      const confirm = await openCancelDialog(container);
+      await act(async () => confirm.click());
+      await act(async () => {});
+
+      const alert = container.querySelector('[data-testid="cancel-error"][role="alert"]');
+      expect(alert?.textContent).toBe(refusal);
+      expect(cancelButton(container).disabled).toBe(false);
+      await unmount();
+    });
   });
 
   // A08 B5 — the server-written reconciliation marker is the ONLY customer-facing

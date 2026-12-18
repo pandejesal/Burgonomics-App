@@ -1,6 +1,8 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { ShieldCheck, X } from "lucide-react";
+import { fail, type ApiResult } from "@/core/network/http";
+import { onAuthUidChange } from "@/features/auth/utils/scopedPersistence";
 import { AppButton } from "./AppButton";
 import { Text } from "./Text";
 
@@ -13,6 +15,13 @@ export const CONSENT_KEY = "burg.dpdp_consent_granted";
 
 /** Per-tab dismissal flag written by X. Session-only; never consent. */
 export const CONSENT_DISMISS_KEY = "burg.dpdp_consent_dismissed";
+
+/**
+ * Device flag: the local consent stands, but the account-scoped server record
+ * did not land (retryable failure, or the visitor was signed out). It is
+ * flushed on the next authenticated session instead of being forgotten.
+ */
+export const CONSENT_PENDING_SYNC_KEY = "burg.dpdp_consent_pending_sync";
 
 function hasStorage(kind: "localStorage" | "sessionStorage"): boolean {
   return typeof window !== "undefined" && !!window[kind];
@@ -28,15 +37,75 @@ export function isDismissedThisSession(): boolean {
   return hasStorage("sessionStorage") && !!window.sessionStorage.getItem(CONSENT_DISMISS_KEY);
 }
 
-/** "Accept & Continue" — the only action that records consent. */
-export function grantConsent(): void {
-  if (hasStorage("localStorage")) window.localStorage.setItem(CONSENT_KEY, "true");
-  // Best-effort account-scoped evidence. Anonymous visitors keep the local
-  // flag; a signed-in customer gets a durable server record as well.
-  void import("@/features/settings/services/consentService")
-    .then(({ recordConsent }) => recordConsent("essential", true, "banner"))
-    .catch(() => undefined);
+/** True while the device consent still needs a server-side record. */
+export function isConsentSyncPending(): boolean {
+  return hasStorage("localStorage") && !!window.localStorage.getItem(CONSENT_PENDING_SYNC_KEY);
 }
+
+function setConsentSyncPending(pending: boolean): void {
+  if (!hasStorage("localStorage")) return;
+  try {
+    if (pending) window.localStorage.setItem(CONSENT_PENDING_SYNC_KEY, "true");
+    else window.localStorage.removeItem(CONSENT_PENDING_SYNC_KEY);
+  } catch {
+    // Quota/private-mode: the device flag is best-effort bookkeeping only.
+  }
+}
+
+/**
+ * Mirrors the device consent to the signed-in account. A signed-out visitor
+ * (recordConsent returns ok without a user) or a 404 build keeps the local
+ * choice; any real refusal leaves the pending flag so the next authenticated
+ * session retries rather than silently dropping the evidence.
+ */
+async function syncConsentToServer(): Promise<ApiResult<void>> {
+  try {
+    const { recordConsent } = await import("@/features/settings/services/consentService");
+    const res = await recordConsent("essential", true, "banner");
+    if (res.success) {
+      setConsentSyncPending(false);
+      return res;
+    }
+    setConsentSyncPending(true);
+    return res;
+  } catch {
+    setConsentSyncPending(true);
+    return fail(
+      "CONSENT_SYNC_FAILED",
+      "Your choice is saved on this device, but we couldn't save it to your account. Please try again.",
+      true,
+    );
+  }
+}
+
+/**
+ * "Accept & Continue" — the only action that records consent.
+ *
+ * The device flag is written synchronously (the choice is real on this device)
+ * and the returned promise carries the SERVER-SYNC outcome: callers must render
+ * a retryable failure instead of hiding the banner as if the account record
+ * had been written (W7-R1-F6 — the result used to be discarded entirely).
+ */
+export function grantConsent(): Promise<ApiResult<void>> {
+  if (hasStorage("localStorage")) window.localStorage.setItem(CONSENT_KEY, "true");
+  return syncConsentToServer();
+}
+
+/**
+ * Retries a consent that only made it to the device. Called on the next
+ * authenticated session (sign-in after a signed-out accept, or a later launch).
+ */
+export async function flushPendingConsentSync(): Promise<void> {
+  if (!isConsentSyncPending()) return;
+  await syncConsentToServer();
+}
+
+// A consent recorded while signed out (or while the ledger was unreachable)
+// must reach the account as soon as one exists.
+onAuthUidChange((uid) => {
+  if (!uid) return;
+  void flushPendingConsentSync();
+});
 
 /** X — hides the banner for this session only; records NO consent. */
 export function dismissForSession(): void {
@@ -55,10 +124,22 @@ export function ConsentBanner({ placement = "overlay" }: ConsentBannerProps) {
   const [visible, setVisible] = React.useState(
     () => typeof window !== "undefined" && !hasGrantedConsent() && !isDismissedThisSession(),
   );
+  const [saving, setSaving] = React.useState(false);
+  const [syncError, setSyncError] = React.useState<string | null>(null);
 
-  const handleAccept = () => {
-    grantConsent();
-    setVisible(false);
+  const handleAccept = async () => {
+    if (saving) return;
+    setSaving(true);
+    setSyncError(null);
+    const res = await grantConsent();
+    setSaving(false);
+    if (res.success) {
+      setVisible(false);
+      return;
+    }
+    // The local choice is kept, the account copy is NOT: keep the notice on
+    // screen with the reason and a retry, and never claim it was recorded.
+    setSyncError(res.error.message);
   };
 
   const handleDismiss = () => {
@@ -107,8 +188,23 @@ export function ConsentBanner({ placement = "overlay" }: ConsentBannerProps) {
             </Link>
             .
           </Text>
+          {syncError ? (
+            <p
+              role="alert"
+              data-testid="consent-sync-error"
+              className="mt-2 type-caption font-medium text-error"
+            >
+              {syncError}
+            </p>
+          ) : null}
           <div className="mt-3 flex items-center gap-2">
-            <AppButton size="sm" variant="cta" onClick={handleAccept}>
+            <AppButton
+              size="sm"
+              variant="cta"
+              onClick={() => void handleAccept()}
+              loading={saving}
+              loadingLabel="Saving your privacy choice…"
+            >
               Accept & Continue
             </AppButton>
           </div>

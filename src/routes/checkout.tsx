@@ -112,6 +112,7 @@ import {
   releaseStalePaidBasketGuard,
 } from "@/features/payments/state/paymentStore";
 import { orderRepository } from "@/features/orders";
+import { GST_RATE_LABEL } from "@/shared/pricing/gstDisclosure";
 import { cashPriceChangedPaise } from "@/features/payments/services/cashCheckoutDecision";
 import { QuickAuthSheet } from "@/features/checkout/components/QuickAuthSheet";
 
@@ -2824,7 +2825,7 @@ function CheckoutPage() {
               </span>
             </div>
             <div className="flex items-start justify-between gap-3 text-text-secondary">
-              <span>GST (5%)</span>
+              <span>{GST_RATE_LABEL}</span>
               <span className="type-price shrink-0 whitespace-nowrap text-right text-text-primary">
                 {totals ? (
                   formatINR(totals.taxes)

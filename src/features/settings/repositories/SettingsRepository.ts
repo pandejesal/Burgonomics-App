@@ -1,14 +1,19 @@
 /**
  * SettingsRepository — UI-facing surface for the app preferences screen.
  *
- * Theme/language/consent are install-global and stay in `settingsStore`.
+ * Theme/language/consent are install-global and stay in `settingsStore`, which
+ * IS the persistence for them (versioned `burg.settings.ui.v1` payload with a
+ * legacy read-only migration). There is no settings server endpoint in this
+ * build, so `update()` performs the real local write and mirrors the two
+ * optional-purpose toggles to the consent ledger — it never awaits a fake
+ * PATCH (W7-R1-F5 removed one that only slept 80ms and echoed the patch back).
+ *
  * Notification preferences are per-account/device (contract C-01): they live
  * in `useNotificationPrefsStore` keyed by uid and sync through the real
  * preferences API, so this repository never reports a local write as a
  * server success.
  */
 import { fail, ok, type ApiResult } from "@/core/network/http";
-import { settingsService } from "@/features/settings/services/settingsService";
 import { recordConsent, type ConsentPurpose } from "@/features/settings/services/consentService";
 import { isValidSettingsPatch, useSettingsStore } from "@/features/settings/state/settingsStore";
 import { useNotificationPrefsStore } from "@/features/settings/state/notificationPrefsStore";
@@ -62,9 +67,10 @@ export class SettingsRepository {
     if (!isValidSettingsPatch(patch)) {
       return fail("INVALID_SETTINGS", "Unsupported appearance or language value.");
     }
+    // The local store write IS the save (versioned, persisted, applied to the
+    // document by the theme authority). Nothing to await here: a fake network
+    // hop would only delay the toggle and imply a backend that does not exist.
     useSettingsStore.getState().update(patch);
-    const res = await settingsService.update(patch);
-    if (!res.success) return res;
 
     // DPDP: analytics/ads are optional purposes, so a toggle is a consent
     // decision. Mirror it to the server as durable evidence. A failed write

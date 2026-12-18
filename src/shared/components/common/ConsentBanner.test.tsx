@@ -1,0 +1,142 @@
+/** @vitest-environment jsdom */
+import * as React from "react";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+const consent = vi.hoisted(() => ({ recordConsent: vi.fn() }));
+
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children, to }: { children: React.ReactNode; to: string }) => (
+    <a href={String(to)}>{children}</a>
+  ),
+}));
+vi.mock("@/features/settings/services/consentService", () => ({
+  recordConsent: consent.recordConsent,
+}));
+
+import {
+  ConsentBanner,
+  CONSENT_KEY,
+  CONSENT_PENDING_SYNC_KEY,
+  flushPendingConsentSync,
+  grantConsent,
+  hasGrantedConsent,
+  isConsentSyncPending,
+} from "./ConsentBanner";
+
+/**
+ * W7-R1-F6 — the banner used to fire-and-forget `recordConsent` and discard
+ * the result: a 503 (retryable) silently hid the notice while the account
+ * record never landed. These pin the consumed result: the banner stays up
+ * with the reason and a retry, the device choice is kept, and a pending-sync
+ * flag lets the next authenticated session flush it.
+ */
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  consent.recordConsent.mockReset();
+  consent.recordConsent.mockResolvedValue({ success: true, data: undefined });
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+async function mount() {
+  await act(async () => root.render(<ConsentBanner placement="inline" />));
+  return container;
+}
+
+function acceptButton(host: HTMLElement): HTMLButtonElement {
+  const button = [...host.querySelectorAll("button")].find((candidate) =>
+    candidate.textContent?.includes("Accept & Continue"),
+  );
+  expect(button, "Accept & Continue button").toBeTruthy();
+  return button as HTMLButtonElement;
+}
+
+describe("ConsentBanner consumes the consent-sync result", () => {
+  it("hides after a successful record and clears the pending flag", async () => {
+    const host = await mount();
+    await act(async () => acceptButton(host).click());
+    await act(async () => {});
+
+    expect(consent.recordConsent).toHaveBeenCalledWith("essential", true, "banner");
+    expect(host.textContent).not.toContain("Your Privacy Matters");
+    expect(hasGrantedConsent()).toBe(true);
+    expect(isConsentSyncPending()).toBe(false);
+  });
+
+  it("keeps the notice, states the failure, and never claims it was recorded", async () => {
+    consent.recordConsent.mockResolvedValue({
+      success: false,
+      error: {
+        code: "CONSENT_SYNC_FAILED",
+        message: "Couldn't save that privacy choice. Please try again.",
+        retryable: true,
+      },
+    });
+    const host = await mount();
+    await act(async () => acceptButton(host).click());
+    await act(async () => {});
+
+    // The banner is still on screen with an alert carrying the real reason.
+    expect(host.textContent).toContain("Your Privacy Matters");
+    const alert = host.querySelector('[data-testid="consent-sync-error"][role="alert"]');
+    expect(alert).not.toBeNull();
+    expect(alert?.textContent).toBe("Couldn't save that privacy choice. Please try again.");
+    // The device choice stands; the server copy is pending, not recorded.
+    expect(hasGrantedConsent()).toBe(true);
+    expect(localStorage.getItem(CONSENT_PENDING_SYNC_KEY)).toBe("true");
+    // The button is usable again for the retry.
+    expect(acceptButton(host).disabled).toBe(false);
+  });
+
+  it("hides on a successful retry and clears the pending flag", async () => {
+    consent.recordConsent.mockResolvedValueOnce({
+      success: false,
+      error: { code: "CONSENT_SYNC_FAILED", message: "Try again.", retryable: true },
+    });
+    const host = await mount();
+    await act(async () => acceptButton(host).click());
+    await act(async () => {});
+    expect(isConsentSyncPending()).toBe(true);
+
+    await act(async () => acceptButton(host).click());
+    await act(async () => {});
+
+    expect(host.textContent).not.toContain("Your Privacy Matters");
+    expect(isConsentSyncPending()).toBe(false);
+    expect(consent.recordConsent).toHaveBeenCalledTimes(2);
+  });
+
+  it("flushes a pending consent on the next authenticated session", async () => {
+    await grantConsent();
+    consent.recordConsent.mockClear();
+    localStorage.setItem(CONSENT_PENDING_SYNC_KEY, "true");
+
+    await act(async () => {
+      await flushPendingConsentSync();
+    });
+
+    expect(consent.recordConsent).toHaveBeenCalledWith("essential", true, "banner");
+    expect(isConsentSyncPending()).toBe(false);
+  });
+
+  it("does nothing when no sync is pending", async () => {
+    await flushPendingConsentSync();
+    expect(consent.recordConsent).not.toHaveBeenCalled();
+  });
+});

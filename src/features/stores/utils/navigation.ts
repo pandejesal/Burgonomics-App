@@ -1,11 +1,6 @@
 import { getPlatform } from "@/shared/platform/platform";
 
 /**
- * Checks if the current environment is development.
- */
-const IS_DEV = import.meta.env?.DEV || process.env.NODE_ENV !== "production";
-
-/**
  * Generates the permanent Google Maps search URL for a store location.
  * Format: https://www.google.com/maps/search/?api=1&query=<lat>,<lng>
  */

@@ -2,6 +2,11 @@ import * as React from "react";
 import { Receipt, Sparkles } from "lucide-react";
 import { formatINR } from "@/core/utils/format";
 import { cn } from "@/lib/utils";
+import {
+  GST_ADDED_AT_CHECKOUT_LABEL,
+  GST_RATE_LABEL,
+  gstSplitLabel,
+} from "@/shared/pricing/gstDisclosure";
 import type { Fulfillment } from "@/features/stores/models/Store";
 
 export interface BillBreakdownProps {
@@ -90,7 +95,7 @@ export function BillBreakdown({
           <Receipt className="h-5 w-5 shrink-0 text-primary dark:text-primary-text" aria-hidden />
           <h4 className="type-title-medium text-text-primary">Bill Details</h4>
         </div>
-        <span className="type-caption text-text-secondary">GST added at checkout (5%)</span>
+        <span className="type-caption text-text-secondary">{GST_ADDED_AT_CHECKOUT_LABEL}</span>
       </div>
 
       <div className="space-y-2.5 type-caption">
@@ -119,16 +124,14 @@ export function BillBreakdown({
 
         <div className="flex items-start justify-between gap-3 text-text-secondary">
           <div className="min-w-0">
-            <span className="block">GST (5%)</span>
+            <span className="block">{GST_RATE_LABEL}</span>
             {/* W5-R1-F6: the CGST/SGST split used to live in a `title` on a
                 span — a hover-only tooltip no touch or keyboard customer can
                 reach. It is real bill information, so it is rendered as text.
                 The packaging clause appears ONLY when the packaging fee is
                 known: an unknown fee carries no GST claim either. */}
             <span data-testid="gst-split" className="block type-caption text-text-secondary">
-              {`2.5% CGST (${formatINR(cgstPaise / 100)}) + 2.5% SGST (${formatINR(
-                sgstPaise / 100,
-              )})`}
+              {gstSplitLabel(formatINR(cgstPaise / 100), formatINR(sgstPaise / 100))}
               {packagingKnown && actualPackagingFee > 0 ? " · includes GST on packaging" : ""}
             </span>
           </div>

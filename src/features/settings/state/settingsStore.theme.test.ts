@@ -1,18 +1,16 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Repository imports the notification/Firebase surface; the theme contract
+// Repository also imports the notification/Firebase surface; the theme contract
 // test only needs its validation boundary, so keep those side effects out.
-vi.mock("@/features/settings/services/settingsService", () => ({
-  settingsService: {
-    update: vi.fn(async () => ({ success: true, data: {} })),
-  },
-}));
 vi.mock("@/features/notifications/services/notificationsService", () => ({
   notificationsService: { updateNotificationPreferences: vi.fn() },
 }));
 vi.mock("@/shared/platform/pushNotifications", () => ({
   requestPushPermissions: vi.fn(),
+}));
+vi.mock("@/features/settings/services/consentService", () => ({
+  recordConsent: vi.fn(async () => ({ success: true, data: undefined })),
 }));
 
 const STORAGE_KEY = "burg.settings.ui.v1";
@@ -240,5 +238,58 @@ describe("settings theme authority", () => {
 
     expect(result.success).toBe(false);
     expect(useSettingsStore.getState().theme).toBe("system");
+  });
+
+  // W7-R1-F5: the repository used to await a fake PATCH (delay(80) + ok(patch)).
+  // Under fake timers that promise never resolves, so this pins the absence of
+  // the artificial delay as well as the real local persistence.
+  it("saves a theme choice locally with no artificial delay", async () => {
+    const { useSettingsStore } = await loadFreshStore();
+    const { settingsRepository } = await import("../repositories/SettingsRepository");
+
+    vi.useFakeTimers();
+    try {
+      const result = await settingsRepository.update({ theme: "dark" });
+      expect(result).toMatchObject({ success: true });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(useSettingsStore.getState().theme).toBe("dark");
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}").state.theme).toBe("dark");
+  });
+
+  it("mirrors an analytics toggle to the consent ledger and keeps the local flag", async () => {
+    const { useSettingsStore } = await loadFreshStore();
+    const { settingsRepository } = await import("../repositories/SettingsRepository");
+    const { recordConsent } = await import("../services/consentService");
+
+    const result = await settingsRepository.update({ analyticsOptIn: true });
+
+    expect(result).toMatchObject({ success: true });
+    expect(useSettingsStore.getState().analyticsOptIn).toBe(true);
+    expect(vi.mocked(recordConsent)).toHaveBeenCalledWith("analytics", true, "settings");
+  });
+
+  it("returns a refused consent write so the caller can restore the switch", async () => {
+    const { useSettingsStore } = await loadFreshStore();
+    const { settingsRepository } = await import("../repositories/SettingsRepository");
+    const { recordConsent } = await import("../services/consentService");
+    vi.mocked(recordConsent).mockResolvedValueOnce({
+      success: false,
+      error: {
+        code: "CONSENT_SYNC_FAILED",
+        message: "Couldn't save that choice.",
+        retryable: true,
+      },
+    });
+
+    const result = await settingsRepository.update({ personalizedAdsOptIn: true });
+
+    expect(result.success).toBe(false);
+    // The optimistic local write stays until the screen restores it — the
+    // repository never claims the consent was recorded.
+    expect(useSettingsStore.getState().personalizedAdsOptIn).toBe(true);
+    expect(vi.mocked(recordConsent)).toHaveBeenCalledWith("personalized_ads", true, "settings");
   });
 });

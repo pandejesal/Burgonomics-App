@@ -2,6 +2,11 @@ import { describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { validateSupportSearch } from "../src/features/support/utils/supportSearch";
 import {
+  buildPaymentTicketDescription,
+  sanitizeSupportMessage,
+  SUPPORT_MESSAGE_MAX_LENGTH,
+} from "../src/features/support/utils/supportSearch";
+import {
   parseNotificationRefSearch,
   resolveInboxNavigation,
 } from "../src/features/notifications/utils/notificationRouting";
@@ -79,6 +84,40 @@ describe("C-05 support ticket search", () => {
       <TicketListAccordion tickets={[ticket]} onOpenNewTicket={() => undefined} />,
     );
     expect(withoutOpen).not.toContain("Opened");
+  });
+});
+
+describe("W7-R1-F7 payment-failure deep-link message", () => {
+  it("prefills the payment reference and the reported failure as plain text", () => {
+    const description = buildPaymentTicketDescription({
+      topic: "payment",
+      paymentId: "pay_1",
+      message: "Card declined <b>twice</b>",
+    });
+    expect(description).toContain("pay_1");
+    expect(description).toContain("What went wrong: Card declined <b>twice</b>");
+  });
+
+  it("caps the message and strips control characters", () => {
+    const reported = sanitizeSupportMessage(`  a\n\tb\u0000c  `);
+    expect(reported).toBe("a b c");
+    const long = sanitizeSupportMessage("x".repeat(SUPPORT_MESSAGE_MAX_LENGTH + 200));
+    expect(long).toHaveLength(SUPPORT_MESSAGE_MAX_LENGTH);
+  });
+
+  it("uses an honest no-reference sentence when only a message was sent", () => {
+    const description = buildPaymentTicketDescription({
+      topic: "payment",
+      message: "Gateway window closed",
+    });
+    expect(description).toContain("Something went wrong while I was paying");
+    expect(description).toContain("What went wrong: Gateway window closed");
+  });
+
+  it("prefills nothing for a non-payment topic or an empty payment link", () => {
+    expect(buildPaymentTicketDescription({ topic: "order" })).toBeUndefined();
+    expect(buildPaymentTicketDescription({ topic: "payment" })).toBeUndefined();
+    expect(buildPaymentTicketDescription({ topic: "payment", message: "   " })).toBeUndefined();
   });
 });
 

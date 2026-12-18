@@ -68,7 +68,7 @@ describe("Prompt 29: Customer Support & 3-Tier Ticketing Suite", () => {
         priority: "normal",
         escalationLevel: 1,
         branchId: "branch_cg_road",
-        managerResponse: "Credited 100 Grill Coins to your wallet as a compensation. Apologies!",
+        managerResponse: "Credited a store refund as compensation. Apologies!",
         createdAt: new Date().toISOString(),
         resolvedAt: new Date().toISOString(),
       };

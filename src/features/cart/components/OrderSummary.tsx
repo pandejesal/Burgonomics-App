@@ -1,5 +1,6 @@
 import { Text } from "@/shared/components/common/Text";
 import { formatINR } from "@/core/utils/format";
+import { GST_RATE_LABEL } from "@/shared/pricing/gstDisclosure";
 import type { CartTotals } from "@/features/cart/models";
 
 interface Props {
@@ -23,7 +24,7 @@ export function OrderSummary({ totals, itemCount, pricingSnapshot, isFallback }:
     { label: `Subtotal (${itemCount} item${itemCount === 1 ? "" : "s"})`, value: totals.subtotal },
     { label: "Item discounts", value: totals.itemDiscount, negative: true, hideIfZero: true },
     { label: "Promo discount", value: totals.promoDiscount, negative: true, hideIfZero: true },
-    { label: "GST (5%)", value: totals.taxes, hideIfZero: true },
+    { label: GST_RATE_LABEL, value: totals.taxes, hideIfZero: true },
     { label: "Packing charges", value: totals.packingFee, hideIfZero: true },
     { label: "Delivery fee", value: totals.deliveryFee, hideIfZero: true },
   ];

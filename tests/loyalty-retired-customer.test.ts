@@ -1,5 +1,5 @@
-import { readFileSync, readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -29,11 +29,9 @@ function walkSource(dir: string): string[] {
       out.push(...walkSource(full));
       continue;
     }
-    // Tests may legitimately exercise the store; production code may not use it.
+    // Tests may legitimately exercise a retired store; production code may not.
     if (/\.(test|spec)\.(ts|tsx)$/.test(entry)) continue;
     if (!/\.(ts|tsx)$/.test(entry)) continue;
-    // The store module itself is the thing being retired, not a consumer.
-    if (full.replace(/\\/g, "/").endsWith("features/loyalty/state/loyaltyStore.ts")) continue;
     out.push(full);
   }
   return out;
@@ -45,6 +43,14 @@ const consumers = () =>
     .map((file) => file.replace(/\\/g, "/"));
 
 describe("customer app: loyalty store has no consumer after the retirement", () => {
+  it("the retired loyalty store module is gone, not merely exempted", () => {
+    // The walk above used to skip `features/loyalty/state/loyaltyStore.ts` as
+    // "the module being retired" — but that file no longer exists, so the skip
+    // was dead code that would silently excuse a re-introduced module.
+    expect(existsSync(resolve("src/features/loyalty/state/loyaltyStore.ts"))).toBe(false);
+    expect(existsSync(resolve("src/features/loyalty"))).toBe(false);
+  });
+
   it("no production source file reads the loyalty balance", () => {
     expect(consumers()).toEqual([]);
   });

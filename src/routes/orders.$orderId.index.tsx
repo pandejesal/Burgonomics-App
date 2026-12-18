@@ -196,22 +196,43 @@ function OrderDetailsPage() {
   // CUS-16: cancelling an unpaid order uses the existing repository cancel,
   // then reloads the server's result into this page's state.
   const [cancelling, setCancelling] = React.useState(false);
+  const [cancelError, setCancelError] = React.useState<string | null>(null);
   const [confirmCancelOpen, setConfirmCancelOpen] = React.useState(false);
   const handleCancelUnpaid = async () => {
-    if (!order) return;
+    if (!order || cancelling) return;
     setCancelling(true);
-    const res = await orderRepository.cancelOrder(order.id);
-    setCancelling(false);
-    if (res.success && res.data) {
-      const cancelledOrder = res.data;
-      // Adopt the server's cancelled doc only while the same identity that
-      // issued the cancel is still signed in.
-      setScope((prev) =>
-        prev.uid === uid ? { ...prev, order: cancelledOrder, loading: false } : prev,
-      );
-      toast.success("Order cancelled.");
-    } else {
-      toast.error("We couldn't cancel this order. Please try again.");
+    setCancelError(null);
+    try {
+      const res = await orderRepository.cancelOrder(order.id);
+      if (res.success && res.data) {
+        const cancelledOrder = res.data;
+        // Adopt the server's cancelled doc only while the same identity that
+        // issued the cancel is still signed in.
+        setScope((prev) =>
+          prev.uid === uid ? { ...prev, order: cancelledOrder, loading: false } : prev,
+        );
+        toast.success("Order cancelled.");
+      } else {
+        // `res.success && res.data` leaves ApiSuccess<null> in the else branch,
+        // so the server's own refusal is read behind an explicit !success
+        // check and surfaced verbatim — never replaced with generic copy that
+        // would hide WHY (e.g. a rider already assigned) from the customer.
+        const message = !res.success
+          ? res.error.message
+          : "We couldn't cancel this order. Please try again.";
+        setCancelError(message);
+        toast.error(message);
+      }
+    } catch (err) {
+      // A thrown transport error must not strand the button in its busy
+      // (disabled, "Cancelling…") state — report the honest failure and let
+      // the customer retry.
+      console.error("[orders] cancel failed:", err);
+      const message = "We couldn't cancel this order. Please try again.";
+      setCancelError(message);
+      toast.error(message);
+    } finally {
+      setCancelling(false);
     }
   };
 
@@ -411,6 +432,15 @@ function OrderDetailsPage() {
                   {cancelling ? "Cancelling…" : "Cancel order"}
                 </AppButton>
               </div>
+              {cancelError ? (
+                <p
+                  data-testid="cancel-error"
+                  role="alert"
+                  className="text-sm leading-relaxed text-error"
+                >
+                  {cancelError}
+                </p>
+              ) : null}
             </section>
           )}
           {paymentState === "confirming" && !hasReconciliationMarker && (

@@ -185,7 +185,7 @@ export const USER_SCOPED_CACHE_KEYS = [
   "burg.orders", // order history cache (order ids, addresses, totals)
   "burg.favorites.local", // favourite items
   "burg.notifications", // in-app notification tray (bodies may carry order detail)
-  "burgonomics.loyalty.v1", // cached loyalty balance
+  "burgonomics.loyalty.v1", // retired loyalty-balance cache; retained ONLY so account deletion erases it
   "burg.cart", // cart lines
   "burg.checkout", // checkout notes / fulfilment draft
   "burgonomics.pendingCashOrder.v1", // M4 replay intent; may carry an order id (privacy)

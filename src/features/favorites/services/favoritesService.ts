@@ -1,36 +1,34 @@
 /**
- * FavoritesService — DEV-only mock implementation of the future
- *   GET    /v1/favorites
- *   POST   /v1/favorites
- *   DELETE /v1/favorites/:id
- * endpoints. State lives in the store; this layer simulates latency.
+ * FavoritesService — the async boundary for DEVICE-LOCAL favourites.
  *
- * Production builds have no favorites backend yet, so every operation
- * fails closed instead of reporting a simulated success as a real one.
+ * Favourites are a real, implemented feature that persists on this device:
+ * `useFavoritesStore` writes them to the per-account scoped key
+ * `burg.favorites.local::<uid>` (listed in `USER_SCOPED_CACHE_KEYS`, so an
+ * account deletion erases them). This build has no `/v1/favorites` server
+ * route, and nothing here claims one: the service returns only the request
+ * envelope for the local operation, and the repository performs the store
+ * mutation once the boundary resolves.
+ *
+ * That is why there is NO DEV gate any more (W7-R1-F1): gating the boundary
+ * on `import.meta.env.DEV` made every heart, the /profile/favorites screen and
+ * the home rail dead in production while the same screens worked in dev. A
+ * local write is not a simulated server success — it is the feature.
+ *
+ * The auth-revision fence stays: a pending local operation must never
+ * complete after the signed-in account changed mid-flight.
  */
 import { delay, ok, fail, type ApiResult } from "@/core/network/http";
 import type { Favorite } from "@/features/favorites/models";
 import { onAuthUidChange } from "@/features/auth/utils/scopedPersistence";
 
-// Local-only mock: never complete a pending mutation in another account.
+// Local-only: never complete a pending mutation in another account.
 let authRevision = 0;
 onAuthUidChange(() => {
   authRevision += 1;
 });
 
-const NOT_CONFIGURED_CODE = "FAVORITES_NOT_CONFIGURED";
-
-function isMockEnabled(): boolean {
-  return import.meta.env?.DEV === true;
-}
-
+/** Request boundary shared by every local favourites operation. */
 async function localResult<T>(data: T, milliseconds: number): Promise<ApiResult<T>> {
-  if (!isMockEnabled()) {
-    return fail(
-      NOT_CONFIGURED_CODE,
-      "Favorites are unavailable: no favorites backend is configured for this build.",
-    );
-  }
   const revision = authRevision;
   await delay(milliseconds);
   return revision === authRevision

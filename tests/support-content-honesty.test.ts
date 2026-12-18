@@ -92,6 +92,12 @@ describe("FAQ answers are grounded in the app's own statements", () => {
     expect(a).toMatch(/rider has been assigned/i);
     expect(a).not.toMatch(/being prepared or earlier/i);
     expect(a).not.toMatch(/kitchen confirms/i);
+    // W7-R1-F2: the Order Details screen offers Cancel order on an UNPAID order
+    // indefinitely (paymentState === "unpaid"), so the Help answer and the legal
+    // copy must state that route instead of implying the 60s button is all.
+    expect(a).toMatch(/Order Details/i);
+    expect(a).toMatch(/unpaid/i);
+    expect(a).toMatch(/no refund|nothing was charged/i);
   });
 
   it("account-deletion answer matches privacy.tsx paths and retention", () => {

@@ -69,8 +69,20 @@ vi.mock("@/features/support/hooks/useCustomerTickets", () => ({
   }),
 }));
 vi.mock("@/features/support/components/CreateTicketForm", () => ({
-  CreateTicketForm: ({ preselectedOrderId }: { preselectedOrderId?: string }) => (
-    <div data-testid="ticket-form">{preselectedOrderId ?? "no-order"}</div>
+  CreateTicketForm: ({
+    preselectedOrderId,
+    initialCategory,
+    initialDescription,
+  }: {
+    preselectedOrderId?: string;
+    initialCategory?: string;
+    initialDescription?: string;
+  }) => (
+    <div data-testid="ticket-form">
+      <span data-testid="ticket-order">{preselectedOrderId ?? "no-order"}</span>
+      <span data-testid="ticket-category">{initialCategory ?? "none"}</span>
+      <span data-testid="ticket-description">{initialDescription ?? "none"}</span>
+    </div>
   ),
 }));
 vi.mock("@/features/support/components/TicketListAccordion", () => ({
@@ -143,7 +155,7 @@ describe("deep links while mounted", () => {
     const form = container.querySelector('[data-testid="ticket-form"]');
     expect(form).not.toBeNull();
     // Guest session: the drawer opens, but order context stays hidden.
-    expect(form!.textContent).toBe("no-order");
+    expect(form!.querySelector('[data-testid="ticket-order"]')!.textContent).toBe("no-order");
   });
 
   it("expands the deep-linked ticket that arrives after mount", async () => {
@@ -153,5 +165,49 @@ describe("deep links while mounted", () => {
     await renderPage();
 
     expect(container.querySelector('[data-testid="ticket-list"]')!.textContent).toBe("tkt-42");
+  });
+});
+
+// W7-R1-F7 — payment.tsx sends `?topic=payment&paymentId=…&message=…`, and the
+// search validator parsed `message` while this route discarded it. The failure
+// text (what went wrong) must reach the ticket form as plain, bounded text.
+describe("payment failure deep link", () => {
+  it("prefills the payment ticket with the reference and the reported failure", async () => {
+    searchState.current = {
+      topic: "payment",
+      paymentId: "pay_9",
+      message: "Card declined <b>twice</b>",
+    };
+    await renderPage();
+
+    const form = container.querySelector('[data-testid="ticket-form"]');
+    expect(form).not.toBeNull();
+    expect(form!.querySelector('[data-testid="ticket-category"]')!.textContent).toBe(
+      "PAYMENT_ISSUE",
+    );
+    const description = form!.querySelector('[data-testid="ticket-description"]')!.textContent!;
+    expect(description).toContain("pay_9");
+    expect(description).toContain("What went wrong: Card declined <b>twice</b>");
+    // Rendered as text: React never interprets markup from a URL param.
+    expect(form!.querySelector('[data-testid="ticket-description"] b')).toBeNull();
+  });
+
+  it("opens the drawer from a message-only link and bounds the text", async () => {
+    searchState.current = { topic: "payment", message: `${"x".repeat(600)}\nwith\nnewlines` };
+    await renderPage();
+
+    const form = container.querySelector('[data-testid="ticket-form"]');
+    expect(form).not.toBeNull();
+    const description = form!.querySelector('[data-testid="ticket-description"]')!.textContent!;
+    // No gateway reference: the honest no-id opening sentence plus the report.
+    expect(description).toContain("Something went wrong while I was paying");
+    // Bounded to the 500-character cap and free of the injected newlines.
+    const reported = description.split("What went wrong: ")[1];
+    expect(reported).toMatch(/^x{500}$/);
+  });
+
+  it("leaves an ordinary support visit unprefilled", async () => {
+    await renderPage();
+    expect(container.querySelector('[data-testid="ticket-form"]')).toBeNull();
   });
 });

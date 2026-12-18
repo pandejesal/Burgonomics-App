@@ -1,5 +1,6 @@
 import { Text } from "@/shared/components/common/Text";
 import { formatINR } from "@/core/utils/format";
+import { GST_INCLUDED_LABEL, GST_RATE_LABEL } from "@/shared/pricing/gstDisclosure";
 import type { CartTotals, AppliedPromo } from "@/features/cart/models";
 
 interface Props {
@@ -27,8 +28,8 @@ export function OrderPriceSummary({ totals, promo }: Props) {
       <Row
         label={
           totals.taxModel === "exclusive" || totals.foodGst !== undefined
-            ? "GST (5%)"
-            : "Incl. GST (5%)"
+            ? GST_RATE_LABEL
+            : GST_INCLUDED_LABEL
         }
         value={totals.taxes}
       />

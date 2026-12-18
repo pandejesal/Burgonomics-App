@@ -16,6 +16,7 @@
  */
 import { round2 } from "@/core/utils/format";
 import { addedGst, includedGst } from "@/shared/pricing/pricingEngine";
+import { GST_INCLUDED_LABEL, GST_RATE_LABEL } from "@/shared/pricing/gstDisclosure";
 import type { Order } from "../models";
 import { cancelledOrFailedKind } from "./paymentState";
 
@@ -126,9 +127,9 @@ function serverRows(pricing: Record<string, any>, couponCode: string): ReceiptRo
       ? pricing.gst
       : round2(rupees(pricing.foodGst) + rupees(pricing.packagingGst));
   if (pricing.taxModel === "exclusive") {
-    rows.push({ label: "GST (5%)", amount: rupees(gstTotal) });
+    rows.push({ label: GST_RATE_LABEL, amount: rupees(gstTotal) });
   } else {
-    rows.push({ label: "Incl. GST (5%)", amount: rupees(gstTotal), informational: true });
+    rows.push({ label: GST_INCLUDED_LABEL, amount: rupees(gstTotal), informational: true });
   }
   return rows;
 }
@@ -236,9 +237,9 @@ function legacyReceiptMoney(order: Order): ReceiptMoney {
   if (packing > 0) rows.push({ label: "Packaging Fee", amount: packing });
   if (delivery > 0) rows.push({ label: "Delivery Fee", amount: delivery });
   if (exclusive) {
-    rows.push({ label: "GST (5%)", amount: taxes });
+    rows.push({ label: GST_RATE_LABEL, amount: taxes });
   } else {
-    rows.push({ label: "Incl. GST (5%)", amount: taxes, informational: true });
+    rows.push({ label: GST_INCLUDED_LABEL, amount: taxes, informational: true });
   }
 
   const total = round2(grandTotal);

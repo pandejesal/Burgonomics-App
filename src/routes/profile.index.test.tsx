@@ -90,16 +90,4 @@ describe("Prompt 14: Customer Profile, Saved Addresses & Favorites Suite", () =>
       expect(result.percent).toBeLessThanOrEqual(100);
     });
   });
-
-  describe("4. Grill Coins Loyalty Wallet & Valuation", () => {
-    it("values Grill Coins at 1 Coin = ₹1 with 20% redemption ceiling (server cap)", () => {
-      const coins = 450;
-      const coinValueINR = coins * 1;
-      expect(coinValueINR).toBe(450);
-
-      const cartSubtotal = 600;
-      const maxDiscount = Math.min(coins, Math.floor(cartSubtotal * 0.2));
-      expect(maxDiscount).toBe(120);
-    });
-  });
 });

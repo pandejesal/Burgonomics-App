@@ -14,7 +14,7 @@ import type { Store } from "@/features/stores/models/Store";
 import type { CheckoutFeesState } from "@/features/checkout/state/checkoutFeesTypes";
 import { isCheckoutFeesUsable } from "@/features/checkout/state/checkoutFeesTypes";
 import type { Fulfillment } from "@/features/stores/models/Store";
-import { addedGst, asPricingFulfillment, toPaise } from "@/shared/pricing/pricingEngine";
+import { addedGst, asPricingFulfillment, GST_RATE, toPaise } from "@/shared/pricing/pricingEngine";
 import { round2 } from "@/core/utils/format";
 
 export interface ResumePaymentContext {
@@ -40,7 +40,7 @@ const ZERO_TOTALS: CartTotals = {
   taxes: 0,
   cgst: 0,
   sgst: 0,
-  gstRate: 0.05,
+  gstRate: GST_RATE,
   deliveryFee: 0,
   packingFee: 0,
   grandTotal: 0,
@@ -171,7 +171,7 @@ export function totalsFromOrder(order: Order): CartTotals {
     taxModel,
     cgst: num(t.cgst),
     sgst: num(t.sgst),
-    gstRate: num(t.gstRate, 0.05),
+    gstRate: num(t.gstRate, GST_RATE),
     deliveryFee,
     packingFee,
     // R2: the shape of the total, so a document missing `grandTotal` still
@@ -277,7 +277,8 @@ export function resumeDisplayTotals(
   // No `taxModel` means a legacy document whose prices already included GST:
   // only the fee change moves the total, and the informational GST is untouched.
   const exclusive = totals.taxModel === "exclusive";
-  const gstRate = typeof totals.gstRate === "number" && totals.gstRate > 0 ? totals.gstRate : 0.05;
+  const gstRate =
+    typeof totals.gstRate === "number" && totals.gstRate > 0 ? totals.gstRate : GST_RATE;
   const storedPackagingGst = exclusive
     ? typeof totals.packagingGst === "number" && Number.isFinite(totals.packagingGst)
       ? totals.packagingGst

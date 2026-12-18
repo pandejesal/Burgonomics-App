@@ -1,7 +1,10 @@
 /**
  * FavoritesRepository — the single UI-facing surface for favorites.
  *
- * Future backend integration points:
+ * Favourites persist on THIS device: `useFavoritesStore` owns the scoped
+ * `burg.favorites.local::<uid>` rows and this class is the only writer. Nothing
+ * here talks to a server (see `favoritesService`). The endpoints below are what
+ * a future cross-device sync would call:
  *   list()   → GET /v1/favorites
  *   add()    → POST /v1/favorites
  *   remove() → DELETE /v1/favorites/:id
