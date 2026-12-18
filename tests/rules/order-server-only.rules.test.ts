@@ -96,9 +96,9 @@ const ROLE_ACTORS: RoleActor[] = [
  */
 // KNOWN CANONICAL GAPS (reported 1 Nov 2026, owner rules are byte-locked to
 // backend/firestore.rules — do not "fix" them here):
-//  1. `dispatchStatus` and `petpoojaOrderId` are in orderCreateForbiddenKeys but
-//     NOT in orderServerOwnedKeys, so an admins-doc brand_owner can still patch
-//     them after create.
+//  1. `dispatchStatus` and `petpoojaOrderId` were listed in the retired
+//     client-create forbidden-key helper; they are now in orderServerOwnedKeys,
+//     so an admins-doc brand_owner can no longer patch them after create.
 //  2. The legacy literal dotted keys `payment.razorpayPaymentId` and
 //     `payment.capturedPaymentId` are refused at CREATE by the allowlist, but on
 //     UPDATE they are top-level keys the mask does not name (it only names
