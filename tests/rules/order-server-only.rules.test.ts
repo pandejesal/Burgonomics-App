@@ -6,7 +6,7 @@ import {
   assertFails,
   assertSucceeds,
 } from "@firebase/rules-unit-testing";
-import { doc, getDoc, setDoc, updateDoc, deleteField } from "firebase/firestore";
+import { doc, getDoc, setDoc, updateDoc, deleteField, FieldPath } from "firebase/firestore";
 
 /**
  * DEC-01 (polish Phase 3, T3.6-ROLES) —
@@ -94,20 +94,20 @@ const ROLE_ACTORS: RoleActor[] = [
  * family in the mandate (basket, pricing, payment, dispatch, POS, refund,
  * OTP proof, tenant identity).
  */
-// KNOWN CANONICAL GAPS (reported 1 Nov 2026, owner rules are byte-locked to
-// backend/firestore.rules — do not "fix" them here):
-//  1. `dispatchStatus` and `petpoojaOrderId` were listed in the retired
-//     client-create forbidden-key helper; they are now in orderServerOwnedKeys,
-//     so an admins-doc brand_owner can no longer patch them after create.
+// HISTORY (reported 1 Nov 2026, closed by the server-only rules rewrite):
+//  1. `dispatchStatus` and `petpoojaOrderId` were once only in the retired
+//     client-create forbidden-key helper; both now live in
+//     orderServerOwnedKeys(), so every client UPDATE naming them is denied.
 //  2. The legacy literal dotted keys `payment.razorpayPaymentId` and
-//     `payment.capturedPaymentId` are refused at CREATE by the allowlist, but on
-//     UPDATE they are top-level keys the mask does not name (it only names
-//     `payment`), so an operator can still plant a fake captured-payment
-//     binding that razorpay.service.ts readRecordedPaymentField() would trust.
-//     This is the reviewer-RED finding; it needs a canonical rules fix
-//     (prefix/`hasAny` guard on the literal dotted keys).
-// The four entries above are omitted from this mask until the owner fixes the
-// rules; do not silently re-add them without the accompanying rule change.
+//     `payment.capturedPaymentId` were refused at CREATE but not masked on
+//     UPDATE. Order birth is now a flat denial (`allow create: if false`) and
+//     the UPDATE arms compare affectedKeys against orderServerOwnedKeys()
+//     (which names `payment.razorpayPaymentId` literally) plus the
+//     orderClientWritableKeys() allowlist (only `notes`, and the customer
+//     whatsapp arm). Both literal keys are denied for every role.
+// All four entries are part of the mask below (the dotted pair through
+// LITERAL_DOTTED_PATCHES): the update assertions prove the closure, so a future
+// rule change that reopens one goes red here.
 const PROTECTED_PATCHES: Array<{ field: string; patch: Record<string, unknown> }> = [
   { field: "items", patch: { items: TAMPERED_ITEMS } },
   { field: "items.0.quantity (dotted)", patch: { "items.0.quantity": 99 } },
@@ -119,6 +119,10 @@ const PROTECTED_PATCHES: Array<{ field: string; patch: Record<string, unknown> }
   { field: "payment.status (dotted)", patch: { "payment.status": "completed" } },
   { field: "payment nested delete", patch: { "payment.status": deleteField() } },
   { field: "payment (deleteField)", patch: { payment: deleteField() } },
+  // The four former canonical gaps (see HISTORY above): all now denied by
+  // orderServerOwnedKeys() or the client-writable allowlist.
+  { field: "dispatchStatus", patch: { dispatchStatus: "ASSIGNED" } },
+  { field: "petpoojaOrderId", patch: { petpoojaOrderId: "PP_rogue_1" } },
   { field: "paymentStatus", patch: { paymentStatus: "completed" } },
   { field: "deliveryStatus", patch: { deliveryStatus: "DELIVERED" } },
   { field: "dispatchProvider", patch: { dispatchProvider: "borzo" } },
@@ -183,9 +187,23 @@ const PROTECTED_PATCHES: Array<{ field: string; patch: Record<string, unknown> }
   // (~122-132) reads BOTH the nested payment map AND the legacy literal
   // top-level key named "payment.<field>"; backend webhookHandler and
   // routeTransfers read the same. The old map-equality locks only compare the
-  // `payment` MAP, so planting the literal top-level dotted key (escaped-dot
-  // updateDoc path -> a field literally named "payment.razorpayPaymentId")
-  // changed no map value and sailed through.
+  // `payment` MAP, so planting the literal top-level dotted key
+  // changed no map value and sailed through. The current update arms close it:
+  // see LITERAL_DOTTED_PATCHES below.
+];
+
+/**
+ * Literal dotted-key injections, addressed with FieldPath so the write targets
+ * a field LITERALLY named "payment.<x>" (the legacy shape
+ * readRecordedPaymentField() trusts) instead of a nested payment map path.
+ * `payment.razorpayPaymentId` is named in orderServerOwnedKeys();
+ * `payment.capturedPaymentId` is not, but the orderClientWritableKeys()
+ * allowlist (only `notes`) denies it to every staff role and the customer arm
+ * allows only whatsappOptIn/updatedAt.
+ */
+const LITERAL_DOTTED_PATCHES: Array<{ field: string; path: string; value: string }> = [
+  { field: "payment.razorpayPaymentId", path: "payment.razorpayPaymentId", value: "pay_rogue" },
+  { field: "payment.capturedPaymentId", path: "payment.capturedPaymentId", value: "pay_rogue" },
 ];
 
 describe("Firestore Security Rules — DEC-01 order server-only fields (all client roles)", () => {
@@ -347,6 +365,18 @@ describe("Firestore Security Rules — DEC-01 order server-only fields (all clie
         for (const { field, patch } of PROTECTED_PATCHES) {
           try {
             await assertFails(updateDoc(doc(db, "orders", OWN_ORDER), patch));
+          } catch (err) {
+            if (String(err).includes("Expected request to fail")) {
+              throw new Error(`ROLE=${actor.label} was ALLOWED to patch ${field}`, { cause: err });
+            }
+            throw err;
+          }
+        }
+        for (const { field, path: literalPath, value } of LITERAL_DOTTED_PATCHES) {
+          try {
+            await assertFails(
+              updateDoc(doc(db, "orders", OWN_ORDER), new FieldPath(literalPath), value),
+            );
           } catch (err) {
             if (String(err).includes("Expected request to fail")) {
               throw new Error(`ROLE=${actor.label} was ALLOWED to patch ${field}`, { cause: err });

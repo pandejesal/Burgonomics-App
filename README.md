@@ -30,7 +30,7 @@ architecture review — feature prompts must not restructure these layers.
 
 Cross-cutting infrastructure (config, logging, analytics, feature flags,
 storage, errors, domain models, DTOs, mappers) lives in `src/core/`.
-Reusable UI (components, layouts, navigation, theme, hooks, assets) lives
+Reusable UI (components, layouts, navigation, theme, hooks) lives
 in `src/shared/`. Product surface area lives in `src/features/`.
 
 ## 2. Folder Structure
@@ -57,15 +57,21 @@ src/
 │  ├─ utils/                      # cn, format
 │  └─ index.ts                    # Namespaced barrel
 ├─ shared/                        # Reusable UI
-│  ├─ components/{common,feedback}
+│  ├─ components/{common,error,feedback}
 │  ├─ layouts/                    # AppShell, OfflineBanner
 │  ├─ navigation/                 # TopBar, BottomTabBar, routes.ts (typed)
 │  ├─ theme/                      # Design tokens
 │  ├─ hooks/                      # useHydrated, useOnlineStatus, useDirectionalScroll, useGsapReveal, useKitchenHours, useRootHeightVar
-│  └─ assets/
+│  ├─ a11y/                       # Accessibility hooks (roving radio group)
+│  ├─ error/                      # Browser error sink
+│  ├─ platform/                   # Capacitor/platform bootstrap + native guards
+│  ├─ pricing/                    # Pricing engine, GST disclosure, pricing constants
+│  └─ utils/                      # crypto, date, URL-safety helpers
 ├─ features/                      # One folder per product area
-│  ├─ auth/  ├─ cart/  ├─ checkout/ ├─ home/  ├─ menu/  ├─ notifications/
-│  ├─ offers/  ├─ orders/  ├─ profile/  ├─ settings/  ├─ stores/  └─ tracking/
+│  ├─ addresses/  ├─ auth/  ├─ cart/  ├─ checkout/  ├─ demo/
+│  ├─ favorites/  ├─ fulfillment/  ├─ home/  ├─ legal/  ├─ menu/
+│  ├─ notifications/  ├─ offers/  ├─ orders/  ├─ payment/  ├─ payments/
+│  ├─ profile/  ├─ settings/  ├─ stores/  ├─ support/  └─ tracking/
 ├─ routes/                        # TanStack Router file-based routes (thin)
 ├─ components/ui/                 # shadcn primitives (untouched)
 └─ lib/                           # framework glue (error reporting, cn)

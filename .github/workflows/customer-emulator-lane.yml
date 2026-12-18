@@ -104,11 +104,11 @@ jobs:
         run: |
           set -euo pipefail
           # The PR checkout is ephemeral; removing these two tools from its
-          # node_modules guarantees require.resolve falls through to the pinned
-          # prefix via NODE_PATH instead of a silently-different local version.
+          # node_modules guarantees the checkout-local links created in the next
+          # step are the only resolution path, instead of a silently-different
+          # local version.
           rm -rf node_modules/firebase-tools node_modules/@playwright/test
           {
-            echo "NODE_PATH=$RUNNER_TEMP/ci-tool/node_modules"
             echo "EMULATOR_ALLOW_DOWNLOAD=1"
             echo "EMULATOR_CANONICAL_RULES=$GITHUB_WORKSPACE/firestore.rules"
             echo "EMULATOR_LANE_ARTIFACTS=$RUNNER_TEMP/emulator-lane-artifacts"

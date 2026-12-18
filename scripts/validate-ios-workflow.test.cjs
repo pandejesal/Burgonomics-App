@@ -6,7 +6,10 @@
 // transitive dependency — no package.json change).
 //
 // What it pins down:
-//   CUSTOMER (.github/workflows/ios-build.yml, owned by this lane):
+//   CUSTOMER (.github/workflows/ios-build.yml + ios-unsigned-ipa.yml, owned by
+//     this lane; both are audited by deriving every xcodebuild job from the
+//     parsed document. ios-distribution.yml is excluded on purpose: it is the
+//     SIGNED release lane, covered by its own signing tests below):
 //     - both jobs on a supported runner label (macos-15 / macos-26); the
 //       deprecated macos-13/14 labels fail the test
 //     - NO hardcoded Xcode app path (the old Xcode_15.4 pin is banned); the
@@ -47,6 +50,12 @@ const { spawnSync } = require("node:child_process");
 const CUSTOMER_ROOT = path.resolve(__dirname, "..");
 const REPO_ROOT = path.resolve(CUSTOMER_ROOT, "..");
 const CUSTOMER_WORKFLOW = path.join(CUSTOMER_ROOT, ".github", "workflows", "ios-build.yml");
+const UNSIGNED_IPA_WORKFLOW = path.join(
+  CUSTOMER_ROOT,
+  ".github",
+  "workflows",
+  "ios-unsigned-ipa.yml",
+);
 // The app normally sits beside `burgonomics-partner/` in the monorepo. A review
 // worktree may instead expose the sibling as `partner/`, so resolve either — a
 // skipped cross-check is worth nothing.
@@ -233,30 +242,91 @@ test("customer: no hardcoded Xcode app path anywhere in the workflow", () => {
   );
 });
 
-test("customer: every job with xcodebuild validates the toolchain first (Xcode & SDK major >= 26, fail below)", () => {
-  const doc = loadYaml(CUSTOMER_WORKFLOW);
-  for (const name of REQUIRED_IOS_JOBS) {
+// ---------------------------------------------------------------------------
+// UNSIGNED iOS LANES AUDITED BY THE TOOLCHAIN + SIGNING GUARDS
+//
+// Jobs are DERIVED from each parsed document (every job that invokes
+// xcodebuild), so a new job or a new workflow cannot silently escape the
+// guards. ios-distribution.yml is deliberately EXCLUDED from this set: it is
+// the SIGNED release lane (archive_ios.py plus App Store Connect key
+// material), so CODE_SIGNING_ALLOWED=NO would be wrong there; its signing gate
+// is asserted by the distribution tests further below.
+// ---------------------------------------------------------------------------
+const UNSIGNED_IOS_WORKFLOWS = [CUSTOMER_WORKFLOW, UNSIGNED_IPA_WORKFLOW];
+
+/** Names of the jobs in one parsed workflow that invoke xcodebuild. */
+function xcodebuildJobs(doc) {
+  return Object.entries((doc && doc.jobs) || {})
+    .filter(([, job]) =>
+      (Array.isArray(job.steps) ? job.steps : []).some((step) =>
+        stepRun(step).includes("xcodebuild"),
+      ),
+    )
+    .map(([name]) => name);
+}
+
+/**
+ * Toolchain-gate problems for one workflow document. Empty means every job
+ * that runs xcodebuild discovers the toolchain first, with BOTH floors.
+ * @param {object} doc
+ * @returns {string[]}
+ */
+function toolchainGateProblems(doc) {
+  const problems = [];
+  for (const name of xcodebuildJobs(doc)) {
     const steps = jobSteps(doc, name);
     const toolIdx = steps.findIndex((s) => stepRun(s).includes("select-xcode-toolchain.sh"));
-    assert.ok(toolIdx !== -1, `${name}: select-xcode-toolchain.sh step missing`);
+    if (toolIdx === -1) {
+      problems.push(`${name}: select-xcode-toolchain.sh step missing`);
+      continue;
+    }
     const env = steps[toolIdx].env || {};
-    assert.strictEqual(
-      String(env.MIN_XCODE_MAJOR),
-      "26",
-      `${name}: MIN_XCODE_MAJOR must be "26" (Apple requires a current Xcode major too)`,
-    );
-    assert.strictEqual(
-      String(env.MIN_IOS_SDK_MAJOR),
-      "26",
-      `${name}: MIN_IOS_SDK_MAJOR must be "26"`,
-    );
-    const firstXcodebuild = steps.findIndex((s) => stepRun(s).includes("xcodebuild"));
-    if (firstXcodebuild !== -1) {
-      assert.ok(
-        toolIdx < firstXcodebuild,
-        `${name}: toolchain validation must run before the first xcodebuild step`,
+    if (String(env.MIN_XCODE_MAJOR) !== "26") {
+      problems.push(
+        `${name}: MIN_XCODE_MAJOR must be "26" (Apple requires a current Xcode major too)`,
       );
     }
+    if (String(env.MIN_IOS_SDK_MAJOR) !== "26")
+      problems.push(`${name}: MIN_IOS_SDK_MAJOR must be "26"`);
+    const firstXcodebuild = steps.findIndex((s) => stepRun(s).includes("xcodebuild"));
+    if (firstXcodebuild !== -1 && toolIdx > firstXcodebuild) {
+      problems.push(`${name}: toolchain validation must run before the first xcodebuild step`);
+    }
+  }
+  return problems;
+}
+
+/**
+ * Signing problems for every judged xcodebuild invocation of one workflow.
+ * @param {object} doc
+ * @returns {{judged: number, problems: string[]}}
+ */
+function signingAuditProblems(doc) {
+  const problems = [];
+  let judged = 0;
+  for (const name of xcodebuildJobs(doc)) {
+    for (const step of jobSteps(doc, name)) {
+      const audit = xcodebuildSigningAudit(stepRun(step));
+      judged += audit.builds;
+      for (const command of audit.problems) problems.push(`${name}: ${command}`);
+    }
+  }
+  return { judged, problems };
+}
+
+test("customer: every xcodebuild job validates the toolchain first (Xcode & SDK major >= 26, fail below)", () => {
+  for (const workflow of UNSIGNED_IOS_WORKFLOWS) {
+    const doc = loadYaml(workflow);
+    assert.ok(
+      xcodebuildJobs(doc).length >= 1,
+      `${path.basename(workflow)}: no xcodebuild job found — the guard is vacuous`,
+    );
+    const problems = toolchainGateProblems(doc);
+    assert.deepStrictEqual(
+      problems,
+      [],
+      `${path.basename(workflow)} toolchain problems:\n  ${problems.join("\n  ")}`,
+    );
   }
 });
 
@@ -312,20 +382,63 @@ function xcodebuildSigningAudit(run) {
 }
 
 test("customer: build/archive xcodebuild invocations keep CODE_SIGNING_ALLOWED=NO", () => {
-  const doc = loadYaml(CUSTOMER_WORKFLOW);
   let judged = 0;
-  for (const name of REQUIRED_IOS_JOBS) {
-    for (const step of jobSteps(doc, name)) {
-      const { builds, problems } = xcodebuildSigningAudit(stepRun(step));
-      judged += builds;
-      assert.deepStrictEqual(
-        problems,
-        [],
-        `${name}: xcodebuild invocation without CODE_SIGNING_ALLOWED=NO:\n${problems.join("\n")}`,
-      );
-    }
+  for (const workflow of UNSIGNED_IOS_WORKFLOWS) {
+    const audit = signingAuditProblems(loadYaml(workflow));
+    judged += audit.judged;
+    assert.deepStrictEqual(
+      audit.problems,
+      [],
+      `${path.basename(workflow)}: xcodebuild invocation without CODE_SIGNING_ALLOWED=NO:\n${audit.problems.join("\n")}`,
+    );
   }
-  assert.ok(judged >= 1, "no xcodebuild build invocation was judged — the guard is vacuous");
+  assert.ok(
+    judged >= 2,
+    "each unsigned lane must contribute a judged build invocation — the guard is vacuous",
+  );
+});
+
+test("customer: the derived audit catches a NEW xcodebuild job in either workflow", () => {
+  // Shape of a future job added to an unsigned lane: no toolchain gate and an
+  // unsigned build. Both derived audits must report it by job name.
+  const ungated = {
+    jobs: {
+      "new-device-job": {
+        steps: [{ name: "Build device app", run: "xcodebuild -scheme App -sdk iphoneos build" }],
+      },
+    },
+  };
+  assert.ok(
+    toolchainGateProblems(ungated).includes(
+      "new-device-job: select-xcode-toolchain.sh step missing",
+    ),
+    "a new job without the toolchain gate must be reported",
+  );
+  assert.deepStrictEqual(signingAuditProblems(ungated), {
+    judged: 1,
+    problems: ["new-device-job: xcodebuild -scheme App -sdk iphoneos build"],
+  });
+
+  // Positive control: the same job gated and unsigned is clean.
+  const gated = {
+    jobs: {
+      "new-device-job": {
+        steps: [
+          {
+            name: "Discover Xcode toolchain",
+            run: "bash scripts/select-xcode-toolchain.sh",
+            env: { MIN_XCODE_MAJOR: "26", MIN_IOS_SDK_MAJOR: "26" },
+          },
+          {
+            name: "Build device app",
+            run: "xcodebuild -scheme App -sdk iphoneos CODE_SIGNING_ALLOWED=NO build",
+          },
+        ],
+      },
+    },
+  };
+  assert.deepStrictEqual(toolchainGateProblems(gated), []);
+  assert.deepStrictEqual(signingAuditProblems(gated), { judged: 1, problems: [] });
 });
 
 test("customer: the signing guard judges each invocation, not the whole step", () => {

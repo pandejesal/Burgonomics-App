@@ -390,6 +390,49 @@ test("static: single-package, unpinned-prefix, ambient or NODE_PATH routing is r
 });
 
 /**
+ * Any NODE_PATH assignment in executable workflow text. The lane must never
+ * export it: run-lane.mjs builds the lane child env from an explicit allowlist,
+ * so NODE_PATH cannot reach the lane, and an exported value would only MASK a
+ * missing on-disk link during the pinned-version assertion. Returns the
+ * offending lines so a failure names them.
+ * @param {string} text
+ * @returns {string[]}
+ */
+function nodePathAssignments(text) {
+  return text
+    .split("\n")
+    .filter((line) => line.trimStart()[0] !== "#")
+    .filter((line) => /NODE_PATH\s*[:=]/.test(line))
+    .map((line) => line.trim());
+}
+
+test("no NODE_PATH is exported anywhere in the lane (on-disk links are the contract)", () => {
+  assert.deepEqual(
+    nodePathAssignments(CODE),
+    [],
+    "the lane must not export NODE_PATH; the pinned toolchain is linked into node_modules",
+  );
+
+  // Negative fixtures: every way the variable could come back is caught.
+  const envWrite = 'echo "NODE_PATH=$RUNNER_TEMP/ci-tool/node_modules" >> "$GITHUB_ENV"';
+  assert.equal(nodePathAssignments(envWrite).length, 1, "a GITHUB_ENV write must be rejected");
+  const blockWrite = [
+    "{",
+    '  echo "NODE_PATH=$RUNNER_TEMP/ci-tool/node_modules"',
+    '} >> "$GITHUB_ENV"',
+  ].join("\n");
+  assert.equal(
+    nodePathAssignments(blockWrite).length,
+    1,
+    "a multi-line GITHUB_ENV block write must be rejected",
+  );
+  const stepEnv = ["      env:", "        NODE_PATH: ${{ runner.temp }}/ci-tool/node_modules"].join(
+    "\n",
+  );
+  assert.equal(nodePathAssignments(stepEnv).length, 1, "a step env: entry must be rejected");
+});
+
+/**
  * Runtime resolver proof. Builds a synthetic checkout with a nested module (the
  * lane's position), the pinned packages in an ephemeral prefix, and directory
  * links between them, then resolves BOTH paths from the child with NODE_PATH
