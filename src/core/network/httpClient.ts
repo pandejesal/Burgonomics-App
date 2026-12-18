@@ -189,7 +189,10 @@ export class HttpClient {
         }
 
         // Only retry on transient network/server errors, not client errors.
-        const isRetryable = isTransientError(err);
+        // Judge the RECOVERY OUTCOME, not the original error: an interceptor
+        // may have replaced a transient failure with a definite one (or vice
+        // versa), and retrying the original would ignore that answer.
+        const isRetryable = isTransientError(lastError);
         if (!isRetryable || attempt >= maxAttempts - 1) {
           throw mapTransportError(lastError);
         }

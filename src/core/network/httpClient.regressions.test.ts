@@ -66,6 +66,24 @@ describe("HttpClient error-interceptor recovery outcome", () => {
     expect((err as ServerError).status).toBe(500);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it("does not retry when a recovery interceptor replaces a transient TypeError with a definite 404 (W13-R1-F02)", async () => {
+    // The ORIGINAL error (TypeError) is transient, but the recovery outcome is
+    // a definite 404: retrying would ignore the interceptor's answer.
+    const fetchMock = vi.fn(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const c = client(3);
+    c.useError(async () => {
+      throw Object.assign(new Error("HTTP 404"), { status: 404 });
+    });
+
+    const err = await c.get("/orders").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(NotFoundError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("HttpClient caller cancellation vs timeout", () => {

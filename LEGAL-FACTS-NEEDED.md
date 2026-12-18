@@ -50,7 +50,7 @@ _No missing facts — every statutory placeholder has been supplied and the page
 - **Where it lands in code:** src/core/constants/app.ts — grievanceEmail and nodalEmail both currently point at support@burgonomics.com
 - **Done when:** support@burgonomics.com is monitored and answers privacy, grievance and nodal email within the printed timelines (acknowledge within 24 hours, resolve within 15 days), recorded with its date; dedicated privacy@ and nodal@ mailboxes are created later and the constants/pages updated.
 
-### C2. FSSAI licence number for each outlet — printed today as: Not configured (the masked constant is not printed)
+### C2. FSSAI licence number for each outlet — printed today as: Not configured (masked 1072XXXXXXXXXX is held in source, never rendered on customer legal pages)
 
 - **Token id:** `fssai-per-outlet`
 - **Release impact:** **BLOCKS store submission until confirmed.**

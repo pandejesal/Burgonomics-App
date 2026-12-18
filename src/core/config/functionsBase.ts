@@ -106,8 +106,11 @@ export function normalizeConfiguredBase(
     parsed = new URL(value);
   } catch {
     // A relative path cannot name a remote host, so it cannot leak a token in
-    // clear text. Callers that historically accepted one opt in.
-    if (options.allowRelativePath && value.startsWith("/")) {
+    // clear text. Callers that historically accepted one opt in. Exactly one
+    // leading slash and no backslashes: `//evil.example` is protocol-relative
+    // and `/\evil.example` is normalized to it by URL parsers, so either form
+    // would carry the bearer token off-origin.
+    if (options.allowRelativePath && /^\/(?!\/)/.test(value) && !value.includes("\\")) {
       return stripTrailingSlashes(value);
     }
     throw new FunctionsBaseNotConfiguredError(variable);
@@ -123,7 +126,7 @@ const FIREBASE_PROJECT_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/i;
 
 export function defaultFunctionsBase(): string {
   const env = import.meta.env as Record<string, string | undefined>;
-  const proxy = normalizeConfiguredBase(env.VITE_PETPOOJA_PROXY_URL);
+  const proxy = normalizeConfiguredBase(env.VITE_PETPOOJA_PROXY_URL, "VITE_PETPOOJA_PROXY_URL");
   if (proxy) return proxy;
   const explicit = normalizeConfiguredBase(env.VITE_FUNCTIONS_API_URL);
   if (explicit) return explicit;

@@ -147,7 +147,8 @@ export const LEGAL_FACTS_TO_CONFIRM: LegalConfirmation[] = [
   {
     id: "fssai-per-outlet",
     label: "FSSAI licence number for each outlet",
-    currentValue: "Not configured (the masked constant is not printed)",
+    currentValue:
+      "Not configured (masked 1072XXXXXXXXXX is held in source, never rendered on customer legal pages)",
     owner: "Owner / Burgonomics team",
     why: "Indian food law requires the licence of the kitchen that prepares the food to be displayed. There is one number per outlet. A customer-facing Terms page must not print a placeholder, so the row is omitted until this is supplied; the release gate still blocks on it.",
     codeLocation:

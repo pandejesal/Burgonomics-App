@@ -101,6 +101,21 @@ describe("defaultFunctionsBase env validation", () => {
     expect(() => defaultFunctionsBase()).toThrow(FunctionsBaseNotConfiguredError);
   });
 
+  it("names VITE_PETPOOJA_PROXY_URL when the proxy base is invalid (W13-R1-F03)", () => {
+    unsetBaseEnv();
+    env.VITE_PETPOOJA_PROXY_URL = "ftp://functions.test/api";
+    const failure = (() => {
+      try {
+        return defaultFunctionsBase();
+      } catch (err) {
+        return err;
+      }
+    })();
+    expect(failure).toBeInstanceOf(FunctionsBaseNotConfiguredError);
+    expect((failure as FunctionsBaseNotConfiguredError).variable).toBe("VITE_PETPOOJA_PROXY_URL");
+    expect((failure as Error).message).toContain("VITE_PETPOOJA_PROXY_URL");
+  });
+
   it("trims the project id and rejects ids with path/host characters", () => {
     unsetBaseEnv();
     env.VITE_FIREBASE_PROJECT_ID = "  demo-project  ";

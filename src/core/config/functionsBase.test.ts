@@ -140,4 +140,22 @@ describe("cleartext transport is limited to the dev emulator (W12-R1-F4)", () =>
       "https://payments.example.com/api",
     );
   });
+
+  it("rejects protocol-relative and backslash relative paths (W13-R1-F01)", () => {
+    // `//evil.example` is protocol-relative and `/\evil.example` is normalized
+    // to it by URL parsers: both would carry the bearer token off-origin if
+    // the relative-path allowlist only checked `startsWith("/")`.
+    expect(() => functionsApiRoot("//evil.example/api/payments")).toThrow(
+      FunctionsBaseNotConfiguredError,
+    );
+    expect(() => functionsApiRoot("/\\evil.example/api/payments")).toThrow(
+      FunctionsBaseNotConfiguredError,
+    );
+
+    // A single-slash relative path keeps working exactly as before.
+    expect(functionsApiRoot("/api/payments")).toBe("/api");
+    unsetBaseEnv();
+    env.VITE_FUNCTIONS_API_URL = "https://functions.test/api";
+    expect(functionsApiRoot("/payments")).toBe("https://functions.test/api");
+  });
 });
