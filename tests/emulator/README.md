@@ -23,7 +23,13 @@ That single command:
 1. refuses to start if `8099` / `5199` / `4400` / `4500` / `9150` are busy (never kills an unknown PID);
 2. requires Java 21+ (the installed Android Studio JBR is auto-detected; the machine's Java 8 default is ignored);
 3. requires the cached Firestore emulator JAR (no download unless `EMULATOR_ALLOW_DOWNLOAD=1`);
-4. requires the canonical backend `firestore.rules` and aborts with **BLOCKED** when the path is missing or its hash differs from the customer copy;
+4. requires the canonical rules artifact and aborts with **BLOCKED** when the
+   path is missing or its hash differs from the customer copy. The customer
+   `firestore.rules` is a mirror of the deployed backend rules: in the
+   standalone CI checkout the canonical path is that same mirror, so the hash
+   check is a self-comparison there (backend parity is ci.yml's `rules` job,
+   which fetches backend main); a local run pointed at an external canonical
+   file still verifies real drift;
 5. builds the child env from an **allowlist** of benign OS variables and synthetic demo `VITE_*` values; credential-bearing variables are never read, copied, logged or written;
 6. seeds `demo-burgonomics-emulator` with 2 stores / 48 alpha products / 3 beta sentinels, then re-reads them as an **unauthenticated** guest through the real SDK;
 7. serves the unmodified app with a test-only Vite config (in-memory `index.html` rewrite, loopback-only CSP, `envDir: false`);
@@ -109,9 +115,13 @@ collect; the unit files are `*.test.ts`.
    absolute, hash-verified path. The committed `firebase.emulator.json` points at
    `deny-all.rules` so using it directly is fail-closed, never allow-all.
    CI pins the canonical rules artifact explicitly
-   (`EMULATOR_CANONICAL_RULES=$GITHUB_WORKSPACE/firestore.rules`); the default
-   workspace-root path is a local convenience, and a missing path is an explicit
-   BLOCKED.
+   (`EMULATOR_CANONICAL_RULES=$GITHUB_WORKSPACE/firestore.rules`). In that
+   standalone checkout the pinned file IS the customer mirror, so CI proves the
+   lane consumes the mirror, not that the mirror matches the backend — that
+   parity belongs to ci.yml's `rules` job, which fetches backend main. The
+   default workspace-root path is a local convenience; a missing path is an
+   explicit BLOCKED, and a local run pointed at the real backend file still
+   catches drift.
 2. **One tolerated connectivity probe in the negative phase only.** When the
    emulator is unreachable, Google Closure's WebChannel transport requests
    `www.google.com/images/cleardot.gif` (an image probe, no project data, CSP

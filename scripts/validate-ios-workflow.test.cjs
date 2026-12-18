@@ -260,19 +260,100 @@ test("customer: every job with xcodebuild validates the toolchain first (Xcode &
   }
 });
 
+// ---------------------------------------------------------------------------
+// One run block can hold SEVERAL xcodebuild invocations: ios-build.yml runs a
+// resolution-only `-resolvePackageDependencies` and then the real simulator
+// `build` in the SAME step. Skipping the whole step on the resolution marker
+// left the build unchecked, so deleting CODE_SIGNING_ALLOWED=NO stayed green.
+// The guard now splits the run block into logical shell commands and judges
+// each invocation: a command with a build/archive action must keep the flag;
+// a resolution/query-only invocation compiles nothing and is not judged.
+// ---------------------------------------------------------------------------
+
+/** Logical shell commands of a run block: comments dropped, `\` continuations joined. */
+function shellCommands(run) {
+  const commands = [];
+  let current = "";
+  for (const line of String(run).replace(/\r\n?/g, "\n").split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed === "" || trimmed.startsWith("#")) continue;
+    current = current === "" ? trimmed : `${current} ${trimmed}`;
+    // A trailing backslash continues the command on the next line.
+    if (current.endsWith("\\")) {
+      current = current.slice(0, -1).trimEnd();
+      continue;
+    }
+    commands.push(current);
+    current = "";
+  }
+  if (current !== "") commands.push(current);
+  return commands;
+}
+
+/** xcodebuild actions that compile/archive, so they must stay unsigned in this lane. */
+const XCODEBUILD_BUILD_ACTIONS = new Set(["build", "archive", "install", "test", "analyze"]);
+
+/**
+ * Judges every xcodebuild invocation of one run block, not the block as a whole.
+ * @returns {{builds: number, problems: string[]}} builds = judged build/archive
+ *   invocations (for non-vacuity); problems = those missing CODE_SIGNING_ALLOWED=NO.
+ */
+function xcodebuildSigningAudit(run) {
+  const problems = [];
+  let builds = 0;
+  for (const command of shellCommands(run)) {
+    if (!/(?:^|[\s;&|])xcodebuild(?=\s|$)/.test(command)) continue;
+    const buildsHere = command.split(/\s+/).some((token) => XCODEBUILD_BUILD_ACTIONS.has(token));
+    if (!buildsHere) continue; // resolution/query only (-resolvePackageDependencies, -version…)
+    builds += 1;
+    if (!command.includes("CODE_SIGNING_ALLOWED=NO")) problems.push(command);
+  }
+  return { builds, problems };
+}
+
 test("customer: build/archive xcodebuild invocations keep CODE_SIGNING_ALLOWED=NO", () => {
   const doc = loadYaml(CUSTOMER_WORKFLOW);
+  let judged = 0;
   for (const name of REQUIRED_IOS_JOBS) {
     for (const step of jobSteps(doc, name)) {
-      const run = stepRun(step);
-      if (!run.includes("xcodebuild")) continue;
-      if (run.includes("-resolvePackageDependencies")) continue; // resolution-only, builds nothing
-      assert.ok(
-        run.includes("CODE_SIGNING_ALLOWED=NO"),
-        `${name}: xcodebuild invocation without CODE_SIGNING_ALLOWED=NO:\n${run.slice(0, 120)}...`,
+      const { builds, problems } = xcodebuildSigningAudit(stepRun(step));
+      judged += builds;
+      assert.deepStrictEqual(
+        problems,
+        [],
+        `${name}: xcodebuild invocation without CODE_SIGNING_ALLOWED=NO:\n${problems.join("\n")}`,
       );
     }
   }
+  assert.ok(judged >= 1, "no xcodebuild build invocation was judged — the guard is vacuous");
+});
+
+test("customer: the signing guard judges each invocation, not the whole step", () => {
+  // The exact shape of ios-build.yml: resolution and build in one run block.
+  const mixedStep = [
+    "cd ios/App",
+    "xcodebuild -project App.xcodeproj -scheme App \\",
+    "  -resolvePackageDependencies",
+    "set +e",
+    "xcodebuild -project App.xcodeproj -scheme App \\",
+    "  CODE_SIGNING_ALLOWED=NO \\",
+    "  build > xcodebuild.log 2>&1",
+    "set -e",
+  ].join("\n");
+
+  const clean = xcodebuildSigningAudit(mixedStep);
+  assert.strictEqual(clean.builds, 1, "the resolution invocation must not count as a build");
+  assert.deepStrictEqual(clean.problems, [], "the unsigned build invocation must pass");
+
+  const dropped = mixedStep.replace("  CODE_SIGNING_ALLOWED=NO \\\n", "");
+  assert.notStrictEqual(dropped, mixedStep, "fixture must actually drop the flag");
+  const regressed = xcodebuildSigningAudit(dropped);
+  assert.strictEqual(regressed.builds, 1);
+  assert.strictEqual(
+    regressed.problems.length,
+    1,
+    "dropping CODE_SIGNING_ALLOWED=NO from the build invocation must fail the guard",
+  );
 });
 
 test("distribution signing is manual, complete-secret gated and export-only", () => {

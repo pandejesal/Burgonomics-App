@@ -23,6 +23,41 @@ In the terminal, you need to navigate to this project folder and run the automat
 
 The script will automatically check for Node.js, install NPM dependencies, build the mobile web bundle, sync Capacitor to iOS, normalise the Swift package graph (see "About the patch step" below), and open Xcode! No CocoaPods install is needed: this project uses Swift Package Manager only (there is no Podfile and no `.xcworkspace`).
 
+## Before the script can build: environment values
+
+`mac-build.sh` runs `npm run build:mobile`, which is a PRODUCTION-mode Vite
+build (`vite build --config vite.mobile.config.ts`, with no `--mode` flag).
+`scripts/release-config.ts` (`releaseConfigGuard`) therefore requires real
+production values and FAILS CLOSED without them:
+
+- `VITE_FIREBASE_PROJECT_ID=burgonomics-prod` (the only allowlisted project
+  id; the staging id `burgonomics-7faa8` is refused by name)
+- `VITE_APP_ENV=production`
+- `VITE_RAZORPAY_KEY_ID=rzp_live_...` (a valid LIVE publishable key)
+- `VITE_API_BASE_URL` and `VITE_PAYMENTS_API_BASE_URL` set to real HTTPS URLs
+  (localhost, `.example` and `.invalid` hosts are refused)
+
+A clean clone has no `.env`, so the build stops with a "Production requires ..."
+error before `cap sync` runs. That is expected fail-closed behaviour, not a
+broken script: supply the values in `.env.production` (or the environment)
+first. `.env.example` is a staging template and does not satisfy the gate.
+
+For a local simulator/test build that must not use production credentials, run
+the staging variant instead of the script's production build:
+
+```bash
+npm run build:mobile:staging
+npx cap sync ios
+node scripts/configure-ios-firebase.mjs
+node scripts/patch-ios-spm.js
+npx cap open ios
+```
+
+Staging refuses a Razorpay LIVE key and only warns about a fixture API base; it
+does not satisfy the production release gate. `configure-ios-firebase.mjs`
+still needs `ios/App/App/GoogleService-Info.plist` (gitignored) or
+`GOOGLE_SERVICE_INFO_PLIST_BASE64`.
+
 ## Step 3: Archive in Xcode
 Once the script finishes, Xcode will open automatically.
 

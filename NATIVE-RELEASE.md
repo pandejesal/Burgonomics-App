@@ -18,7 +18,7 @@ Android verifies a Digital Asset Links claim against the certificate of the INST
 - Play App Signing NOT enrolled: the upload certificate is the app certificate. RELEASE_CERT_SHA256 is the pin and assetlinks.json must publish it.
 - Play App Signing ENROLLED: Google re-signs the installed app with the Play app-signing key. assetlinks.json must publish THAT certificate's SHA-256 (Play Console > App integrity > App signing key certificate), supplied as PLAY_APP_SIGNING_CERT_SHA256. RELEASE_CERT_SHA256 remains required: it verifies the APK/AAB this lane produces.
 
-The owner must confirm the enrollment status in Play Console before the first store upload and supply the app-signing fingerprint if enrolled; this repository cannot know it and never fabricates one. `node scripts/generate-assetlinks.mjs --check --require-release-cert` compares the Play pin first when set (otherwise the upload pin against the published fingerprint), and fails closed on a missing (release lane), malformed or mismatched pin. Regenerate only after a deliberate rotation, as described under Store association check above.
+The owner must confirm the enrollment status in Play Console before the first store upload and supply the app-signing fingerprint if enrolled; this repository cannot know it and never fabricates one. `node scripts/generate-assetlinks.mjs --check --require-release-cert` compares the Play pin first when set (otherwise the upload pin against the published fingerprint), and fails closed on a missing (release lane), malformed or mismatched pin. Regenerate only after a deliberate rotation, as described under Store association check below.
 
 ## Apple distribution secrets
 

@@ -41,6 +41,24 @@ function executableLines(text) {
     .filter((line) => !line.trim().startsWith("#"));
 }
 
+/**
+ * Problems with the install lines of a Mac archive script (empty means clean).
+ * Both flags are required on every branch: --ignore-scripts keeps package
+ * lifecycle hooks off a signing machine, --legacy-peer-deps keeps the install
+ * on the peer graph the committed lock was built with.
+ */
+function macBuildInstallProblems(text) {
+  const installs = executableLines(text).filter((line) => /^\s*npm\s+(ci|install)\b/.test(line));
+  const problems = [];
+  if (installs.length < 2) problems.push(`mac-build.sh installs not found (${installs.length})`);
+  for (const line of installs) {
+    for (const flag of ["--ignore-scripts", "--legacy-peer-deps"]) {
+      if (!line.includes(flag)) problems.push(`mac-build.sh must pass ${flag}: ${line.trim()}`);
+    }
+  }
+  return { installs, problems };
+}
+
 test("every `npm ci` in .github/workflows and mac-build.sh disables lifecycle scripts", () => {
   const workflows = fs
     .readdirSync(path.join(ROOT, ".github/workflows"))
@@ -99,21 +117,30 @@ test("every `npm ci` in .github/workflows and mac-build.sh disables lifecycle sc
 
   // mac-build.sh is the Mac archive/notarize path: the one place a postinstall
   // hook would run on a signing machine with the release keychain unlocked.
+  // Both flags are load-bearing there: .npmrc alone is not the contract (a
+  // runner/machine may ignore it), and the lock was built with
+  // --legacy-peer-deps.
   const macBuild = read("mac-build.sh");
-  const installs = executableLines(macBuild).filter((line) =>
-    /^\s*npm\s+(ci|install)\b/.test(line),
-  );
+  const { installs, problems: macBuildProblems } = macBuildInstallProblems(macBuild);
   assert.ok(installs.length >= 2, `mac-build.sh installs not found (${installs.length})`);
-  for (const line of installs) {
-    assert.ok(
-      line.includes("--ignore-scripts"),
-      `mac-build.sh must pass --ignore-scripts: ${line}`,
+  assert.deepStrictEqual(macBuildProblems, [], macBuildProblems.join("\n"));
+  for (const branch of ["npm ci", "npm install"]) {
+    assert.match(
+      macBuild,
+      new RegExp(`${branch} --ignore-scripts --legacy-peer-deps`),
+      `mac-build.sh must pass both flags on the \`${branch}\` branch`,
     );
   }
-  assert.ok(
-    /npm ci --ignore-scripts/.test(macBuild) && /npm install --ignore-scripts/.test(macBuild),
-    "mac-build.sh must disable lifecycle scripts on both install branches",
-  );
+  // Negative control: dropping either flag from the real script must be
+  // reported, so the guard cannot rot into "permits everything".
+  for (const flag of ["--ignore-scripts", "--legacy-peer-deps"]) {
+    const dropped = macBuild.replaceAll(flag, "");
+    assert.notStrictEqual(dropped, macBuild, `fixture must drop ${flag}`);
+    assert.ok(
+      macBuildInstallProblems(dropped).problems.some((problem) => problem.includes(flag)),
+      `dropping ${flag} from mac-build.sh must fail this guard`,
+    );
+  }
 });
 
 test(".gitleaks.toml extends the default rule set and exempts nothing by path", () => {

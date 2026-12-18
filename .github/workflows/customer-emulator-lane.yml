@@ -14,13 +14,23 @@
 # Tooling discipline (this workflow, no package/lock edits):
 #   - Node 22 (release production target), JDK 21 (emulator requirement).
 #   - Pinned `firebase-tools@15.34.2` + `@playwright/test@1.63.0` are installed
-#     into an EPHEMERAL tool prefix under $RUNNER_TEMP and resolved via NODE_PATH
-#     so the harness PARENT (require.resolve) finds the absolute paths, while the
-#     harness child env stays the secret-stripping allowlist (untouched).
-#     Any unpinned/global-latest/--legacy-peer-deps resolution is forbidden.
-#   - The two tool dirs are removed from `node_modules` in this EPHEMERAL
-#     checkout so resolution cannot silently fall back to a different local
-#     version; the workflow asserts exact versions and fails-closed on mismatch.
+#     into an EPHEMERAL tool prefix under $RUNNER_TEMP. The checkout copies of
+#     both packages are removed first and the pinned ones are then LINKED into
+#     this checkout's node_modules, because run-lane.mjs builds the lane child
+#     env from an explicit allowlist: NODE_PATH never reaches it, so the tools
+#     must be resolvable ON DISK. Any unpinned/global-latest/--legacy-peer-deps
+#     resolution is forbidden.
+#   - The workflow asserts the exact pinned versions after linking and fails
+#     closed on drift; a missing pinned source or unexpected link target is
+#     refused, never overwritten.
+#
+# Rules truth: `firestore.rules` in this repository is a MIRROR of the rules the
+# backend deploys. In this standalone CI checkout
+# EMULATOR_CANONICAL_RULES=$GITHUB_WORKSPACE/firestore.rules is that same mirror,
+# so the lane's hash-parity gate compares the mirror with itself here. Backend
+# parity is owned by the `rules` job in ci.yml, which fetches backend main and
+# turns red until the mirror is re-synced. A local run pointed at an external
+# canonical path (e.g. the backend checkout) still verifies real drift.
 #
 # Integration note: `tests/emulator/**` (run-lane.mjs, lane.mjs, gates, specs)
 # ships in this repository, so this workflow exercises the real harness on a PR.

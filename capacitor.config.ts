@@ -11,9 +11,11 @@ import type { KeyboardResize, KeyboardStyle } from "@capacitor/keyboard";
  *
  * The web frontend is a static Vite single-page app (React + TanStack Router)
  * rendered entirely in the browser, with no server rendering or server runtime.
- * Production hosting publishes the Vite build, and for Android + iOS packaging
- * we produce a second static SPA bundle in `dist/mobile` (see
- * `vite.mobile.config.ts` + `npm run build:mobile`).
+ * `dist/mobile` (see `vite.mobile.config.ts` + `npm run build:mobile`) is both
+ * the artifact production hosting publishes (root firebase.json, hosting
+ * target `burgonomics-app`) and the bundle copied into the Android + iOS
+ * shells. `vite.config.ts`'s `dist` is a separate CI-only compile/boot-budget
+ * artifact and never shares output with it.
  * `webDir` points at that folder so `npx cap sync` succeeds.
  */
 const config: CapacitorConfig = {

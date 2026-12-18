@@ -42,7 +42,7 @@ src/
 │  ├─ network/                    # HttpClient, interceptors, ApiResult envelope
 │  ├─ integrations/               # Firebase / Analytics adapters (POS + payments live in features)
 │  ├─ repositories/               # Base repository contract (one impl per feature)
-│  ├─ services/                   # Cross-feature service primitives (currently empty)
+│  ├─ services/                   # Cross-feature service primitives (audio, haptics, firebase/)
 │  ├─ storage/                    # secureStorage, offlineCache
 │  ├─ state/                      # App-level Zustand (appConfigStore)
 │  ├─ analytics/                  # Typed event catalogue + dispatcher
@@ -61,7 +61,7 @@ src/
 │  ├─ layouts/                    # AppShell, OfflineBanner
 │  ├─ navigation/                 # TopBar, BottomTabBar, routes.ts (typed)
 │  ├─ theme/                      # Design tokens
-│  ├─ hooks/                      # useHydrated, useOnlineStatus, use-mobile
+│  ├─ hooks/                      # useHydrated, useOnlineStatus, useDirectionalScroll, useGsapReveal, useKitchenHours, useRootHeightVar
 │  └─ assets/
 ├─ features/                      # One folder per product area
 │  ├─ auth/  ├─ cart/  ├─ checkout/ ├─ home/  ├─ menu/  ├─ notifications/
@@ -183,7 +183,8 @@ placeholder transport or unwired stub left to swap in.
 ## 8. Environment Configuration
 
 Configure per-environment values via Vite env vars. Environments
-supported: `development`, `staging`, `production`, `feature-preview`.
+supported: `development`, `staging`, `production` (any other value normalises
+to `development`).
 
 | Variable                                                             | Purpose                            |
 | -------------------------------------------------------------------- | ---------------------------------- |

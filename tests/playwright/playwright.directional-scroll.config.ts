@@ -7,8 +7,8 @@ import { defineConfig, devices } from "@playwright/test";
  * bundles the SHIPPED `src/shared/hooks/useDirectionalScroll.ts` (plus React)
  * at test time and drives it over file:// with Chromium's real touch pipeline.
  *
- * Run it explicitly by config path (this app declares no Playwright dependency;
- * the runner resolves from the workspace root):
+ * @playwright/test is a declared devDependency (1.63.0) of this app. Run this
+ * explicit config path from the app root:
  *
  *   npx --no-install playwright test -c tests/playwright/playwright.directional-scroll.config.ts
  *

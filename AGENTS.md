@@ -48,4 +48,9 @@ node --test "scripts/*.test.cjs" "scripts/*.test.mjs"
 # Staging build: the CI compile gate. A production build is fail-closed and
 # needs live release env (scripts/release-config.ts), so it cannot run here.
 npm run build -- --mode staging
+
+# Mobile artifact the Android CI job packages: staging compile + boot budget
+# (ci.yml runs the same two steps before cap sync android).
+npm run build:mobile:staging
+npm run test:budget:mobile
 ```

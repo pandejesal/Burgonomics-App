@@ -32,13 +32,16 @@ echo ""
 # Install dependencies (using npm ci for a clean install if package-lock exists).
 # Lifecycle scripts are disabled everywhere in this repo's dependency policy:
 # a package postinstall must never run on a release/archive machine. The
-# committed root .npmrc supplies --legacy-peer-deps.
+# committed root .npmrc sets legacy-peer-deps, and the flag is ALSO passed
+# explicitly (docs/customer-dependency-policy.md): npm documents that a lock
+# built with it must be installed with it, and a machine that ignores .npmrc
+# would otherwise re-shape the peer graph.
 if [ -f "package-lock.json" ]; then
     echo "📦 Running npm ci..."
-    npm ci --ignore-scripts
+    npm ci --ignore-scripts --legacy-peer-deps
 else
     echo "📦 Running npm install..."
-    npm install --ignore-scripts
+    npm install --ignore-scripts --legacy-peer-deps
 fi
 
 # Build the Vite React app
