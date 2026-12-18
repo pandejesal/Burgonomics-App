@@ -3,10 +3,24 @@ import { persist, createJSONStorage } from "zustand/middleware";
 import type { AppSettings, LanguagePreference, ThemePreference } from "@/features/settings/models";
 
 /**
- * Install-global UI preferences only. Notification preferences were moved
- * out of this store into the per-account/device `notificationPrefsStore`
- * (`burg.notifPrefs.v1.<uid>`) — writing them here would let one account's
- * consent leak to the next person who signs in on a shared device.
+ * Install-global preferences: appearance/language plus the two optional-purpose
+ * consent flags.
+ *
+ * The consent flags are DEVICE-FIRST, not device-only. A toggle writes here
+ * immediately, and `SettingsRepository.update` mirrors the decision to the
+ * account's append-only consent ledger (`users/{uid}/consent_events`) through
+ * `recordConsentDurably`. When that account write cannot land — signed out,
+ * offline, a 404 build, a retryable refusal — the decision also stays queued in
+ * `burg.dpdp_consent_pending_sync`
+ * (`features/settings/services/consentPending.ts`) and is replayed on the next
+ * authenticated session. "Saved on this device" and "recorded on your account"
+ * are therefore separate, separately-truthful claims: the switch keeps the
+ * customer's choice, while the account copy may still be pending.
+ *
+ * Notification preferences are NOT here. They are per-account/device in
+ * `notificationPrefsStore` (`burg.notifPrefs.v1.<uid>`) — writing them here
+ * would let one account's consent leak to the next person who signs in on a
+ * shared device.
  *
  * Storage migration: the legacy key `burg.settings` (which also held the
  * pre-account notification blob) is READ ONLY. UI prefs now live in
@@ -24,8 +38,10 @@ interface SettingsState extends AppSettings {
 const DEFAULTS: AppSettings = {
   theme: "system",
   language: "en",
-  // Consent flags start OFF — no analytics/ads consent before an
-  // affirmative act, and the toggles are device-local only.
+  // Consent starts OFF — no analytics/ads consent before an affirmative act.
+  // These are the customer's device-side choices, mirrored to the account
+  // ledger on the same write and queued for retry when that write cannot land
+  // (see the module doc): device-first, never device-only.
   analyticsOptIn: false,
   personalizedAdsOptIn: false,
 };

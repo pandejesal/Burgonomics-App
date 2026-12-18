@@ -144,3 +144,61 @@ describe("settings stale-save race", () => {
     expect(useSettingsStore.getState().analyticsOptIn).toBe(true);
   });
 });
+
+/**
+ * W10-R1-F1 — the switch used to revert on a refused account write while the
+ * pending consent queue kept the refused value, so a later flush recorded a
+ * choice the screen had "rejected". The toggle is device-first now (like the
+ * banner): the choice stands, and the notice says only the account copy is
+ * pending and will be retried.
+ */
+describe("settings consent refusal is device-first", () => {
+  function pendingNotice(): Element | null {
+    return container.querySelector('[data-testid="consent-account-sync-pending"]');
+  }
+
+  it("keeps the switch on and says the account copy will be retried", async () => {
+    settingsRepositoryMock.update.mockImplementation(async (patch) => {
+      useSettingsStore.getState().update(patch as never);
+      return FAIL;
+    });
+    act(() => root.render(<Page />));
+
+    await act(async () => {
+      analyticsSwitch().click();
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(useSettingsStore.getState().analyticsOptIn).toBe(true);
+    expect(analyticsSwitch().getAttribute("data-state")).toBe("checked");
+    const notice = pendingNotice();
+    expect(notice).not.toBeNull();
+    expect(notice?.textContent).toContain("Saved on this device");
+    expect(notice?.textContent).toContain("retry");
+    // It never claims the choice was recorded on the account.
+    expect(notice?.textContent ?? "").not.toContain("recorded on your account as consent");
+  });
+
+  it("a stale refusal posts no notice over a newer successful toggle", async () => {
+    const resolvers = deferredQueue();
+    act(() => root.render(<Page />));
+    for (let i = 0; i < 2; i++) {
+      await act(async () => {
+        analyticsSwitch().click();
+      });
+    }
+    expect(useSettingsStore.getState().analyticsOptIn).toBe(false);
+    resolvers[1](OK);
+    resolvers[0](FAIL);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(useSettingsStore.getState().analyticsOptIn).toBe(false);
+    expect(pendingNotice()).toBeNull();
+  });
+});

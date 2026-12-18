@@ -1049,13 +1049,28 @@ export class OrderRepository {
     options: SubscribeOptions = {},
   ): TrackingSubscription {
     const intervalMs = options.intervalMs ?? 8000;
+    // `this` is not available inside the hoisted helpers below, so the tracking
+    // service is captured once (it never changes for a repository instance).
+    const trackingService = this.service;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let fsUnsubscribe: (() => void) | null = null;
+    // W10-R1-F5: ONE pull at a time per subscription. The poll timer, a manual
+    // `refresh()` and a Firestore snapshot event used to start three
+    // independent `getTracking` chains, so two responses could settle out of
+    // order and an older snapshot could overwrite a newer status. Overlapping
+    // callers now JOIN the in-flight pull (coalescing) instead of adding one.
+    let inFlight: Promise<void> | null = null;
 
-    const fetchOnce = async () => {
+    function armTimer(): void {
       if (stopped) return;
-      const res = await this.service.getTracking(id);
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => void pull(), intervalMs);
+    }
+
+    async function pullOnce(): Promise<void> {
+      if (stopped) return;
+      const res = await trackingService.getTracking(id);
       if (stopped) return;
       if (res.success && res.data) {
         listener(res.data);
@@ -1075,8 +1090,36 @@ export class OrderRepository {
         });
         return; // stop polling
       }
-      timer = setTimeout(fetchOnce, intervalMs);
-    };
+      armTimer();
+    }
+
+    function pull(): Promise<void> {
+      if (stopped) return Promise.resolve();
+      if (inFlight) return inFlight;
+      const started = (async () => {
+        try {
+          await pullOnce();
+        } catch (err: unknown) {
+          // A thrown transport error is the same outcome as a returned failure:
+          // surface it and keep the poll's cadence. The latch is cleared in
+          // `finally` (below) so the next tick or manual refresh can retry
+          // instead of awaiting a dead promise forever.
+          logger.warn("orders.tracking_refresh_failed", {
+            id,
+            message: err instanceof Error ? err.message : String(err),
+          });
+          options.onError?.({
+            code: "TRACKING_REFRESH_FAILED",
+            message: "Couldn't refresh live tracking. Retrying.",
+          });
+          armTimer();
+        } finally {
+          inFlight = null;
+        }
+      })();
+      inFlight = started;
+      return started;
+    }
 
     // Initialize real-time Firestore onSnapshot listener
     void (async () => {
@@ -1089,20 +1132,10 @@ export class OrderRepository {
           doc(db, "orders", id),
           (snapshot) => {
             if (stopped || !snapshot.exists()) return;
-            // Immediate refresh tracking on snapshot event
-            void (async () => {
-              try {
-                const res = await this.service.getTracking(id);
-                if (!stopped && res.success && res.data) {
-                  listener(res.data);
-                }
-              } catch (err: unknown) {
-                logger.warn("orders.tracking_refresh_failed", {
-                  id,
-                  message: err instanceof Error ? err.message : String(err),
-                });
-              }
-            })();
+            // A snapshot is a refresh trigger, not a second chain: it joins an
+            // in-flight pull or starts the single one (which also re-arms the
+            // fallback poll, so the cadence survives an event burst).
+            void pull();
           },
           (err) => {
             logger.warn("orders.tracking_snapshot_failed", {
@@ -1123,21 +1156,22 @@ export class OrderRepository {
       }
     })();
 
-    void fetchOnce();
+    void pull();
 
-    // `refresh` is a manual/window-event re-fetch. Without clearing the
-    // pending timer it starts a SECOND polling chain; both re-arm and only the
-    // newest handle is tracked, so stop() can no longer cancel the older one.
+    // `refresh` is a manual/window-event re-fetch. It drops the pending timer
+    // (so the joined pull is the only chain) and awaits that same coalesced
+    // pull: overlapping refreshes share one request instead of racing.
     const refresh = async () => {
       if (timer) clearTimeout(timer);
       timer = null;
-      await fetchOnce();
+      await pull();
     };
 
     return {
       stop: () => {
         stopped = true;
         if (timer) clearTimeout(timer);
+        timer = null;
         if (fsUnsubscribe) fsUnsubscribe();
       },
       refresh,

@@ -22,6 +22,14 @@
  * authStore registers itself once, after its store is created.
  */
 
+// The DPDP consent queue's import-free storage leaf (key + stored shape only).
+// Erasing an account must drop its queued consent entries too; that module
+// imports nothing, so this edge cannot create the cycle described above.
+import {
+  hasConsentQueueEntriesForUid,
+  purgeConsentQueueForUid,
+} from "@/features/settings/services/consentQueueStorage";
+
 /** `key::uid` for signed-in users; guests (uid null) keep the legacy key. */
 export const scopedStorageKey = (key: string, uid?: string | null): string =>
   uid ? `${key}::${uid}` : key;
@@ -388,12 +396,19 @@ function removeScopedKeys(uid: string, baseKeys: readonly string[]): string[] {
 /**
  * True while any scoped row for `uid` survives (or storage cannot be read,
  * which is treated as "not verified gone" so the marker is kept).
+ *
+ * Includes the device-level consent queue: a queued decision tagged with this
+ * uid is erased data too, and a failed queue write must keep the marker rather
+ * than be forgotten.
  */
 function hasRemainingScopedCaches(uid: string, baseKeys: readonly string[]): boolean {
   try {
-    return collectScopedSweepKeys(uid, baseKeys).some(
-      (key) => window.localStorage.getItem(key) !== null,
-    );
+    if (
+      collectScopedSweepKeys(uid, baseKeys).some((key) => window.localStorage.getItem(key) !== null)
+    ) {
+      return true;
+    }
+    return hasConsentQueueEntriesForUid(uid);
   } catch {
     return true;
   }
@@ -417,7 +432,10 @@ export function purgeScopedLocalCaches(
 ): string[] {
   if (!uid || typeof window === "undefined") return [];
   const marked = writePendingPurge(uid);
-  const removed = removeScopedKeys(uid, baseKeys);
+  // The DPDP consent queue is ONE device key holding uid-tagged entries, so it
+  // is not a `baseKeys` scope: sweep this account's entries explicitly
+  // (W10-R1-F2 — the deleted uid used to stay in it and could be replayed).
+  const removed = [...removeScopedKeys(uid, baseKeys), ...purgeConsentQueueForUid(uid)];
   if (marked && !hasRemainingScopedCaches(uid, baseKeys)) clearPendingPurge([uid]);
   return removed;
 }
@@ -433,7 +451,7 @@ export function retryPendingPurge(baseKeys: readonly string[] = USER_SCOPED_CACH
   if (!marker) return [];
   const removed: string[] = [];
   for (const uid of marker.uids) {
-    removed.push(...removeScopedKeys(uid, baseKeys));
+    removed.push(...removeScopedKeys(uid, baseKeys), ...purgeConsentQueueForUid(uid));
     if (!hasRemainingScopedCaches(uid, baseKeys)) clearPendingPurge([uid]);
   }
   return removed;

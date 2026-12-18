@@ -29,6 +29,10 @@
  * upgrade keeps a pending accept instead of dropping it. An unparseable value
  * is left in place (never silently cleared) — there is no evidence to recover,
  * but overwriting it would erase the only trace that one existed.
+ *
+ * The key and the stored shape live in `consentQueueStorage.ts` (an
+ * import-free leaf) so the account-deletion purge can remove one uid's entries
+ * without importing this service layer; that module also documents why.
  */
 import { fail, type ApiResult } from "@/core/network/http";
 import { currentScopedUid, onAuthUidChange } from "@/features/auth/utils/scopedPersistence";
@@ -38,98 +42,17 @@ import {
   type ConsentSyncOutcome,
 } from "@/features/settings/services/consentService";
 import { CONSENT_NOTICE_VERSION } from "@/features/settings/services/consentNotice";
+import {
+  CONSENT_PENDING_SYNC_KEY,
+  purgeConsentQueueForUid,
+  readConsentQueueEntries as readEntries,
+  writeConsentQueueEntries as writeEntries,
+  type PendingConsentEntry,
+} from "@/features/settings/services/consentQueueStorage";
 
-export const CONSENT_PENDING_SYNC_KEY = "burg.dpdp_consent_pending_sync";
-
-/** Optional purposes only: `essential` rests on the contract, not consent. */
-const CONSENT_PURPOSES: readonly ConsentPurpose[] = [
-  "essential",
-  "analytics",
-  "personalized_ads",
-  "whatsapp_updates",
-  "marketing",
-];
-
-interface PendingConsentEntry {
-  purpose: ConsentPurpose;
-  granted: boolean;
-  /** Which surface recorded the choice ("banner", "settings", ...). */
-  method: string;
-  /** Notice version shown to the customer when the choice was made. */
-  noticeVersion: string | null;
-  /** ISO timestamp of the decision, echoed into nothing — evidence of recency. */
-  queuedAt: string;
-  /** Account signed in at decision time; null = guest choice on this device. */
-  uid: string | null;
-}
-
-interface PendingConsentFile {
-  v: 1;
-  entries: PendingConsentEntry[];
-}
-
-function storage(): Storage | null {
-  try {
-    return typeof window !== "undefined" ? window.localStorage : null;
-  } catch {
-    return null;
-  }
-}
-
-function isPurpose(value: unknown): value is ConsentPurpose {
-  return typeof value === "string" && (CONSENT_PURPOSES as readonly string[]).includes(value);
-}
-
-function isEntry(value: unknown): value is PendingConsentEntry {
-  if (!value || typeof value !== "object") return false;
-  const entry = value as Record<string, unknown>;
-  return (
-    isPurpose(entry.purpose) &&
-    typeof entry.granted === "boolean" &&
-    typeof entry.method === "string" &&
-    typeof entry.queuedAt === "string" &&
-    (typeof entry.uid === "string" || entry.uid === null)
-  );
-}
-
-function readEntries(): PendingConsentEntry[] {
-  const store = storage();
-  if (!store) return [];
-  try {
-    const raw = store.getItem(CONSENT_PENDING_SYNC_KEY);
-    if (!raw) return [];
-    // Legacy boolean written by W8-R1-F1: the banner's accept, nothing more.
-    if (raw === "true") {
-      return [
-        {
-          purpose: "essential",
-          granted: true,
-          method: "banner",
-          noticeVersion: null,
-          queuedAt: new Date(0).toISOString(),
-          uid: null,
-        },
-      ];
-    }
-    const parsed = JSON.parse(raw) as Partial<PendingConsentFile> | null;
-    const entries = Array.isArray(parsed?.entries) ? parsed.entries : [];
-    return entries.filter(isEntry);
-  } catch {
-    return [];
-  }
-}
-
-function writeEntries(entries: PendingConsentEntry[]): void {
-  const store = storage();
-  if (!store) return;
-  try {
-    if (entries.length === 0) store.removeItem(CONSENT_PENDING_SYNC_KEY);
-    else store.setItem(CONSENT_PENDING_SYNC_KEY, JSON.stringify({ v: 1, entries }));
-  } catch {
-    // Quota / private mode: the queue is best-effort bookkeeping. The device
-    // choice itself lives in the settings store and is not affected.
-  }
-}
+// `ConsentBanner` (and the screens/tests that import it) treat this module as
+// the consent surface, so the key stays re-exported from here.
+export { CONSENT_PENDING_SYNC_KEY, purgeConsentQueueForUid };
 
 /** True while at least one decision still needs an account-scoped record. */
 export function isConsentSyncPending(): boolean {

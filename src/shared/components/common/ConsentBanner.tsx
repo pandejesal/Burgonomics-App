@@ -29,8 +29,15 @@ export const CONSENT_DISMISS_KEY = "burg.dpdp_consent_dismissed";
  *
  * W9-R1-F1: the flag is no longer one boolean owned by this component — it is
  * the `consentPending` queue, which carries purpose+value+noticeVersion so the
- * Settings toggles queue exactly like the banner. Re-exported here because this
- * module is the consent surface screens and tests already import.
+ * Settings toggles queue exactly like the banner.
+ *
+ * W10-R1-F4: the replay doc used to sit orphaned above `dismissForSession`,
+ * describing a retry that function does not perform. The queue replays EVERY
+ * pending purpose (one POST per purpose — banner accept and Settings toggles
+ * alike) on the next authenticated session, with the auth listener living in
+ * `consentPending.ts` rather than here so a settings-only session flushes too.
+ * The re-export below exists because this module is the consent surface screens
+ * and tests already import.
  */
 export { CONSENT_PENDING_SYNC_KEY, flushPendingConsentSync, isConsentSyncPending };
 
@@ -82,16 +89,6 @@ export function grantConsent(): Promise<ApiResult<ConsentSyncOutcome>> {
   if (hasStorage("localStorage")) window.localStorage.setItem(CONSENT_KEY, "true");
   return syncConsentToServer();
 }
-
-/**
- * Retries a consent that only made it to the device. Called on the next
- * authenticated session (sign-in after a signed-out accept, or a later launch).
- *
- * W9-R1-F1/F2: the queue (see `consentPending.ts`) replays EVERY pending
- * purpose — banner accept and Settings toggles alike — with one POST per
- * purpose. The auth listener lives there so a settings-only session flushes
- * too; this re-export exists because the banner was the historical entry point.
- */
 
 /** X — hides the banner for this session only; records NO consent. */
 export function dismissForSession(): void {

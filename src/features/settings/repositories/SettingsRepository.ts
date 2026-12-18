@@ -81,8 +81,13 @@ export class SettingsRepository {
     // evidence AND queues purpose+value+noticeVersion before the POST, so a
     // device-only outcome (`synced: false`, 404 build, offline) is retried on
     // the next authenticated session instead of leaving the "recorded on your
-    // account" copy untrue with nothing scheduled (W9-R1-F1). A failed write
-    // is returned to the caller so the UI can restore the previous switch.
+    // account" copy untrue with nothing scheduled (W9-R1-F1).
+    //
+    // W10-R1-F1: a refused write is RETURNED, but the local write STANDS — it
+    // is the customer's device-side choice and the queued entry replays it. The
+    // caller must say "saved on this device, account copy pending" and must NOT
+    // revert the switch: reverting left the queue holding a value the UI no
+    // longer showed, so a later flush recorded a rejected choice.
     const consentKeys: ReadonlyArray<[keyof AppSettings, ConsentPurpose]> = [
       ["analyticsOptIn", "analytics"],
       ["personalizedAdsOptIn", "personalized_ads"],

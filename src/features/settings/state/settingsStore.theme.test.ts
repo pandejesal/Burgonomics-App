@@ -277,10 +277,12 @@ describe("settings theme authority", () => {
     );
   });
 
-  it("returns a refused consent write so the caller can restore the switch", async () => {
+  it("returns a refused consent write while the device choice and queue stand", async () => {
     const { useSettingsStore } = await loadFreshStore();
     const { settingsRepository } = await import("../repositories/SettingsRepository");
     const { recordConsent } = await import("../services/consentService");
+    const pending = await import("../services/consentPending");
+    localStorage.removeItem(pending.CONSENT_PENDING_SYNC_KEY);
     vi.mocked(recordConsent).mockResolvedValueOnce({
       success: false,
       error: {
@@ -293,9 +295,12 @@ describe("settings theme authority", () => {
     const result = await settingsRepository.update({ personalizedAdsOptIn: true });
 
     expect(result.success).toBe(false);
-    // The optimistic local write stays until the screen restores it — the
-    // repository never claims the consent was recorded.
+    // W10-R1-F1: the local write STANDS (device-first, like the banner) and the
+    // refused value is queued for replay. The screen must explain that the
+    // account copy is pending — reverting the switch would leave the queue
+    // holding a value the UI no longer showed.
     expect(useSettingsStore.getState().personalizedAdsOptIn).toBe(true);
+    expect(pending.pendingConsentPurposes()).toEqual(["personalized_ads"]);
     expect(vi.mocked(recordConsent)).toHaveBeenCalledWith(
       "personalized_ads",
       true,

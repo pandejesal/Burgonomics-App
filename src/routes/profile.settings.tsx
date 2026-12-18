@@ -149,25 +149,25 @@ function Body() {
   };
 
   const changeConsent = async (key: "analyticsOptIn" | "personalizedAdsOptIn", value: boolean) => {
-    // Capture the last confirmed value before the repository optimistically
-    // applies the patch; restore it (and surface the failure) if the save
-    // is refused, instead of leaving the switch showing an unsaved choice.
-    const previous = useSettingsStore.getState()[key];
+    // W10-R1-F1: device-first, exactly like the consent banner. The store
+    // already holds the customer's choice and `recordConsentDurably` queued it
+    // BEFORE the POST, so a refused write means only the ACCOUNT copy did not
+    // land. Reverting the switch used to leave the pending queue holding the
+    // value the UI no longer showed — a later flush then recorded a choice the
+    // screen had "rejected". The switch keeps the choice; the notice states
+    // what is actually true (saved here, account copy retried).
     const saveSeq = ++consentSaveSeqRef.current[key];
     setConsentError(null);
-    const restoreOnFailure = () => {
-      if (consentSaveSeqRef.current[key] !== saveSeq) return;
-      useSettingsStore.getState().update({ [key]: previous });
-      setConsentError(
-        "Couldn't save that choice. Your previous choice is unchanged — please try again.",
-      );
-    };
-    try {
-      const res = await settingsRepository.update({ [key]: value });
-      if (!res.success) restoreOnFailure();
-    } catch {
-      restoreOnFailure();
-    }
+    const landed = await settingsRepository.update({ [key]: value }).then(
+      (res) => res.success,
+      () => false,
+    );
+    if (landed) return;
+    // A newer toggle owns the notice: a stale failure must not describe it.
+    if (consentSaveSeqRef.current[key] !== saveSeq) return;
+    setConsentError(
+      "Saved on this device. We couldn't record that choice on your account yet — we'll retry the next time your account can be reached.",
+    );
   };
 
   return (
@@ -301,7 +301,8 @@ function Body() {
           {consentError && (
             <p
               role="alert"
-              className="rounded-[var(--radius-medium)] border border-error/30 bg-error/5 px-3 py-2 type-caption font-medium text-error"
+              data-testid="consent-account-sync-pending"
+              className="rounded-[var(--radius-medium)] border border-warning/40 bg-warning/10 px-3 py-2 type-caption font-medium text-text-primary"
             >
               {consentError}
             </p>
