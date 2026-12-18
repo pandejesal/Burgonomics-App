@@ -7,9 +7,16 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- W7-R2-F6: default-src is the fallback for every fetch directive this
+         policy does not name, so it must not sponsor a whole scheme. The bare
+         `https:` / `data:` it used to carry were laxer than the hosting header
+         (default-src 'self') and silently authorised remote script/worker/frame
+         origins the named directives below do not list. Each remote origin the
+         app actually needs is named on its own directive instead; capacitor://
+         localhost stays because the packaged WebView serves the shell from it. -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self' capacitor://localhost https: data:; script-src 'self' https://checkout.razorpay.com https://*.razorpay.com https://apis.google.com https://www.google.com https://www.gstatic.com; frame-src 'self' https://checkout.razorpay.com https://*.razorpay.com https://*.firebaseapp.com https://www.google.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; connect-src 'self' capacitor://localhost https://*.razorpay.com https://api.razorpay.com https://lumberjack.razorpay.com https://*.firebaseio.com https://*.googleapis.com https://*.cloudfunctions.net https://nominatim.openstreetmap.org wss:; object-src 'none'; base-uri 'self'"
+      content="default-src 'self' capacitor://localhost; script-src 'self' https://checkout.razorpay.com https://*.razorpay.com https://apis.google.com https://www.google.com https://www.gstatic.com; frame-src 'self' https://checkout.razorpay.com https://*.razorpay.com https://*.firebaseapp.com https://www.google.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self' capacitor://localhost https://*.razorpay.com https://api.razorpay.com https://lumberjack.razorpay.com https://*.firebaseio.com https://*.googleapis.com https://*.cloudfunctions.net https://nominatim.openstreetmap.org wss:; worker-src 'self'; object-src 'none'; base-uri 'self'"
     />
     <link
       rel="preload"

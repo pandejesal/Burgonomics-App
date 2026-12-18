@@ -39,7 +39,7 @@ export const TRANSITIVE_FLOORS = Object.freeze({
   glob: "14.0.2",
   minimatch: "11.0.1",
   "brace-expansion": "5.0.12",
-  // firebase-tools 15.30.2 graph only — each parent's own range admits these.
+  // firebase-tools 15.35.0 graph — each parent's own range admits these.
   "@modelcontextprotocol/sdk": "1.32.0",
   undici: "6.29.1",
   "body-parser": "1.20.9",
@@ -103,7 +103,8 @@ export const KNOWN_RESIDUALS = Object.freeze([
   {
     node: "archiver",
     detail:
-      "firebase-tools 15.30.2 declares ^7.0.0; 7.0.0-7.0.1 are the advisory range and no 7.0.2 exists.",
+      "firebase-tools 15.35.0 still declares ^7.0.0; 7.0.0-7.0.1 are the advisory range and " +
+      "no 7.0.2 exists, so the parent bump did not close this one.",
   },
 ]);
 

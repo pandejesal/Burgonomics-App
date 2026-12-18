@@ -30,10 +30,19 @@
  * `burgonomics-foundation-core/dist/mobile` (vite.mobile.config.ts,
  * `npm run build:mobile`), so CI also runs this guard with
  * `--dist=dist/mobile` on the mobile staging build. Both configs emit the same
- * 41-chunk boot closure (measured 2026-12-18 from the latest successful staging
- * builds — the caf9b47 tree with the Wave 6 loyalty-retirement deltas applied:
- * 1,452,130 B raw / 455,284 B gzip in `dist`, 1,452,130 B raw / 455,253 B gzip
- * in `dist/mobile`), so one committed baseline and one total budget cover both.
+ * 41-chunk boot closure over the same 39 stable names, so one committed
+ * baseline and one total budget cover both.
+ *
+ * The totals below are PROVENANCE, re-measured on every run by this script:
+ * 1,452,130 B raw / 455,284 B gzip in `dist` and 1,452,130 B raw / 455,253 B
+ * gzip in `dist/mobile` (staging-mode builds of the caf9b47 tree plus the Wave 6
+ * loyalty-retirement deltas, checked 2026-12-18). They are deliberately NOT the
+ * sum of scripts/boot-budget-baseline.json: that file is an earlier ceiling
+ * snapshot of the same chunk groups (its sum is ~400 B lower, mostly
+ * OfferRepository +258 and boot +98), and a ceiling does not have to equal the
+ * current build. The gate compares each group against its own ceiling plus
+ * tolerance, so a rebuild that shrinks or grows a group by a few hundred bytes
+ * neither rewrites the baseline nor invalidates this comment.
  *
  * The earlier comment here called chunking "mode-independent"; that was an
  * untested claim. What is actually enforced is the STAGING-mode build of both
@@ -79,6 +88,9 @@ import { fileURLToPath } from "node:url";
  *
  * The two byte counts are provenance, not a pin: they move by tens of bytes as
  * unrelated reviewed changes land, and every CI run re-measures both artifacts.
+ * They are also NOT the sum of scripts/boot-budget-baseline.json: that file is
+ * an earlier per-chunk ceiling snapshot of the same 39 stable names (~400 B
+ * lower today), and the ceiling does not have to equal the build it guards.
  *
  * The customer entry momentarily awaits `import("./boot")` before first
  * render (src/mobile-entry.tsx), so that dynamic import and its static closure
@@ -99,10 +111,13 @@ export const BOOT_GZIP_BUDGET_BYTES = 456_000;
 export const BOOT_DEFAULT_DIST_RELATIVE_PATH = "dist";
 
 /**
- * Per-chunk ceilings, measured from the same build as the total above and
- * stored in scripts/boot-budget-baseline.json. A chunk with no baseline entry
- * is only allowed under `defaultAllowanceBytes`; a listed chunk may grow by at
- * most `growthToleranceBytes` before the guard fails.
+ * Per-chunk ceilings, an EARLIER snapshot than the totals above (2026-12-18,
+ * same 41-chunk / 39-stable-name closure, before the reviewed Offer/boot drift
+ * of ~400 B). Stored in scripts/boot-budget-baseline.json and never re-derived
+ * from the totals this script prints on each run: the total is re-measured, the
+ * per-chunk ceilings are a committed policy that only a PR may raise. A chunk
+ * with no baseline entry is only allowed under `defaultAllowanceBytes`; a listed
+ * chunk may grow by at most `growthToleranceBytes` before the guard fails.
  *
  * These are defaults for a baseline file that omits the keys. The committed
  * file states both explicitly so the policy is visible in review.

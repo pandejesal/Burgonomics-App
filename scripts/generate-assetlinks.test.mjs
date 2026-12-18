@@ -1,10 +1,10 @@
 // generate-assetlinks.test.mjs — contract guard for the Android App Links file.
 //
 // The committed public/.well-known/assetlinks.json is what Android checks
-// before it opens a burgonomics.com link in the app. It used to be hand-edited
-// with no verification, so a stale fingerprint (or a package that authorises
-// nothing) could ship silently. The generator fails closed on missing or
-// malformed fingerprints and its default mode VERIFIES the committed file.
+// before it opens a burgonomics.web.app link in the app. It used to be
+// hand-edited with no verification, so a stale fingerprint (or a package that
+// authorises nothing) could ship silently. The generator fails closed on missing
+// or malformed fingerprints and its default mode VERIFIES the committed file.
 //
 // Run: node --test scripts/generate-assetlinks.test.mjs
 

@@ -7,6 +7,7 @@ const { test } = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 
 const ROOT = path.resolve(__dirname, "..");
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -92,7 +93,7 @@ test("every `npm ci` in .github/workflows and mac-build.sh disables lifecycle sc
   );
 });
 
-test(".gitleaks.toml extends the default rule set (no hand-rolled degraded scan)", () => {
+test(".gitleaks.toml extends the default rule set and exempts nothing by path", () => {
   const config = read(".gitleaks.toml");
   const extendBlock = config.match(/\[extend\]([\s\S]*?)(?:\n\[|$)/);
   assert.ok(extendBlock, "gitleaks config must contain an [extend] block");
@@ -101,19 +102,44 @@ test(".gitleaks.toml extends the default rule set (no hand-rolled degraded scan)
     /^\s*useDefault\s*=\s*true\s*$/m,
     "useDefault = true is required: without it the scan only uses this file's own rules",
   );
-  // The allowlist exists for one non-credential constant. A broad allowlist
-  // (or a missing one plus a fabricated path) would silently hide real leaks.
+  // W7-R2-F4: the lone allowlist pointed at src/features/loyalty/state/
+  // loyaltyStore.ts, which the loyalty retirement deleted. A path allowlist for
+  // a path that does not exist exempts nothing and would silently cover a
+  // future file at the same path, so the config now declares none. Any allowlist
+  // that comes back must name a file that exists and stay scoped to it.
+  const allowlistBlocks = [...config.matchAll(/^\[\[?allowlists?\]\]?/gm)];
   const allowlistPaths = [...config.matchAll(/paths\s*=\s*\[([^\]]*)\]/g)]
     .flatMap((match) => [...match[1].matchAll(/'([^']+)'|"([^"]+)"/g)])
     .map((match) => match[1] ?? match[2]);
-  assert.ok(allowlistPaths.length >= 1, "the loyalty storage-key allowlist must stay explicit");
   for (const allowlistPath of allowlistPaths) {
-    assert.match(
-      allowlistPath,
-      /loyaltyStore\\?\.ts$/,
-      `allowlist path ${allowlistPath} is broader than the one reviewed file`,
+    const literal = allowlistPath.replace(/\\/g, "").replace(/\.\*/g, "");
+    assert.ok(
+      literal.trim().length > 0 && fs.existsSync(path.join(ROOT, literal)),
+      `allowlist path ${allowlistPath} no longer exists — delete the dead allowlist ` +
+        "instead of keeping a policy entry that exempts nothing",
     );
   }
+  if (allowlistPaths.length === 0) {
+    assert.deepStrictEqual(
+      allowlistBlocks,
+      [],
+      "an allowlist block with no path-scoped entry is a wildcard exemption; drop it",
+    );
+  }
+
+  // Git-history false positives stay pinned per finding, not per path.
+  const ignore = read(".gitleaksignore");
+  const fingerprints = ignore
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && !line.startsWith("#"));
+  assert.ok(fingerprints.length >= 1, "the reviewed-history fingerprints must stay pinned");
+  for (const fingerprint of fingerprints)
+    assert.match(
+      fingerprint,
+      /^[0-9a-f]{40}:[^:\n]+:[a-z0-9-]+:\d+$/,
+      `gitleaks ignore entry ${fingerprint} must be commit:file:rule:line`,
+    );
 });
 
 test("customer WKAppBoundDomains align with customer hosts (no partner host)", () => {
@@ -753,10 +779,12 @@ test("scoped shell, python, gradlew and native files are checked out with LF onl
 });
 
 // ---------------------------------------------------------------------------
-// W6-R2-F4 (2026-12-18): the app program (tsconfig.json) excludes tests/**, so
-// co-located suites were only ever transpiled. tsconfig.test.json typechecks
-// them; the generated route tree must stay in that program or every route
-// module's createFileRoute path falls back to the `undefined` overload.
+// W6-R2-F4 (2026-12-18): tsconfig.test.json is the second program. The app
+// program (tsconfig.json) typechecks src/**, so the co-located suites are
+// already covered there; the test program adds what the app build must not
+// carry (ES2024 lib, vitest globals) plus vitest.setup.ts and tests/ci/**, and
+// the generated route tree must stay in its own include or every route module's
+// createFileRoute path falls back to the `undefined` overload.
 // ---------------------------------------------------------------------------
 
 test("tsconfig.test.json typechecks the co-located suites and stays wired into CI", () => {
@@ -782,8 +810,10 @@ test("tsconfig.test.json typechecks the co-located suites and stays wired into C
   );
   assert.ok(
     !include.includes("tests/**/*.ts") && !include.includes("tests/**/*.tsx"),
-    "tests/** as a whole does not compile yet (194 pre-existing errors); widening it silently " +
-      "turns the gate red — fix those files, then widen deliberately",
+    "the non-CI tests/** trees do not compile yet (194 pre-existing errors); widening include to " +
+      "them silently turns the gate red — fix those files, then widen deliberately. " +
+      "The co-located src/**/*.test.* suites are NOT the gap: tsconfig.json typechecks them, " +
+      "and this program re-checks them with the vitest/ES2024 environment",
   );
 
   const ci = read(".github/workflows/ci.yml");
@@ -791,6 +821,23 @@ test("tsconfig.test.json typechecks the co-located suites and stays wired into C
     ci,
     /^ {6}- run: npx tsc -p tsconfig\.test\.json --noEmit$/m,
     "the web job must run the test program as a gate",
+  );
+
+  // Falsifiable pin on the corrected claim (W7-R2-F2): the app program's
+  // `src/**/*.ts` glob is what typechecks the co-located suites. If that glob is
+  // ever narrowed, the suites become an untested gap and this program is no
+  // longer a re-check with a different environment.
+  // tsconfig files are JSONC: drop whole comment lines only. Stripping `/*...*/`
+  // by regex would eat the `/**/` inside the glob "src/**/*.ts" itself.
+  const appProgram = JSON.parse(
+    read("tsconfig.json")
+      .split("\n")
+      .filter((line) => !/^\s*(?:\/\/|\/\*|\*)/.test(line))
+      .join("\n"),
+  );
+  assert.ok(
+    (appProgram.include ?? []).includes("src/**/*.ts"),
+    "tsconfig.json must keep typechecking src/** — that glob is what covers src/**/*.test.*",
   );
 });
 
@@ -808,10 +855,13 @@ test("AI Studio scaffold files stay out of the tree and ignored", () => {
       !fs.existsSync(path.join(ROOT, file)),
       `${file} must stay deleted: it is stale scaffold output, not app config`,
     );
+    // W7-R2-F8: anchored to the repo root. Unanchored, these also ignored
+    // public/metadata.json and any nested file of the same name, so a real
+    // asset of that name could never be committed.
     assert.match(
       ignore,
-      new RegExp(`^${file.replace(/\./g, "\\.")}$`, "m"),
-      `${file} must be gitignored so a re-run cannot re-add it`,
+      new RegExp(`^/${file.replace(/\./g, "\\.")}$`, "m"),
+      `/${file} must be gitignored at the repo root so a re-run cannot re-add it`,
     );
   }
 });
@@ -841,8 +891,33 @@ test("mac-build.sh documents the TEAM_ID generator contract, not a file hand-edi
     /^public\/\.well-known\/apple-app-site-association$/m,
     "the generated AASA stays gitignored: a placeholder must never be committed",
   );
+  // W7-R2-F1: the documented literal must be a value the generator REJECTS.
+  // `TEAM_ID=AB12CD34EF` was a shape-valid, REVIEWER-PASSING id, so an operator
+  // who copied the guide published a fabricated team id that bound nothing.
+  // `YOURTEAMID` is 10 chars but contains TEAMID, which scripts/generate-aasa.mjs
+  // refuses; scripts/generate-aasa.test.mjs re-runs that check over the docs.
+  assert.match(
+    script,
+    /TEAM_ID=YOURTEAMID npm run build:mobile/,
+    "the shell guide must show the self-invalidating placeholder, not a plausible id",
+  );
+  assert.ok(
+    !/TEAM_ID=AB12CD34EF/.test(script),
+    "a shape-valid example id must not appear in operator instructions",
+  );
   // The Mac guide is the operator-facing source of the same contract.
-  assert.match(read("MAC_INSTRUCTIONS.txt"), /TEAM_ID=AB12CD34EF npm run build:mobile/);
+  const macInstructions = read("MAC_INSTRUCTIONS.txt");
+  assert.match(macInstructions, /TEAM_ID=YOURTEAMID npm run build:mobile/);
+  assert.ok(
+    !/TEAM_ID=AB12CD34EF/.test(macInstructions),
+    "MAC_INSTRUCTIONS.txt must not document a copy-pastable fabricated team id",
+  );
+  // NATIVE-RELEASE.md documents the variable but no literal: if it ever gains
+  // one, the generator-contract guard in scripts/generate-aasa.test.mjs covers it.
+  assert.ok(
+    !/TEAM_ID=AB12CD34EF/.test(read("NATIVE-RELEASE.md")),
+    "NATIVE-RELEASE.md must not document a copy-pastable fabricated team id",
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -875,6 +950,26 @@ test("dependency policy names the real firebase-tools triad", () => {
     doc,
     /cross-repo tool contract/,
     "the lane pin needs its reason: it is the cross-repo tool contract, not a stale lock",
+  );
+
+  // W7-R2-F5: the same stale numbers survived in the executable policy module
+  // and its guard header, where no prose scan reached them. Prose in a module
+  // comment is still the version an operator trusts, so the forbidden values
+  // apply to the code as well as the doc.
+  for (const relative of [
+    "scripts/customer-dependency-policy.mjs",
+    "scripts/customer-dependency-guards.test.mjs",
+  ]) {
+    const text = read(relative);
+    assert.ok(
+      !/15\.30\.2|15\.32\.1/.test(text),
+      `${relative} still names a superseded firebase-tools version; the resolved one is ${locked}`,
+    );
+  }
+  assert.match(
+    read("scripts/customer-dependency-policy.mjs"),
+    new RegExp(`firebase-tools ${locked.replace(/\./g, "\\.")}`),
+    "the policy module must cite the resolved parent, not only the doc",
   );
 });
 
@@ -917,5 +1012,168 @@ test("docs describe the static Vite SPA and link with repo-relative paths", () =
   assert.ok(!/file:\/\/\/c:\/Users/i.test(readme), "README must not link file:///c:/Users paths");
   for (const target of ["../RELEASE_AND_INTEGRATION_GUIDE.md", "../STORE_SUBMISSION_GUIDE.md"]) {
     assert.ok(readme.includes(`](${target})`), `README must link ${target} repo-relatively`);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// W7-R2-F6 (2026-12-18): the meta CSP sponsored bare `https:` and `data:` in
+// default-src. default-src is the fallback for every fetch directive the policy
+// does not name, so those two schemes authorised arbitrary remote script, frame
+// and worker origins — laxer than the hosting header, which is `default-src
+// 'self'`. Each origin the app actually needs is named on its own directive.
+// ---------------------------------------------------------------------------
+
+/** Parse a CSP header/meta policy into directive -> sources. */
+function parseCsp(policy) {
+  const directives = new Map();
+  for (const part of policy.split(";")) {
+    const [name, ...sources] = part.trim().split(/\s+/);
+    if (name) directives.set(name.toLowerCase(), sources);
+  }
+  return directives;
+}
+
+test("index.html meta CSP falls back to 'self', not to whole schemes", () => {
+  const html = read("index.html");
+  const meta = /http-equiv="Content-Security-Policy"[\s\S]*?content="([^"]+)"/.exec(html);
+  assert.ok(meta, "index.html must keep a meta CSP");
+  const directives = parseCsp(meta[1]);
+  const defaultSrc = directives.get("default-src") ?? [];
+
+  assert.ok(defaultSrc.includes("'self'"), "default-src must keep 'self'");
+  assert.ok(
+    defaultSrc.includes("capacitor://localhost"),
+    "the packaged WebView serves the shell from capacitor://localhost",
+  );
+  for (const scheme of ["https:", "http:", "data:", "blob:", "filesystem:", "*"]) {
+    assert.ok(
+      !defaultSrc.includes(scheme),
+      `default-src must not sponsor the bare ${scheme} scheme: a remote origin belongs on the ` +
+        "directive that uses it (script-src / img-src / connect-src / frame-src)",
+    );
+  }
+
+  // What the app really loads must still be allowed by NAME, or this guard
+  // becomes a ban on working features.
+  const sources = (name) => directives.get(name) ?? [];
+  assert.ok(sources("img-src").includes("data:"), "data: image placeholders stay allowed");
+  assert.ok(sources("img-src").includes("blob:"), "ticket attachment previews need blob: images");
+  assert.ok(sources("img-src").includes("https:"), "remote outlet/menu images stay allowed");
+  assert.ok(
+    sources("connect-src").includes("https://api.razorpay.com"),
+    "Razorpay payment calls stay allowed",
+  );
+  assert.ok(
+    sources("connect-src").includes("https://nominatim.openstreetmap.org"),
+    "address geocoding stays allowed",
+  );
+  assert.ok(sources("script-src").includes("https://checkout.razorpay.com"), "checkout.js");
+  assert.ok(sources("frame-src").includes("https://*.razorpay.com"), "Razorpay iframe");
+  assert.ok(
+    sources("worker-src").includes("'self'"),
+    "worker-src 'self' keeps /firebase-messaging-sw.js registerable now that default-src no " +
+      "longer sponsors https:",
+  );
+  assert.ok(sources("object-src").includes("'none'"), "object-src stays 'none'");
+  assert.ok(sources("base-uri").includes("'self'"), "base-uri stays 'self'");
+});
+
+// ---------------------------------------------------------------------------
+// W7-R2-F7 (2026-12-18): generate-assetlinks.test.mjs described the Android App
+// Links host as burgonomics.com. Only burgonomics.web.app serves OUR association
+// documents; burgonomics.com is unattached and answers with the SPA shell, so a
+// comment naming it teaches the next operator the wrong host.
+// ---------------------------------------------------------------------------
+
+test("the App Links guard names burgonomics.web.app as the only host", () => {
+  const source = read("scripts/generate-assetlinks.test.mjs");
+  assert.ok(
+    !source.includes("burgonomics.com link"),
+    "the header comment must not claim a burgonomics.com App Link",
+  );
+  assert.match(
+    source,
+    /burgonomics\.web\.app link/,
+    "the header comment must name the deployed hosting origin",
+  );
+  const declared = [...source.matchAll(/burgonomics\.(?:com|web\.app|netlify\.app)/g)].map(
+    ([host]) => host,
+  );
+  assert.deepStrictEqual(
+    [...new Set(declared)],
+    ["burgonomics.web.app"],
+    "no other host may appear as an App Link host in the assetlinks guard",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// W7-R2-F8 (2026-12-18): the .gitignore entries for the AI Studio scaffold
+// leftovers were unanchored, so `metadata.json` also ignored public/metadata.json
+// and any other nested file of that name. Anchored to the repo root only.
+// ---------------------------------------------------------------------------
+
+test("the scaffold ignore entries are anchored to the repo root", () => {
+  const ignore = read(".gitignore");
+  for (const file of ["firebase-applet-config.json", "metadata.json"]) {
+    assert.match(
+      ignore,
+      new RegExp(`^/${file.replace(/\./g, "\\.")}$`, "m"),
+      `/${file} must be ignored at the repository root`,
+    );
+    assert.ok(
+      !new RegExp(`^${file.replace(/\./g, "\\.")}$`, "m").test(ignore),
+      `${file} must not also be ignored unanchored: that hides nested files of the same name`,
+    );
+  }
+
+  // A nested file of the same name must be committable. git is the only honest
+  // oracle for gitignore semantics, so ask it (skipped outside a git checkout).
+  const gitDir = spawnSync("git", ["rev-parse", "--git-dir"], {
+    cwd: ROOT,
+    encoding: "utf8",
+  });
+  if (gitDir.status === 0) {
+    for (const nested of ["public/metadata.json", "public/firebase-applet-config.json"]) {
+      const result = spawnSync("git", ["check-ignore", "-q", nested], { cwd: ROOT });
+      assert.notStrictEqual(
+        result.status,
+        0,
+        `${nested} must not be ignored; only the repo-root scaffold file is`,
+      );
+    }
+    for (const root of ["metadata.json", "firebase-applet-config.json"]) {
+      const result = spawnSync("git", ["check-ignore", "-q", root], { cwd: ROOT });
+      assert.strictEqual(result.status, 0, `${root} must stay ignored at the repo root`);
+    }
+  }
+});
+
+// ---------------------------------------------------------------------------
+// W7-R7-F7 (2026-12-18): AGENTS.md linked the workspace docs with absolute
+// `file:///c:/Users/...` URLs, which resolve on exactly one machine. Relative
+// links from the app repo root work in every checkout.
+// ---------------------------------------------------------------------------
+
+test("AGENTS.md links the workspace docs relatively, not by absolute file URL", () => {
+  const agents = read("AGENTS.md");
+  assert.ok(
+    !/file:\/\/\/[A-Za-z]:\//.test(agents),
+    "AGENTS.md must not link file:///c:/... paths: they only resolve on one machine",
+  );
+  for (const target of [
+    "../GEMINI.md",
+    "../CONTEXT.md",
+    "../_config",
+    "../references",
+    "../stages",
+  ]) {
+    assert.ok(
+      agents.includes(`](${target})`),
+      `AGENTS.md must link ${target} relative to the app repo root`,
+    );
+    assert.ok(
+      fs.existsSync(path.join(ROOT, target)),
+      `${target} must exist relative to the app repo root, or the link is dead`,
+    );
   }
 });

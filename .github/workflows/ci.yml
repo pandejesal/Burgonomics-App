@@ -52,12 +52,14 @@ jobs:
       # turn the PR red in whichever artifact includes it.
       - run: node scripts/check-boot-budget.mjs
       - run: npx tsc -p tsconfig.json --noEmit
-      # The app program above excludes tests/**, so co-located suites were never
-      # typechecked: a test could reference a renamed export and still pass under
-      # Vitest's transpile-only pipeline. tsconfig.test.json applies the same
-      # strict options to src/**/*.test.* (plus the generated route tree and the
-      # vitest setup). The rest of tests/** is a tracked follow-up — widening the
-      # program's include there fails on ~194 pre-existing type errors today.
+      # The app program above typechecks src/**, which includes the co-located
+      # src/**/*.test.* suites. What it cannot give them is their real
+      # environment: the ES2024 lib and vitest globals types. tsconfig.test.json
+      # adds those (plus vitest.setup.ts and the generated route tree, which are
+      # outside the app program's include) and keeps the same strict options, so
+      # a suite that only compiles with test globals is still gated. The non-CI
+      # part of tests/** remains transpile-only — a tracked follow-up; widening
+      # this program's include to it fails on ~194 pre-existing type errors.
       - run: npx tsc -p tsconfig.test.json --noEmit
       - run: npm run lint
       - run: npm test

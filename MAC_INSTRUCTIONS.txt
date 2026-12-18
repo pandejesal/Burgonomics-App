@@ -87,9 +87,12 @@ App Store submission will fail without them:
    environment variable:
 
    ```bash
-   TEAM_ID=AB12CD34EF npm run build:mobile
+   TEAM_ID=YOURTEAMID npm run build:mobile
    ```
 
+   - `YOURTEAMID` is an example that the generator deliberately rejects (any
+     value containing `TEAMID` fails). Substitute your real id; copying the
+     line verbatim stops the build instead of publishing a fabricated one.
    - The value must be the real 10-character Apple application-identifier
      prefix (Xcode > Settings > Accounts, or the Team shown in Signing &
      Capabilities).

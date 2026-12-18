@@ -7,20 +7,26 @@
     "types": ["vite/client", "node", "vitest/globals"]
   },
   // SCOPE, deliberately narrower than "all of tests/**" (W6-R2-F4):
-  //   - src/**/*.test.ts(x): the co-located component/route suites, which the
-  //     app program (tsconfig.json) never sees.
+  //   - src/**/*.test.ts(x): the co-located component/route suites. These are
+  //     NOT an untested gap: the app program's `src/**/*.ts` include already
+  //     matches them, so `npx tsc -p tsconfig.json` typechecks them today.
+  //     This program re-checks the same files under the environment they run
+  //     in — the ES2024 lib and vitest/globals types added above — which the
+  //     app program cannot do without loosening the app build's lib.
   //   - src/routeTree.gen.ts: the generated tree registers every route path with
-  //     TanStack Router's FileRoutesByPath interface. Without it in the program
-  //     each route module's createFileRoute("/path") falls back to the
-  //     `undefined` overload and the program fails with ~24 false TS2345s.
+  //     TanStack Router's FileRoutesByPath interface. The include list is not
+  //     inherited from tsconfig.json, so leaving it out of THIS program makes
+  //     each route module's createFileRoute("/path") fall back to the
+  //     `undefined` overload and fails with ~24 false TS2345s.
   //   - vitest.setup.ts / vitest.config.ts: the environment the suites run in.
   //   - tests/ci/**: the static workflow guards, when any are TypeScript.
-  // The rest of tests/** is NOT covered yet: 194 type errors remain there
-  // (tests/rules/** = 150, the rest = 44, mostly fixture literals missing
-  // required model fields and a nullable `testEnv` in the rules suites). Those
-  // files are outside this slice's edit scope; widening `include` to
-  // "tests/**/*.ts" turns the CI gate red today. Widen it as those files are
-  // fixed — do not delete this program or drop it from .github/workflows/ci.yml.
+  // Everything else under tests/** (the non-CI suites) is transpile-only: it is
+  // outside both programs and 194 type errors remain there (tests/rules/** =
+  // 150, the rest = 44, mostly fixture literals missing required model fields
+  // and a nullable `testEnv` in the rules suites). Closing that gap means
+  // fixing those files, then widening `include` to "tests/**/*.ts" — widening it
+  // today turns the CI gate red with pre-existing errors. Do not delete this
+  // program or drop it from .github/workflows/ci.yml.
   "include": [
     "tests/ci/**/*.ts",
     "tests/ci/**/*.tsx",

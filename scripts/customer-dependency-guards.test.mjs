@@ -13,7 +13,7 @@
  * Coverage:
  * - C1/C2 removals, C3 direct floors, platform quadruple, no plugin blanket bump.
  * - Transitive floors reached through legitimate parent ranges (no overrides).
- * - The firebase-tools 15.30.2 leaf floors, and the residuals that stay open.
+ * - The firebase-tools 15.35.0 leaf floors, and the residuals that stay open.
  * - Synthetic prerelease boundaries on the comparator itself.
  * - npm 11.17.0 as declared intent (a field, not enforcement) and `.npmrc`.
  */

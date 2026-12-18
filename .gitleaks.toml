@@ -1,14 +1,15 @@
-# gitleaks configuration — narrow allowlist for non-credential false positives.
+# gitleaks configuration - the default rule set, and nothing exempted.
 #
-# `src/features/loyalty/state/loyaltyStore.ts` stores the local cache namespace
-# `burgonomics.loyalty.v1` in a constant named BASE_STORAGE_KEY. The generic
-# `api-key` heuristic matches `KEY = "…"`, but this is a localStorage key, not a
-# credential, and it is already present in git history. The allowlist is scoped
-# to that file and that exact string; nothing else is exempted.
+# `useDefault = true` keeps gitleaks' full built-in rule set; without it this
+# file would define a hand-rolled, silently weaker scan.
+#
+# There is deliberately NO [[allowlists]] block here (W7-R2-F4). The only entry
+# this file ever carried allowed `src/features/loyalty/state/loyaltyStore.ts`
+# (a localStorage key constant, not a credential), and that path no longer
+# exists after the loyalty retirement. A path-scoped allowlist for a deleted
+# file exempts nothing real while hiding any future file that reuses the path,
+# so it is dead policy. Git-history false positives are handled where they
+# belong: exact commit:path:rule:line fingerprints in .gitleaksignore, which
+# exempt one already-reviewed finding instead of a whole path.
 [extend]
 useDefault = true
-
-[[allowlists]]
-description = "Local storage namespace constant, not a credential"
-paths = ['''src/features/loyalty/state/loyaltyStore\.ts''']
-regexes = ['''burgonomics\.loyalty\.v1''']
