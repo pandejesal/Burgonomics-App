@@ -57,6 +57,9 @@ const EXPECTED_WEB_RUNS = [
   // gates; they ran in no CI before.
   'node --test "scripts/*.test.cjs" "scripts/*.test.mjs"',
   'python3 -m unittest discover -s scripts -p "test_*.py"',
+  // W8-R2-F6: the committed legal HTML pages must match the legal source BEFORE
+  // the build regenerates them in its prebuild step. Read-only --check, no writes.
+  "npx tsx scripts/render-legal-html.ts --check",
   "npm run build -- --mode staging",
   "node scripts/check-boot-budget.mjs",
   "npx tsc -p tsconfig.json --noEmit",

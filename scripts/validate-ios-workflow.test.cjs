@@ -1,9 +1,9 @@
-// validate-ios-workflow.test.cjs â€” local static guard for the iOS CI workflows.
+// validate-ios-workflow.test.cjs — local static guard for the iOS CI workflows.
 //
 // A07 (2026-10-14). Charter: no full build, no network, no CI trigger, no
 // native project edit. This test only READS workflow YAML and the toolchain
 // discovery script, using js-yaml (already present in node_modules as a
-// transitive dependency â€” no package.json change).
+// transitive dependency — no package.json change).
 //
 // What it pins down:
 //   CUSTOMER (.github/workflows/ios-build.yml, owned by this lane):
@@ -18,10 +18,11 @@
 //     - every build/archive xcodebuild invocation keeps CODE_SIGNING_ALLOWED=NO
 //     - zero `secrets.` references, zero store-upload/signing tooling
 //       (altool / notarytool / fastlane / exportArchive / DEVELOPMENT_TEAM /
-//       provisioning / p12) â€” this lane ships no upload or signing path
+//       provisioning / p12) — this lane ships no upload or signing path
 //     - `cap sync ios` is always followed by scripts/patch-ios-spm.js
-//       (the 8.5.2 exact vs 8.5.0 exact SPM conflict is NOT fixed â€” deleting
-//       the patch without a dependency decision would break resolution)
+//       (the step validates the generated exact app pin against the plugins'
+//       `from: "8.0.0"` ranges — which already admit the installed 8.6.0 — and
+//       fails closed on a real conflict; it does NOT re-pin plugin manifests)
 //     - artifact uploads reference only .zip / .xcarchive / .log
 //   PARTNER (burgonomics-partner/.github/workflows/ci.yml):
 //     - since the A07 continuation the partner ios/ios-archive jobs are also
@@ -47,7 +48,7 @@ const CUSTOMER_ROOT = path.resolve(__dirname, "..");
 const REPO_ROOT = path.resolve(CUSTOMER_ROOT, "..");
 const CUSTOMER_WORKFLOW = path.join(CUSTOMER_ROOT, ".github", "workflows", "ios-build.yml");
 // The app normally sits beside `burgonomics-partner/` in the monorepo. A review
-// worktree may instead expose the sibling as `partner/`, so resolve either â€” a
+// worktree may instead expose the sibling as `partner/`, so resolve either — a
 // skipped cross-check is worth nothing.
 const PARTNER_WORKFLOW_CANDIDATES = [
   path.join(REPO_ROOT, "burgonomics-partner", ".github", "workflows", "ci.yml"),
@@ -84,12 +85,12 @@ const FORBIDDEN_SIGNING_TOKENS = [
 const XCODE_HARDPIN_RE = /Xcode_\d+(?:\.\d+)*(?:\.app|\.beta)/;
 
 function loadYaml(file) {
-  assert.ok(yaml, "js-yaml not resolvable â€” cannot parse workflows statically");
+  assert.ok(yaml, "js-yaml not resolvable — cannot parse workflows statically");
   return yaml.load(fs.readFileSync(file, "utf8"));
 }
 
 function parseYamlText(text) {
-  assert.ok(yaml, "js-yaml not resolvable â€” cannot parse workflows statically");
+  assert.ok(yaml, "js-yaml not resolvable — cannot parse workflows statically");
   return yaml.load(text);
 }
 
@@ -104,7 +105,7 @@ function stepRun(step) {
 }
 
 // ---------------------------------------------------------------------------
-// CUSTOMER â€” owned file, strict assertions
+// CUSTOMER — owned file, strict assertions
 // ---------------------------------------------------------------------------
 
 test("customer ios-build.yml parses as YAML", () => {
@@ -228,7 +229,7 @@ test("customer: no hardcoded Xcode app path anywhere in the workflow", () => {
   const text = stripYamlComments(fs.readFileSync(CUSTOMER_WORKFLOW, "utf8"));
   assert.ok(
     !XCODE_HARDPIN_RE.test(text),
-    "workflow contains a versioned Xcode app path â€” toolchain must be discovered by scripts/select-xcode-toolchain.sh, not pinned",
+    "workflow contains a versioned Xcode app path — toolchain must be discovered by scripts/select-xcode-toolchain.sh, not pinned",
   );
 });
 
@@ -300,7 +301,7 @@ test('customer: "cap sync ios" is always followed by scripts/patch-ios-spm.js', 
     const patchIdx = runs.findIndex((r) => r.includes("patch-ios-spm.js"));
     assert.ok(
       patchIdx !== -1,
-      `${name}: patch-ios-spm.js missing (SPM 8.5.2-vs-8.5.0 conflict would break resolution)`,
+      `${name}: patch-ios-spm.js missing (the SPM graph must be validated against the installed @capacitor/ios after cap sync)`,
     );
     assert.ok(
       patchIdx > syncIdx,
@@ -324,7 +325,7 @@ test("customer: artifact uploads reference only build outputs (.zip/.xcarchive/.
 });
 
 // ---------------------------------------------------------------------------
-// TOOLCHAIN SCRIPT â€” static contract
+// TOOLCHAIN SCRIPT — static contract
 // ---------------------------------------------------------------------------
 
 test("select-xcode-toolchain.sh enforces BOTH floors (Xcode & iOS SDK major >= 26) without hardpins", () => {
@@ -344,7 +345,7 @@ test("select-xcode-toolchain.sh enforces BOTH floors (Xcode & iOS SDK major >= 2
   );
   assert.ok(
     !XCODE_HARDPIN_RE.test(src),
-    "script must not hardcode a versioned Xcode app path â€” it discovers candidates",
+    "script must not hardcode a versioned Xcode app path — it discovers candidates",
   );
   assert.ok(src.includes("Xcode*.app"), "script must enumerate installed Xcodes");
   assert.ok(
@@ -360,7 +361,7 @@ test("select-xcode-toolchain.sh passes bash -n syntax check (skipped if bash una
     );
     return;
   }
-  // Generous timeout: this Windows host's bash startup swings 4sâ€“>60s.
+  // Generous timeout: this Windows host's bash startup swings 4s–>60s.
   const probe = spawnSync("bash", ["--version"], { encoding: "utf8", timeout: 180000 });
   if (probe.error || probe.status !== 0) {
     t.skip("bash not available on this host");
@@ -378,7 +379,7 @@ test("select-xcode-toolchain.sh passes bash -n syntax check (skipped if bash una
 });
 
 // ---------------------------------------------------------------------------
-// PARTNER â€” cross-check (strict since A07 continuation: this lane now owns
+// PARTNER — cross-check (strict since A07 continuation: this lane now owns
 // the partner iOS jobs). The partner repo's own test file holds the full
 // suite; this is a second, independent tripwire.
 // ---------------------------------------------------------------------------
@@ -432,7 +433,7 @@ test("partner: simulator surfaces gated; archive checks follow the distribution 
   const partnerDistribution = path.join(path.dirname(PARTNER_WORKFLOW), "ios-distribution.yml");
   assert.ok(
     fs.existsSync(partnerDistribution),
-    "partner ios-distribution.yml missing â€” archive must live in a separate gated workflow",
+    "partner ios-distribution.yml missing — archive must live in a separate gated workflow",
   );
   const distDoc = loadYaml(partnerDistribution);
   const distText = fs.readFileSync(partnerDistribution, "utf8");
@@ -568,12 +569,12 @@ test("secret-scope: FAILS when a secret is used to build an artifact name", () =
 // different day. iOS jobs therefore use `npm ci --ignore-scripts --legacy-peer-deps`.
 //
 // `--legacy-peer-deps` stays: npm 10 (bundled with the pinned Node patch) needs
-// it to shape this repo's peer graph, and .npmrc sets the same key â€” dropping
+// it to shape this repo's peer graph, and .npmrc sets the same key — dropping
 // the explicit flag would change tree shaping on any runner that ignores .npmrc.
 //
 // The install step is judged as a WHOLE executable block, exactly equal to the
-// required command. Checking line-by-line is not enough: `if false; then â€¦ fi`
-// or `set +e â€¦ exit 0` contains the right line yet never installs, or erases
+// required command. Checking line-by-line is not enough: `if false; then … fi`
+// or `set +e … exit 0` contains the right line yet never installs, or erases
 // the failure. YAML comments are not part of the parsed workflow at all.
 // ---------------------------------------------------------------------------
 
@@ -634,7 +635,7 @@ function inspectJobInstall(jobName, job) {
   // build-ios must always run; ios-archive keeps its sanctioned release gate.
   if (jobName === "build-ios" && job.if !== undefined) {
     problems.push(
-      `${jobName}: job must not be conditional (if: ${JSON.stringify(job.if)}) â€” the simulator build must always run`,
+      `${jobName}: job must not be conditional (if: ${JSON.stringify(job.if)}) — the simulator build must always run`,
     );
   }
 
@@ -647,7 +648,7 @@ function inspectJobInstall(jobName, job) {
     problems.push(`${jobName}: actions/setup-node step missing`);
   } else if (setupIndexes.length > 1) {
     problems.push(
-      `${jobName}: ${setupIndexes.length} actions/setup-node steps â€” exactly one pinned toolchain is allowed`,
+      `${jobName}: ${setupIndexes.length} actions/setup-node steps — exactly one pinned toolchain is allowed`,
     );
   }
   if (setupIndexes.length >= 1) {
@@ -656,7 +657,7 @@ function inspectJobInstall(jobName, job) {
     const version = withBlock["node-version"];
     if (typeof version !== "string") {
       problems.push(
-        `${jobName}: node-version must be the quoted exact pin "${PINNED_NODE_VERSION}", got ${JSON.stringify(version)} (${typeof version}) â€” a numeric or floating value re-resolves on every run`,
+        `${jobName}: node-version must be the quoted exact pin "${PINNED_NODE_VERSION}", got ${JSON.stringify(version)} (${typeof version}) — a numeric or floating value re-resolves on every run`,
       );
     } else if (version !== PINNED_NODE_VERSION) {
       problems.push(
@@ -690,7 +691,7 @@ function inspectJobInstall(jobName, job) {
     );
   } else if (installIndexes.length > 1) {
     problems.push(
-      `${jobName}: ${installIndexes.length} npm install steps â€” exactly one frozen install is allowed`,
+      `${jobName}: ${installIndexes.length} npm install steps — exactly one frozen install is allowed`,
     );
   }
 
@@ -704,7 +705,7 @@ function inspectJobInstall(jobName, job) {
     }
     if (step.if !== undefined) {
       problems.push(
-        `${jobName}: npm install step ${index} is conditional (if: ${JSON.stringify(step.if)}) â€” the frozen install must always run`,
+        `${jobName}: npm install step ${index} is conditional (if: ${JSON.stringify(step.if)}) — the frozen install must always run`,
       );
     }
     if (unsafeContinueOnError(step["continue-on-error"])) {
@@ -1027,7 +1028,7 @@ test("install guard: rejects a conditional install and extra arguments", () => {
 test("install guard: judges the WHOLE install run block, not a line inside a wrapper", () => {
   // Each of these contains the exact command on its own line, so a line-by-line
   // scan accepts it. The block as a whole is what runs, and it is not the frozen
-  // install: `if false` skips it, `set +e â€¦ exit 0` erases its failure.
+  // install: `if false` skips it, `set +e … exit 0` erases its failure.
   const wrappers = [
     `if false; then\n${REQUIRED_INSTALL_COMMAND}\nfi`,
     `set +e\n${REQUIRED_INSTALL_COMMAND}\nexit 0`,
@@ -1174,12 +1175,12 @@ test("install guard: a command that only appears in a comment is not an install"
 });
 
 // ---------------------------------------------------------------------------
-// OFFLINE MANIFEST â†” LOCK AGREEMENT
+// OFFLINE MANIFEST ↔ LOCK AGREEMENT
 //
 // `npm ci` refuses to run when package.json and package-lock.json disagree on
 // the root dependency declarations. That failure is the point: it is far
 // cheaper than a runner silently installing a different tree. This check reads
-// both files only â€” no install, no registry, no lockfile rewrite â€” and compares
+// both files only — no install, no registry, no lockfile rewrite — and compares
 // each dependency group separately so a package moved from `devDependencies`
 // into `dependencies` is drift, not a match.
 // ---------------------------------------------------------------------------
@@ -1687,7 +1688,7 @@ function onBlock(doc) {
 }
 
 // ---------------------------------------------------------------------------
-// DISTRIBUTION PREFLIGHT â€” executes the REAL workflow blocks with synthetic
+// DISTRIBUTION PREFLIGHT — executes the REAL workflow blocks with synthetic
 // contexts. GitHub `==` is loose and case-insensitive, so the YAML `if:` alone
 // cannot express these guards; the inline Python blocks are what actually decide.
 // No native tooling, no CI, no signing material.

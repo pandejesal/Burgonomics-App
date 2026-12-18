@@ -1067,6 +1067,76 @@ test("index.html meta CSP falls back to 'self', not to whole schemes", () => {
     sources("connect-src").includes("https://nominatim.openstreetmap.org"),
     "address geocoding stays allowed",
   );
+
+  // W8-R2-F4: connect-src may not sponsor a bare scheme either. The bare `wss:`
+  // it used to carry authorised EVERY secure WebSocket origin, while the
+  // hosting header names only `wss://*.firebaseio.com` (the Firestore channel).
+  // A fetch directive that names its origins must not also open a whole scheme.
+  const connect = sources("connect-src");
+  for (const bare of ["wss:", "ws:", "https:", "http:", "data:", "blob:", "filesystem:", "*"]) {
+    assert.ok(
+      !connect.includes(bare),
+      `connect-src must not sponsor the bare ${bare} scheme; name the origin instead`,
+    );
+  }
+  assert.ok(
+    connect.includes("wss://*.firebaseio.com"),
+    "Firestore's socket channel stays allowed by name (hosting-header parity)",
+  );
+  // Standalone clone: the hosting config lives in the parent workspace, so pin
+  // the complete origin set here. A new remote origin has to be added here on
+  // purpose — the check never passes by defaulting to a scheme.
+  const ALLOWED_CONNECT = new Set([
+    "'self'",
+    "capacitor://localhost",
+    "https://*.razorpay.com",
+    "https://api.razorpay.com",
+    "https://lumberjack.razorpay.com",
+    "https://*.firebaseio.com",
+    "https://*.googleapis.com",
+    "https://*.cloudfunctions.net",
+    "https://nominatim.openstreetmap.org",
+    "wss://*.firebaseio.com",
+  ]);
+  assert.ok(connect.length >= 8, `only ${connect.length} connect-src sources — vacuous`);
+  const unexpected = connect.filter((source) => !ALLOWED_CONNECT.has(source));
+  assert.deepStrictEqual(
+    unexpected,
+    [],
+    "connect-src gained an origin outside the reviewed set; add it deliberately (and to the hosting header)",
+  );
+
+  // Hosting parity: every origin the meta policy allows is also named by the
+  // deployed hosting header, so the packaged WebView cannot be laxer than the
+  // served site. The root firebase.json only exists in the monorepo checkout;
+  // a standalone app clone still gets the bare-scheme rule above.
+  const hostingConfig = path.resolve(ROOT, "..", "firebase.json");
+  if (fs.existsSync(hostingConfig)) {
+    const hosting = JSON.parse(fs.readFileSync(hostingConfig, "utf8"));
+    const policies = [];
+    const collect = (node) => {
+      if (typeof node === "string") {
+        if (node.includes("default-src")) policies.push(node);
+      } else if (node && typeof node === "object") {
+        for (const value of Object.values(node)) collect(value);
+      }
+    };
+    collect(hosting.hosting);
+    const hostingConnect = new Set(
+      policies.flatMap((policy) => parseCsp(policy).get("connect-src") ?? []),
+    );
+    assert.ok(hostingConnect.size > 0, "the hosting CSP must be parseable");
+    // capacitor://localhost only exists inside the packaged WebView shell.
+    const webviewOnly = new Set(["capacitor://localhost"]);
+    const missing = connect.filter(
+      (source) => !webviewOnly.has(source) && !hostingConnect.has(source),
+    );
+    assert.deepStrictEqual(
+      missing,
+      [],
+      "index.html connect-src must be a subset of the hosting header's origins",
+    );
+  }
   assert.ok(sources("script-src").includes("https://checkout.razorpay.com"), "checkout.js");
   assert.ok(sources("frame-src").includes("https://*.razorpay.com"), "Razorpay iframe");
   assert.ok(
@@ -1152,35 +1222,464 @@ test("the scaffold ignore entries are anchored to the repo root", () => {
 // W7-R7-F7 (2026-12-18): AGENTS.md linked the workspace docs with absolute
 // `file:///c:/Users/...` URLs, which resolve on exactly one machine. Relative
 // links from the app repo root work in every checkout.
+//
+// W8-R2-F5 (2026-12-18): `../GEMINI.md` and friends are NOT part of a standalone
+// clone of this repository — the customer app repo is deployed on its own, and
+// only the monorepo parent has those files. They may therefore only be named as
+// plain paths in the explicitly labelled workspace block, never as Markdown
+// links; every Markdown link must resolve INSIDE this clone.
 // ---------------------------------------------------------------------------
 
-test("AGENTS.md links the workspace docs relatively, not by absolute file URL", () => {
+/** Markdown link targets in `agents` that point at a local (non-URL) path. */
+function localMarkdownLinks(agents) {
+  return [...agents.matchAll(/\]\(([^)\s]+)\)/g)]
+    .map((match) => match[1])
+    .filter((target) => !/^(?:https?:|mailto:|#)/.test(target))
+    .map((target) => target.split("#")[0]);
+}
+
+test("AGENTS.md is standalone-safe: in-repo links resolve, parent docs are paths", () => {
   const agents = read("AGENTS.md");
   assert.ok(
     !/file:\/\/\/[A-Za-z]:\//.test(agents),
     "AGENTS.md must not link file:///c:/... paths: they only resolve on one machine",
   );
-  // The targets live in the parent Burgonomics workspace checkout; a standalone
-  // customer-repo CI clone only has this repo, so target existence is checked
-  // when the workspace is present (root guard checks it in the monorepo lane).
-  const workspaceRoot = path.resolve(ROOT, "..");
-  const hasWorkspace = fs.existsSync(path.join(workspaceRoot, "GEMINI.md"));
+
+  const links = localMarkdownLinks(agents);
+  assert.ok(
+    links.length >= 4,
+    `expected the in-repo documentation links, saw ${links.length} — the guard would be vacuous`,
+  );
+  for (const target of links) {
+    const resolved = path.resolve(ROOT, target);
+    assert.ok(
+      resolved === ROOT || resolved.startsWith(ROOT + path.sep),
+      `${target} escapes the repository root; a standalone clone cannot resolve it`,
+    );
+    assert.ok(
+      fs.existsSync(resolved),
+      `${target} does not exist inside this clone; AGENTS.md must not link dead files`,
+    );
+  }
   for (const target of [
+    "README.md",
+    "NATIVE-RELEASE.md",
+    "docs/customer-dependency-policy.md",
+    "MAC_INSTRUCTIONS.txt",
+  ]) {
+    assert.ok(links.includes(target), `AGENTS.md must link ${target} inside the repository`);
+  }
+
+  // The workspace-level docs are named, not linked, under a labelled block.
+  assert.match(
+    agents,
+    /Workspace-level only \(not in this clone\)/,
+    "the parent-workspace docs need the explicit label so a reader knows why they are not links",
+  );
+  for (const workspaceDoc of [
     "../GEMINI.md",
     "../CONTEXT.md",
-    "../_config",
-    "../references",
-    "../stages",
+    "../_config/",
+    "../references/",
+    "../stages/",
   ]) {
     assert.ok(
-      agents.includes(`](${target})`),
-      `AGENTS.md must link ${target} relative to the app repo root`,
+      agents.includes(`\`${workspaceDoc}\``),
+      `${workspaceDoc} must be listed as a plain backticked path`,
     );
-    if (hasWorkspace) {
-      assert.ok(
-        fs.existsSync(path.join(ROOT, target)),
-        `${target} must exist relative to the app repo root, or the link is dead`,
-      );
-    }
+    assert.ok(
+      !agents.includes(`](${workspaceDoc})`),
+      `${workspaceDoc} must NOT be a Markdown link: it does not exist in this clone`,
+    );
   }
+});
+
+// ===========================================================================
+// WAVE 8 (2026-12-18) — operator-doc, CSP and native-truth guards.
+//
+// Each of these fixes replaced prose/config that told an operator something the
+// code does not do. The guard pins both halves: the corrected text AND the code
+// behaviour it now claims, so the next edit cannot quietly re-introduce the
+// contradiction.
+// ===========================================================================
+
+// ---------------------------------------------------------------------------
+// W8-R2-F1: `.env.example` said "Without the flag (default) the app runs fully
+// on the offline mock gateway." No mock exists in this bundle, and after
+// W8-R1-F6 there is no customer Petpooja gateway at all (the singleton threw at
+// import time; POS/KOT work is server-owned). The example must state the
+// server-owned contract, and that it is a staging template whose project id and
+// placeholder key the production gate refuses.
+// ---------------------------------------------------------------------------
+
+test(".env.example states the server-owned Petpooja contract, not a mock gateway", () => {
+  const example = read(".env.example");
+  const lower = example.toLowerCase();
+  for (const stale of ["mock gateway", "offline mock"]) {
+    assert.ok(
+      !lower.includes(stale),
+      `.env.example still claims "${stale}": there is no client gateway and no mock in the bundle`,
+    );
+  }
+  assert.match(lower, /vite_petpooja_enabled=true/, "must show the flag that goes live");
+  for (const key of ["petpooja_app_key", "petpooja_app_secret", "petpooja_access_token"]) {
+    assert.ok(lower.includes(key), `must name the server-side ${key.toUpperCase()}`);
+  }
+  assert.match(
+    lower,
+    /server-owned|no client .*integration/i,
+    "must state that POS is server-owned",
+  );
+  assert.match(lower, /no mock/, "must state there is no mock fallback");
+  assert.match(
+    lower,
+    /nothing is faked|no silent success/,
+    "must state that an unset flag produces no fake success",
+  );
+
+  // This file is a staging/dev template, and the production gate refuses it.
+  assert.ok(
+    example.includes("burgonomics-prod"),
+    "must name the production project id the release gate requires",
+  );
+  assert.ok(
+    example.includes("/^rzp_live_[A-Za-z0-9]{8,}$/"),
+    "must show the live-key shape production requires, so the placeholder key is not mistaken for one",
+  );
+
+  // The described tree is the shipped one: no client gateway module at all.
+  assert.ok(
+    !fs.existsSync(path.join(ROOT, "src", "core", "integrations", "petpooja")),
+    "there must be no customer Petpooja gateway module: POS work is server-owned",
+  );
+  const barrel = read("src/core/integrations/index.ts");
+  assert.ok(
+    !/export\s+\*\s+as\s+petpooja|from\s+"\.\/petpooja"/.test(barrel),
+    "the integrations barrel must not re-export a Petpooja client module",
+  );
+  const releaseConfig = read("scripts/release-config.ts");
+  assert.match(releaseConfig, /burgonomics-prod/, "the production project id must be allowlisted");
+  assert.match(releaseConfig, /rzp_live_/, "the production live-key rule must exist");
+});
+
+// ---------------------------------------------------------------------------
+// W8-R2-F2: README §5/§6 described repositories as "mock today, api later",
+// a `RepositoryVariant` switch and a fetch dispatcher that is "intentionally
+// not wired". The shipped app reads Firestore/Cloud Functions through real
+// repositories, persists its stores, and sends every HTTP call through
+// `fetchWithTimeout` + `HttpClient` interceptors.
+// ---------------------------------------------------------------------------
+
+/** Every file under `dir` whose name matches `pattern` (recursive). */
+function filesUnder(dir, pattern) {
+  const found = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) found.push(...filesUnder(full, pattern));
+    else if (pattern.test(entry.name)) found.push(full);
+  }
+  return found;
+}
+
+test("README describes the live backend wiring, not a mock or an unwired dispatcher", () => {
+  const readme = read("README.md");
+  const staleClaims = [
+    [/mock today/i, "repositories are the live implementation"],
+    [/RepositoryVariant/, "there is no mock/api variant switch to select"],
+    [/mock\s*\|\s*api/i, "there is no mock/api variant switch to select"],
+    [/intentionally not wired/i, "the fetch pipeline is the shipped transport"],
+    [/fetch dispatcher/i, "the transport is HttpClient over fetchWithTimeout"],
+    [/leave a slot for the API impl/i, "the API implementation is the only one"],
+  ];
+  for (const [claim, why] of staleClaims) {
+    assert.ok(!claim.test(readme), `README still claims ${claim}: ${why}`);
+  }
+
+  // What it must describe instead.
+  assert.match(readme, /Firestore/, "must describe the Firestore-backed reads/writes");
+  assert.match(readme, /persist/i, "must describe the persisted store state");
+  assert.match(readme, /fetchWithTimeout/, "must name the real fetch wrapper");
+  assert.match(readme, /AbortController/, "must describe the request timeout mechanism");
+  assert.match(readme, /interceptor/i, "must describe the interceptor chain");
+
+  // The code agrees with the prose.
+  const httpClient = read("src/core/network/httpClient.ts");
+  assert.match(httpClient, /AbortController/, "HttpClient must enforce a timeout");
+  assert.match(httpClient, /fetchWithTimeout/, "fetchWithTimeout must be the transport");
+  const menuService = read("src/features/menu/services/menuService.ts");
+  assert.match(menuService, /@\/core\/config\/firebase/, "menu reads go through Firestore");
+  assert.match(menuService, /onSnapshot|getDocs/, "menu reads must be real Firestore calls");
+
+  // No `mock | api` variant type survives anywhere in the app source.
+  const sources = filesUnder(path.join(ROOT, "src"), /\.tsx?$/);
+  assert.ok(sources.length > 100, `only ${sources.length} source files scanned — vacuous`);
+  const offenders = sources.filter((file) =>
+    /RepositoryVariant/.test(fs.readFileSync(file, "utf8")),
+  );
+  assert.deepStrictEqual(
+    offenders,
+    [],
+    "a mock/api repository variant switch must not exist in src/",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// W8-R2-F3: mac-build.sh demanded CocoaPods (the project is SPM-only: no
+// Podfile, no .xcworkspace) and repeated a false "8.5.2 exact vs 8.5.0 exact"
+// conflict. The manifests declare a `from: "8.0.0"` range that admits the
+// installed 8.6.0, and patch-ios-spm.js VALIDATES the graph instead of
+// re-pinning it. MAC_INSTRUCTIONS.txt already states this truth.
+// ---------------------------------------------------------------------------
+
+test("mac-build.sh needs no CocoaPods and documents the real SPM range validation", () => {
+  const script = read("mac-build.sh");
+  assert.ok(!/cocoapods/i.test(script), "the SPM-only project needs no CocoaPods");
+  assert.ok(
+    !/\bpod\s+(?:install|--version)\b/i.test(script) && !/command\s+-v\s+pod\b/i.test(script),
+    "mac-build.sh must not gate on the `pod` binary",
+  );
+  assert.ok(
+    !/8\.5\.\d/.test(script),
+    "the retired 8.5.x exact-pin conflict story must not remain in mac-build.sh",
+  );
+  assert.match(
+    script,
+    /from: "8\.0\.0"/,
+    "must state the plugin range that admits the installed runtime",
+  );
+  const locked = JSON.parse(read("package-lock.json")).packages["node_modules/@capacitor/ios"]
+    .version;
+  assert.ok(locked, "the lock must resolve @capacitor/ios");
+  assert.ok(
+    script.includes(locked),
+    `mac-build.sh must name the installed @capacitor/ios ${locked}`,
+  );
+  assert.match(
+    script,
+    /does NOT re-pin|does not re-pin/i,
+    "must say the manifests are not rewritten",
+  );
+
+  // SPM-only is a fact about the project, not a preference.
+  assert.ok(
+    !fs.existsSync(path.join(ROOT, "ios", "App", "Podfile")),
+    "there must be no Podfile: the iOS project is Swift Package Manager only",
+  );
+  assert.ok(
+    !fs.existsSync(path.join(ROOT, "ios", "App", "App.xcworkspace")),
+    "there must be no CocoaPods workspace",
+  );
+  assert.match(
+    read("MAC_INSTRUCTIONS.txt"),
+    /Swift Package Manager only/i,
+    "the operator guide must state the SPM-only contract",
+  );
+
+  // The iOS workflow guard's header carried the same false claim.
+  const iosGuard = read("scripts/validate-ios-workflow.test.cjs");
+  assert.ok(
+    !/8\.5\.\d/.test(iosGuard),
+    "scripts/validate-ios-workflow.test.cjs still claims an 8.5.x SPM conflict",
+  );
+  assert.match(iosGuard, /from: "8\.0\.0"/, "the guard header must state the real range truth");
+});
+
+// ---------------------------------------------------------------------------
+// W8-R2-F6: the committed public/legal/*.html pages are served by hosting but
+// were never staleness-checked — the build's `prebuild` regenerates them before
+// any test runs, so a drifted page could ship unnoticed. `--check` renders in
+// memory, byte-compares the committed files, writes nothing, and exits 1.
+// ---------------------------------------------------------------------------
+
+test("the committed legal HTML is staleness-checked before the build regenerates it", () => {
+  const generator = read("scripts/render-legal-html.ts");
+  assert.match(generator, /--check/, "the generator must document and accept --check");
+  const checkStart = generator.indexOf("export function checkLegalHtml");
+  assert.ok(checkStart !== -1, "checkLegalHtml must exist");
+  const checkBody = generator.slice(checkStart, generator.indexOf("if (process.argv[1]"));
+  assert.ok(
+    !/rmSync|writeFileSync|mkdirSync/.test(checkBody),
+    "check mode must never create, rewrite or delete a committed page",
+  );
+  assert.match(checkBody, /readFileSync/, "check mode must compare against the committed bytes");
+  assert.match(
+    generator,
+    /problems\.length > 0[\s\S]{0,600}process\.exit\(1\)/,
+    "drift must exit non-zero",
+  );
+  assert.match(
+    generator,
+    /export function renderLegalHtml\(\): RenderedLegalPage\[\]/,
+    "the writer and the checker must share one in-memory renderer",
+  );
+
+  const ci = read(".github/workflows/ci.yml");
+  const checkAt = ci.indexOf("npx tsx scripts/render-legal-html.ts --check");
+  const buildAt = ci.indexOf("npm run build -- --mode staging");
+  assert.ok(checkAt !== -1, "ci.yml must run the read-only legal check");
+  assert.ok(buildAt !== -1, "ci.yml must still build");
+  assert.ok(
+    checkAt < buildAt,
+    "the legal check must run BEFORE the build: prebuild regenerates the pages and would hide drift",
+  );
+
+  for (const workflow of ["android-build.yml", "ios-distribution.yml"]) {
+    assert.ok(
+      read(`.github/workflows/${workflow}`).includes(
+        "npx tsx scripts/render-legal-html.ts --check",
+      ),
+      `${workflow}'s release gate must run the same check before signing`,
+    );
+  }
+});
+
+// ---------------------------------------------------------------------------
+// W8-R2-F8: `crosscode.exe` (a 9-byte "Not Found" response saved as a binary)
+// and a 1.3 MB agent screenshot were tracked at the repository root. Both are
+// deleted and ignored, anchored so a real nested asset of the same name stays
+// committable — the junk pattern is the allowlist, not a blanket ban on assets.
+// ---------------------------------------------------------------------------
+
+test("repo-root tooling junk stays deleted and ignored", () => {
+  const ignore = read(".gitignore");
+  assert.ok(!fs.existsSync(path.join(ROOT, "crosscode.exe")), "crosscode.exe must stay deleted");
+  const ignoreLines = ignore.split(/\r?\n/);
+  for (const name of ["/crosscode.exe", "/screenshot_*.png"]) {
+    const bare = name.replace(/^\//, "");
+    // Anchored: the rooted form is present, the unrooted glob is not, so a real
+    // nested asset of the same name stays committable.
+    assert.ok(ignoreLines.includes(name), `${name} must be ignored at the repository root`);
+    assert.ok(!ignoreLines.includes(bare), `${name} must be rooted, not a repository-wide pattern`);
+  }
+  assert.ok(
+    !fs.existsSync(path.join(ROOT, "screenshot_4_customizer.png")),
+    "the stray customizer screenshot must stay deleted",
+  );
+
+  // git is the only honest oracle for "tracked" and "untracked". A file that is
+  // still listed in the index but absent from the worktree is a PENDING
+  // deletion (this worker cannot commit); what must never happen is junk that
+  // exists on disk, is untracked, or would survive the commit.
+  const JUNK = /^(?:crosscode\.exe|screenshot_[^/]*\.png)$/;
+  const tracked = spawnSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" });
+  if (tracked.status === 0) {
+    const files = tracked.stdout.split("\0").filter(Boolean);
+    assert.ok(files.length > 100, `only ${files.length} tracked files — the scan is vacuous`);
+    const stillOnDisk = files.filter(
+      (file) => JUNK.test(file) && fs.existsSync(path.join(ROOT, file)),
+    );
+    assert.deepStrictEqual(
+      stillOnDisk,
+      [],
+      "root tooling junk must not exist in the working tree (deleted-but-tracked entries are the pending cleanup)",
+    );
+  }
+  const status = spawnSync("git", ["status", "--porcelain", "--untracked-files=all"], {
+    cwd: ROOT,
+    encoding: "utf8",
+  });
+  if (status.status === 0) {
+    const rows = status.stdout.split(/\r?\n/).filter(Boolean);
+    const untracked = rows
+      .filter((line) => line.startsWith("?? "))
+      .map((line) => line.slice(3).replace(/^"(.*)"$/, "$1"));
+    assert.deepStrictEqual(
+      untracked.filter((file) => JUNK.test(file)),
+      [],
+      "root tooling junk must not linger untracked",
+    );
+    // Junk that is deleted in the worktree shows as ` D`/`D ` and is fine; a
+    // tracked junk entry that is neither deleted nor ignored would fail above.
+    const resurrected = rows.filter((line) => /^ M|^M /.test(line) && JUNK.test(line.slice(3)));
+    assert.deepStrictEqual(resurrected, [], "tracked junk must not be modified back into the tree");
+  }
+});
+
+// ---------------------------------------------------------------------------
+// W8-R2-F10: the bridge WebView enables gesture-less `window.open`
+// (`setJavaScriptCanOpenWindowsAutomatically(true)`), which is security
+// relevant: a compromised page could spawn popups without a tap. It IS
+// required — Razorpay's checkout.js opens the bank / 3-D Secure window from an
+// async callback after the payment-method POST, where no gesture remains — so
+// the decision is kept and pinned: both flag sites must sit under a comment
+// that states the reason AND the compensating navigation limits must remain.
+// ---------------------------------------------------------------------------
+
+const WINDOW_FLAG = "setJavaScriptCanOpenWindowsAutomatically(true)";
+
+/** `{line, index}` for every occurrence of the window.open WebSettings flag. */
+function windowFlagSites(java) {
+  return java
+    .split(/\r?\n/)
+    .map((line, index) => ({ line, index }))
+    .filter(({ line }) => line.includes(WINDOW_FLAG));
+}
+
+/**
+ * True only when every flag site is justified: the 12 lines above it name the
+ * Razorpay/bank popup need and the gesture or async reason. Presence alone of
+ * the flag is not the contract — the reason is.
+ */
+function windowFlagsJustified(java) {
+  const sites = windowFlagSites(java);
+  if (sites.length !== 2) return false;
+  return sites.every(({ index }) => {
+    const above = java
+      .split(/\r?\n/)
+      .slice(Math.max(0, index - 12), index)
+      .join("\n");
+    return /razorpay|bank|issuer/i.test(above) && /window\.open|gesture|async/i.test(above);
+  });
+}
+
+test("gesture-less popup windows stay enabled only with a stated reason and limits", () => {
+  const java = read("android/app/src/main/java/com/burgonomics/MainActivity.java");
+  assert.equal(
+    windowFlagSites(java).length,
+    2,
+    "exactly two sites may enable automatic windows: the bridge document and the popup it opens",
+  );
+  assert.ok(
+    windowFlagsJustified(java),
+    "each setJavaScriptCanOpenWindowsAutomatically(true) needs a comment naming Razorpay/bank and the gesture/async reason",
+  );
+
+  // Compensating limits that bound what an automatic window can reach.
+  assert.match(
+    java,
+    /public boolean onCreateWindow\(/,
+    "popups must be routed through onCreateWindow",
+  );
+  assert.match(java, /return openPopup\(view, resultMsg\);/, "onCreateWindow must use openPopup");
+  assert.match(
+    java,
+    /if \("http"\.equals\(scheme\)\)[\s\S]{0,2000}?return true;/,
+    "http: navigations must leave the app and be consumed",
+  );
+  assert.match(
+    java,
+    /if \("http"\.equals\(scheme\)\)[\s\S]{0,2000}?openExternally\(url\)/,
+    "http: navigations must be handed to the OS",
+  );
+  assert.match(
+    java,
+    /static boolean shouldDetachPrintBridge\(String scheme\)[\s\S]{0,400}"http"\.equals\(scheme\)[\s\S]{0,200}"file"\.equals\(scheme\)/,
+    "network and local-file documents must lose the print bridge",
+  );
+  assert.equal(
+    (java.match(/@JavascriptInterface/g) ?? []).length,
+    1,
+    "the popup may expose exactly one JS bridge method",
+  );
+
+  // Non-vacuity: the same flags with no justification must be rejected.
+  const decoy = [
+    "WebSettings settings = webView.getSettings();",
+    "settings.setSupportMultipleWindows(true);",
+    "settings.setJavaScriptCanOpenWindowsAutomatically(true);",
+    "WebSettings popupSettings = popup.getSettings();",
+    "popupSettings.setJavaScriptCanOpenWindowsAutomatically(true);",
+  ].join("\n");
+  assert.equal(windowFlagSites(decoy).length, 2, "the decoy must contain both flag sites");
+  assert.equal(windowFlagsJustified(decoy), false, "an unjustified flag site must fail the guard");
 });

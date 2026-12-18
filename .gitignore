@@ -104,3 +104,11 @@ ios/App/LocalPackages/
 # Python bytecode from script tests
 __pycache__/
 *.pyc
+
+# Tracked junk from earlier tooling runs (W8-R2-F8). `crosscode.exe` was a 9-byte
+# "Not Found" placeholder response saved as a binary, and
+# `screenshot_4_customizer.png` was a 1.3 MB agent screenshot referenced by
+# nothing in the tree. Both are deleted; anchored so a re-run cannot re-add them
+# and so a real nested asset of the same name stays committable.
+/crosscode.exe
+/screenshot_*.png

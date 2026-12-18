@@ -24,7 +24,7 @@ architecture review — feature prompts must not restructure these layers.
 ├─────────────────────────────────────────────────────────────┤
 │  Core Network         (src/core/network)                    │  ← HTTP client, interceptors
 ├─────────────────────────────────────────────────────────────┤
-│  Integrations         (src/core/integrations)               │  ← Petpooja / Razorpay / Firebase
+│  Integrations         (src/core/integrations)               │  ← Firebase / Analytics adapters
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -40,8 +40,8 @@ src/
 ├─ core/                          # Application infrastructure
 │  ├─ config/                     # env.ts + appConfig (envs, timeouts, flags)
 │  ├─ network/                    # HttpClient, interceptors, ApiResult envelope
-│  ├─ integrations/               # Petpooja, Razorpay, Firebase, Analytics adapters
-│  ├─ repositories/               # Base repository contract + variants
+│  ├─ integrations/               # Firebase / Analytics adapters (POS + payments live in features)
+│  ├─ repositories/               # Base repository contract (one impl per feature)
 │  ├─ services/                   # Cross-feature service primitives (currently empty)
 │  ├─ storage/                    # secureStorage, offlineCache
 │  ├─ state/                      # App-level Zustand (appConfigStore)
@@ -76,7 +76,7 @@ Every feature folder follows the same shape:
 ```
 features/<name>/
 ├─ index.ts               # Public entry point — the ONLY file other features may import
-├─ repositories/          # Feature repository (mock today, api later)
+├─ repositories/          # Feature repository (the live implementation)
 ├─ services/              # Wire-shape helpers
 ├─ state/                 # Zustand stores (persisted where required)
 ├─ models/                # Feature domain models
@@ -94,7 +94,7 @@ features/<name>/
 | Feature repositories | Domain behaviour, caching, DTO→model, store coordination           | Feature services, `core/*`                   |
 | Feature services     | Wire-shape requests, DTO parsing (never business logic)            | `core/network`, `core/errors`                |
 | `core/network`       | HTTP client, interceptors, retry, timeout, error mapping           | `core/config`, `core/errors`, `core/logging` |
-| `core/integrations`  | Third-party SDK adapters (Petpooja, Razorpay, Firebase, Analytics) | `core/*` only                                |
+| `core/integrations`  | SDK adapters (Firebase, Analytics; Razorpay types only)           | `core/*` only                                |
 | `core/analytics`     | Typed event catalogue + dispatcher                                 | `core/config`, `core/logging`                |
 | `core/featureFlags`  | Local + remote flag rules, rollout, kill switches                  | `core/config`                                |
 | `core/logging`       | Structured logger, sinks                                           | `core/config`                                |
@@ -133,12 +133,20 @@ These rules are enforced by convention today and by lint in a follow-up:
 - Every feature owns exactly one repository class + singleton
   (`authRepository`, `menuRepository`, …).
 - Repositories are the single UI entry point — they compose services,
-  cache via `@/core/storage`, coordinate with Zustand stores, and
-  translate DTOs into domain models.
-- Every repository ships in two variants behind the same interface
-  (`RepositoryVariant = "mock" | "api"`). Only the mock is wired today;
-  the API variant is added with the backend prompt. Selection happens in
-  the feature `index.ts` — UI code never branches on environment.
+  cache via `@/core/storage`, coordinate with Zustand stores (persisted
+  where the data must survive a restart: cart, checkout, pricing inputs,
+  settings), and translate DTOs into domain models.
+- There is exactly one implementation per repository and it talks to the
+  real backend: Firestore reads/writes and `onSnapshot` streams through
+  `@/core/config/firebase` (menu catalogue, stores, orders, offers), or
+  the Cloud Functions API through `@/core/network/http` (payments,
+  delivery quotes, account operations). A server-owned value is read,
+  never invented: pricing and totals come from the backend, and a build
+  without backend credentials fails closed in the config/boot guard
+  instead of serving fixture data.
+- There is no mock/api implementation switch to select from, and feature
+  `index.ts` barrels export the live repository — UI code never branches
+  on environment or build mode.
 
 ## 6. Network Architecture
 
@@ -153,9 +161,14 @@ These rules are enforced by convention today and by lint in a follow-up:
   subclasses so UI code never inspects HTTP status codes directly.
 - `ApiResult<T>` envelope — the uniform shape services return.
 
-The real fetch dispatcher is intentionally not wired in this refactor
-— the backend integration prompt swaps the placeholder for a real
-fetch pipeline without touching any feature code.
+The dispatcher is the real `fetch` pipeline: `fetchWithTimeout` wraps
+every request with the configured timeout and `Retry-After` handling,
+`HttpClient` runs the interceptor chain (auth token, error mapping,
+logging) and applies the retry/backoff policy from `appConfig.api`.
+Services call it for their wire shapes; features that read Firestore
+directly (menu, stores, orders, offers) go through the Firebase SDK in
+`@/core/config/firebase` instead of hand-rolling a request. There is no
+placeholder transport or unwired stub left to swap in.
 
 ## 7. Domain Models, DTOs, Mappers
 
@@ -258,8 +271,9 @@ ONLY from this barrel. Deep imports into another feature's
    (`models/`), and mappers (`mappers/`).
 3. Add `services/<name>Service.ts` returning `ApiResult<T>` envelopes
    from `@/core/network/http`.
-4. Add `repositories/<Name>Repository.ts` wrapping the service.
-   Provide a mock implementation now; leave a slot for the API impl.
+4. Add `repositories/<Name>Repository.ts` wrapping the service (or the
+   Firestore reads) and returning domain models. One live implementation
+   — there is no placeholder variant to keep in sync.
 5. Add feature-owned state in `state/<name>Store.ts` (Zustand + persist
    where required, with `skipHydration: true` so the persisted snapshot
    hydrates after the first paint instead of during module evaluation).
@@ -289,7 +303,7 @@ Unit and component suites live under `tests/` and beside their sources as
 how many tests that is — this document deliberately pins no count, because a
 hardcoded total drifts on the first added test. Representative areas:
 
-- **Pricing & cart calculations**: `tests/pricing/gst-inclusive-parity.test.ts`, `tests/cart-validate-min-order.test.ts`, `tests/offers-bogo.test.ts`
+- **Pricing & cart calculations**: `tests/pricing/gst-inclusive-parity.test.ts`, `tests/cart-validate-min-order.test.ts`, `tests/cart-promo-recheck-server.test.ts`
 - **3-Way fulfillment & geofencing**: `tests/service-area.test.ts`, `tests/stores-nearest.test.ts`, `tests/checkout/delivery-quote.test.ts`
 - **Menu catalog & customizer**: `src/features/menu/components/MenuCategorySection.edge-cases.test.tsx`, `src/features/menu/components/ProductCustomizerModal.test.tsx`
 - **Payments & Razorpay**: `tests/payments/payments-flow.test.ts`, `tests/server-payment-truth-guards.test.ts`, `src/routes/payment.test.tsx`

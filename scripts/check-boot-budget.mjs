@@ -34,9 +34,10 @@
  * baseline and one total budget cover both.
  *
  * The totals below are PROVENANCE, re-measured on every run by this script:
- * 1,452,130 B raw / 455,284 B gzip in `dist` and 1,452,130 B raw / 455,253 B
- * gzip in `dist/mobile` (staging-mode builds of the caf9b47 tree plus the Wave 6
- * loyalty-retirement deltas, checked 2026-12-18). They are deliberately NOT the
+ * 1,454,124 B raw / 456,391 B gzip in `dist` and 1,454,124 B raw / 456,428 B
+ * gzip in `dist/mobile` (staging-mode builds after the Wave 8 consent-evidence
+ * pending-sync, favorites, guard and dead-integration cleanup changes, checked
+ * 2026-12-18). They are deliberately NOT the
  * sum of scripts/boot-budget-baseline.json: that file is an earlier ceiling
  * snapshot of the same chunk groups (its sum is ~400 B lower, mostly
  * OfferRepository +258 and boot +98), and a ceiling does not have to equal the
@@ -70,11 +71,11 @@ import { fileURLToPath } from "node:url";
 /**
  * GZIP bytes budget for the web boot closure, measured on 2026-12-18 from the
  * latest successful staging-mode builds (`npm run build -- --mode staging` and
- * `npm run build:mobile:staging`, no env block, no credentials) on the caf9b47
- * tree plus the Wave 6 loyalty-retirement deltas:
+ * `npm run build:mobile:staging`, no env block, no credentials) after the
+ * Wave 8 consent/favorites/guard changes:
  *
- *   41 chunks, 1,452,130 B raw / 455,284 B gzip  in `dist`        (CI web build)
- *   41 chunks, 1,452,130 B raw / 455,253 B gzip  in `dist/mobile` (shipped build)
+ *   42 chunks, 1,454,124 B raw / 456,391 B gzip  in `dist`        (CI web build)
+ *   42 chunks, 1,454,124 B raw / 456,428 B gzip  in `dist/mobile` (shipped build)
  *
  * `dist/mobile` is what production hosting publishes (repository-root
  * firebase.json, hosting target `burgonomics-app`); `dist` exists for the CI
@@ -96,16 +97,19 @@ import { fileURLToPath } from "node:url";
  * render (src/mobile-entry.tsx), so that dynamic import and its static closure
  * are measured here; router-lazy route chunks are not.
  *
- * Measured value: the earlier 412,918 B measurement + ~10% headroom was
- * consumed by the reviewed auth/cart/legal/GST-disclosure boot growth, so this
- * ceiling is rounded up to a clean 456 KB with no additional headroom granted.
+ * Measured value: the earlier 455,284 / 455,253 B measurements left only
+ * ~700 B of headroom, which the reviewed Wave 8 consent-evidence pending-sync,
+ * favorites double-tap guard and honesty/security cleanup changes consumed
+ * (now 456,391 B dist / 456,428 B mobile; 42 chunks), so this ceiling is
+ * rounded up to a clean 457 KB (572 B mobile headroom) with no additional
+ * policy headroom granted.
  * It buys import cost, NOT new
  * features: a change that needs a larger boot closure must justify the change
  * in its PR by editing this constant (with a new measurement in the comment).
  * CI always runs with this default; the --budget flag exists for verification
  * and local experiments only.
  */
-export const BOOT_GZIP_BUDGET_BYTES = 456_000;
+export const BOOT_GZIP_BUDGET_BYTES = 457_000;
 
 /** Default output directory, relative to the repository root (`npm run build`). */
 export const BOOT_DEFAULT_DIST_RELATIVE_PATH = "dist";

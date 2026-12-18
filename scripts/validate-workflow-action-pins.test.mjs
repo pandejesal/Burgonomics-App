@@ -159,3 +159,103 @@ test("every workflow declares root-level permissions with contents: read", () =>
   assert.deepStrictEqual(offenders, [], offenders.join("\n"));
   assert.ok(workflowFiles().length >= 6, "the permissions scan must cover every lane");
 });
+
+/**
+ * W8-R2-F9 (2026-12-18): `actions/checkout` persists the workflow token into
+ * `.git/config` by default, so every later step in the job (including `npm ci`
+ * lifecycle scripts, if a future lane re-enabled them) can push to the
+ * repository with the job's token. The iOS lanes already passed
+ * `persist-credentials: false`; the six Linux checkouts did not.
+ *
+ * `unpersistedCheckoutLines` returns the 1-based line numbers of checkout steps
+ * whose `with:` block does not disable credential persistence. It works on the
+ * raw lines so a fixture can prove the detector is not vacuous.
+ */
+function unpersistedCheckoutLines(lines) {
+  const offenders = [];
+  lines.forEach((line, index) => {
+    const uses = /^(\s*)(?:-\s*)?uses:\s*actions\/checkout@\S+(?:\s+#.*)?\s*$/.exec(line);
+    if (!uses) return;
+    const usesIndent = line.length - line.trimStart().length;
+    // The step's dash column: the uses line may be `- uses:` itself, or a
+    // sibling `uses:` under a `- name:` line already emitted.
+    let dashIndent = usesIndent;
+    if (!/^\s*-\s/.test(line)) {
+      for (let back = index - 1; back >= 0; back -= 1) {
+        const candidate = lines[back];
+        if (!candidate.trim()) continue;
+        const dash = /^(\s*)-\s/.exec(candidate);
+        if (dash && dash[1].length < usesIndent) {
+          dashIndent = dash[1].length;
+          break;
+        }
+        if (!/^\s/.test(candidate)) break;
+      }
+    }
+    const block = [];
+    for (let cursor = index + 1; cursor < lines.length; cursor += 1) {
+      const next = lines[cursor];
+      if (!next.trim()) continue;
+      if (next.length - next.trimStart().length <= dashIndent) break;
+      block.push(next);
+    }
+    if (!block.some((entry) => /^\s*persist-credentials:\s*false\s*$/.test(entry))) {
+      offenders.push(index + 1);
+    }
+  });
+  return offenders;
+}
+
+test("every actions/checkout disables credential persistence", () => {
+  let checkouts = 0;
+  const offenders = [];
+  for (const name of workflowFiles()) {
+    const lines = readFileSync(path.join(WORKFLOW_DIR, name), "utf8").split(/\r?\n/);
+    const bad = unpersistedCheckoutLines(lines);
+    checkouts += lines.filter((line) =>
+      /^\s*(?:-\s*)?uses:\s*actions\/checkout@/.test(line),
+    ).length;
+    for (const line of bad) offenders.push(`${name}:${line}`);
+  }
+  assert.ok(checkouts >= 9, `only ${checkouts} checkouts found — the scan is vacuous`);
+  assert.deepStrictEqual(
+    offenders,
+    [],
+    "checkout must pass `with: persist-credentials: false` so the job token never lands in .git/config:\n" +
+      offenders.join("\n"),
+  );
+
+  // Non-vacuity fixtures: a bare checkout and an explicit `true` must be
+  // reported, and the correctly configured step must not be.
+  const bare = [
+    "    steps:",
+    "      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4",
+    "      - run: npm ci",
+  ];
+  assert.deepStrictEqual(unpersistedCheckoutLines(bare), [2], "a bare checkout must be flagged");
+  const explicitTrue = [
+    "    steps:",
+    "      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4",
+    "        with:",
+    "          persist-credentials: true",
+  ];
+  assert.deepStrictEqual(
+    unpersistedCheckoutLines(explicitTrue),
+    [2],
+    "the flag must be false, not merely present",
+  );
+  const correctlyConfigured = [
+    "    steps:",
+    "      - name: Checkout",
+    "        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4",
+    "        with:",
+    "          fetch-depth: 0",
+    "          persist-credentials: false",
+    "      - run: npm ci",
+  ];
+  assert.deepStrictEqual(
+    unpersistedCheckoutLines(correctlyConfigured),
+    [],
+    "the compliant shape must pass",
+  );
+});

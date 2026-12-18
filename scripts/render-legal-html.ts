@@ -24,9 +24,16 @@
  * cannot disagree. The account-deletion page is the exception: it has no in-app
  * twin, so its copy is authored in this script. Run automatically by `prebuild` /
  * `prebuild:mobile`; run it by hand with `npx tsx scripts/render-legal-html.ts`.
+ *
+ * `--check` (W8-R2-F6) renders the same documents IN MEMORY and byte-compares
+ * them with the committed files under `public/legal/`, without writing anything.
+ * It exits non-zero and lists every stale/missing/extra page, so CI can prove
+ * the committed HTML matches the current legal source BEFORE a build's prebuild
+ * step silently regenerates it. Without this gate a committed page could drift
+ * from the legal content module for a whole release.
  */
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   LEGAL_DOCUMENTS,
@@ -272,7 +279,7 @@ ${pageHeader("Delete your account", 0)}
 <h2>What is deleted</h2>
 <ul>
 <li>Your profile details: name, phone number, email address (if provided), date of birth or gender (if provided), and saved delivery addresses.</li>
-<li>Your app preferences, saved cart, favourite items, support-ticket personal details, and loyalty/coins balance.</li>
+<li>Your app preferences, saved cart, favourite items, and support-ticket personal details.</li>
 <li>Your device push-notification token and notification preferences.</li>
 <li>Order history is deleted or anonymised so it no longer identifies you; order invoices are kept for our 8-year retention period (longer than the 6-year minimum GST law sets from the annual-return due date) and then anonymised.</li>
 </ul>
@@ -300,33 +307,115 @@ ${pageFooter()}
 `;
 }
 
+/** One rendered page: its path relative to `public/legal` and its exact bytes. */
+export interface RenderedLegalPage {
+  readonly relativePath: string;
+  readonly content: string;
+}
+
+/** Report paths with `/` separators on every platform (stable CI messages). */
+const posixPath = (value: string): string => value.split("\\").join("/");
+
+/**
+ * Render every legal page into memory (no filesystem writes).
+ *
+ * The single source of truth for both the writer below and `--check`, so a
+ * stale committed page can never be excused by a second, drifting renderer.
+ */
+export function renderLegalHtml(): RenderedLegalPage[] {
+  return [
+    { relativePath: "index.html", content: renderIndexHtml() },
+    ...LEGAL_DOCUMENTS.map((document) => ({
+      relativePath: join(document.slug, "index.html"),
+      content: renderDocumentHtml(document),
+    })),
+    { relativePath: join("delete-account", "index.html"), content: renderDeleteAccountHtml() },
+  ];
+}
+
 export function generateLegalHtml(outDir: string = OUT): string[] {
   rmSync(outDir, { recursive: true, force: true });
-  const written: string[] = [];
-
   mkdirSync(outDir, { recursive: true });
-  const indexPath = join(outDir, "index.html");
-  writeFileSync(indexPath, renderIndexHtml());
-  written.push(indexPath);
 
-  for (const document of LEGAL_DOCUMENTS) {
-    const dir = join(outDir, document.slug);
-    mkdirSync(dir, { recursive: true });
-    const file = join(dir, "index.html");
-    writeFileSync(file, renderDocumentHtml(document));
-    written.push(file);
+  const written: string[] = [];
+  for (const page of renderLegalHtml()) {
+    const target = join(outDir, page.relativePath);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, page.content);
+    written.push(target);
   }
 
-  const deleteAccountDir = join(outDir, "delete-account");
-  mkdirSync(deleteAccountDir, { recursive: true });
-  const deleteAccountFile = join(deleteAccountDir, "index.html");
-  writeFileSync(deleteAccountFile, renderDeleteAccountHtml());
-  written.push(deleteAccountFile);
+  // Fail closed if the Play-Console account-deletion page ever drops out of the
+  // rendered set: the store listing points at /legal/delete-account and the
+  // owner-facing deregistration checklist names it explicitly.
+  if (!written.some((file) => file.startsWith(join(outDir, "delete-account")))) {
+    throw new Error("renderLegalHtml must include the delete-account page");
+  }
 
   return written;
 }
 
+/** Every `.html` file under `outDir`, relative to it (for the extra-page check). */
+function committedHtmlFiles(outDir: string): string[] {
+  const found: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith(".html")) found.push(relative(outDir, full));
+    }
+  };
+  walk(outDir);
+  return found.sort();
+}
+
+/**
+ * Compare the committed pages with the current legal source. Returns one
+ * human-readable line per drift; an empty array means the tree is up to date.
+ * Read-only: nothing is created, overwritten or deleted in check mode.
+ */
+export function checkLegalHtml(outDir: string = OUT): string[] {
+  const rendered = renderLegalHtml();
+  const problems: string[] = [];
+
+  for (const page of rendered) {
+    const file = join(outDir, page.relativePath);
+    let committed: string;
+    try {
+      committed = readFileSync(file, "utf8");
+    } catch {
+      problems.push(`${posixPath(page.relativePath)}: MISSING (the generator would create it)`);
+      continue;
+    }
+    if (committed !== page.content) {
+      problems.push(`${posixPath(page.relativePath)}: STALE (does not match the legal source)`);
+    }
+  }
+
+  const expected = new Set(rendered.map((page) => page.relativePath));
+  for (const extra of committedHtmlFiles(outDir)) {
+    if (!expected.has(extra)) {
+      problems.push(`${posixPath(extra)}: EXTRA (the generator would delete it)`);
+    }
+  }
+
+  return problems;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const files = generateLegalHtml();
-  console.log(`legal pages: wrote ${files.length} files under ${OUT}`);
+  if (process.argv.includes("--check")) {
+    const problems = checkLegalHtml();
+    if (problems.length > 0) {
+      console.error(
+        `legal:html: ${problems.length} committed page(s) out of date with the legal source:`,
+      );
+      for (const problem of problems) console.error(`  - ${problem}`);
+      console.error("legal:html: run `npm run legal:html` and commit the regenerated pages.");
+      process.exit(1);
+    }
+    console.log(`legal:html: ${renderLegalHtml().length} committed pages are up to date`);
+  } else {
+    const files = generateLegalHtml();
+    console.log(`legal pages: wrote ${files.length} files under ${OUT}`);
+  }
 }

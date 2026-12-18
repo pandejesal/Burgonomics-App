@@ -150,6 +150,7 @@ jobs:
         run: |
           node --test "scripts/*.test.cjs" "scripts/*.test.mjs"
           python3 -m unittest discover -s scripts -p "test_*.py"
+          npx tsx scripts/render-legal-html.ts --check
         env:
           PYTHONDONTWRITEBYTECODE: "1"
 

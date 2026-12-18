@@ -18,6 +18,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
@@ -39,6 +41,12 @@ jobs:
         run: python3 -m unittest discover -s scripts -p "test_*.py"
         env:
           PYTHONDONTWRITEBYTECODE: "1"
+      # W8-R2-F6: the committed public/legal/*.html pages are served by hosting
+      # but were never staleness-checked — the build's prebuild step regenerates
+      # them before any test ran, so a drifted page could ship unnoticed. This
+      # runs BEFORE the build, compares rendered output to the committed bytes
+      # in memory, writes nothing, and fails on drift.
+      - run: npx tsx scripts/render-legal-html.ts --check
       # --mode staging: this is a CI compile check, not a release. A default
       # (`production`) build has no release env here and releaseConfigGuard
       # (vite.config.ts) correctly aborts it. A REAL production build must still
@@ -70,6 +78,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       # The DEPLOYED rules live in the backend monorepo (its firebase.json deploys
       # them); ./firestore.rules is only a mirror. tests/rules/orders-security-r1
       # asserts sha256(./firestore.rules) == sha256($CANDIDATE_RULES_PATH), so with
@@ -110,6 +120,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       # Pinned to the commit v2.3.9 was released from. The previous pin
       # (dcedce43c6f43de0b836d1fe38946645c9c638dc) is not reachable from the
       # upstream repository — the GitHub API answers 422 — so a cold runner
@@ -126,6 +137,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22

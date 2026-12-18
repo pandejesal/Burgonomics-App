@@ -21,7 +21,7 @@ In the terminal, you need to navigate to this project folder and run the automat
    ./mac-build.sh
    ```
 
-The script will automatically check for Node.js and CocoaPods, install NPM dependencies, build the mobile web bundle, sync Capacitor to iOS, normalise the Swift package graph (see "About the patch step" below), and open Xcode!
+The script will automatically check for Node.js, install NPM dependencies, build the mobile web bundle, sync Capacitor to iOS, normalise the Swift package graph (see "About the patch step" below), and open Xcode! No CocoaPods install is needed: this project uses Swift Package Manager only (there is no Podfile and no `.xcworkspace`).
 
 ## Step 3: Archive in Xcode
 Once the script finishes, Xcode will open automatically.

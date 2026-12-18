@@ -37,6 +37,17 @@ public class MainActivity extends BridgeActivity {
         WebView webView = getBridge().getWebView();
         WebSettings settings = webView.getSettings();
         settings.setSupportMultipleWindows(true);
+        // Gesture-less window.open is REQUIRED on the bridge document, not a
+        // convenience: Razorpay's checkout.js opens the bank / 3-D Secure page
+        // from an async callback after the payment-method POST, so no user
+        // gesture is left for Android to attach to. A gesture-only WebView
+        // silently fails the payment after the customer picks a bank.
+        // The blast radius is bounded by the handlers below, not by this flag:
+        // every popup is routed through openPopup(), which hands http:, file:,
+        // content: and app-link schemes to the OS, keeps only https in-popup,
+        // and never exposes the BurgonomicsPrint bridge to a network page.
+        // Pinned by scripts/validate-release-pipeline.test.cjs and
+        // src/shared/platform/androidPopupGuard.test.ts.
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
         webView.setWebChromeClient(
             new BridgeWebChromeClient(getBridge()) {
@@ -55,6 +66,11 @@ public class MainActivity extends BridgeActivity {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setSupportMultipleWindows(true);
+        // Nested windows inside a bank/OTP page (some issuers open a second
+        // window from an async script), so the popup keeps automatic windows.
+        // Everything it can reach still passes through the navigation policy
+        // below: only https stays in-popup, everything else leaves the app or
+        // is refused, and the print bridge is detached from network documents.
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
 
         final Dialog dialog = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);

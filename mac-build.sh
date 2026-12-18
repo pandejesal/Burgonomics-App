@@ -23,22 +23,6 @@ if ! command -v npm &> /dev/null; then
 fi
 echo "✅ npm is installed ($(npm -v))"
 
-# 3. Check for CocoaPods
-if ! command -v pod &> /dev/null; then
-    echo "❌ CocoaPods is not installed. Capacitor requires CocoaPods to install iOS native dependencies."
-    echo "Attempting to install CocoaPods using Homebrew..."
-    
-    if command -v brew &> /dev/null; then
-        brew install cocoapods
-    else
-        echo "❌ Homebrew is not installed. Please run this command in terminal to install CocoaPods:"
-        echo "   sudo gem install cocoapods"
-        echo "Then re-run this script."
-        exit 1
-    fi
-fi
-echo "✅ CocoaPods is installed ($(pod --version))"
-
 echo ""
 echo "================================================="
 echo "   Installing Dependencies & Building Web App"
@@ -81,12 +65,18 @@ npx cap sync ios
 echo "🔧 Configuring Firebase iOS packages (fails closed without GoogleService-Info.plist)..."
 node scripts/configure-ios-firebase.mjs
 
-# Normalise the SPM package graph. This MUST run AFTER `cap sync`: the CLI
-# regenerates ios/App/CapApp-SPM/Package.swift with `exact: "8.5.2"`, while
-# @capacitor/push-notifications@8.1.2 hard-pins `exact: "8.5.0"`. SwiftPM
-# intersects those two constraints to an empty set, so Xcode would fail to
-# resolve packages. See the header comment in scripts/patch-ios-spm.js.
-echo "🔧 Normalising the Swift package graph..."
+# Validate the SPM package graph. This MUST run AFTER `cap sync`: the CLI
+# regenerates ios/App/CapApp-SPM/Package.swift with an exact pin matching the
+# installed @capacitor/ios (8.6.0), while the plugin manifests declare
+# `.package(url: ".../capacitor-swift-pm.git", from: "8.0.0")` — a RANGE that
+# already admits 8.6.0. The step validates the generated app pin and every
+# plugin constraint against the installed graph; it does NOT re-pin plugins
+# (an earlier version blanket-rewrote manifests to a lower exact pin, which
+# downgraded the native runtime without any lockfile record). It also rewrites
+# the known-broken vendor Swift sources and normalises the aggregator's
+# deployment target. Any conflict fails closed. See the header comment in
+# scripts/patch-ios-spm.js.
+echo "🔧 Validating the Swift package graph..."
 node scripts/patch-ios-spm.js
 
 echo ""
