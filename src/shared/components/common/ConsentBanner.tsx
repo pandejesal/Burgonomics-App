@@ -2,6 +2,7 @@ import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { ShieldCheck, X } from "lucide-react";
 import { fail, type ApiResult } from "@/core/network/http";
+import type { ConsentSyncOutcome } from "@/features/settings/services/consentService";
 import { onAuthUidChange } from "@/features/auth/utils/scopedPersistence";
 import { AppButton } from "./AppButton";
 import { Text } from "./Text";
@@ -54,16 +55,20 @@ function setConsentSyncPending(pending: boolean): void {
 
 /**
  * Mirrors the device consent to the signed-in account. A signed-out visitor
- * (recordConsent returns ok without a user) or a 404 build keeps the local
- * choice; any real refusal leaves the pending flag so the next authenticated
- * session retries rather than silently dropping the evidence.
+ * (recordConsent answers `{ synced: false }`) or a 404 build keeps the local
+ * choice AND the pending flag: the next authenticated session retries rather
+ * than silently dropping the evidence. Only a server-confirmed record clears
+ * the pending flag. Any real refusal leaves it set too.
  */
-async function syncConsentToServer(): Promise<ApiResult<void>> {
+async function syncConsentToServer(): Promise<ApiResult<ConsentSyncOutcome>> {
   try {
     const { recordConsent } = await import("@/features/settings/services/consentService");
     const res = await recordConsent("essential", true, "banner");
     if (res.success) {
-      setConsentSyncPending(false);
+      // W8-R1-F1: a local-only write (signed out / 404 build) is not proof the
+      // account record landed — keep the flag so the next authenticated
+      // session flushes exactly that record.
+      setConsentSyncPending(!res.data.synced);
       return res;
     }
     setConsentSyncPending(true);
@@ -85,8 +90,10 @@ async function syncConsentToServer(): Promise<ApiResult<void>> {
  * and the returned promise carries the SERVER-SYNC outcome: callers must render
  * a retryable failure instead of hiding the banner as if the account record
  * had been written (W7-R1-F6 — the result used to be discarded entirely).
+ * A local-only success (`synced: false`) hides the notice — the customer has
+ * answered — while the pending flag survives for the next authenticated flush.
  */
-export function grantConsent(): Promise<ApiResult<void>> {
+export function grantConsent(): Promise<ApiResult<ConsentSyncOutcome>> {
   if (hasStorage("localStorage")) window.localStorage.setItem(CONSENT_KEY, "true");
   return syncConsentToServer();
 }
@@ -94,10 +101,24 @@ export function grantConsent(): Promise<ApiResult<void>> {
 /**
  * Retries a consent that only made it to the device. Called on the next
  * authenticated session (sign-in after a signed-out accept, or a later launch).
+ *
+ * W8-R1-F1: auth listeners can fire more than once for the same session (token
+ * refresh), and the first flush may still be in flight. Concurrent callers
+ * share the one POST; the flag is only cleared by a server-confirmed record.
  */
+let flushInFlight: Promise<void> | null = null;
+
 export async function flushPendingConsentSync(): Promise<void> {
   if (!isConsentSyncPending()) return;
-  await syncConsentToServer();
+  if (flushInFlight) return flushInFlight;
+  flushInFlight = (async () => {
+    try {
+      await syncConsentToServer();
+    } finally {
+      flushInFlight = null;
+    }
+  })();
+  return flushInFlight;
 }
 
 // A consent recorded while signed out (or while the ledger was unreachable)
@@ -134,6 +155,9 @@ export function ConsentBanner({ placement = "overlay" }: ConsentBannerProps) {
     const res = await grantConsent();
     setSaving(false);
     if (res.success) {
+      // Confirmed by the server or device-only: either way the customer has
+      // answered, so the notice goes away. `synced: false` keeps the pending
+      // flag set (see syncConsentToServer) — flushing is silent, not an error.
       setVisible(false);
       return;
     }

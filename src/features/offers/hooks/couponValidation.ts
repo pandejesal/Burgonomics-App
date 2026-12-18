@@ -1,5 +1,12 @@
-import { useMemo, useCallback } from "react";
-import { useCartStore } from "@/features/cart/state/cartStore";
+/**
+ * Server-quote coupon eligibility for the coupon surfaces.
+ *
+ * W8-R1-F7: this module used to also export `useCouponValidation()` — a React
+ * hook with no consumer anywhere in the app (the only references were in a
+ * `describe.skip` suite). It was removed; the pure function and the
+ * `CouponCard` that calls it are the whole live surface. The file was renamed
+ * from `useCouponValidation.ts` so the name no longer promises a hook.
+ */
 import type { CartLine } from "@/features/cart/models";
 import type { Offer } from "../models";
 
@@ -11,7 +18,7 @@ export interface CouponValidationResult {
   /**
    * Retained for backward compatibility with existing consumers. Client-side
    * progress toward a minimum is no longer computed: eligibility comes from
-   * the server offer/quote, so this is never populated by this hook.
+   * the server offer/quote, so this is never populated here.
    */
   progressToUnlock?: {
     shortfall: number;
@@ -82,45 +89,4 @@ export function validateAndCalculateCoupon(
   }
 
   return { isValid: true, discountAmount: 0 };
-}
-
-export function useCouponValidation() {
-  const lines = useCartStore((s) => s.lines);
-  const promo = useCartStore((s) => s.promo);
-
-  const subtotal = useMemo(() => {
-    return lines.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0);
-  }, [lines]);
-
-  const checkCoupon = useCallback(
-    (offer: Offer, quote?: ServerCouponQuote | null): CouponValidationResult => {
-      // A promo already in the cart is a server quote that was applied to
-      // this exact basket; prefer it over re-deriving anything locally.
-      const matchingPromo =
-        promo && (promo.offerId === offer.id || (!!offer.code && promo.code === offer.code))
-          ? promo
-          : null;
-      return validateAndCalculateCoupon(
-        offer,
-        subtotal,
-        lines,
-        quote ??
-          (matchingPromo
-            ? {
-                valid: true,
-                discount: matchingPromo.discount,
-                message: matchingPromo.savingsLabel ?? matchingPromo.description,
-              }
-            : undefined),
-      );
-    },
-    [subtotal, lines, promo],
-  );
-
-  return {
-    subtotal,
-    cartLinesCount: lines.length,
-    appliedPromo: promo,
-    checkCoupon,
-  };
 }

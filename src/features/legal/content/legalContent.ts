@@ -50,6 +50,11 @@
  * Both lists are mirrored in `LEGAL-FACTS-NEEDED.md`.
  */
 import { APP, isUnsetRegistrationValue, legalEntityProse } from "@/core/constants/app";
+import {
+  CGST_RATE_PERCENT,
+  GST_RATE_PERCENT,
+  SGST_RATE_PERCENT,
+} from "@/shared/pricing/gstDisclosure";
 
 /** Effective date of these documents. */
 export const LEGAL_EFFECTIVE_DATE = "20 November 2026";
@@ -397,7 +402,7 @@ export const TERMS_OF_USE: LegalDocument = {
       blocks: [
         {
           kind: "paragraph",
-          text: "All prices are in Indian Rupees and exclude GST. GST at 5% (CGST 2.5% + SGST 2.5%) is added at checkout, including on the packaging fee, and is shown in the bill breakup before you pay. Checkout shows the full breakup: item total, less any coupon discount, plus packaging and any delivery fee, plus GST — that is the amount you pay. The packaging charge is set by the outlet. The delivery fee is a live price from our delivery partner for your address and order, shown before you pay. If no delivery partner can serve your address, delivery is not available for that order. We deliver within India only.",
+          text: `All prices are in Indian Rupees and exclude GST. GST at ${GST_RATE_PERCENT}% (CGST ${CGST_RATE_PERCENT}% + SGST ${SGST_RATE_PERCENT}%) is added at checkout, including on the packaging fee, and is shown in the bill breakup before you pay. Checkout shows the full breakup: item total, less any coupon discount, plus packaging and any delivery fee, plus GST — that is the amount you pay. The packaging charge is set by the outlet. The delivery fee is a live price from our delivery partner for your address and order, shown before you pay. If no delivery partner can serve your address, delivery is not available for that order. We deliver within India only.`,
         },
       ],
     },

@@ -20,7 +20,7 @@ import { Timestamp } from "firebase/firestore";
  *  F1 `admin_stores/{id}` create was open to ANY branch operator for ANY store
  *     id, with no key allowlist, while the doc is publicly readable.
  *  F2 The "server-owned" order deny list declared financial fields immutable but
- *     omitted the legacy money fields (total/subtotal/tax/â€¦), so branch staff
+ *     omitted the legacy money fields (total/subtotal/tax/…), so branch staff
  *     could rewrite them on an already-settled order.
  *  F3 A chat participant could forge `senderId`/`senderName`/`senderRole` on a
  *     message, so a customer could post as "Burgonomics Support".
@@ -111,7 +111,7 @@ const brandDb = () => env.authenticatedContext(BRAND_UID, { role: "brand_owner" 
 const customerDb = () => env.authenticatedContext(CUSTOMER_UID, { role: "customer" }).firestore();
 
 // ---------------------------------------------------------------------------
-// F1 â€” admin_stores
+// F1 — admin_stores
 // ---------------------------------------------------------------------------
 describe("F1 admin_stores create is not an unscoped staff privilege", () => {
   it("DENIES a branch_staff create for a foreign store id", async () => {
@@ -393,7 +393,7 @@ describe("F17 admin_stores is discovery-only, admin_stores_private is brand-only
 });
 
 // ---------------------------------------------------------------------------
-// F2 â€” legacy money fields on an existing order
+// F2 — legacy money fields on an existing order
 // ---------------------------------------------------------------------------
 describe("F2 legacy money fields are server-owned on an existing order", () => {
   const moneyKeys = [
@@ -431,7 +431,7 @@ describe("F2 legacy money fields are server-owned on an existing order", () => {
 });
 
 // ---------------------------------------------------------------------------
-// F3 â€” chat message sender identity
+// F3 — chat message sender identity
 // ---------------------------------------------------------------------------
 describe("F3 a chat message cannot forge its sender identity", () => {
   const legit = (over: Record<string, unknown> = {}) => ({
@@ -561,7 +561,7 @@ describe("F3 a chat message cannot forge its sender identity", () => {
 });
 
 // ---------------------------------------------------------------------------
-// F4 â€” franchise lead shape
+// F4 — franchise lead shape
 // ---------------------------------------------------------------------------
 describe("F4 franchise leads cannot be born approved", () => {
   const applicant = (over: Record<string, unknown> = {}) => ({

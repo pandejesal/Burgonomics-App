@@ -1,6 +1,6 @@
 ﻿/** @vitest-environment jsdom */
 /**
- * Cart fixed-chrome clearance (WCAG 2.2 SC 2.4.11 â€” Focus Not Obscured).
+ * Cart fixed-chrome clearance (WCAG 2.2 SC 2.4.11 — Focus Not Obscured).
  *
  * Measured on the shipped bundle at 390x844 (staging-review-20261030/
  * 22-final-session/ui-independent-probe-results.json):
@@ -9,7 +9,7 @@
  *    covers 477px of an 844px viewport. `documentElement.scrollPaddingBottom`
  *    computed to `auto`, so Tab-to-focus never scrolled a target into the
  *    255px open band. Every quantity/note/offers control hit-tested as fully
- *    covered, and "Increase quantity" sat at x 385..473 â€” outside the 390px
+ *    covered, and "Increase quantity" sat at x 385..473 — outside the 390px
  *    viewport because the quantity group is `shrink-0`.
  *  - 100% text: "Browse available offers" at 636..680 against a summary top of
  *    596 was already fully covered.
@@ -36,7 +36,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-/* â”€â”€ probe numbers (ui-independent-probe-results.json, cart.text200) â”€â”€â”€â”€â”€â”€ */
+/* ── probe numbers (ui-independent-probe-results.json, cart.text200) ────── */
 const PROBE_100 = { summaryHeight: 162, navOffset: 86 };
 const PROBE_200 = { summaryHeight: 323, navOffset: 154 };
 
@@ -53,7 +53,7 @@ const fixture = vi.hoisted(() => ({
   shellProps: { contentClassName: "" as string | undefined },
 }));
 
-/* â”€â”€ shell: captures the padding contract the route asks for â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── shell: captures the padding contract the route asks for ───────────── */
 vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn() }),
 }));
@@ -119,7 +119,7 @@ vi.mock("@/shared/components/feedback/KitchenClosedBanner", () => ({
 }));
 vi.mock("@/shared/components/common/ConfirmDialog", () => ({ ConfirmDialog: () => null }));
 
-/* â”€â”€ leaves kept out of this contract (the summary + bars are the subject) â”€â”€ */
+/* ── leaves kept out of this contract (the summary + bars are the subject) ── */
 vi.mock("@/features/cart/components/CartItemRow", () => ({
   CartItemRow: () => <div data-testid="cart-line" />,
 }));
@@ -207,7 +207,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const CartPage = (CartRoute as unknown as { options: { component: React.ComponentType } }).options
   .component;
 
-/* â”€â”€ a ResizeObserver we can drive, since jsdom has none â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── a ResizeObserver we can drive, since jsdom has none ───────────────── */
 class ControllableResizeObserver {
   static instances: ControllableResizeObserver[] = [];
   readonly observed: Element[] = [];
@@ -276,10 +276,10 @@ const SRC_STYLES = readFileSync(resolve(__dirname, "../styles.css"), "utf8");
 /**
  * The `scroll-padding-bottom` published on the document scroller.
  *
- * Read from an `html { â€¦ }` block specifically, because `html` is the document
+ * Read from an `html { … }` block specifically, because `html` is the document
  * scroller in this app (see the sticky/overflow note above it in styles.css) and
  * a rule anywhere else would not affect Tab-to-focus. Returns null when nothing
- * is published â€” that is the defect, not a harness failure.
+ * is published — that is the defect, not a harness failure.
  */
 function rootScrollPaddingBottom(): string | null {
   const htmlBlocks = Array.from(SRC_STYLES.matchAll(/(?:^|\n)\s*html\s*\{([^}]*)\}/g)).map(

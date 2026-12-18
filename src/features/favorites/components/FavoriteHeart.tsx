@@ -3,6 +3,7 @@ import { Heart } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { favoritesRepository } from "@/features/favorites/repositories/FavoritesRepository";
 import { useFavoritesStore } from "@/features/favorites/state/favoritesStore";
+import { toUserMessage } from "@/core/errors/userMessages";
 import type { Favorite, FavoriteKind } from "@/features/favorites/models";
 import { toast } from "sonner";
 
@@ -53,13 +54,20 @@ export function FavoriteHeart({
       fallbackImageUrl,
       priceLabel,
     };
-    const res = await favoritesRepository.toggle(payload);
-    setBusy(false);
-    if (!res.success) {
-      toast.error("Couldn't update favourites");
-      return;
+    try {
+      const res = await favoritesRepository.toggle(payload);
+      if (!res.success) {
+        toast.error("Couldn't update favourites", { description: toUserMessage(res) });
+        return;
+      }
+      toast.success(res.data.favorited ? "Added to favourites" : "Removed from favourites");
+    } catch (err) {
+      // W8-R1-F3: a thrown rejection used to skip the busy reset, leaving the
+      // heart permanently inert. Release it in `finally` and show mapped copy.
+      toast.error("Couldn't update favourites", { description: toUserMessage(err) });
+    } finally {
+      setBusy(false);
     }
-    toast.success(res.data.favorited ? "Added to favourites" : "Removed from favourites");
   };
 
   return (

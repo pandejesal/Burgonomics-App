@@ -1,5 +1,5 @@
 ﻿/**
- * AddressRepository â€” the single entry point UI components use for
+ * AddressRepository — the single entry point UI components use for
  * address reads/mutations. Delegates persistence to `addressService` and
  * mirrors the result into `useAddressStore`.
  *
@@ -7,8 +7,8 @@
  * is mirrored into the local store ONLY when `res.success === true` AND the
  * store's scoped uid is unchanged across the remote await. Signed-out calls
  * (`AUTH_REQUIRED`) and failed Firestore writes (`WRITE_FAILED`,
- * `NOT_FOUND`) return before any store write, so the UI never reports â€”
- * and the store never holds â€” a save/delete/default the server did not
+ * `NOT_FOUND`) return before any store write, so the UI never reports —
+ * and the store never holds — a save/delete/default the server did not
  * record. Callers already render `res.error.message` on the failure path.
  *
  * Session guard (R19 F-R19-1): `useAddressStore` re-scopes its in-memory
@@ -17,8 +17,8 @@
  * first. Without a re-check, a sign-out / account switch inside that await
  * window would merge account A's returned address (name, phone, home
  * coords) into account B's list and persist it under `burg.addresses::B`.
- * Each mutation therefore captures `currentScopedUid()` â€” the SAME source
- * the store keys its persisted scope by â€” before the await and compares it
+ * Each mutation therefore captures `currentScopedUid()` — the SAME source
+ * the store keys its persisted scope by — before the await and compares it
  * again before any `upsert`/`update`/`remove`/`setDefault`/`select`. On a
  * mismatch the remote write for the OLD account stands as completed (it is
  * never undone or reported as failed), but its result is returned as
@@ -232,7 +232,7 @@ export class AddressRepository {
     if (!res.success) return res;
     // R19 F-R19-1: the SUCCESS belongs to the session that started it. If
     // identity changed during the await, A's result must never be merged
-    // into (or toasted to) B â€” the remote write for A stands as completed,
+    // into (or toasted to) B — the remote write for A stands as completed,
     // but no store mutation happens here.
     const changed = sessionChangedAfter(startedUid);
     if (changed) return changed;

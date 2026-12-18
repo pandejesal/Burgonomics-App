@@ -19,15 +19,21 @@
 import type { FaqItem } from "@/features/support/models";
 import { APP } from "@/core/constants/app";
 import { CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS } from "@/features/legal/content/legalContent";
+import {
+  CGST_RATE_PERCENT,
+  GST_RATE_PERCENT,
+  SGST_RATE_PERCENT,
+} from "@/shared/pricing/gstDisclosure";
 
 export const LOCAL_FAQS: FaqItem[] = [
   {
     id: "faq-pricing-gst",
     category: "Pricing",
     question: "Do the prices include GST?",
-    // Source: terms.tsx §2 "Pricing, Taxes & Delivery".
+    // Source: terms § "Pricing, taxes and delivery" — same GST constants.
     answer:
-      "No. Menu prices are in Indian Rupees and exclude GST. GST at 5% (CGST 2.5% + SGST 2.5%) " +
+      `No. Menu prices are in Indian Rupees and exclude GST. GST at ${GST_RATE_PERCENT}% ` +
+      `(CGST ${CGST_RATE_PERCENT}% + SGST ${SGST_RATE_PERCENT}%) ` +
       "is added at checkout — including on the packaging fee — and shown on your bill before you pay.",
   },
   {
@@ -38,7 +44,7 @@ export const LOCAL_FAQS: FaqItem[] = [
     // packaging and delivery fee is what you pay.
     answer:
       "Checkout shows the full breakup before you pay: your item total, less any coupon discount, " +
-      "plus packaging and any delivery fee, plus GST at 5% added at checkout (including on the " +
+      `plus packaging and any delivery fee, plus GST at ${GST_RATE_PERCENT}% added at checkout (including on the ` +
       "packaging fee) — that is the amount you pay. The packaging charge is set by the outlet.",
   },
   {

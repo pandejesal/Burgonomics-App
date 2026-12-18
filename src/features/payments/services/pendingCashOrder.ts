@@ -1,5 +1,5 @@
 /**
- * M4 â€” durable cash-checkout intent, keyed to the signed-in account.
+ * M4 — durable cash-checkout intent, keyed to the signed-in account.
  *
  * A cash order is created by the SERVER and is idempotent on `orderId`. The app
  * used to mint a new id on every Retry, so a lost POST reply (or a failed read
@@ -10,7 +10,7 @@
  *
  * Privacy (r2): only the fields the SERVER needs to reprice/idempotently replay
  * the order are stored. Contact names/phones, free-text notes, instructions and
- * display snapshots are deliberately dropped â€” the server prices from the
+ * display snapshots are deliberately dropped — the server prices from the
  * catalogue and its request hash no longer includes those display fields.
  */
 import {

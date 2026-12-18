@@ -45,10 +45,6 @@ vi.mock("@/core/services/haptics", () => ({
   HapticService: { impact: vi.fn(), selection: vi.fn(), notification: vi.fn() },
 }));
 
-vi.mock("@/core/errors/userMessages", () => ({
-  toUserMessage: (res: { error?: { message?: string } }) => res.error?.message ?? "error",
-}));
-
 const favorites = [
   {
     id: "fav_1",
@@ -201,5 +197,106 @@ describe("profile.favorites quick-add — store-scoped live-catalog gate (claim 
 
     (root as unknown as { unmount: () => void }).unmount();
     container.remove();
+  });
+});
+
+/**
+ * W8-R1-F2: quick-add had no in-flight guard. A double tap (or a rejected
+ * catalog read) either added the item twice or left the row permanently busy.
+ */
+describe("profile.favorites quick-add — in-flight guard", () => {
+  async function mountPage() {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    let root: ReturnType<typeof createRoot> | null = null;
+    await act(async () => {
+      root = createRoot(container);
+      (root as ReturnType<typeof createRoot>).render(<Page />);
+    });
+    return {
+      container,
+      button: container.querySelector<HTMLButtonElement>('[data-testid="quick-add-fav_1"]')!,
+      unmount: async () => {
+        const mounted = root as ReturnType<typeof createRoot>;
+        await act(async () => mounted.unmount());
+        container.remove();
+      },
+    };
+  }
+
+  it("adds once for two synchronous clicks and disables the row while in flight", async () => {
+    listProducts.mockResolvedValue(catalog([product("p1", true, 259)]));
+
+    const pageView = await mountPage();
+    const button = pageView.button;
+
+    await act(async () => {
+      button.click();
+      // Second tap in the SAME tick, dispatched programmatically so the
+      // disabled attribute cannot hide a missing guard: only the synchronous
+      // ref can stop a double submit here.
+      button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    await act(async () => {});
+
+    expect(listProducts).toHaveBeenCalledTimes(1);
+    expect(addItem).toHaveBeenCalledTimes(1);
+    expect(pageView.button.disabled).toBe(false);
+    expect(pageView.button.getAttribute("aria-busy")).toBe("false");
+
+    await pageView.unmount();
+  });
+
+  it("releases the guard and maps the error when the catalog read rejects", async () => {
+    listProducts.mockRejectedValueOnce(new Error("PERMISSION_DENIED: raw firebase text"));
+    listProducts.mockResolvedValue(catalog([product("p1", true, 259)]));
+
+    const pageView = await mountPage();
+    await act(async () => pageView.button.click());
+    await act(async () => {});
+
+    expect(addItem).not.toHaveBeenCalled();
+    const [title, opts] = vi.mocked(toast.error).mock.calls[0] as [
+      string,
+      { description?: string } | undefined,
+    ];
+    expect(title).toBe("Couldn't add to cart");
+    expect(opts?.description).toBe("Something went wrong. Please try again.");
+    expect(opts?.description).not.toContain("PERMISSION_DENIED");
+    // The row is usable again, and a retry goes through.
+    expect(pageView.button.disabled).toBe(false);
+    expect(pageView.button.textContent).toContain("Add");
+
+    await act(async () => pageView.button.click());
+    await act(async () => {});
+    expect(addItem).toHaveBeenCalledTimes(1);
+
+    await pageView.unmount();
+  });
+
+  it("surfaces the mapped cart refusal and releases the guard", async () => {
+    listProducts.mockResolvedValue(catalog([product("p1", true, 259)]));
+    addItem.mockResolvedValueOnce({
+      success: false,
+      error: {
+        code: "STORE_MISMATCH",
+        message: "STORE_MISMATCH raw",
+        retryable: false,
+      },
+    } as never);
+
+    const pageView = await mountPage();
+    await act(async () => pageView.button.click());
+    await act(async () => {});
+
+    const [title, opts] = vi.mocked(toast.error).mock.calls[0] as [
+      string,
+      { description?: string } | undefined,
+    ];
+    expect(title).toBe("Couldn't add to cart");
+    expect(opts?.description).toBe("Clear your cart before adding items from a different store.");
+    expect(pageView.button.disabled).toBe(false);
+
+    await pageView.unmount();
   });
 });

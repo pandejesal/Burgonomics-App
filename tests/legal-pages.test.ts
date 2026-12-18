@@ -14,6 +14,11 @@ import {
 import { renderedText, renderLegalDocument } from "../src/features/legal/renderLegal";
 import { renderLegalFactsMarkdown } from "../src/features/legal/factsMarkdown";
 import { PLACEHOLDER_LABELS } from "../src/features/legal/placeholders";
+import {
+  CGST_RATE_PERCENT,
+  GST_RATE_PERCENT,
+  SGST_RATE_PERCENT,
+} from "../src/shared/pricing/gstDisclosure";
 
 /**
  * LEGAL PAGES — the four documents a store reviewer opens, plus the stable
@@ -262,7 +267,10 @@ describe("3b. the bill the terms promise is the bill the cart computes", () => {
   it("states menu prices exclude GST, which is added at checkout", () => {
     expect(terms).toMatch(/exclude GST/i);
     expect(terms).toMatch(/added at checkout/i);
-    expect(terms).toMatch(/GST at 5%/);
+    // W8-R1-F5: the rate is interpolated from the shared pricing constants, so
+    // the page renders the live values rather than a retyped "5% / 2.5%".
+    expect(terms).toContain(`GST at ${GST_RATE_PERCENT}%`);
+    expect(terms).toContain(`CGST ${CGST_RATE_PERCENT}% + SGST ${SGST_RATE_PERCENT}%`);
   });
 });
 

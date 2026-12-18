@@ -10,7 +10,7 @@ vi.mock("@/shared/platform/pushNotifications", () => ({
   requestPushPermissions: vi.fn(),
 }));
 vi.mock("@/features/settings/services/consentService", () => ({
-  recordConsent: vi.fn(async () => ({ success: true, data: undefined })),
+  recordConsent: vi.fn(async () => ({ success: true, data: { synced: true } })),
 }));
 
 const STORAGE_KEY = "burg.settings.ui.v1";

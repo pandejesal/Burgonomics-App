@@ -1,6 +1,6 @@
 import * as React from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { Heart, Trash2, Plus, ShoppingBag } from "lucide-react";
+import { Heart, Trash2, Plus, Loader2 } from "lucide-react";
 import { ProtectedRoute } from "@/features/auth/components/ProtectedRoute";
 import { AppShell } from "@/shared/layouts/AppShell";
 import { EmptyState } from "@/shared/components/feedback/EmptyState";
@@ -71,6 +71,11 @@ function Body() {
   const store = useStoreSelection((s) => s.activeStore);
   const [tab, setTab] = React.useState<FavoriteKind>("product");
   const [query, setQuery] = React.useState("");
+  // W8-R1-F2: one quick-add at a time, tracked per favourite. The ref is the
+  // synchronous guard (two clicks in the same tick both see `null` state), the
+  // state id drives the disabled/spinner render.
+  const [addingId, setAddingId] = React.useState<string | null>(null);
+  const inFlightRef = React.useRef<string | null>(null);
   const all = useFavoritesStore((s) => s.items).filter((f) => f.kind === tab);
   const items = React.useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -79,57 +84,71 @@ function Body() {
   }, [all, query]);
 
   const handleQuickAdd = async (fav: Favorite) => {
-    if (!store) {
-      toast.error("Please select a store first");
-      return;
-    }
-    void HapticService.impact("light");
+    if (inFlightRef.current !== null) return;
+    inFlightRef.current = fav.id;
+    setAddingId(fav.id);
+    try {
+      if (!store) {
+        toast.error("Please select a store first");
+        return;
+      }
+      void HapticService.impact("light");
 
-    // Purchasing eligibility and price truth come ONLY from the store-scoped
-    // live catalog (the products list is restId-filtered to this store). The
-    // stored `priceLabel` is display metadata from the day the favourite was
-    // saved — it never decides eligibility or the charged price, and no
-    // single-product lookup is used here because that getter is not
-    // store-scoped (a cross-outlet favourite would otherwise resolve another
-    // branch's document and read as "verified").
-    const catalogRes = await menuRepository.listProducts(store.id, undefined, 1, 1000);
-    const product = catalogRes.success
-      ? catalogRes.data.items.find((p) => p.id === fav.refId)
-      : null;
-    if (!product || product.inStock !== true || !(product.price > 0)) {
-      toast.error(`${fav.name} is not available right now — please add it from the menu.`);
-      return;
-    }
+      // Purchasing eligibility and price truth come ONLY from the store-scoped
+      // live catalog (the products list is restId-filtered to this store). The
+      // stored `priceLabel` is display metadata from the day the favourite was
+      // saved — it never decides eligibility or the charged price, and no
+      // single-product lookup is used here because that getter is not
+      // store-scoped (a cross-outlet favourite would otherwise resolve another
+      // branch's document and read as "verified").
+      const catalogRes = await menuRepository.listProducts(store.id, undefined, 1, 1000);
+      const product = catalogRes.success
+        ? catalogRes.data.items.find((p) => p.id === fav.refId)
+        : null;
+      if (!product || product.inStock !== true || !(product.price > 0)) {
+        toast.error(`${fav.name} is not available right now — please add it from the menu.`);
+        return;
+      }
 
-    const veg = product.veg ?? fav.kind === "product";
-    const imageUrl = product.imageUrl ?? fav.imageUrl;
-    const fallbackImageUrl = product.fallbackImageUrl ?? fav.fallbackImageUrl;
+      const veg = product.veg ?? fav.kind === "product";
+      const imageUrl = product.imageUrl ?? fav.imageUrl;
+      const fallbackImageUrl = product.fallbackImageUrl ?? fav.fallbackImageUrl;
 
-    // A customizable favourite must go through the product page: quick-adding
-    // it here would skip required size/modifier choices and charge the base
-    // price for an incomplete item.
-    if (product.customizable) {
-      void navigate({ to: "/menu/product/$productId", params: { productId: fav.refId } });
-      return;
-    }
+      // A customizable favourite must go through the product page: quick-adding
+      // it here would skip required size/modifier choices and charge the base
+      // price for an incomplete item.
+      if (product.customizable) {
+        void navigate({ to: "/menu/product/$productId", params: { productId: fav.refId } });
+        return;
+      }
 
-    const res = await cartRepository.addItem({
-      storeId: store.id,
-      productId: fav.refId,
-      name: fav.name,
-      unitPrice: product.price,
-      quantity: 1,
-      veg,
-      imageUrl,
-      fallbackImageUrl,
-    });
-    if (!res.success) {
-      toast.error("Couldn't add to cart", {
-        description: toUserMessage(res),
+      const res = await cartRepository.addItem({
+        storeId: store.id,
+        productId: fav.refId,
+        name: fav.name,
+        unitPrice: product.price,
+        quantity: 1,
+        veg,
+        imageUrl,
+        fallbackImageUrl,
       });
-      return;
+      if (!res.success) {
+        toast.error("Couldn't add to cart", {
+          description: toUserMessage(res),
+        });
+        return;
+      }
+      toast.success(`Added ${fav.name} to basket`);
+    } catch (err) {
+      // A rejected catalog read or cart write must not leave the row stuck in
+      // "Adding…": surface the mapped reason and release the guard in finally.
+      toast.error("Couldn't add to cart", {
+        description: toUserMessage(err),
+      });
+    } finally {
+      inFlightRef.current = null;
+      setAddingId(null);
     }
-    toast.success(`Added ${fav.name} to basket`);
   };
 
   return (
@@ -232,10 +251,16 @@ function Body() {
                         type="button"
                         data-testid={`quick-add-${fav.id}`}
                         onClick={() => void handleQuickAdd(fav)}
-                        className="flex min-h-11 items-center gap-1 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-primary-hover active:scale-95 cursor-pointer"
+                        disabled={addingId === fav.id}
+                        aria-busy={addingId === fav.id}
+                        className="flex min-h-11 items-center gap-1 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-primary-hover active:scale-95 cursor-pointer disabled:cursor-wait disabled:opacity-70"
                       >
-                        <Plus className="h-3.5 w-3.5 stroke-[2.5px]" aria-hidden />
-                        <span>Add</span>
+                        {addingId === fav.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                        ) : (
+                          <Plus className="h-3.5 w-3.5 stroke-[2.5px]" aria-hidden />
+                        )}
+                        <span>{addingId === fav.id ? "Adding…" : "Add"}</span>
                       </button>
                     )}
 

@@ -11,12 +11,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
+  currentUser: { getIdToken: vi.fn(async () => "test-token") } as {
+    getIdToken: () => Promise<string>;
+  } | null,
 }));
 
 vi.mock("@/core/config/firebase", () => ({
   auth: {
-    currentUser: {
-      getIdToken: vi.fn(async () => "test-token"),
+    get currentUser() {
+      return mocks.currentUser;
     },
   },
   getAppCheckToken: vi.fn(async () => null),
@@ -42,6 +45,7 @@ const response = (status: number, body: unknown) => ({
 
 beforeEach(() => {
   mocks.fetch.mockReset();
+  mocks.currentUser = { getIdToken: vi.fn(async () => "test-token") };
 });
 
 afterEach(() => {
@@ -49,6 +53,20 @@ afterEach(() => {
 });
 
 describe("consentService sync outcomes", () => {
+  // W8-R1-F1: signed-out is a LOCAL success, not a synced one. The old
+  // `ok(undefined)` made the banner clear its pending flag and the choice never
+  // reached the account.
+  it("reports a local-only success when no customer is signed in", async () => {
+    mocks.currentUser = null;
+
+    const res = await recordConsent("essential", true, "banner");
+
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.data).toEqual({ synced: false });
+  });
+
   it("a 503 is a retryable failure, not a silent success", async () => {
     mocks.fetch.mockResolvedValue(
       response(503, { code: "PETPOOJA_ONLY", error: "This route isn't available." }),
@@ -63,15 +81,17 @@ describe("consentService sync outcomes", () => {
     expect(res.error.code).toBe("PETPOOJA_ONLY");
   });
 
-  it("a 404 is proven-not-deployed and defers to the local choice", async () => {
+  it("a 404 is proven-not-deployed and reports local-only", async () => {
     mocks.fetch.mockResolvedValue(response(404, { code: "NOT_FOUND" }));
 
     const res = await recordConsent("essential", true, "banner");
 
     expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.data).toEqual({ synced: false });
   });
 
-  it("a 200 with the confirmed consent succeeds", async () => {
+  it("a 200 with the confirmed consent succeeds and reports synced", async () => {
     mocks.fetch.mockResolvedValue(
       response(200, {
         consent: { purpose: "analytics", granted: true, noticeVersion: "1" },
@@ -81,6 +101,8 @@ describe("consentService sync outcomes", () => {
     const res = await recordConsent("analytics", true, "settings");
 
     expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.data).toEqual({ synced: true });
   });
 
   it("a 200 that does not confirm the choice is a retryable failure", async () => {

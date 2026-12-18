@@ -5,6 +5,11 @@ import { LOCAL_FAQS } from "../src/features/support/data/faqs";
 import { LOCAL_CHANNELS } from "../src/features/support/data/channels";
 import { LOCAL_ISSUE_CATEGORIES } from "../src/features/support/data/issueCategories";
 import { APP } from "../src/core/constants/app";
+import {
+  CGST_RATE_PERCENT,
+  GST_RATE_PERCENT,
+  SGST_RATE_PERCENT,
+} from "../src/shared/pricing/gstDisclosure";
 
 /**
  * The Help screen is opened by every App Store reviewer, so its content must be
@@ -38,15 +43,17 @@ const byId = (id: string) => {
 };
 
 describe("FAQ answers are grounded in the app's own statements", () => {
-  it("GST/pricing answer matches what terms.tsx states", () => {
-    // Source text must really say 5% and CGST/SGST and "added at checkout".
-    expect(termsSrc).toContain("GST at 5%");
+  it("GST/pricing answer matches what the terms section states", () => {
+    // Source text must interpolate the shared rates (never retype them) and
+    // really say they are added at checkout.
+    expect(termsSrc).toContain("GST at ${GST_RATE_PERCENT}%");
+    expect(termsSrc).toContain("CGST ${CGST_RATE_PERCENT}% + SGST ${SGST_RATE_PERCENT}%");
     expect(termsSrc).toContain("added at checkout");
     expect(termsSrc).not.toContain("never added on top");
     const a = byId("faq-pricing-gst").answer;
     expect(a).toContain("exclude GST");
-    expect(a).toContain("5%");
-    expect(a).toContain("CGST 2.5%");
+    expect(a).toContain(`GST at ${GST_RATE_PERCENT}%`);
+    expect(a).toContain(`CGST ${CGST_RATE_PERCENT}%`);
     expect(a).toContain("added at checkout");
     expect(a).toContain("packaging");
   });

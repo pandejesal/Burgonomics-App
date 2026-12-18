@@ -145,7 +145,37 @@ describe("B04: FavoriteHeart 44px target with an unchanged 36px disc", () => {
     expect(toggle).toHaveBeenCalledTimes(1);
 
     await act(async () => release(fail("WRITE_FAILED", "Couldn't update favourites")));
-    expect(toast.error).toHaveBeenCalledWith("Couldn't update favourites");
+    expect(toast.error).toHaveBeenCalledWith("Couldn't update favourites", {
+      description: "We couldn't save your changes. Please try again.",
+    });
+  });
+
+  // W8-R1-F3: a THROWN rejection (not an ApiFailure) used to bypass the busy
+  // reset, so the heart stopped responding to every later tap.
+  it("releases the busy guard after a thrown toggle so the next tap still works", async () => {
+    toggle.mockRejectedValueOnce(new Error("PERMISSION_DENIED: raw firebase text"));
+    toggle.mockResolvedValueOnce({ success: true, data: { favorited: true } });
+
+    await mount(<FavoriteHeart kind="product" refId="prod_1" name="Classic Smash Burger" />);
+    const button = host!.querySelector<HTMLButtonElement>("button")!;
+
+    await act(async () => button.click());
+
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    // Raw exception text never reaches the customer; only the mapped fallback.
+    const [title, opts] = vi.mocked(toast.error).mock.calls[0] as [
+      string,
+      { description?: string } | undefined,
+    ];
+    expect(title).toBe("Couldn't update favourites");
+    expect(opts?.description).toBe("Something went wrong. Please try again.");
+    expect(opts?.description).not.toContain("PERMISSION_DENIED");
+
+    // The guard is released: a second tap issues a second repository call and
+    // the success path reports normally.
+    await act(async () => button.click());
+    expect(toggle).toHaveBeenCalledTimes(2);
+    expect(toast.success).toHaveBeenCalledWith("Added to favourites");
   });
 
   it("confirms a successful toggle with a toast", async () => {

@@ -3,7 +3,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-// R01 â€” payment response wire contract.
+// R01 — payment response wire contract.
 //
 // The real Cloud Function success payload is
 //   { success: true, confirmedOrderId, paymentId, transfer, deliveryOtp }
@@ -87,7 +87,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("paymentsService.verify â€” real backend wire (R01)", () => {
+describe("paymentsService.verify — real backend wire (R01)", () => {
   it("normalizes the real server success shape (no `verified`) into verified=true when ids match", async () => {
     const fetchMock = stubFetch({
       success: true,
@@ -234,7 +234,7 @@ describe("paymentsService.verify â€” real backend wire (R01)", () => {
   });
 });
 
-describe("PaymentRepository.verifyPayment â€” central pending id attachment (R01)", () => {
+describe("PaymentRepository.verifyPayment — central pending id attachment (R01)", () => {
   it("attaches the pending internal order id from the payment store when the result omits it (checkout path)", async () => {
     usePaymentStore.getState().setInternalOrderId("ord_pending_central");
 

@@ -179,7 +179,7 @@ beforeEach(() => {
   setUid("cust_r2");
 });
 
-describe("M4 â€” the account-bound ID survives repeated read failures and reloads", () => {
+describe("M4 — the account-bound ID survives repeated read failures and reloads", () => {
   it("two failed receipt reads still retry only the ORIGINAL id, never a new POST", async () => {
     service.getOrder.mockResolvedValueOnce(fail("OFFLINE", "offline", true));
     service.getOrder.mockResolvedValueOnce(fail("OFFLINE", "offline", true));
@@ -211,7 +211,7 @@ describe("M4 â€” the account-bound ID survives repeated read failures and r
   });
 });
 
-describe("M4 privacy â€” minimal replay payload and scoped purge", () => {
+describe("M4 privacy — minimal replay payload and scoped purge", () => {
   it("refuses to POST when the durable attempt cannot be written", async () => {
     const denied = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("quota");

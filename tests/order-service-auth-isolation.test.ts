@@ -38,9 +38,6 @@ vi.mock("../src/core/config/firebase", () => ({
   },
   db: {},
 }));
-vi.mock("../src/core/integrations/petpooja", () => ({
-  petpoojaGateway: { pushOrder: vi.fn(async () => ({ ok: true })) },
-}));
 vi.mock("../src/core/logging/logger", () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));

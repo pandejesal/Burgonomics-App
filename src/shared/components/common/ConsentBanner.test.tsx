@@ -41,7 +41,7 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   consent.recordConsent.mockReset();
-  consent.recordConsent.mockResolvedValue({ success: true, data: undefined });
+  consent.recordConsent.mockResolvedValue({ success: true, data: { synced: true } });
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -131,6 +131,7 @@ describe("ConsentBanner consumes the consent-sync result", () => {
       await flushPendingConsentSync();
     });
 
+    expect(consent.recordConsent).toHaveBeenCalledTimes(1);
     expect(consent.recordConsent).toHaveBeenCalledWith("essential", true, "banner");
     expect(isConsentSyncPending()).toBe(false);
   });
@@ -138,5 +139,55 @@ describe("ConsentBanner consumes the consent-sync result", () => {
   it("does nothing when no sync is pending", async () => {
     await flushPendingConsentSync();
     expect(consent.recordConsent).not.toHaveBeenCalled();
+  });
+
+  // W8-R1-F1: a signed-out accept is a real device choice but NOT an account
+  // record. The banner hides (the customer answered), shows no error, and the
+  // pending flag survives so the next authenticated session flushes it.
+  it("hides without an error but keeps the pending flag when only the device was written", async () => {
+    consent.recordConsent.mockResolvedValue({ success: true, data: { synced: false } });
+
+    const host = await mount();
+    await act(async () => acceptButton(host).click());
+    await act(async () => {});
+
+    expect(host.textContent).not.toContain("Your Privacy Matters");
+    expect(host.querySelector('[data-testid="consent-sync-error"]')).toBeNull();
+    expect(hasGrantedConsent()).toBe(true);
+    expect(isConsentSyncPending()).toBe(true);
+  });
+
+  it("keeps the pending flag when the flush still has no signed-in account", async () => {
+    localStorage.setItem(CONSENT_PENDING_SYNC_KEY, "true");
+    consent.recordConsent.mockResolvedValue({ success: true, data: { synced: false } });
+
+    await act(async () => {
+      await flushPendingConsentSync();
+    });
+
+    expect(consent.recordConsent).toHaveBeenCalledTimes(1);
+    expect(isConsentSyncPending()).toBe(true);
+  });
+
+  it("sends exactly one POST when two authenticated flushes overlap", async () => {
+    localStorage.setItem(CONSENT_PENDING_SYNC_KEY, "true");
+    let release: (value: unknown) => void = () => {};
+    consent.recordConsent.mockReturnValue(
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+
+    let first: Promise<void> = Promise.resolve();
+    let second: Promise<void> = Promise.resolve();
+    await act(async () => {
+      first = flushPendingConsentSync();
+      second = flushPendingConsentSync();
+      release({ success: true, data: { synced: true } });
+      await Promise.all([first, second]);
+    });
+
+    expect(consent.recordConsent).toHaveBeenCalledTimes(1);
+    expect(isConsentSyncPending()).toBe(false);
   });
 });

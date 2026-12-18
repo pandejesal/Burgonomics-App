@@ -6,6 +6,12 @@
  * evidence (`users/{uid}/consent_events`). If the customer is signed out, the
  * local choice is kept and no server call is made; the next authenticated
  * change records the account-scoped state.
+ *
+ * W8-R1-F1: "no server call happened" and "the server confirmed it" are
+ * different outcomes. Both used to return `ok(undefined)`, so the consent
+ * banner cleared its pending-sync flag after a signed-out accept and the
+ * device consent never reached the account. The success payload now says
+ * whether the record was actually synced (`{ synced: boolean }`).
  */
 import { fail, ok, type ApiResult } from "@/core/network/http";
 import { fetchWithTimeout } from "@/core/network/fetchWithTimeout";
@@ -13,6 +19,18 @@ import { functionsApiRoot } from "@/core/config/functionsBase";
 
 export type ConsentPurpose =
   "essential" | "analytics" | "personalized_ads" | "whatsapp_updates" | "marketing";
+
+/**
+ * Success payload for a consent write.
+ *
+ * `synced: false` means only the device copy exists (signed out, or a 404 build
+ * that does not serve `/consent/record`). Callers must keep their pending-sync
+ * flag so the next authenticated session retries — the local choice is real,
+ * the account-scoped evidence is not yet written.
+ */
+export interface ConsentSyncOutcome {
+  synced: boolean;
+}
 
 interface ConsentResponse {
   consent?: {
@@ -27,11 +45,11 @@ export async function recordConsent(
   purpose: ConsentPurpose,
   granted: boolean,
   method: string,
-): Promise<ApiResult<void>> {
+): Promise<ApiResult<ConsentSyncOutcome>> {
   try {
     const { auth, getAppCheckToken } = await import("@/core/config/firebase");
     const user = auth.currentUser;
-    if (!user) return ok(undefined);
+    if (!user) return ok({ synced: false });
 
     const token = await user.getIdToken();
     const { appConfig } = await import("@/core/config/env");
@@ -66,7 +84,7 @@ export async function recordConsent(
       // and treating that as success silently dropped consent evidence while
       // the UI reported success. Return a retryable failure so callers keep
       // their local flag/restore the toggle and the customer can retry.
-      if (res.status === 404) return ok(undefined);
+      if (res.status === 404) return ok({ synced: false });
       if (res.status === 401) {
         return fail("UNAUTHORIZED", "Sign in again to save your privacy choice.", false);
       }
@@ -85,7 +103,7 @@ export async function recordConsent(
         true,
       );
     }
-    return ok(undefined);
+    return ok({ synced: true });
   } catch {
     return fail(
       "CONSENT_SYNC_FAILED",

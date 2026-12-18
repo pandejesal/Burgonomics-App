@@ -6,4 +6,4 @@ export { CouponCard } from "./components/CouponCard";
 export { BOGOBanner } from "./components/BOGOBanner";
 export { CouponInput } from "./components/CouponInput";
 export { OfferTermsSheet } from "./components/OfferTermsSheet";
-export { useCouponValidation, validateAndCalculateCoupon } from "./hooks/useCouponValidation";
+export { validateAndCalculateCoupon } from "./hooks/couponValidation";

@@ -1,25 +1,25 @@
 ﻿// @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-// R24 â€” paid-order finalization (read-only server truth).
+// R24 — paid-order finalization (read-only server truth).
 //
 // After backend verify confirms the pending `orders/{id}` doc, the retired
 // post-payment path re-ran a client creator and issued a FULL `setDoc` over the
 // SAME confirmed id. On an existing doc that is an
 // UPDATE: firestore.rules lets a customer change only
 // `status/completedAt/updatedAt` (cancel) or `whatsappOptIn/updatedAt`,
-// so the write is denied on a captured payment â€” and wherever a rule
+// so the write is denied on a captured payment — and wherever a rule
 // allowed it, the client-built payload would overwrite server-owned
 // payment/status/totals (possibly clobbering a server-set paid state with
 // a client-minted one).
 //
 // These tests pin the NEW `finalizePaidOrder` surface (service +
-// repository) hermetically â€” all Firebase surfaces mocked, no network:
+// repository) hermetically — all Firebase surfaces mocked, no network:
 //
 //   A. A mocked server doc that is already paid/confirmed finalizes with
 //      ZERO writes and hydrates cache/UI from server truth only.
 //   B. Pending/unpaid, foreign-owner, UID-switch, terminal, shape-broken
-//      and read-failure inputs all fail honestly â€” never a false order,
+//      and read-failure inputs all fail honestly — never a false order,
 //      never a minted id, never a weakened rule.
 //   C. A stale session cache is never accepted as paid proof, and a fresh
 //      server read always wins over it.
@@ -84,10 +84,6 @@ vi.mock("../src/core/config/firebase", () => ({
   db: {},
 }));
 
-vi.mock("../src/core/integrations/petpooja", () => ({
-  petpoojaGateway: { pushOrder: vi.fn(async () => ({ ok: true })) },
-}));
-
 vi.mock("../src/core/logging/logger", () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
@@ -120,7 +116,7 @@ function paidServerDoc(id: string, uid: string, overrides: Record<string, unknow
     customerId: uid,
     status: { ...CONFIRMED_STATUS },
     // Top-level paid marker: only the SERVER writes this (core createOrder
-    // never writes a top-level paymentStatus â€” firestore.rules comment).
+    // never writes a top-level paymentStatus — firestore.rules comment).
     paymentStatus: "completed",
     payment: {
       method: "online",
@@ -175,7 +171,7 @@ beforeEach(() => {
   mockGetDoc.mockReset().mockResolvedValue({ exists: () => false, data: () => ({}) });
   mockGetDocs.mockReset();
   // A fresh uid per test = a fresh cache scope: the module-level caches
-  // (`orders`, `progression`, â€¦) are per-account (R03) and never carry
+  // (`orders`, `progression`, …) are per-account (R03) and never carry
   // state across tests.
   authState.currentUser = { uid: `cust_it_${++testSeq}` };
   useOrdersStore.getState().clearAll();
@@ -201,10 +197,10 @@ describe("A. server-confirmed paid order finalizes with zero writes", () => {
     expect(res.data.payment.transactionId).toBe("pay_123"); // server's payment id
     expect(res.data.payment.paidAt).toBeTruthy(); // server verifiedAt, not client now()
 
-    // The read targeted orders/ord_paid_1 exactly onceâ€¦
+    // The read targeted orders/ord_paid_1 exactly once…
     expect(mockDoc).toHaveBeenCalledWith({}, "orders", "ord_paid_1");
     expect(mockGetDoc).toHaveBeenCalledTimes(1);
-    // â€¦and NO write of any kind happened (the bug this repair replaces).
+    // …and NO write of any kind happened (the bug this repair replaces).
     expect(mockSetDoc).not.toHaveBeenCalled();
     expect(mockUpdateDoc).not.toHaveBeenCalled();
   });
@@ -216,7 +212,7 @@ describe("A. server-confirmed paid order finalizes with zero writes", () => {
     const res = await ordersService.finalizePaidOrder({ confirmedOrderId: "ord_paid_2" });
     expect(res.success).toBe(true);
 
-    // getOrder serves the cached canonical â€” payment proof came from the
+    // getOrder serves the cached canonical — payment proof came from the
     // one server read above, not from a refetch or a client field.
     const cached = await ordersService.getOrder("ord_paid_2");
     expect(cached.success).toBe(true);
@@ -229,7 +225,7 @@ describe("A. server-confirmed paid order finalizes with zero writes", () => {
 
 // -- B. honest failures -----------------------------------------------
 
-describe("B. honest failures â€” never a false order, never a minted id", () => {
+describe("B. honest failures — never a false order, never a minted id", () => {
   it("rejects a pending/unpaid doc (PAYMENT_NOT_CONFIRMED) and caches nothing", async () => {
     const uid = currentUid();
     const unpaid = paidServerDoc("ord_pending_1", uid, {
@@ -255,7 +251,7 @@ describe("B. honest failures â€” never a false order, never a minted id", (
 
   it("flags a client-written 'paid' literal instead of trusting it (SERVER_DOC_SHAPE_INVALID)", async () => {
     const uid = currentUid();
-    // The old full-setDoc path wrote nested payment.status = "paid" â€” a
+    // The old full-setDoc path wrote nested payment.status = "paid" — a
     // CLIENT display literal with no server paymentStatus behind it.
     const clientPaid = paidServerDoc("ord_client_paid", uid, {
       paymentStatus: undefined,
@@ -305,7 +301,7 @@ describe("B. honest failures â€” never a false order, never a minted id", (
     expect(mockSetDoc).not.toHaveBeenCalled();
   });
 
-  it("fails AUTH_CHANGED when the uid switches mid-read (R03) â€” never hydrates the new account", async () => {
+  it("fails AUTH_CHANGED when the uid switches mid-read (R03) — never hydrates the new account", async () => {
     const uid = currentUid();
     mockGetDoc.mockImplementationOnce(async () => {
       // The account changes while the read is in flight.
@@ -329,7 +325,7 @@ describe("B. honest failures â€” never a false order, never a minted id", (
     expect(mockSetDoc).not.toHaveBeenCalled();
   });
 
-  it("server read failure â†’ SERVER_READ_FAILED, no false order, no new id, no write", async () => {
+  it("server read failure → SERVER_READ_FAILED, no false order, no new id, no write", async () => {
     mockGetDoc.mockRejectedValueOnce(new Error("unavailable"));
 
     const res = await ordersService.finalizePaidOrder({ confirmedOrderId: "ord_read_fail" });
@@ -349,7 +345,7 @@ describe("B. honest failures â€” never a false order, never a minted id", (
     expect(after.error.code).toBe("ORDER_READ_FAILED");
   });
 
-  it("missing doc â†’ NOT_FOUND (does not mint the confirmed id)", async () => {
+  it("missing doc → NOT_FOUND (does not mint the confirmed id)", async () => {
     mockGetDoc.mockResolvedValueOnce(snapOf(null));
 
     const res = await ordersService.finalizePaidOrder({ confirmedOrderId: "ord_never_written" });
@@ -359,7 +355,7 @@ describe("B. honest failures â€” never a false order, never a minted id", (
     expect(mockSetDoc).not.toHaveBeenCalled();
   });
 
-  it("terminal orders (cancelled / delivered) â†’ ORDER_TERMINAL, no writes", async () => {
+  it("terminal orders (cancelled / delivered) → ORDER_TERMINAL, no writes", async () => {
     const uid = currentUid();
     mockGetDoc.mockResolvedValueOnce(
       snapOf(
@@ -386,7 +382,7 @@ describe("B. honest failures â€” never a false order, never a minted id", (
     expect(mockSetDoc).not.toHaveBeenCalled();
   });
 
-  it("expected transaction id mismatch â†’ TRANSACTION_MISMATCH", async () => {
+  it("expected transaction id mismatch → TRANSACTION_MISMATCH", async () => {
     const uid = currentUid();
     mockGetDoc.mockResolvedValueOnce(snapOf(paidServerDoc("ord_tx_mismatch", uid)));
 
@@ -400,7 +396,7 @@ describe("B. honest failures â€” never a false order, never a minted id", (
     expect(mockSetDoc).not.toHaveBeenCalled();
   });
 
-  it("paid doc with NO server payment id â†’ flagged, never bound to the client's transaction id", async () => {
+  it("paid doc with NO server payment id → flagged, never bound to the client's transaction id", async () => {
     const uid = currentUid();
     const noTx = paidServerDoc("ord_no_tx", uid, {
       payment: { method: "online", label: "Pay Online", status: "completed" },
@@ -417,7 +413,7 @@ describe("B. honest failures â€” never a false order, never a minted id", (
     expect(mockSetDoc).not.toHaveBeenCalled();
   });
 
-  it("guest session â†’ MISSING_AUTH, without even reading", async () => {
+  it("guest session → MISSING_AUTH, without even reading", async () => {
     authState.currentUser = null;
 
     const res = await ordersService.finalizePaidOrder({ confirmedOrderId: "ord_guest" });
@@ -428,7 +424,7 @@ describe("B. honest failures â€” never a false order, never a minted id", (
     expect(mockSetDoc).not.toHaveBeenCalled();
   });
 
-  it("blank confirmedOrderId â†’ MISSING_CONTEXT, without reading or minting", async () => {
+  it("blank confirmedOrderId → MISSING_CONTEXT, without reading or minting", async () => {
     const res = await ordersService.finalizePaidOrder({ confirmedOrderId: "   " });
     expect(res.success).toBe(false);
     if (res.success) return;
@@ -458,7 +454,7 @@ describe("C. cache can never prove payment", () => {
     });
     const writesSoFar = mockSetDoc.mock.calls.length;
 
-    // The server read â€” the ONLY paid proof â€” fails.
+    // The server read — the ONLY paid proof — fails.
     mockGetDoc.mockRejectedValueOnce(new Error("unavailable"));
     const res = await ordersService.finalizePaidOrder({ confirmedOrderId: "ord_stale_paid" });
     expect(res.success).toBe(false);
@@ -469,7 +465,7 @@ describe("C. cache can never prove payment", () => {
   });
 
   it("a fresh server read wins over a stale unpaid cache entry", async () => {
-    // Pending (unpaid) server draft â€” cached as unpaid.
+    // Pending (unpaid) server draft — cached as unpaid.
     await seedCache(pendingServerDoc("ord_flip"));
     const cachedPending = await ordersService.getOrder("ord_flip");
     expect(cachedPending.success).toBe(true);
@@ -495,7 +491,7 @@ describe("C. cache can never prove payment", () => {
 // -- D. repository: UI store hydrated only on success -----------------
 
 describe("D. repository hydrates useOrdersStore only from server truth", () => {
-  it("success â†’ store gets the canonical paid order + active id, with zero writes", async () => {
+  it("success → store gets the canonical paid order + active id, with zero writes", async () => {
     const uid = currentUid();
     mockGetDoc.mockResolvedValueOnce(snapOf(paidServerDoc("ord_ui_ok", uid)));
 
@@ -515,7 +511,7 @@ describe("D. repository hydrates useOrdersStore only from server truth", () => {
     expect(mockUpdateDoc).not.toHaveBeenCalled();
   });
 
-  it("pending/unpaid â†’ failure leaves the store EMPTY (no false order, no new id)", async () => {
+  it("pending/unpaid → failure leaves the store EMPTY (no false order, no new id)", async () => {
     const uid = currentUid();
     const unpaid = paidServerDoc("ord_ui_unpaid", uid, {
       status: { ...PLACED_STATUS },
@@ -534,7 +530,7 @@ describe("D. repository hydrates useOrdersStore only from server truth", () => {
     expect(mockSetDoc).not.toHaveBeenCalled();
   });
 
-  it("server read failure â†’ failure leaves the store EMPTY (no false order, no new id)", async () => {
+  it("server read failure → failure leaves the store EMPTY (no false order, no new id)", async () => {
     mockGetDoc.mockRejectedValueOnce(new Error("unavailable"));
 
     const res = await orderRepository.finalizePaidOrder({ confirmedOrderId: "ord_ui_fail" });
@@ -548,7 +544,7 @@ describe("D. repository hydrates useOrdersStore only from server truth", () => {
     expect(mockSetDoc).not.toHaveBeenCalled();
   });
 
-  it("other owner â†’ failure leaves the store EMPTY", async () => {
+  it("other owner → failure leaves the store EMPTY", async () => {
     mockGetDoc.mockResolvedValueOnce(snapOf(paidServerDoc("ord_ui_foreign", "cust_someone_else")));
 
     const res = await orderRepository.finalizePaidOrder({ confirmedOrderId: "ord_ui_foreign" });
@@ -562,7 +558,7 @@ describe("D. repository hydrates useOrdersStore only from server truth", () => {
     expect(mockSetDoc).not.toHaveBeenCalled();
   });
 
-  it("missing confirmedOrderId â†’ MISSING_CONTEXT without reading or writing", async () => {
+  it("missing confirmedOrderId → MISSING_CONTEXT without reading or writing", async () => {
     const res = await orderRepository.finalizePaidOrder({});
     expect(res.success).toBe(false);
     if (res.success) return;
