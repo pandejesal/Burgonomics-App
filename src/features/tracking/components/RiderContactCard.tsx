@@ -1,5 +1,14 @@
 import React from "react";
-import { Bike, Phone, MessageSquare, ShieldCheck, AlertCircle, ExternalLink } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import {
+  Bike,
+  Phone,
+  MessageSquare,
+  ShieldCheck,
+  AlertCircle,
+  ExternalLink,
+  Utensils,
+} from "lucide-react";
 import type { PorterTrackingState } from "../hooks/usePorterLiveTracking";
 import { DEFAULT_COURIER_NAME } from "@/features/orders/utils/courierName";
 import { isSafeTelNumber } from "@/shared/utils/urlSafety";
@@ -17,6 +26,8 @@ export function RiderContactCard({ tracking, storePhone, onOpenSupport }: RiderC
     riderVehicleNumber,
     partnerName,
     currentStage,
+    isDineIn,
+    tableNumber,
     isTakeawayOrDineIn,
     isDelivered,
     trackingUrl,
@@ -26,6 +37,60 @@ export function RiderContactCard({ tracking, storePhone, onOpenSupport }: RiderC
   // included) — only dialable shapes become one-tap tel: links.
   const safeStorePhone = storePhone && isSafeTelNumber(storePhone) ? storePhone : undefined;
   const safeRiderPhone = riderPhone && isSafeTelNumber(riderPhone) ? riderPhone : undefined;
+
+  if (isDineIn) {
+    // W11-R1-F5: dine-in is table service. The counter-pickup copy below is
+    // for takeaway only and told a seated customer to collect at a counter.
+    return (
+      <div className="space-y-4 rounded-3xl border border-divider bg-primary/5 p-5 text-text">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="rounded-xl border border-primary/25 bg-primary p-2 text-primary-foreground">
+              <Utensils className="h-4 w-4" aria-hidden />
+            </div>
+            <div className="min-w-0">
+              <span className="block text-sm font-semibold text-text">Table Service</span>
+              <span className="text-sm leading-relaxed text-text-secondary">
+                {tableNumber
+                  ? `Relax — your food will be served at Table ${tableNumber}.`
+                  : "Relax — your food will be served at your table."}
+              </span>
+            </div>
+          </div>
+          {tableNumber && (
+            <span className="shrink-0 rounded-xl border border-divider bg-surface px-2.5 py-1 text-sm font-semibold tabular-nums text-text">
+              Table {tableNumber}
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 border-t border-divider pt-3">
+          {safeStorePhone ? (
+            <a
+              href={`tel:${safeStorePhone}`}
+              className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-divider bg-surface px-3 py-2.5 text-sm font-semibold text-text transition-colors hover:bg-bg-secondary"
+            >
+              <Phone className="h-3.5 w-3.5 text-primary-text" aria-hidden />
+              <span>Call Restaurant ({safeStorePhone})</span>
+            </a>
+          ) : (
+            <span className="text-sm italic text-text-secondary">Restaurant phone unavailable</span>
+          )}
+
+          {onOpenSupport && (
+            <button
+              type="button"
+              onClick={onOpenSupport}
+              className="flex min-h-11 items-center gap-1.5 rounded-xl border border-divider bg-surface px-4 py-2.5 text-sm font-semibold text-text transition-colors hover:bg-bg-secondary cursor-pointer"
+            >
+              <MessageSquare className="h-3.5 w-3.5 text-accent" aria-hidden />
+              <span>Need help?</span>
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   if (isTakeawayOrDineIn) {
     return (
@@ -153,13 +218,15 @@ export function RiderContactCard({ tracking, storePhone, onOpenSupport }: RiderC
             <span>Report Issue</span>
           </button>
         ) : (
-          <a
-            href="/support"
+          // W11-R1-F9: router Link, not a raw anchor: the app runs on hash
+          // history, so href="/support" reloads the page and drops the route.
+          <Link
+            to="/support"
             className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-divider bg-bg-secondary py-2.5 text-sm font-semibold text-text transition-colors hover:bg-surface"
           >
             <MessageSquare className="h-3.5 w-3.5 text-accent" aria-hidden />
             <span>Support</span>
-          </a>
+          </Link>
         )}
       </div>
     </div>

@@ -38,14 +38,3 @@ export const routePath = <T extends RoutePath>(
   }
   return out;
 };
-
-/** Bottom-tab surface, ordered as they appear in `BottomTabBar`. */
-export const PRIMARY_TABS = [
-  { id: "HOME", path: ROUTES.HOME, label: "Home" },
-  { id: "MENU", path: ROUTES.MENU, label: "Menu" },
-  { id: "OFFERS", path: ROUTES.OFFERS, label: "Offers" },
-  { id: "CART", path: ROUTES.CART, label: "Cart" },
-  { id: "PROFILE", path: ROUTES.PROFILE, label: "Profile" },
-] as const satisfies ReadonlyArray<{ id: string; path: string; label: string }>;
-
-export type PrimaryTabId = (typeof PRIMARY_TABS)[number]["id"];

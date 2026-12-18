@@ -46,6 +46,7 @@ const tracking = (over: Partial<PorterTrackingState>): PorterTrackingState => ({
   dropLocation: null,
   riderLocation: null,
   partnerName: "TestPartner",
+  isDineIn: false,
   isTakeawayOrDineIn: false,
   isDelivered: false,
   isCancelled: false,
@@ -135,5 +136,43 @@ describe("DeliveryStepTracker stage announcements (a11y)", () => {
     });
     expect(liveRegions()).toHaveLength(1);
     expect(liveRegions()[0].textContent).toBe("Order Cancelled. Your refund is on its way.");
+  });
+});
+
+describe("DeliveryStepTracker fulfillment copy (W11-R1-F5)", () => {
+  it("renders table-service labels for dine-in instead of counter pickup", async () => {
+    await mount(
+      <DeliveryStepTracker
+        tracking={tracking({
+          currentStage: 4,
+          isDelivered: true,
+          isDineIn: true,
+          isTakeawayOrDineIn: true,
+          tableNumber: "7",
+          stageName: "Served at Table 7",
+          stageDescription: "Your meal was served at your table.",
+        })}
+      />,
+    );
+
+    const text = host!.textContent ?? "";
+    expect(text).toContain("Serving");
+    expect(text).toContain("Table 7");
+    expect(text).toContain("Served");
+    expect(text).not.toContain("Collected");
+    expect(text).not.toContain("At Counter");
+  });
+
+  it("keeps the counter labels for takeaway", async () => {
+    await mount(
+      <DeliveryStepTracker
+        tracking={tracking({ currentStage: 3, isTakeawayOrDineIn: true, isDineIn: false })}
+      />,
+    );
+
+    const text = host!.textContent ?? "";
+    expect(text).toContain("Ready");
+    expect(text).toContain("At Counter");
+    expect(text).not.toContain("Table service");
   });
 });

@@ -80,6 +80,32 @@ describe("SearchBar iOS zoom guard", () => {
   });
 });
 
+describe("SearchBar clear affordance (W11-R1-F7)", () => {
+  it("renders an accessible clear button only while a controlled value is present", async () => {
+    const onClear = vi.fn();
+    const el = await renderEl(
+      <SearchBar aria-label="Search" value="" onChange={() => {}} onClear={onClear} />,
+    );
+    expect(el.querySelector('button[aria-label="Clear search"]')).toBeNull();
+
+    await act(async () => {
+      root?.render(
+        <SearchBar aria-label="Search" value="burger" onChange={() => {}} onClear={onClear} />,
+      );
+    });
+    const clear = el.querySelector('button[aria-label="Clear search"]') as HTMLButtonElement;
+    expect(clear).not.toBeNull();
+
+    await act(async () => clear.click());
+    expect(onClear).toHaveBeenCalledTimes(1);
+  });
+
+  it("never spreads onClear onto the DOM input", async () => {
+    const el = await renderEl(<SearchBar aria-label="Search" onClear={() => {}} />);
+    expect(el.querySelector("input")?.hasAttribute("onclear")).toBe(false);
+  });
+});
+
 describe("VegIndicator shape distinction", () => {
   it("veg is a circle with no triangle", async () => {
     const el = await renderEl(<VegIndicator veg={true} />);

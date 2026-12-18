@@ -123,7 +123,7 @@ export async function recordConsentDurably(
 ): Promise<ApiResult<ConsentSyncOutcome>> {
   const queued = queuePendingConsent(purpose, granted, method, noticeVersion);
   try {
-    const res = await recordConsent(purpose, granted, method, noticeVersion);
+    const res = await recordConsent(purpose, granted, method, noticeVersion, queued.uid);
     if (res.success && res.data.synced) clearPendingConsent(queued);
     return res;
   } catch {
@@ -179,6 +179,7 @@ export async function flushPendingConsentSync(): Promise<void> {
             entry.granted,
             entry.method,
             entry.noticeVersion,
+            entry.uid,
           );
           if (res.success && res.data.synced) clearPendingConsent(entry);
         } catch {

@@ -45,6 +45,7 @@ const tracking = (over: Partial<PorterTrackingState> = {}): PorterTrackingState 
   dropLocation: null,
   riderLocation: null,
   partnerName: "TestPartner",
+  isDineIn: false,
   isTakeawayOrDineIn: false,
   isDelivered: false,
   isCancelled: false,

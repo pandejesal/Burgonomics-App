@@ -93,6 +93,34 @@ describe("offersService — live Firebase ID token (W4-R1-F1)", () => {
     expect(fixture.getIdToken).toHaveBeenCalledWith(false);
   });
 
+  it("sends only the quote fields the server schema accepts (no fulfillment)", async () => {
+    fetchMock.mockResolvedValueOnce(
+      makeResponse(200, {
+        valid: true,
+        code: "WELCOME50",
+        title: "50 off",
+        discount: 50,
+        subtotal: 250,
+        totalAfterDiscount: 200,
+        message: "Coupon applied.",
+        reason: "OK",
+      }),
+    );
+
+    const res = await offersService.quote({
+      code: "WELCOME50",
+      storeId: "store_1",
+      lines: [{ productId: "prod_1", quantity: 1 }],
+    });
+
+    expect(res.success).toBe(true);
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    const body = JSON.parse(String(init.body));
+    expect(body).toMatchObject({ code: "WELCOME50", storeId: "store_1" });
+    expect(body).not.toHaveProperty("fulfillment");
+    expect(body).not.toHaveProperty("orderType");
+  });
+
   it("retries exactly once with a forced refresh after a 401", async () => {
     fixture.getIdToken = vi.fn(async (force?: boolean) =>
       force ? "rotated-token" : "expired-token",

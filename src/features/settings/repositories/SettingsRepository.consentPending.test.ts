@@ -107,6 +107,7 @@ describe("a refused consent write keeps the device choice and the retry", () => 
       true,
       "settings",
       "2026-12-14",
+      "user-1",
     );
     expect(isConsentSyncPending()).toBe(false);
     // The device still shows the choice that was just recorded.
@@ -141,5 +142,22 @@ describe("a refused consent write keeps the device choice and the retry", () => 
     expect(res.success).toBe(true);
     expect(useSettingsStore.getState().analyticsOptIn).toBe(true);
     expect(pendingConsentPurposes()).toEqual(["analytics"]);
+  });
+
+  // W11-R1-F1: a cross-tab switch can make the POST identity differ from the
+  // queued entry's uid; the service then answers synced:false. The entry must
+  // stay under ITS account, never be claimed or cleared by the other one.
+  it("keeps a mismatched entry under its own account for a later flush", async () => {
+    mocks.recordConsent.mockResolvedValueOnce(deviceOnly);
+    await new SettingsRepository().update({ analyticsOptIn: true });
+
+    expect(storedEntries()[0]).toMatchObject({ uid: "user-1", purpose: "analytics" });
+
+    mocks.uid.current = "user-2";
+    mocks.recordConsent.mockClear();
+    await flushPendingConsentSync();
+
+    expect(mocks.recordConsent).not.toHaveBeenCalled();
+    expect(storedEntries()[0]).toMatchObject({ uid: "user-1", purpose: "analytics" });
   });
 });

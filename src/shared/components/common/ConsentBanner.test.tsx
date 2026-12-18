@@ -74,7 +74,13 @@ describe("ConsentBanner consumes the consent-sync result", () => {
     await act(async () => acceptButton(host).click());
     await act(async () => {});
 
-    expect(consent.recordConsent).toHaveBeenCalledWith("essential", true, "banner", "2026-12-14");
+    expect(consent.recordConsent).toHaveBeenCalledWith(
+      "essential",
+      true,
+      "banner",
+      "2026-12-14",
+      null,
+    );
     expect(host.textContent).not.toContain("Your Privacy Matters");
     expect(hasGrantedConsent()).toBe(true);
     expect(isConsentSyncPending()).toBe(false);
@@ -136,7 +142,7 @@ describe("ConsentBanner consumes the consent-sync result", () => {
     // A legacy pending flag ("true") carries no notice version: the server
     // stamps the notice current at write time rather than the client inventing
     // one it never recorded.
-    expect(consent.recordConsent).toHaveBeenCalledWith("essential", true, "banner", null);
+    expect(consent.recordConsent).toHaveBeenCalledWith("essential", true, "banner", null, null);
     expect(isConsentSyncPending()).toBe(false);
   });
 

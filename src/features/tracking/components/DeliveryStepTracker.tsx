@@ -32,6 +32,8 @@ export function DeliveryStepTracker({ tracking, onAdvanceDevStatus }: DeliverySt
     stageName,
     stageDescription,
     etaMinutes,
+    isDineIn,
+    tableNumber,
     isTakeawayOrDineIn,
     isCancelled,
     isDelivered,
@@ -113,19 +115,28 @@ export function DeliveryStepTracker({ tracking, onAdvanceDevStatus }: DeliverySt
     },
     {
       stage: 3,
-      title: isTakeawayOrDineIn || readyAwaitingCourier ? "Ready" : "On the Way",
-      sub: isTakeawayOrDineIn
-        ? "At Counter"
-        : readyAwaitingCourier
-          ? "Awaiting courier"
-          : courierUnconfirmed
-            ? "Out for delivery"
-            : "With Courier",
+      // W11-R1-F5: dine-in is table service, not counter pickup.
+      title: isDineIn
+        ? "Serving"
+        : isTakeawayOrDineIn || readyAwaitingCourier
+          ? "Ready"
+          : "On the Way",
+      sub: isDineIn
+        ? tableNumber
+          ? `Table ${tableNumber}`
+          : "Table service"
+        : isTakeawayOrDineIn
+          ? "At Counter"
+          : readyAwaitingCourier
+            ? "Awaiting courier"
+            : courierUnconfirmed
+              ? "Out for delivery"
+              : "With Courier",
       icon: isTakeawayOrDineIn ? Utensils : Bike,
     },
     {
       stage: 4,
-      title: isTakeawayOrDineIn ? "Collected" : "Delivered",
+      title: isDineIn ? "Served" : isTakeawayOrDineIn ? "Collected" : "Delivered",
       sub: "Order complete",
       icon: PartyPopper,
     },

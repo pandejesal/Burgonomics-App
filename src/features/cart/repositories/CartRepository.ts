@@ -329,7 +329,6 @@ export class CartRepository {
       const res = await offerRepository.apply({
         ...payload,
         storeId: s.storeId ?? undefined,
-        fulfillment,
         // The server prices these from the catalogue; the local subtotal is
         // kept only for callers that still read it, and is never trusted.
         lines: s.lines.map((line) => ({
@@ -531,7 +530,6 @@ export class CartRepository {
         code: promo.code,
         offerId: promo.offerId,
         storeId: current.storeId ?? undefined,
-        fulfillment: promoFulfillment,
         lines: current.lines.map((line) => ({
           productId: String(line.productId),
           quantity: line.quantity,

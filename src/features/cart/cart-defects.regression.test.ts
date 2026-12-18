@@ -349,7 +349,7 @@ describe("stale totals — another context's fee quote must not price this baske
   });
 });
 
-describe("promo requote — fulfillment is part of a quote's identity", () => {
+describe("promo requote on a fulfillment change", () => {
   it("setFulfillment re-quotes the applied coupon for the new context", async () => {
     seed([line("l1", 2)], {
       promo: { offerId: "SAVE150", code: "SAVE150", discount: 150 },
@@ -359,7 +359,15 @@ describe("promo requote — fulfillment is part of a quote's identity", () => {
     await cartRepository.setFulfillment("takeaway");
 
     expect(applyMock).toHaveBeenCalledTimes(1);
-    expect(applyMock.mock.calls[0][0]).toMatchObject({ fulfillment: "takeaway" });
+    // W11-R1-F6: the coupon quote transport carries no fulfillment field
+    // (couponQuoteSchema accepts code/branchId/storeId/items only), so the
+    // re-quote is fenced locally but never sends an ignored field.
+    expect(applyMock.mock.calls[0][0]).toMatchObject({
+      code: "SAVE150",
+      offerId: "SAVE150",
+      storeId: "s1",
+    });
+    expect(applyMock.mock.calls[0][0]).not.toHaveProperty("fulfillment");
     expect(useCartStore.getState().promo?.discount).toBe(80);
   });
 

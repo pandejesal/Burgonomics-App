@@ -118,7 +118,7 @@ afterEach(() => {
 });
 
 describe("mergeServerTickets cache truth", () => {
-  it("server fields win over stale cache; empty server attachments do not resurrect cached photos", () => {
+  it("server fields win over stale cache; empty server attachments do not resurrect cached photos; the cached SLA survives because the read carries none", () => {
     const merged = mergeServerTickets([cachedTicket()], [row()], new Map(), Date.now());
     expect(merged).toHaveLength(1);
     expect(merged[0]).toMatchObject({
@@ -127,9 +127,21 @@ describe("mergeServerTickets cache truth", () => {
       priority: "normal",
       photos: [],
       createdAt: "2026-01-01T00:00:00.000Z",
-      slaMinutes: null,
+      // TicketReadRow has no SLA field: the backend-provided cached value is
+      // not contradicted by the snapshot and must not be dropped to null.
+      slaMinutes: 15,
     });
     expect(merged[0].managerResponse).toBeUndefined();
+  });
+
+  it("reports no SLA when neither the snapshot nor the cache carries one", () => {
+    const merged = mergeServerTickets(
+      [cachedTicket({ slaMinutes: null })],
+      [row()],
+      new Map(),
+      Date.now(),
+    );
+    expect(merged[0].slaMinutes).toBeNull();
   });
 
   it("drops a future-dated cached row absent from the snapshot, but retains a locally-created one", () => {

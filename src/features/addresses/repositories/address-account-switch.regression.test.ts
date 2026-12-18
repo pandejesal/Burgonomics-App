@@ -187,6 +187,39 @@ describe("persistence failure codes", () => {
   });
 });
 
+describe("list row identity", () => {
+  const fakeSnapshot = (id: string, data: Record<string, unknown>) =>
+    ({
+      docs: [],
+      forEach: (cb: (doc: unknown) => void) => cb({ id, ref: { id }, data: () => data }),
+    }) as never;
+
+  it("attaches the document ref id to a row whose body carries none", async () => {
+    // Console-created / migrated rows have no `id` field in the body, and the
+    // repository drops id-less rows. The document id is the canonical id.
+    vi.mocked(getDocs).mockResolvedValueOnce(
+      fakeSnapshot("addr_console", { isDefault: false, line1: "2 Migrated Lane" }),
+    );
+
+    const res = await addressService.list();
+
+    expect(res.success).toBe(true);
+    if (res.success) {
+      expect(res.data).toHaveLength(1);
+      expect(res.data[0]).toMatchObject({ id: "addr_console", line1: "2 Migrated Lane" });
+    }
+  });
+
+  it("keeps the document ref id authoritative over a disagreeing body id", async () => {
+    vi.mocked(getDocs).mockResolvedValueOnce(fakeSnapshot("addr_doc", { id: "addr_body" }));
+
+    const res = await addressService.list();
+
+    expect(res.success).toBe(true);
+    if (res.success) expect(res.data[0].id).toBe("addr_doc");
+  });
+});
+
 describe("verified default switch", () => {
   it("waits for auth restore, then converges: target is the sole default", async () => {
     seedRow("addr_a1", true);

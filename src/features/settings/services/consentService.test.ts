@@ -11,7 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
-  currentUser: { getIdToken: vi.fn(async () => "test-token") } as {
+  currentUser: { uid: "customer_1", getIdToken: vi.fn(async () => "test-token") } as {
+    uid: string;
     getIdToken: () => Promise<string>;
   } | null,
 }));
@@ -45,7 +46,7 @@ const response = (status: number, body: unknown) => ({
 
 beforeEach(() => {
   mocks.fetch.mockReset();
-  mocks.currentUser = { getIdToken: vi.fn(async () => "test-token") };
+  mocks.currentUser = { uid: "customer_1", getIdToken: vi.fn(async () => "test-token") };
 });
 
 afterEach(() => {
@@ -157,5 +158,61 @@ describe("consentService sync outcomes", () => {
     if (res.success) return;
     expect(res.error.code).toBe("UNAUTHORIZED");
     expect(res.error.retryable).toBe(false);
+  });
+
+  // W11-R1-F1: a cross-tab account switch can leave the queue entry tagged to
+  // account A while Firebase auth (which authenticates the POST) is account B.
+  // B must never receive A's consent and A's entry must never be cleared.
+  describe("queue identity binding", () => {
+    it("does not POST when the signed-in account differs from the entry's uid", async () => {
+      const res = await recordConsent("analytics", true, "settings", null, "customer_A");
+
+      expect(mocks.fetch).not.toHaveBeenCalled();
+      expect(res.success).toBe(true);
+      if (!res.success) return;
+      expect(res.data).toEqual({ synced: false });
+    });
+
+    it("still POSTs for a matching account", async () => {
+      mocks.fetch.mockResolvedValue(
+        response(200, { consent: { purpose: "analytics", granted: true } }),
+      );
+
+      const res = await recordConsent("analytics", true, "settings", null, "customer_1");
+
+      expect(mocks.fetch).toHaveBeenCalledTimes(1);
+      expect(res.success).toBe(true);
+      if (!res.success) return;
+      expect(res.data).toEqual({ synced: true });
+    });
+
+    it("lets a signed-in account claim an unclaimed guest entry", async () => {
+      mocks.fetch.mockResolvedValue(
+        response(200, { consent: { purpose: "essential", granted: true } }),
+      );
+
+      const res = await recordConsent("essential", true, "banner", null, null);
+
+      expect(mocks.fetch).toHaveBeenCalledTimes(1);
+      expect(res.success).toBe(true);
+      if (!res.success) return;
+      expect(res.data).toEqual({ synced: true });
+    });
+
+    it("reports unsynced (so the entry is kept) when the account switches mid-POST", async () => {
+      mocks.fetch.mockImplementation(async () => {
+        mocks.currentUser = {
+          uid: "customer_2",
+          getIdToken: vi.fn(async () => "other-token"),
+        };
+        return response(200, { consent: { purpose: "analytics", granted: true } });
+      });
+
+      const res = await recordConsent("analytics", true, "settings", null, "customer_1");
+
+      expect(res.success).toBe(true);
+      if (!res.success) return;
+      expect(res.data).toEqual({ synced: false });
+    });
   });
 });

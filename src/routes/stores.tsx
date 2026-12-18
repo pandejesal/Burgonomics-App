@@ -1,7 +1,7 @@
 import * as React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Locate, RefreshCw, Search as SearchIcon, X, AlertTriangle, MapPin } from "lucide-react";
+import { Locate, RefreshCw, Search as SearchIcon, AlertTriangle, MapPin } from "lucide-react";
 import { AppShell } from "@/shared/layouts/AppShell";
 import { Text } from "@/shared/components/common/Text";
 import { AppButton } from "@/shared/components/common/AppButton";
@@ -585,19 +585,9 @@ function StoreSelectionPage() {
                 placeholder="City, area or store"
                 value={query}
                 onChange={(e) => setQuery(e.currentTarget.value)}
+                onClear={() => setQuery("")}
                 aria-label="Search stores"
-                className={query ? "pr-12" : undefined}
               />
-              {query && (
-                <button
-                  type="button"
-                  onClick={() => setQuery("")}
-                  aria-label="Clear search"
-                  className="absolute right-1 top-1/2 -translate-y-1/2 grid h-11 w-11 place-items-center rounded-full text-text-secondary hover:bg-bg-secondary"
-                >
-                  <X className="h-4 w-4" aria-hidden />
-                </button>
-              )}
             </div>
             {/* WCAG 2.5.3: the visible label ("Nearby") must be part of the
                 accessible name, or a voice-control user who says what they see

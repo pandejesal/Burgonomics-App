@@ -260,7 +260,12 @@ export const addressService = {
       const snap = await getDocs(collection(db, `users/${user.uid}/addresses`));
       const addresses: Address[] = [];
       snap.forEach((doc) => {
-        addresses.push(doc.data() as Address);
+        // W11-R1-F4: the document ref id is the canonical row id. Rows written
+        // from the console or migrated from another shape may carry no `id` in
+        // the body at all, and AddressRepository drops id-less rows; keeping
+        // the ref id (never a body id that disagrees with the document path)
+        // makes those rows addressable by update/remove/setDefault.
+        addresses.push({ ...(doc.data() as Address), id: doc.id });
       });
       return ok(addresses);
     } catch (error) {

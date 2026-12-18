@@ -79,7 +79,10 @@ describe("CartRepository.validateCart — promo recheck goes to the server", () 
     expect(argument.subtotal).toBeUndefined();
     expect(argument.code).toBe("SAVE50");
     expect(argument.storeId).toBe("store_demo");
-    expect(argument.fulfillment).toBe("takeaway");
+    // The quote schema does not accept a fulfillment field; the cart keeps its
+    // local mode guard, and the request must not send an ignored property.
+    expect(argument).not.toHaveProperty("fulfillment");
+    expect(argument).not.toHaveProperty("orderType");
   });
 
   it("keeps a coupon the server still honours and adopts its discount", async () => {

@@ -30,6 +30,11 @@ export interface PorterTrackingState {
   riderVehicleNumber?: string;
   partnerName: string;
   trackingUrl?: string;
+  /** True only for dine-in: table service, never counter pickup. */
+  isDineIn: boolean;
+  /** Table chosen at checkout for dine-in orders, when the order carries it. */
+  tableNumber?: string;
+  /** Takeaway OR dine-in (both are non-delivery); `isDineIn` picks the copy. */
   isTakeawayOrDineIn: boolean;
   isDelivered: boolean;
   isCancelled: boolean;
@@ -99,7 +104,12 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
     }
   }
 
-  const isTakeaway = order?.fulfillment === "takeaway" || order?.fulfillment === "dinein";
+  const isDineIn = order?.fulfillment === "dinein";
+  const tableNumber =
+    typeof order?.tableNumber === "string" && order.tableNumber.trim()
+      ? order.tableNumber.trim()
+      : undefined;
+  const isTakeaway = order?.fulfillment === "takeaway" || isDineIn;
   const statusCode = (order?.status?.code || "ORDER_PLACED").toUpperCase();
   const statusKind = order?.status?.kind;
   // The counter reference is whatever the outlet actually identifies orders
@@ -155,6 +165,8 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
       dropLocation,
       riderLocation: null,
       partnerName,
+      isDineIn,
+      tableNumber,
       isTakeawayOrDineIn: isTakeaway,
       isDelivered: false,
       isCancelled: true,
@@ -177,6 +189,8 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
       dropLocation,
       riderLocation: null,
       partnerName,
+      isDineIn,
+      tableNumber,
       isTakeawayOrDineIn: isTakeaway,
       isDelivered: false,
       isCancelled: true,
@@ -204,6 +218,8 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
       dropLocation,
       riderLocation: null,
       partnerName,
+      isDineIn,
+      tableNumber,
       isTakeawayOrDineIn: isTakeaway,
       isDelivered: false,
       isCancelled: true,
@@ -229,6 +245,8 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
       dropLocation,
       riderLocation: null,
       partnerName,
+      isDineIn,
+      tableNumber,
       isTakeawayOrDineIn: isTakeaway,
       isDelivered: false,
       isCancelled: false,
@@ -250,8 +268,14 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
     statusCode.endsWith("_DELIVERED");
   if (isCompletedStatus) {
     stage = 4;
-    stageName = isTakeaway ? "Collected at Counter" : "Delivered at Doorstep";
-    stageDescription = "Your order was handed over. Thanks for ordering.";
+    if (isDineIn) {
+      // Dine-in is table service: there is no counter pickup and no doorstep.
+      stageName = tableNumber ? `Served at Table ${tableNumber}` : "Served at your table";
+      stageDescription = "Your meal was served at your table. Thanks for dining with us.";
+    } else {
+      stageName = isTakeaway ? "Collected at Counter" : "Delivered at Doorstep";
+      stageDescription = "Your order was handed over. Thanks for ordering.";
+    }
   } else if (
     statusCode.includes("PREPAR") ||
     statusCode.includes("KITCHEN") ||
@@ -268,28 +292,42 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
     statusCode.includes("TRANSIT")
   ) {
     stage = 3;
-    stageName = isTakeaway
-      ? "Packed & Ready for Counter Pickup"
-      : hasNamedCourier
-        ? `Out for Delivery with ${partnerName}`
-        : "Out for Delivery";
-    stageDescription = isTakeaway
-      ? orderReference
-        ? `Your food is packed warm. Show order reference #${orderReference} at the counter.`
-        : "Your food is packed warm. Show this screen's order reference at the counter."
-      : `${partnerName} is en-route with your insulated food pack.`;
+    if (isDineIn) {
+      stageName = "Serving at your table";
+      stageDescription = tableNumber
+        ? `Your food is on its way to Table ${tableNumber}.`
+        : "Your food is on its way to your table.";
+    } else {
+      stageName = isTakeaway
+        ? "Packed & Ready for Counter Pickup"
+        : hasNamedCourier
+          ? `Out for Delivery with ${partnerName}`
+          : "Out for Delivery";
+      stageDescription = isTakeaway
+        ? orderReference
+          ? `Your food is packed warm. Show order reference #${orderReference} at the counter.`
+          : "Your food is packed warm. Show this screen's order reference at the counter."
+        : `${partnerName} is en-route with your insulated food pack.`;
+    }
   } else if (statusCode.includes("READY") || statusCode.includes("AWAITING")) {
     // READY_FOR_PICKUP means the kitchen finished — it does NOT mean a
     // courier is carrying the order. Stage 3 is shared with dispatch, so
     // carry an explicit flag for the UI instead of inferring it from copy.
     stage = 3;
     awaitingCourier = !isTakeaway;
-    stageName = isTakeaway ? "Packed & ready for counter pickup" : "Packed & awaiting courier";
-    stageDescription = isTakeaway
-      ? orderReference
-        ? `Your food is packed warm. Show order reference #${orderReference} at the counter.`
-        : "Your food is packed warm. Show this screen's order reference at the counter."
-      : "Ready at outlet; courier not dispatched.";
+    if (isDineIn) {
+      stageName = "Ready to serve at your table";
+      stageDescription = tableNumber
+        ? `Your food is ready and will be served at Table ${tableNumber}.`
+        : "Your food is ready and will be served at your table.";
+    } else {
+      stageName = isTakeaway ? "Packed & ready for counter pickup" : "Packed & awaiting courier";
+      stageDescription = isTakeaway
+        ? orderReference
+          ? `Your food is packed warm. Show order reference #${orderReference} at the counter.`
+          : "Your food is packed warm. Show this screen's order reference at the counter."
+        : "Ready at outlet; courier not dispatched.";
+    }
   }
 
   // Rider coordinates — only when the backend actually provides live GPS.
@@ -333,6 +371,8 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
     // Tracking URL only when the real backend provides one — never a
     // fabricated porter.in link derived from the order id.
     trackingUrl: (order as any)?.delivery?.trackingUrl || undefined,
+    isDineIn,
+    tableNumber,
     isTakeawayOrDineIn: isTakeaway,
     isDelivered: stage === 4,
     isCancelled: false,

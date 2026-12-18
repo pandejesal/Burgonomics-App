@@ -56,11 +56,25 @@ export async function recordConsent(
   granted: boolean,
   method: string,
   noticeVersion: string | null = CONSENT_NOTICE_VERSION,
+  /**
+   * The account the caller's queue entry belongs to (null = unclaimed guest
+   * choice). The POST is authenticated by `auth.currentUser`, which a
+   * cross-tab account switch can change between queueing and sending: without
+   * this check the new account received the old account's consent and the old
+   * entry was cleared as "synced".
+   */
+  expectedUid?: string | null,
 ): Promise<ApiResult<ConsentSyncOutcome>> {
   try {
     const { auth, getAppCheckToken } = await import("@/core/config/firebase");
     const user = auth.currentUser;
     if (!user) return ok({ synced: false });
+    // A tagged entry may only be posted by that same account. A guest entry
+    // (null) is claimable by whichever account is signed in.
+    if (typeof expectedUid === "string" && user.uid !== expectedUid) {
+      return ok({ synced: false });
+    }
+    const postingUid = user.uid;
 
     const token = await user.getIdToken();
     const { appConfig } = await import("@/core/config/env");
@@ -123,6 +137,10 @@ export async function recordConsent(
         true,
       );
     }
+    // The session changed while the POST was in flight: do NOT report synced,
+    // so the caller keeps its entry instead of clearing one it cannot prove
+    // belongs to the account that answered.
+    if (auth.currentUser?.uid !== postingUid) return ok({ synced: false });
     return ok({ synced: true });
   } catch {
     return fail(

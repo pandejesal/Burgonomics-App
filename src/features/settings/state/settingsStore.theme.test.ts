@@ -274,6 +274,7 @@ describe("settings theme authority", () => {
       true,
       "settings",
       CONSENT_NOTICE_VERSION,
+      null,
     );
   });
 
@@ -306,6 +307,7 @@ describe("settings theme authority", () => {
       true,
       "settings",
       CONSENT_NOTICE_VERSION,
+      null,
     );
   });
 });

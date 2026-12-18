@@ -12,7 +12,10 @@ import { getRouter } from "./router";
 import { bootstrapNativePlatform, registerRouterHistory } from "./shared/platform/mobileBootstrap";
 import { initAppCheck } from "./core/config/firebase";
 
-import { GlobalErrorBoundary } from "./shared/components/feedback/GlobalErrorBoundary";
+import {
+  BootErrorFallback,
+  GlobalErrorBoundary,
+} from "./shared/components/feedback/GlobalErrorBoundary";
 
 export function boot(rootEl: HTMLElement): void {
   const router = getRouter();
@@ -38,7 +41,7 @@ export function boot(rootEl: HTMLElement): void {
 
   createRoot(rootEl).render(
     <StrictMode>
-      <GlobalErrorBoundary>
+      <GlobalErrorBoundary fallback={<BootErrorFallback />}>
         {/* One root setting so every motion child (cart rows, floating bar,
             product cards, sheets) honours the OS Reduce Motion preference.
             The CSS block only reaches CSS animations, not motion springs. */}

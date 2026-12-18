@@ -374,7 +374,9 @@ export function mergeServerTickets(
           ? row.createdAt
           : (cached?.createdAt ?? row.createdAt),
       resolvedAt: status === "RESOLVED" ? (row.resolvedAt ?? cached?.resolvedAt) : undefined,
-      slaMinutes: null,
+      // The ticket read carries no SLA field, so the cached backend-provided
+      // SLA is still the only known value (null when none was ever supplied).
+      slaMinutes: cached?.slaMinutes ?? null,
     };
   });
   const serverIds = new Set(merged.map((t) => t.id));

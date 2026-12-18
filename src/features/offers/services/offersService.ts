@@ -42,7 +42,12 @@ export interface ApplyOfferInput {
   offerId?: string;
   code?: string;
   storeId?: string;
-  fulfillment?: Fulfillment;
+  /**
+   * W11-R1-F6: no `fulfillment` here. `POST /coupons/quote` (couponQuoteSchema)
+   * accepts only code/branchId/storeId/items, so a fulfillment passed through
+   * this input was silently dropped. The cart still requires a fulfillment to
+   * know the order context locally, but it is not part of this transport.
+   */
   /** Legacy field, kept for callers. The server prices the cart itself. */
   subtotal?: number;
   /** The cart lines, so the SERVER can price the basket. */

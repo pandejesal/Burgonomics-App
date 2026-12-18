@@ -104,7 +104,13 @@ describe("device-only consent is queued, not dropped", () => {
     await pending.flushPendingConsentSync();
 
     expect(mocks.recordConsent).toHaveBeenCalledTimes(1);
-    expect(mocks.recordConsent).toHaveBeenCalledWith("analytics", true, "settings", "2026-12-14");
+    expect(mocks.recordConsent).toHaveBeenCalledWith(
+      "analytics",
+      true,
+      "settings",
+      "2026-12-14",
+      "user-1",
+    );
     expect(pending.isConsentSyncPending()).toBe(false);
   });
 
@@ -184,7 +190,7 @@ describe("the banner's pending evidence survives the request", () => {
     mocks.uid.current = "user-1";
     await pending.flushPendingConsentSync();
 
-    expect(mocks.recordConsent).toHaveBeenCalledWith("essential", true, "banner", null);
+    expect(mocks.recordConsent).toHaveBeenCalledWith("essential", true, "banner", null, "user-1");
     expect(pending.isConsentSyncPending()).toBe(false);
     expect(localStorage.getItem(KEY)).toBeNull();
   });
