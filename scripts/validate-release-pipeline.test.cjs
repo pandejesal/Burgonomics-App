@@ -1160,6 +1160,11 @@ test("AGENTS.md links the workspace docs relatively, not by absolute file URL", 
     !/file:\/\/\/[A-Za-z]:\//.test(agents),
     "AGENTS.md must not link file:///c:/... paths: they only resolve on one machine",
   );
+  // The targets live in the parent Burgonomics workspace checkout; a standalone
+  // customer-repo CI clone only has this repo, so target existence is checked
+  // when the workspace is present (root guard checks it in the monorepo lane).
+  const workspaceRoot = path.resolve(ROOT, "..");
+  const hasWorkspace = fs.existsSync(path.join(workspaceRoot, "GEMINI.md"));
   for (const target of [
     "../GEMINI.md",
     "../CONTEXT.md",
@@ -1171,9 +1176,11 @@ test("AGENTS.md links the workspace docs relatively, not by absolute file URL", 
       agents.includes(`](${target})`),
       `AGENTS.md must link ${target} relative to the app repo root`,
     );
-    assert.ok(
-      fs.existsSync(path.join(ROOT, target)),
-      `${target} must exist relative to the app repo root, or the link is dead`,
-    );
+    if (hasWorkspace) {
+      assert.ok(
+        fs.existsSync(path.join(ROOT, target)),
+        `${target} must exist relative to the app repo root, or the link is dead`,
+      );
+    }
   }
 });
