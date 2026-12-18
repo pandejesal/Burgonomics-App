@@ -42,9 +42,18 @@ import {
   flushPendingConsentSync,
   isConsentSyncPending,
   pendingConsentPurposes,
+  queuePendingConsent,
 } from "@/features/settings/services/consentPending";
 
 const QUEUE_KEY = "burg.dpdp_consent_pending_sync";
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
 
 const synced = { success: true as const, data: { synced: true } };
 const deviceOnly = { success: true as const, data: { synced: false } };
@@ -159,5 +168,68 @@ describe("a refused consent write keeps the device choice and the retry", () => 
 
     expect(mocks.recordConsent).not.toHaveBeenCalled();
     expect(storedEntries()[0]).toMatchObject({ uid: "user-1", purpose: "analytics" });
+  });
+
+  // W12-R1-F3: the in-flight latch used to be ONE promise regardless of the
+  // signed-in account. If A's pass was in flight when B signed in, B's flush
+  // joined A's pass and B's queued entries waited for the NEXT auth event.
+  it("runs account B's pass after account A's in-flight pass settles", async () => {
+    mocks.uid.current = "user-1";
+    queuePendingConsent("analytics", true, "settings");
+    mocks.uid.current = "user-2";
+    queuePendingConsent("personalized_ads", true, "settings");
+
+    const inFlight = deferred<unknown>();
+    mocks.recordConsent.mockReturnValueOnce(inFlight.promise);
+
+    mocks.uid.current = "user-1";
+    const passA = flushPendingConsentSync();
+    expect(mocks.recordConsent).toHaveBeenCalledTimes(1);
+    expect(mocks.recordConsent).toHaveBeenNthCalledWith(
+      1,
+      "analytics",
+      true,
+      "settings",
+      "2026-12-14",
+      "user-1",
+    );
+
+    mocks.uid.current = "user-2";
+    const passB = flushPendingConsentSync();
+    // B never joins A's pass: no second POST while A is still in flight.
+    expect(mocks.recordConsent).toHaveBeenCalledTimes(1);
+
+    inFlight.resolve(synced);
+    await passA;
+    await passB;
+
+    expect(mocks.recordConsent).toHaveBeenCalledTimes(2);
+    expect(mocks.recordConsent).toHaveBeenNthCalledWith(
+      2,
+      "personalized_ads",
+      true,
+      "settings",
+      "2026-12-14",
+      "user-2",
+    );
+    expect(isConsentSyncPending()).toBe(false);
+  });
+
+  it("shares one pass between overlapping flushes for the same account", async () => {
+    mocks.uid.current = "user-1";
+    queuePendingConsent("analytics", true, "settings");
+
+    const inFlight = deferred<unknown>();
+    mocks.recordConsent.mockReturnValueOnce(inFlight.promise);
+
+    const first = flushPendingConsentSync();
+    const second = flushPendingConsentSync();
+    expect(second).toBe(first);
+    expect(mocks.recordConsent).toHaveBeenCalledTimes(1);
+
+    inFlight.resolve(synced);
+    await Promise.all([first, second]);
+    expect(mocks.recordConsent).toHaveBeenCalledTimes(1);
+    expect(isConsentSyncPending()).toBe(false);
   });
 });

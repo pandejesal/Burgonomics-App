@@ -12,6 +12,7 @@ import {
   FUNCTIONS_BASE_ENV_VARS,
   FunctionsBaseNotConfiguredError,
   defaultFunctionsBase,
+  functionsApiRoot,
 } from "./functionsBase";
 import {
   checkoutFeesUrl,
@@ -98,5 +99,45 @@ describe("defaultFunctionsBase fail-closed configuration", () => {
     expect(result.error.retryable).toBe(false);
     // No request, and no payload, may reference the old baked-in project.
     expect(JSON.stringify(result)).not.toContain("burgonomics-7faa8");
+  });
+});
+
+describe("cleartext transport is limited to the dev emulator (W12-R1-F4)", () => {
+  it("refuses a remote http Functions base", () => {
+    unsetBaseEnv();
+    env.VITE_FUNCTIONS_API_URL = "http://functions.example.com/api";
+    expect(() => defaultFunctionsBase()).toThrow(FunctionsBaseNotConfiguredError);
+
+    unsetBaseEnv();
+    env.VITE_PETPOOJA_PROXY_URL = "http://203.0.113.5:8080";
+    expect(() => defaultFunctionsBase()).toThrow(FunctionsBaseNotConfiguredError);
+  });
+
+  it("keeps https bases unchanged (trailing slashes stripped)", () => {
+    unsetBaseEnv();
+    env.VITE_FUNCTIONS_API_URL = "https://functions.example.com/api/";
+    expect(defaultFunctionsBase()).toBe("https://functions.example.com/api");
+  });
+
+  it("allows the emulator over http on localhost and 10.0.2.2 in dev", () => {
+    unsetBaseEnv();
+    env.VITE_FUNCTIONS_API_URL = "http://localhost:5001/demo/us-central1/api";
+    expect(defaultFunctionsBase()).toBe("http://localhost:5001/demo/us-central1/api");
+
+    unsetBaseEnv();
+    env.VITE_FUNCTIONS_API_URL = "http://10.0.2.2:5001/demo/us-central1/api/";
+    expect(defaultFunctionsBase()).toBe("http://10.0.2.2:5001/demo/us-central1/api");
+  });
+
+  it("applies the same rule to the legacy VITE_PAYMENTS_API_BASE_URL", () => {
+    expect(() => functionsApiRoot("http://payments.example.com/api/payments")).toThrow(
+      FunctionsBaseNotConfiguredError,
+    );
+    expect(functionsApiRoot("http://localhost:5001/api/payments")).toBe(
+      "http://localhost:5001/api",
+    );
+    expect(functionsApiRoot("https://payments.example.com/api/payments/")).toBe(
+      "https://payments.example.com/api",
+    );
   });
 });

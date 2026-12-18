@@ -84,6 +84,13 @@ export interface OfferBundle {
   fetchedAt: string;
   /** Refresh interval hint from the backend (seconds). */
   refreshIntervalSeconds: number;
+  /**
+   * W12-R6-F3: the coupon authority caps `GET /coupons/available`
+   * (COUPON_LIST_LIMIT) and answers `truncated: true` when more coupons exist
+   * than it could list. The UI must say so instead of treating `offers` as
+   * the complete set.
+   */
+  truncated?: boolean;
 }
 
 /** Payload returned when applying / validating an offer. */

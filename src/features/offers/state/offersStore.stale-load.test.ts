@@ -30,13 +30,14 @@ function offer(id: string): Offer {
   };
 }
 
-function success(id: string): ApiResult<OfferBundle> {
+function success(id: string, truncated?: boolean): ApiResult<OfferBundle> {
   return {
     success: true,
     data: {
       offers: [offer(id)],
       fetchedAt: new Date().toISOString(),
       refreshIntervalSeconds: 300,
+      ...(truncated === undefined ? {} : { truncated }),
     },
   };
 }
@@ -98,5 +99,18 @@ describe("offersStore stale load guard", () => {
     expect(state.status).toBe("idle");
     expect(state.offers).toEqual([]);
     expect(state.contextKey).toBeNull();
+  });
+});
+
+describe("offersStore truncation flag (W12-R6-F3)", () => {
+  it("mirrors the bundle's truncated flag and clears it on reset", async () => {
+    listMock.mockResolvedValueOnce(success("capped", true));
+
+    await useOffersStore.getState().load({});
+
+    expect(useOffersStore.getState().truncated).toBe(true);
+
+    useOffersStore.getState().reset();
+    expect(useOffersStore.getState().truncated).toBe(false);
   });
 });

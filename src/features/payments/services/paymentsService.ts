@@ -19,7 +19,11 @@ import type {
 } from "@/features/payments/models";
 import { appConfig } from "@/core/config/env";
 import { auth } from "@/core/config/firebase";
-import { FunctionsBaseNotConfiguredError, defaultPaymentsBase } from "@/core/config/functionsBase";
+import {
+  FunctionsBaseNotConfiguredError,
+  defaultPaymentsBase,
+  normalizeConfiguredBase,
+} from "@/core/config/functionsBase";
 import { logger } from "@/core/logging/logger";
 import { secureStorage, SECURE_KEYS } from "@/core/storage/secureStorage";
 import { usePaymentStore } from "@/features/payments/state/paymentStore";
@@ -76,12 +80,18 @@ export interface CreateOrderInput {
  * sets it; otherwise the canonical Cloud Functions base plus `/payments`.
  * `defaultPaymentsBase()` fails closed, so an unconfigured build can no longer
  * fall through to the owner's production project.
+ *
+ * W12-R1-F4: the configured value is held to the same transport rule as the
+ * Functions base (https, or dev-loopback http for the emulator). This URL
+ * carries the bearer token, so a remote http base is refused here rather than
+ * sent by `fetch` in clear text.
  */
 const getPaymentBaseUrl = (): string => {
-  const configured = appConfig.integrations.paymentsApiBaseUrl.trim();
-  if (configured) {
-    return configured.replace(/\/$/, "");
-  }
+  const configured = normalizeConfiguredBase(
+    appConfig.integrations.paymentsApiBaseUrl,
+    "VITE_PAYMENTS_API_BASE_URL",
+  );
+  if (configured) return configured;
   return defaultPaymentsBase();
 };
 

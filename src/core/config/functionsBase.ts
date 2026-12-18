@@ -39,13 +39,17 @@ export const FUNCTIONS_BASE_ENV_VARS = [
  */
 export class FunctionsBaseNotConfiguredError extends Error {
   /** The variable a deployment must set to fix this. */
-  readonly variable = "VITE_FUNCTIONS_API_URL";
+  readonly variable: string;
 
-  constructor() {
+  constructor(variable = "VITE_FUNCTIONS_API_URL") {
     super(
-      "No Cloud Functions base is configured. Set VITE_FUNCTIONS_API_URL " +
-        "(or VITE_PETPOOJA_PROXY_URL, or VITE_FIREBASE_PROJECT_ID) for this build.",
+      variable === "VITE_FUNCTIONS_API_URL"
+        ? "No Cloud Functions base is configured. Set VITE_FUNCTIONS_API_URL " +
+            "(or VITE_PETPOOJA_PROXY_URL, or VITE_FIREBASE_PROJECT_ID) for this build."
+        : `No usable backend base is configured. Set ${variable} to an https URL ` +
+            "(or a loopback http URL for the local emulator in a dev build).",
     );
+    this.variable = variable;
     this.name = "FunctionsBaseNotConfiguredError";
   }
 }
@@ -53,24 +57,63 @@ export class FunctionsBaseNotConfiguredError extends Error {
 const stripTrailingSlashes = (value: string): string => value.replace(/\/+$/, "");
 
 /**
- * Trimmed absolute http(s) URL from an env var, or null when unset/blank.
- * Blank counts as unset (CI exports empty vars; a whitespace-only value used
- * to be truthy and returned as a garbage base). A non-blank value that is not
- * an absolute http(s) URL is a configuration error — fail closed rather than
- * returning a base no request can use. All trailing slashes are stripped (the
- * old single-slash strip left `//` before `/payments`).
+ * Hosts where cleartext http is the local emulator, never a deployment:
+ * `localhost` / loopback, and `10.0.2.2` (the Android emulator's host alias).
+ * Mirrors the cleartext rule in `HttpClient`.
  */
-function configuredFunctionsUrl(raw: string | undefined): string | null {
+const DEV_LOOPBACK_HOSTNAMES = /^(localhost|127\.0\.0\.1|\[::1\]|::1|10\.0\.2\.2)$/i;
+
+/**
+ * True only for an http URL to a dev-loopback host in a DEV build. A remote
+ * http base would carry bearer tokens and payment/consent bodies in clear
+ * text, so it is never accepted.
+ */
+function isDevLoopbackHttpUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === "http:" &&
+      DEV_LOOPBACK_HOSTNAMES.test(url.hostname) &&
+      Boolean(import.meta.env?.DEV)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Trimmed absolute base URL from an env var, or null when unset/blank.
+ *
+ * Blank counts as unset (CI exports empty vars; a whitespace-only value used
+ * to be truthy and returned as a garbage base). A non-blank value must be
+ * https, or dev-loopback http for the emulator; anything else is a
+ * configuration error and fails closed rather than being handed to a
+ * token-bearing request. All trailing slashes are stripped (the old
+ * single-slash strip left `//` before `/payments`).
+ *
+ * Exported so the legacy payments base (`VITE_PAYMENTS_API_BASE_URL`) is held
+ * to the same transport rule as the Functions base.
+ */
+export function normalizeConfiguredBase(
+  raw: string | undefined,
+  variable = "VITE_FUNCTIONS_API_URL",
+  options: { allowRelativePath?: boolean } = {},
+): string | null {
   const value = (raw ?? "").trim();
   if (!value) return null;
   let parsed: URL;
   try {
     parsed = new URL(value);
   } catch {
-    throw new FunctionsBaseNotConfiguredError();
+    // A relative path cannot name a remote host, so it cannot leak a token in
+    // clear text. Callers that historically accepted one opt in.
+    if (options.allowRelativePath && value.startsWith("/")) {
+      return stripTrailingSlashes(value);
+    }
+    throw new FunctionsBaseNotConfiguredError(variable);
   }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    throw new FunctionsBaseNotConfiguredError();
+  if (parsed.protocol !== "https:" && !isDevLoopbackHttpUrl(value)) {
+    throw new FunctionsBaseNotConfiguredError(variable);
   }
   return stripTrailingSlashes(value);
 }
@@ -80,9 +123,9 @@ const FIREBASE_PROJECT_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/i;
 
 export function defaultFunctionsBase(): string {
   const env = import.meta.env as Record<string, string | undefined>;
-  const proxy = configuredFunctionsUrl(env.VITE_PETPOOJA_PROXY_URL);
+  const proxy = normalizeConfiguredBase(env.VITE_PETPOOJA_PROXY_URL);
   if (proxy) return proxy;
-  const explicit = configuredFunctionsUrl(env.VITE_FUNCTIONS_API_URL);
+  const explicit = normalizeConfiguredBase(env.VITE_FUNCTIONS_API_URL);
   if (explicit) return explicit;
   const projectId = (env.VITE_FIREBASE_PROJECT_ID ?? "").trim();
   if (projectId) {
@@ -110,10 +153,13 @@ export function defaultPaymentsBase(): string {
  * (notifications, coupons, account deletion, support). A deployment that only
  * set the legacy `VITE_PAYMENTS_API_BASE_URL` keeps working — its trailing
  * `/payments` segment is stripped — otherwise the canonical base is used, which
- * fails closed when the build configured nothing.
+ * fails closed when the build configured nothing. The legacy value is held to
+ * the same transport rule as the Functions base (https, or dev-loopback http).
  */
 export function functionsApiRoot(configuredPaymentsBase = ""): string {
-  const configured = configuredPaymentsBase.trim().replace(/\/+$/, "");
+  const configured = normalizeConfiguredBase(configuredPaymentsBase, "VITE_PAYMENTS_API_BASE_URL", {
+    allowRelativePath: true,
+  });
   if (!configured) return defaultFunctionsBase();
   if (!configured.endsWith(PAYMENTS_SEGMENT)) return configured;
   const root = configured.slice(0, -PAYMENTS_SEGMENT.length).replace(/\/+$/, "");

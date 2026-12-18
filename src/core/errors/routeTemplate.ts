@@ -14,6 +14,11 @@
  * - any other segment that contains a digit (short codes such as `A1B2C3`);
  *   static words never contain digits in this app's routes, so erring toward
  *   redaction here cannot leak — at worst a slug reads as `:id`.
+ * - long opaque base62 tokens (16+ alphanumeric characters): a digitless
+ *   Firestore auto-id is exactly 20 such characters, so the digit heuristic
+ *   alone used to leak it. Static route words are short or hyphenated.
+ *
+ * Already-templated segments (`:id`, `{$id}`) match none of these and are kept.
  *
  * Query strings and hashes are dropped entirely: they routinely carry
  * search text, tokens and deep-link parameters.
@@ -33,6 +38,14 @@ const PREFIXED_ID_SEGMENT =
   /^(ord_|u\d|ticket[-_]|order[-_]|user[-_]|users[-_]|address[-_]|store[-_]|branch[-_])/i;
 
 /**
+ * A long opaque all-alphanumeric token. Firestore auto-ids are 20 base62
+ * characters and may contain no digit at all, so length is the signal that
+ * cannot be evaded by an id algorithm. Static route words are short or
+ * hyphenated, so they do not match.
+ */
+const OPAQUE_ID_SEGMENT = /^[A-Za-z0-9]{16,}$/;
+
+/**
  * Replaces identifier-like segments of `path` with `:id` and drops any
  * query string or hash. Never throws: an unparseable input yields `/`.
  */
@@ -46,6 +59,7 @@ export function templateRoutePath(path: unknown): string {
       UUID_SEGMENT.test(segment) ||
       MONGO_ID_SEGMENT.test(segment) ||
       PREFIXED_ID_SEGMENT.test(segment) ||
+      OPAQUE_ID_SEGMENT.test(segment) ||
       (segment.length >= 4 && /\d/.test(segment))
     ) {
       return ":id";

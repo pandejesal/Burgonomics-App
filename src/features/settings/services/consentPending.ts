@@ -137,10 +137,13 @@ export async function recordConsentDurably(
 
 /**
  * Auth listeners can fire more than once for the same session (token refresh),
- * and the first flush may still be in flight. Concurrent callers share one
- * pass; each purpose is attempted exactly once per pass.
+ * and the first flush may still be in flight. Same-account callers share one
+ * pass; a pass requested for a DIFFERENT account is chained after the current
+ * one instead of joining it (W12-R1-F3) — otherwise account B's queued
+ * decisions waited for the next auth event because B's flush returned A's
+ * promise.
  */
-let flushInFlight: Promise<void> | null = null;
+let flushInFlight: { uid: string | null; promise: Promise<void> } | null = null;
 
 /**
  * Replays every pending decision that belongs to this device or the current
@@ -152,45 +155,70 @@ let flushInFlight: Promise<void> | null = null;
  * queued; a non-retryable refusal (e.g. 401) also leaves it, because the next
  * session may be able to record it.
  */
-export async function flushPendingConsentSync(): Promise<void> {
-  if (flushInFlight) return flushInFlight;
+export function flushPendingConsentSync(): Promise<void> {
   const uid = currentScopedUid();
-  if (flushableEntries(uid).length === 0) return;
+  if (flushInFlight?.uid === uid) return flushInFlight.promise;
+  if (flushableEntries(uid).length === 0) {
+    // Nothing for this account yet: settle after any in-flight pass (which may
+    // claim a guest entry) without starting an empty one that would later
+    // swallow a same-account flush.
+    return flushInFlight?.promise ?? Promise.resolve();
+  }
+  const previous = flushInFlight?.promise ?? null;
 
-  flushInFlight = (async () => {
-    try {
-      // Re-read per entry: a neighbour may have re-queued the same purpose.
-      const targets = flushableEntries(uid);
-      for (const target of targets) {
-        const current = readEntries().find((entry) => sameEntry(entry, target));
-        if (!current) continue;
-        let entry = current;
-        if (entry.uid === null && uid !== null) {
-          // Claim the device choice for this account before the POST settles.
-          const claimed = { ...entry, uid };
-          writeEntries(
-            readEntries().map((existing) => (sameEntry(existing, entry) ? claimed : existing)),
-          );
-          entry = claimed;
-        }
-        try {
-          const res = await recordConsent(
-            entry.purpose,
-            entry.granted,
-            entry.method,
-            entry.noticeVersion,
-            entry.uid,
-          );
-          if (res.success && res.data.synced) clearPendingConsent(entry);
-        } catch {
-          // Transport blow-up: keep the entry for the next authenticated pass.
-        }
+  const run = async () => {
+    if (previous) {
+      // Never let an earlier pass's rejection swallow this one; the entries it
+      // failed to record stay queued for this pass.
+      try {
+        await previous;
+      } catch {
+        /* earlier pass failed; its entries stayed queued */
       }
-    } finally {
-      flushInFlight = null;
     }
-  })();
-  return flushInFlight;
+    // The account may have changed while waiting for the previous pass.
+    const passUid = currentScopedUid();
+    // Re-read per entry: a neighbour may have re-queued the same purpose.
+    const targets = flushableEntries(passUid);
+    for (const target of targets) {
+      const current = readEntries().find((entry) => sameEntry(entry, target));
+      if (!current) continue;
+      let entry = current;
+      if (entry.uid === null && passUid !== null) {
+        // Claim the device choice for this account before the POST settles.
+        const claimed = { ...entry, uid: passUid };
+        writeEntries(
+          readEntries().map((existing) => (sameEntry(existing, entry) ? claimed : existing)),
+        );
+        entry = claimed;
+      }
+      try {
+        const res = await recordConsent(
+          entry.purpose,
+          entry.granted,
+          entry.method,
+          entry.noticeVersion,
+          entry.uid,
+        );
+        if (res.success && res.data.synced) clearPendingConsent(entry);
+      } catch {
+        // Transport blow-up: keep the entry for the next authenticated pass.
+      }
+    }
+  };
+
+  const promise = run();
+  flushInFlight = { uid, promise };
+  // Retire only this pass: a later chained pass owns the latch by now.
+  void promise.then(
+    () => {
+      if (flushInFlight?.promise === promise) flushInFlight = null;
+    },
+    () => {
+      if (flushInFlight?.promise === promise) flushInFlight = null;
+    },
+  );
+  return promise;
 }
 
 // A consent recorded while signed out (or while the ledger was unreachable)

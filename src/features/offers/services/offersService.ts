@@ -215,10 +215,12 @@ export const offersService = {
   async list(input: ListOffersInput = {}): Promise<ApiResult<OfferBundle>> {
     try {
       const query = input.storeId ? `?storeId=${encodeURIComponent(input.storeId)}` : "";
-      const { status, payload } = await request<{ coupons: AvailableCouponDto[] }>(
-        "GET",
-        `/coupons/available${query}`,
-      );
+      // W12-R6-F3: the server caps the list (COUPON_LIST_LIMIT) and reports it
+      // as `truncated`. Dropping the flag made a capped list look complete.
+      const { status, payload } = await request<{
+        coupons: AvailableCouponDto[];
+        truncated?: boolean;
+      }>("GET", `/coupons/available${query}`);
       if (isAuthStatus(status)) return authRefusal();
       if (status !== 200) {
         // W5-R1-F7: keep the server's own code/wording for every other
@@ -242,6 +244,7 @@ export const offersService = {
         offers: coupons.map(mapCoupon),
         fetchedAt: new Date().toISOString(),
         refreshIntervalSeconds: REFRESH_INTERVAL_SECONDS,
+        truncated: payload?.truncated === true,
       });
     } catch (error) {
       if (error instanceof FunctionsBaseNotConfiguredError) {

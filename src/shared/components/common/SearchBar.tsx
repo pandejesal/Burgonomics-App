@@ -35,7 +35,7 @@ export const SearchBar = React.forwardRef<HTMLInputElement, SearchBarProps>(
             type="button"
             onClick={onClear}
             aria-label="Clear search"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-text-secondary transition-colors hover:bg-bg-secondary"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-text-secondary transition-colors hover:bg-bg-secondary"
           >
             <X className="h-4 w-4" aria-hidden />
           </button>

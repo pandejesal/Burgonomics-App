@@ -196,6 +196,25 @@ export function OffersFilteredEmpty({ onShowAll }: { onShowAll?: () => void }) {
 }
 
 /**
+ * W12-R6-F3: `GET /coupons/available` is capped by the server
+ * (COUPON_LIST_LIMIT) and answers `truncated: true` when more coupons exist
+ * than it could list. Rendering the capped page as the complete set hid
+ * redeemable offers, so the screen states plainly that the list is partial.
+ */
+export function OffersTruncatedNotice({ count }: { count: number }) {
+  return (
+    <div
+      role="status"
+      className="rounded-[var(--radius-medium)] border border-divider bg-bg-secondary p-3 text-center"
+    >
+      <Text variant="caption" tone="secondary">
+        Showing first {count} offers. Some offers aren&apos;t listed here.
+      </Text>
+    </div>
+  );
+}
+
+/**
  * Route-level failure UI (W6-R1-F3). The store now keeps the failure's code,
  * retryability and auth requirement, so this screen never offers "Try again"
  * for a refusal retrying cannot fix, and points an expired session at sign-in.
@@ -253,6 +272,7 @@ function OffersPage() {
 
   const status = useOffersStore((s) => s.status);
   const offers = useOffersStore((s) => s.offers);
+  const truncated = useOffersStore((s) => s.truncated);
   const fetchedAt = useOffersStore((s) => s.fetchedAt);
   const failure = useOffersStore((s) => s.failure);
   const load = useOffersStore((s) => s.load);
@@ -485,6 +505,12 @@ function OffersPage() {
             onClearMessage={() => setCoupon({ busy: false, error: null, success: null })}
           />
         </section>
+
+        {/* The coupon authority capped the list (W12-R6-F3): say so rather
+            than presenting the first page as every offer that exists. */}
+        {(status === "ready" || status === "refreshing") && truncated && (
+          <OffersTruncatedNotice count={offers.length} />
+        )}
 
         {/* Loading */}
         {(status === "loading" || status === "idle") && <OffersSkeleton />}

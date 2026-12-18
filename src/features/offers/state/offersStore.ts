@@ -44,6 +44,12 @@ function isRetryableFailure(code: string, retryable: boolean | undefined): boole
 interface OffersState {
   status: OffersStatus;
   offers: Offer[];
+  /**
+   * W12-R6-F3: the server capped the coupon list (COUPON_LIST_LIMIT). Kept in
+   * state so the offers screen can say the list is partial instead of
+   * presenting it as everything that exists.
+   */
+  truncated: boolean;
   fetchedAt: number | null;
   refreshIntervalMs: number;
   error: string | null;
@@ -67,6 +73,7 @@ export const useOffersStore = create<OffersState>((set, get) => {
   return {
     status: "idle",
     offers: [],
+    truncated: false,
     fetchedAt: null,
     refreshIntervalMs: 5 * 60_000,
     error: null,
@@ -110,6 +117,7 @@ export const useOffersStore = create<OffersState>((set, get) => {
       set({
         status: bundle.offers.length === 0 ? "empty" : "ready",
         offers: bundle.offers,
+        truncated: bundle.truncated === true,
         fetchedAt: Date.parse(bundle.fetchedAt) || Date.now(),
         refreshIntervalMs: Math.max(30_000, bundle.refreshIntervalSeconds * 1000),
         error: null,
@@ -123,6 +131,7 @@ export const useOffersStore = create<OffersState>((set, get) => {
       set({
         status: "idle",
         offers: [],
+        truncated: false,
         fetchedAt: null,
         error: null,
         failure: null,

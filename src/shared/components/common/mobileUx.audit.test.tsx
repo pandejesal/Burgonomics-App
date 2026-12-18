@@ -4,7 +4,7 @@
  *  - SearchBar input at text-base (16px stops iOS focus-zoom).
  *  - VegIndicator: shape distinction (veg circle vs non-veg triangle),
  *    never colour-only.
- *  - Touch targets >= 44px: coupon clear, ticket photo-remove.
+ *  - Touch targets >= 44px: search clear, coupon clear, ticket photo-remove.
  *  - ProductCustomizerModal uses 92dvh; LiveOrderMap drop chip wraps with
  *    a max-width instead of nowrap overflow; imageless menu cards get a
  *    static placeholder instead of an infinite skeleton.
@@ -124,6 +124,17 @@ describe("VegIndicator shape distinction", () => {
 });
 
 describe("44px touch targets", () => {
+  it("search clear button is at least 44px", async () => {
+    const el = await renderEl(
+      <SearchBar aria-label="Search" value="burger" onChange={() => {}} onClear={() => {}} />,
+    );
+    const clear = el.querySelector('button[aria-label="Clear search"]');
+    expect(clear, "clear button renders once a value is present").toBeTruthy();
+    // W12-R1-F2: h-9 w-9 (36px) was under the app's 44px touch floor.
+    expect(clear?.className).toMatch(/\bh-11\b/);
+    expect(clear?.className).toMatch(/\bw-11\b/);
+  });
+
   it("coupon clear button is at least 44px", async () => {
     const el = await renderEl(<CouponInput onSubmit={vi.fn(async () => {})} />);
     const input = el.querySelector("input")!;

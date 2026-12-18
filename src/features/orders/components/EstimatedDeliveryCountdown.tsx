@@ -205,7 +205,9 @@ export function EstimatedDeliveryCountdown({
                   {stage.key === "dispatched"
                     ? isDelivery
                       ? "On The Way"
-                      : "Ready at Counter"
+                      : fulfillment === "dinein"
+                        ? "Ready to Serve"
+                        : "Ready at Counter"
                     : stage.label}
                 </span>
               </div>
