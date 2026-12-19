@@ -143,3 +143,72 @@ describe("status ingest: flat-string and code-only statuses hydrate to meta", ()
     expect(result.data?.steps.find((s) => s.code === "OUT_FOR_DELIVERY")?.state).toBe("current");
   });
 });
+
+describe("status ingest: a document with no usable status hydrates to the unknown meta", () => {
+  // 45s old: if the DEV ticker treated the unknown code as recipe step 0 it
+  // would advance one NON-terminal step (PREPARING) from elapsed time alone.
+  const oldPlacedAt = new Date(Date.now() - 45_000).toISOString();
+
+  it.each([
+    ["null", { status: null }],
+    ["absent", { status: undefined }],
+    ["a number", { status: 42 }],
+    ["an array", { status: [] }],
+  ])(
+    "%s status hydrates without throwing, stays unknown, and lists as Update in progress",
+    async (_name, override) => {
+      docFor(rawOrder({ placedAt: oldPlacedAt, ...override }));
+
+      const fetched = await ordersService.getOrder(ORDER_ID);
+      expect(fetched.success).toBe(true);
+      if (!fetched.success) return;
+      expect(fetched.data?.status).toEqual({
+        code: "UNKNOWN",
+        label: "Update in progress",
+        kind: "unknown",
+        terminal: false,
+      });
+
+      // The status-less doc is no longer quarantined out of history: it is a
+      // non-terminal order and reads as the honest unknown meta in Ongoing.
+      const list = await ordersService.listOrders({ bucket: "ongoing" });
+      expect(list.success).toBe(true);
+      if (list.success) {
+        const row = list.data.items.find((o) => o.id === ORDER_ID);
+        expect(row?.status).toMatchObject({
+          code: "UNKNOWN",
+          label: "Update in progress",
+          kind: "unknown",
+          terminal: false,
+        });
+      }
+    },
+  );
+
+  it("keeps the honest fields of a meta object that has no code", async () => {
+    docFor(rawOrder({ status: { label: "Kitchen is on it", kind: "in_progress" } }));
+    const fetched = await ordersService.getOrder(ORDER_ID);
+    expect(fetched.success).toBe(true);
+    if (!fetched.success) return;
+    expect(fetched.data?.status).toEqual({
+      code: "UNKNOWN",
+      label: "Kitchen is on it",
+      kind: "in_progress",
+      terminal: false,
+    });
+  });
+
+  it("tracking a status-less doc returns the unknown meta with every step future", async () => {
+    docFor(rawOrder({ placedAt: oldPlacedAt, status: null }));
+    const result = await ordersService.getTracking(ORDER_ID);
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data?.status).toMatchObject({
+      code: "UNKNOWN",
+      label: "Update in progress",
+      kind: "unknown",
+      terminal: false,
+    });
+    expect(result.data?.steps.every((step) => step.state === "future")).toBe(true);
+  });
+});

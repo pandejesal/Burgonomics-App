@@ -78,36 +78,10 @@ export function cancelledOrFailedKind(order: Order | null): "cancelled" | "faile
 }
 
 /**
- * The status meta a surface may safely dereference.
- *
- * `Order.status` is required by the model, but legacy/malformed documents
- * (and older flat-string writers) can carry no usable status. Routes used to
- * read `order.status.code`/`.terminal` directly and threw into the error
- * boundary on such a doc. This normalizes every wire shape: a meta object is
- * kept (missing fields filled from the status catalog), a flat string is
- * resolved through it, and an absent status reads the honest unknown meta
- * ("Update in progress") instead of inventing kitchen progress.
+ * The status meta a surface may safely dereference (see
+ * `./orderStatusMeta.ts`; re-exported here for existing callers).
  */
-export function resolveOrderStatus(order: Order | null): OrderStatusMeta {
-  const raw: unknown = order?.status;
-  if (raw && typeof raw === "object") {
-    const meta = raw as Partial<OrderStatusMeta>;
-    const code = typeof meta.code === "string" ? meta.code.trim() : "";
-    // A partial meta (e.g. kind/terminal but no code) keeps the fields it
-    // really carries; only the missing ones come from the catalog.
-    const catalog = resolveStatus(code || "UNKNOWN");
-    return {
-      code: code || catalog.code,
-      label: typeof meta.label === "string" && meta.label.trim() ? meta.label : catalog.label,
-      kind: meta.kind ?? catalog.kind,
-      terminal: typeof meta.terminal === "boolean" ? meta.terminal : catalog.terminal,
-    };
-  }
-  if (typeof raw === "string" && raw.trim()) {
-    return resolveStatus(raw.trim().toUpperCase());
-  }
-  return resolveStatus("UNKNOWN");
-}
+export { resolveOrderStatus } from "./orderStatusMeta";
 
 const COMPLETED_TERMINAL_CODES = new Set([
   "COMPLETED",

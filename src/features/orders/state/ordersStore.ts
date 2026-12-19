@@ -35,6 +35,19 @@ interface OrdersState {
 }
 
 /**
+ * Terminal check for the cache's out-of-order guard. Kept inline (no import
+ * of paymentState/status catalog) so this boot-closure chunk stays tiny;
+ * boundary/display consumers resolve the full status via resolveOrderStatus.
+ */
+const TERMINAL_STATUS = /^(?:DELIVERED|PICKED_UP|COMPLETED|CANCELLED|CANCELED|REFUNDED|FAILED)$/;
+
+function isTerminalStatus(status: unknown): boolean {
+  return typeof status === "object" && status !== null
+    ? (status as { terminal?: unknown }).terminal === true
+    : typeof status === "string" && TERMINAL_STATUS.test(status.trim().toUpperCase());
+}
+
+/**
  * Compare two unknown updatedAt stamps (ISO string | epoch number, seconds or
  * milliseconds | Firestore Timestamp, including the `{seconds,nanoseconds}`
  * form the persisted cache round-trips through JSON). Returns null whenever
@@ -92,8 +105,8 @@ export const useOrdersStore = create<OrdersState>()(
           // serverTimestamp status write) are also not rankable — that
           // provenance gap is tracked separately.
           if (existing) {
-            const existingTerminal = existing.status?.terminal === true;
-            const incomingTerminal = order.status?.terminal === true;
+            const existingTerminal = isTerminalStatus(existing.status);
+            const incomingTerminal = isTerminalStatus(order.status);
             if (existingTerminal && !incomingTerminal) {
               return s;
             }
@@ -109,7 +122,9 @@ export const useOrdersStore = create<OrdersState>()(
             byId: { ...s.byId, [order.id]: order },
             ids: nextIds,
             activeOrderId:
-              order.status.terminal && s.activeOrderId === order.id ? null : s.activeOrderId,
+              isTerminalStatus(order.status) && s.activeOrderId === order.id
+                ? null
+                : s.activeOrderId,
           };
         }),
 
@@ -156,8 +171,18 @@ function readOrdersScope(uid: string | null): ScopedOrders {
     "burg.orders",
     uid,
     (state) => {
-      const byId =
-        state.byId && typeof state.byId === "object" ? (state.byId as Record<string, Order>) : {};
+      // Rows come from device storage that may predate a shape change (or be
+      // hand-edited): validate each entry instead of trusting the cast. A row
+      // that is not an object is dropped; consumers resolve status through
+      // resolveOrderStatus at render/boundary time, so no full status helper is
+      // pulled into this boot-closure chunk.
+      const rawById = state.byId;
+      const byId: Record<string, Order> = {};
+      if (rawById && typeof rawById === "object" && !Array.isArray(rawById)) {
+        for (const [id, row] of Object.entries(rawById)) {
+          if (row && typeof row === "object" && !Array.isArray(row)) byId[id] = row as Order;
+        }
+      }
       const ids = Array.isArray(state.ids)
         ? state.ids.filter((id): id is string => typeof id === "string" && id in byId)
         : Object.keys(byId);

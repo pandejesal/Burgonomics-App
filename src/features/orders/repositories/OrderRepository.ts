@@ -57,6 +57,7 @@ import {
 } from "@/features/payments/services/pendingOnlineDraft";
 import { generateSecureId } from "@/shared/utils/cryptoUtils";
 import { buildTrackUrl } from "@/features/orders/utils/trackUrl";
+import { resolveOrderStatus } from "@/features/orders/utils/orderStatusMeta";
 import { useOrdersStore, selectAllOrders } from "@/features/orders/state/ordersStore";
 import { cartRepository } from "@/features/cart/repositories/CartRepository";
 import { useCartStore } from "@/features/cart/state/cartStore";
@@ -153,11 +154,13 @@ export class OrderRepository {
         let filtered = localOrders;
         if (query.bucket) {
           filtered = filtered.filter((o: Order) => {
+            // Persisted rows can predate the hydration boundary: resolve the
+            // status instead of dereferencing a possibly-absent meta.
+            const kind = resolveOrderStatus(o).kind;
             if (query.bucket === "ongoing")
-              return o.status.kind === "upcoming" || o.status.kind === "in_progress";
-            if (query.bucket === "cancelled")
-              return o.status.kind === "cancelled" || o.status.kind === "failed";
-            return o.status.kind === "completed";
+              return kind === "upcoming" || kind === "in_progress" || kind === "unknown";
+            if (query.bucket === "cancelled") return kind === "cancelled" || kind === "failed";
+            return kind === "completed";
           });
         }
         const sort = query.sort ?? "recent";
@@ -1029,7 +1032,7 @@ export class OrderRepository {
     }
     return ok({
       title: `Burgonomics order ${order.shortCode}`,
-      text: `My order ${order.shortCode} from ${order.store.name} — status: ${order.status.label}.`,
+      text: `My order ${order.shortCode} from ${order.store?.name ?? "Burgonomics"} — status: ${resolveOrderStatus(order).label}.`,
     });
   }
 
@@ -1074,7 +1077,7 @@ export class OrderRepository {
       if (stopped) return;
       if (res.success && res.data) {
         listener(res.data);
-        if (res.data.status.terminal) return; // stop polling
+        if (res.data.status?.terminal) return; // stop polling
       } else if (!res.success) {
         options.onError?.(res.error);
       } else {

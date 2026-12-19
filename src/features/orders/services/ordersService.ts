@@ -53,6 +53,7 @@ import type {
 } from "@/features/orders/models";
 import type { Fulfillment } from "@/features/stores/models/Store";
 import { advanceOrder } from "@/features/orders/utils/orderStatusEngine";
+import { resolveOrderStatus } from "@/features/orders/utils/orderStatusMeta";
 
 // -- Status catalog ---------------------------------------------------
 //
@@ -328,6 +329,12 @@ const CLIENT_STATUS_TICK_ENABLED: boolean = import.meta.env.DEV === true;
 
 function tickOrder(order: Order): Order {
   if (!CLIENT_STATUS_TICK_ENABLED) return order;
+  // A document with no usable status is hydrated as the honest unknown meta.
+  // There is no known progress to advance FROM: ticking it would fabricate
+  // kitchen steps from elapsed time alone (the recipe index starts at -1 and
+  // the elapsed-time jump then lands mid-recipe). Leave it unknown.
+  const statusCode = order.status?.code;
+  if (!statusCode || statusCode === "UNKNOWN") return order;
   const times = progression.get(order.id) ?? {};
   const result = advanceOrder(order, Date.now(), times as Record<string, string>, 30);
   if (!result.advanced) {
@@ -385,38 +392,41 @@ function orderFromFirestore(id: string | undefined, data: Record<string, any>): 
   const placedAt = asIso(data.placedAt) ?? asIso(data.createdAt);
 
   // Status shape normalization (read-time, no write): legacy documents carry
-  // a FLAT STRING `status` ("PREPARING") and some meta objects only a `code`.
-  // Passed through raw, a string status has no `.kind`/`.code` — listOrders
-  // quarantines the order out of history and tracking reads `status.code` off
-  // a string (every step "future"). Synthesize the catalog meta instead;
-  // a complete server meta object is preserved verbatim (custom labels win).
-  let statusMeta: OrderStatusMeta | undefined;
+  // a FLAT STRING `status` ("PREPARING"), some meta objects only a `code`, and
+  // malformed/older docs no usable status at all (null, absent, or an object
+  // whose code is missing). Passed through raw, a string status has no
+  // `.kind`/`.code` — listOrders quarantines the order out of history and
+  // tracking reads `status.code` off a string (every step "future") — and a
+  // null/absent status makes every `order.status.x` consumer throw (the store
+  // upsert, share message, cancel path). This is the data boundary, so the
+  // result is ALWAYS a complete meta: the catalog fills what the document does
+  // not say, and the honest unknown meta ("Update in progress") is used when
+  // nothing is derivable. A complete server meta object is preserved verbatim
+  // (custom labels win).
+  let statusMeta: OrderStatusMeta;
   const rawStatus: unknown = data.status;
   if (typeof rawStatus === "string" && rawStatus.trim()) {
     statusMeta = resolveStatus(rawStatus.trim().toUpperCase() as OrderStatusCode);
-  } else if (
-    rawStatus !== null &&
-    typeof rawStatus === "object" &&
-    !Array.isArray(rawStatus) &&
-    typeof (rawStatus as { code?: unknown }).code === "string" &&
-    ((rawStatus as { code: string }).code as string).trim()
-  ) {
+  } else if (rawStatus !== null && typeof rawStatus === "object" && !Array.isArray(rawStatus)) {
     const rawMeta = rawStatus as {
-      code: string;
+      code?: unknown;
       label?: unknown;
       kind?: unknown;
       terminal?: unknown;
     };
-    const base = resolveStatus(rawMeta.code.trim().toUpperCase() as OrderStatusCode);
+    const rawCode = typeof rawMeta.code === "string" ? rawMeta.code.trim() : "";
+    const base = resolveStatus(rawCode ? (rawCode.toUpperCase() as OrderStatusCode) : "UNKNOWN");
     statusMeta = {
-      code: rawMeta.code,
-      label: typeof rawMeta.label === "string" && rawMeta.label ? rawMeta.label : base.label,
+      code: rawCode || base.code,
+      label: typeof rawMeta.label === "string" && rawMeta.label.trim() ? rawMeta.label : base.label,
       kind:
         typeof rawMeta.kind === "string" && rawMeta.kind
           ? (rawMeta.kind as OrderStatusMeta["kind"])
           : base.kind,
       terminal: typeof rawMeta.terminal === "boolean" ? rawMeta.terminal : base.terminal,
     };
+  } else {
+    statusMeta = resolveStatus("UNKNOWN");
   }
 
   // F8 — legacy server-created cash docs carry the backend money names. These
@@ -464,7 +474,7 @@ function orderFromFirestore(id: string | undefined, data: Record<string, any>): 
     ...(data.items !== undefined ? { items } : {}),
     id: resolvedId,
     payment,
-    ...(statusMeta ? { status: statusMeta } : {}),
+    status: statusMeta,
     ...(placedAt ? { placedAt } : {}),
   } as Order;
 }
@@ -966,13 +976,14 @@ export const ordersService = {
 
     // Quarantine malformed docs (legacy/guest records missing shape): one bad
     // doc must never wipe the entire history list with a TypeError. Dropped
-    // ids go to telemetry instead of the screen.
+    // ids go to telemetry instead of the screen. Status is read through the
+    // resolver: a legacy row with no usable status is the honest unknown meta
+    // (shown as "Update in progress"), not a malformed doc to hide.
     const valid = all.filter((o) => {
       const okShape =
         o &&
         typeof o.id === "string" &&
-        o.status &&
-        typeof o.status.kind === "string" &&
+        typeof resolveOrderStatus(o).kind === "string" &&
         typeof o.placedAt === "string";
       if (!okShape) {
         void import("@/core/logging/logger").then(({ logger }) =>
@@ -987,11 +998,13 @@ export const ordersService = {
     let filtered = valid;
     if (query.bucket) {
       filtered = filtered.filter((o) => {
+        const kind = resolveOrderStatus(o).kind;
         if (query.bucket === "ongoing")
-          return o.status.kind === "upcoming" || o.status.kind === "in_progress";
-        if (query.bucket === "cancelled")
-          return o.status.kind === "cancelled" || o.status.kind === "failed";
-        return o.status.kind === "completed";
+          // "unknown" is non-terminal: it belongs with the live orders and
+          // renders as "Update in progress", never silently disappears.
+          return kind === "upcoming" || kind === "in_progress" || kind === "unknown";
+        if (query.bucket === "cancelled") return kind === "cancelled" || kind === "failed";
+        return kind === "completed";
       });
     }
     if (query.search) {
@@ -1649,7 +1662,10 @@ export const ordersService = {
     const startedUid = auth.currentUser?.uid ?? null;
     const existing = orders.get(id);
     if (!existing) return ok(null);
-    if (existing.status.terminal) return ok(existing);
+    // A legacy/malformed cached doc can carry no usable status; resolve it
+    // instead of dereferencing `.terminal` on undefined (the server re-checks
+    // cancellability anyway, so an unknown non-terminal order proceeds).
+    if (resolveOrderStatus(existing).terminal) return ok(existing);
     if (!startedUid) {
       return fail("UNAUTHORIZED", "Please sign in again to cancel this order.");
     }

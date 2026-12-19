@@ -39,9 +39,9 @@ const LOADING_TRACKING: TrackingUiState = { status: "loading", snapshot: null, e
 function liveStateFor(snap: OrderTrackingSnapshot): TrackingUiState {
   return {
     status:
-      snap.status.kind === "cancelled" || snap.status.kind === "failed"
+      snap.status?.kind === "cancelled" || snap.status?.kind === "failed"
         ? "cancelled"
-        : snap.status.terminal
+        : snap.status?.terminal
           ? "completed"
           : "tracking",
     snapshot: snap,

@@ -30,8 +30,8 @@ export function DeliveryCodeCard({ order, orderId }: { order: Order; orderId: st
     // cash lane too. The endpoint rechecks eligibility either way.
     (order.payment?.status === "paid" || orderPaymentState(order) === "cash") &&
     order.status?.terminal === false &&
-    ACTIVE_DELIVERY_STATUSES.has(order.status.code?.toUpperCase()) &&
-    !["completed", "cancelled", "failed"].includes(order.status.kind) &&
+    ACTIVE_DELIVERY_STATUSES.has(order.status?.code?.toUpperCase() ?? "") &&
+    !["completed", "cancelled", "failed"].includes(order.status?.kind ?? "") &&
     !order.deliveryOtpConsumedAt &&
     !order.refundActiveClaim &&
     !order.refundClaimedAt &&

@@ -194,4 +194,44 @@ describe("F24 ordersService.cancelOrder is server-first", () => {
     expect(h.setDoc).not.toHaveBeenCalled();
     if (res.success) expect(res.data).toBeNull();
   });
+
+  it("returns a typed cancelled result for a cached status-less legacy order", async () => {
+    const { getDocs } = await import("firebase/firestore");
+    // Re-anchor to an empty scope so the cache is clean, then seed the legacy
+    // doc (no usable status) through the real history read.
+    h.authState.currentUser = null;
+    (getDocs as any).mockImplementation(async () => snapshotOf([]));
+    await ordersService.listOrders();
+    h.authState.currentUser = { uid: "cust_a" };
+    (getDocs as any).mockImplementation(async () =>
+      snapshotOf([fsOrder("ord_legacy", "cust_a", { status: null })]),
+    );
+    await ordersService.listOrders();
+
+    const res = await ordersService.cancelOrder("ord_legacy");
+
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.data?.status.code).toBe("CANCELLED");
+    expect(h.calls).toHaveLength(1);
+    expect(h.calls[0].url).toBe("https://fn.test/api/orders/customerCancel");
+  });
+
+  it("treats a cached legacy flat-string terminal status as terminal (no server call)", async () => {
+    const { getDocs } = await import("firebase/firestore");
+    h.authState.currentUser = null;
+    (getDocs as any).mockImplementation(async () => snapshotOf([]));
+    await ordersService.listOrders();
+    h.authState.currentUser = { uid: "cust_a" };
+    (getDocs as any).mockImplementation(async () =>
+      snapshotOf([fsOrder("ord_done", "cust_a", { status: "DELIVERED" })]),
+    );
+    await ordersService.listOrders();
+
+    const res = await ordersService.cancelOrder("ord_done");
+
+    expect(res.success).toBe(true);
+    if (res.success) expect(res.data?.id).toBe("ord_done");
+    expect(h.calls).toHaveLength(0);
+  });
 });

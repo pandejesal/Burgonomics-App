@@ -199,7 +199,9 @@ export function advanceOrder<T extends OrderState>(
   const elapsedSec = Math.max(0, (nowMs - placedAtMs) / 1000);
   const stepsForward = Math.floor(elapsedSec / stepDurationSec);
 
-  const currentIdx = recipe.findIndex((s) => s.code === order.status.code);
+  // A malformed/legacy order can reach here without a usable status meta;
+  // read it defensively (no match → progress starts from the first recipe step).
+  const currentIdx = recipe.findIndex((s) => s.code === order.status?.code);
   const targetIdx = Math.min(
     recipe.length - 1,
     Math.max(currentIdx >= 0 ? currentIdx : 0, stepsForward),

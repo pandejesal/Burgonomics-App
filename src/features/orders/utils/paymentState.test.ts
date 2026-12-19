@@ -12,6 +12,7 @@ import {
   cancelledOrFailedKind,
   displayOrderStatus,
   orderPaymentState,
+  resolveOrderStatus,
 } from "./paymentState";
 
 const NOW = Date.parse("2026-12-13T12:00:00.000Z");
@@ -207,5 +208,49 @@ describe("terminal cancelled/failed orders are not_payable, never paid", () => {
     expect(
       orderPaymentState(makeOrder({ payment: { method: "cod", status: "cash_pending" } }), NOW),
     ).toBe("cash");
+  });
+});
+
+describe("resolveOrderStatus is total over every wire shape", () => {
+  it("returns the honest unknown meta for a missing/null status", () => {
+    expect(resolveOrderStatus(makeOrder({ status: undefined }))).toEqual({
+      code: "UNKNOWN",
+      label: "Update in progress",
+      kind: "unknown",
+      terminal: false,
+    });
+    expect(resolveOrderStatus(makeOrder({ status: null }))).toEqual({
+      code: "UNKNOWN",
+      label: "Update in progress",
+      kind: "unknown",
+      terminal: false,
+    });
+  });
+
+  it("resolves a flat-string status through the catalog", () => {
+    expect(resolveOrderStatus(makeOrder({ status: "preparing" }))).toMatchObject({
+      code: "PREPARING",
+      kind: "in_progress",
+      terminal: false,
+    });
+  });
+
+  it("fills a code-less meta from the catalog but keeps its honest fields", () => {
+    expect(
+      resolveOrderStatus(makeOrder({ status: { label: "Kitchen is on it", kind: "in_progress" } })),
+    ).toEqual({
+      code: "UNKNOWN",
+      label: "Kitchen is on it",
+      kind: "in_progress",
+      terminal: false,
+    });
+  });
+
+  it("never leaks a non-string kind or terminal from a malformed row", () => {
+    const resolved = resolveOrderStatus(
+      makeOrder({ status: { code: "PLACED", kind: 42, terminal: "yes" } }),
+    );
+    expect(resolved.kind).toBe("upcoming");
+    expect(resolved.terminal).toBe(false);
   });
 });
