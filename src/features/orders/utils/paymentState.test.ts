@@ -211,6 +211,46 @@ describe("terminal cancelled/failed orders are not_payable, never paid", () => {
   });
 });
 
+describe("paid/cash flat-string statuses resolve to catalog meta", () => {
+  it("returns the catalog label/kind for a paid order with flat status PREPARING", () => {
+    // W17-R1-F04: this used to return the raw string, so consumers reading
+    // `.label` showed "Status unavailable" / the unknown badge.
+    const order = makeOrder({
+      status: "PREPARING",
+      payment: { method: "online", label: "Pay Online", status: "paid" },
+    });
+    expect(displayOrderStatus(order, NOW)).toEqual({
+      code: "PREPARING",
+      label: "Preparing your order",
+      kind: "in_progress",
+      terminal: false,
+    });
+  });
+
+  it("resolves the flat status of a cash order too", () => {
+    const order = makeOrder({
+      status: "OUT_FOR_DELIVERY",
+      payment: { method: "cod", label: "Cash", status: "cash_pending" },
+    });
+    expect(displayOrderStatus(order, NOW)).toMatchObject({
+      code: "OUT_FOR_DELIVERY",
+      label: "Out for delivery",
+      kind: "in_progress",
+    });
+  });
+
+  it("keeps the flat completed alias meta for DELIVERED", () => {
+    expect(
+      displayOrderStatus(makeOrder({ status: "DELIVERED", payment: { status: "paid" } }), NOW),
+    ).toEqual({
+      code: "DELIVERED",
+      label: "Delivered",
+      kind: "completed",
+      terminal: true,
+    });
+  });
+});
+
 describe("resolveOrderStatus is total over every wire shape", () => {
   it("returns the honest unknown meta for a missing/null status", () => {
     expect(resolveOrderStatus(makeOrder({ status: undefined }))).toEqual({

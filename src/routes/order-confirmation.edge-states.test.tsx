@@ -230,4 +230,23 @@ describe("order-confirmation edge states", () => {
     expect(text).not.toMatch(/being prepared/i);
     expect(text).not.toMatch(/Counter pickup token/i);
   });
+
+  it.each([
+    ["flat string", "REFUNDED"],
+    ["object meta", { code: "REFUNDED", label: "Refunded", kind: "cancelled", terminal: true }],
+  ])(
+    "routes a %s REFUNDED order to the cancelled receipt, never the celebration (W17-R1-F05)",
+    async (_shape, status) => {
+      fixture.order.status = status;
+      // A refunded order reads "paid" from the payment truth; the status is
+      // what must decide that there is nothing left to celebrate.
+      fixture.paymentState = "paid";
+      await mount();
+      const text = container.textContent ?? "";
+      expect(text).toMatch(/Order cancelled/i);
+      expect(text).toMatch(/will not be prepared/i);
+      expect(text).not.toMatch(/Track your order/i);
+      expect(text).not.toMatch(/Send updates via WhatsApp/i);
+    },
+  );
 });

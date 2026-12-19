@@ -359,6 +359,32 @@ describe("B. markPaymentFailed rehydrates server-failed only; pending is an hone
     expect(mockUpdateDoc).not.toHaveBeenCalled();
   });
 
+  it("legacy ORDER_PLACED status with a server-failed payment rehydrates, not ORDER_TERMINAL (W17-R1-F07)", async () => {
+    const uid = currentUid();
+    // ORDER_PLACED is the legacy alias of PLACED (same first timeline step),
+    // so it must rank pre-confirmation and allow the failed observation.
+    mockGetDoc.mockResolvedValueOnce(
+      snapOf(
+        failedServerDoc("ord_c02_order_placed", uid, {
+          status: {
+            code: "ORDER_PLACED",
+            label: "Order placed",
+            kind: "upcoming",
+            terminal: false,
+          },
+        }),
+      ),
+    );
+
+    const res = await ordersService.markPaymentFailed("ord_c02_order_placed");
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.data.payment.status).toBe("failed");
+    expect(res.data.status.code).toBe("ORDER_PLACED");
+    expect(mockSetDoc).not.toHaveBeenCalled();
+    expect(mockUpdateDoc).not.toHaveBeenCalled();
+  });
+
   it("server-pending doc → PAYMENT_STILL_PENDING (retryable), cache untouched, zero writes", async () => {
     const uid = currentUid();
     mockGetDoc.mockResolvedValueOnce(snapOf(pendingServerDoc("ord_c02_pending", uid)));

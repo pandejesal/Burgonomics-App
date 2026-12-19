@@ -84,6 +84,37 @@ describe("FulfillmentPanel — missing legacy store snapshot", () => {
     expect(host.textContent).not.toContain("Restaurant details unavailable");
     await act(async () => root.unmount());
   });
+
+  it("renders the pickup code for a legacy takeaway order missing shortCode (W17-R1-F06)", async () => {
+    byId.mockResolvedValue({ success: true, data: null });
+    const legacy = {
+      ...order(""),
+      id: "ord_ab12cd",
+      shortCode: undefined,
+      fulfillment: "takeaway",
+    } as unknown as Order;
+    const { host, root } = await mount(<FulfillmentPanel order={legacy} />);
+    expect(host.textContent).toContain("Pickup code");
+    // Same fallback chain as the history card / track screen.
+    expect(host.textContent).toContain("AB12CD");
+    expect(host.textContent).not.toContain("undefined");
+    await act(async () => root.unmount());
+  });
+
+  it("keeps a placeholder pickup code when both shortCode and id are missing", async () => {
+    byId.mockResolvedValue({ success: true, data: null });
+    const legacy = {
+      ...order(""),
+      id: undefined,
+      shortCode: undefined,
+      fulfillment: "takeaway",
+    } as unknown as Order;
+    const { host, root } = await mount(<FulfillmentPanel order={legacy} />);
+    expect(host.textContent).toContain("Pickup code");
+    expect(host.textContent).toContain("Order");
+    expect(host.textContent).not.toContain("undefined");
+    await act(async () => root.unmount());
+  });
 });
 
 describe("order details 'Call store' survives a blank snapshot phone", () => {

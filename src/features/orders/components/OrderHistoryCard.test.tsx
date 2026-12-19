@@ -114,4 +114,15 @@ describe("malformed status cannot crash the history card", () => {
     expect(html).toContain("#Order");
     expect(html).not.toContain("undefined");
   });
+
+  it("renders the catalog label for a paid order with a legacy flat-string status (W17-R1-F04)", () => {
+    // displayOrderStatus used to return the raw string here; reading `.label`
+    // off it fell back to "Status unavailable" on the history card.
+    const order = makeOrder("delivery") as unknown as Record<string, any>;
+    order.status = "PREPARING";
+    order.payment = { method: "online", status: "paid" };
+    const html = renderToStaticMarkup(<OrderHistoryCard order={order as unknown as Order} />);
+    expect(html).toContain("Preparing your order");
+    expect(html).not.toContain("Status unavailable");
+  });
 });

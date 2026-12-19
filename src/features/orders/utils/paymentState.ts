@@ -377,10 +377,13 @@ export function displayOrderStatus(
     }
     return order.status;
   }
-  // Paid/cash flat-string terminal shapes carry no meta to hand back;
-  // synthesise the honest completed meta instead of leaking the raw string
-  // where consumers read `.label`/`.kind`. (`isCompletedTerminal` only sees
-  // meta objects, so the flat string is classified here explicitly.)
+  // Paid/cash flat-string shapes carry no meta to hand back. Terminal ones
+  // get the honest completed meta (kept as before), and every other flat
+  // string is resolved through the ONE status catalog instead of leaking the
+  // raw string where consumers read `.label`/`.kind` (a paid order with
+  // legacy status "PREPARING" used to render "Status unavailable").
+  // (`isCompletedTerminal` only sees meta objects, so the flat string is
+  // classified here explicitly.)
   const rawTerminalStatus = (order as unknown as { status?: unknown }).status;
   if (typeof rawTerminalStatus === "string") {
     const code = rawTerminalStatus.trim().toUpperCase();
@@ -399,6 +402,7 @@ export function displayOrderStatus(
         terminal: true,
       };
     }
+    return resolveStatus(code);
   }
   return order.status;
 }

@@ -53,42 +53,21 @@ import type {
 } from "@/features/orders/models";
 import type { Fulfillment } from "@/features/stores/models/Store";
 import { sanitizeOrderSecrets } from "@/features/orders/utils/orderSecrets";
-import { advanceOrder } from "@/features/orders/utils/orderStatusEngine";
+import {
+  advanceOrder,
+  resolveStatus,
+  STATUS_CATALOG,
+} from "@/features/orders/utils/orderStatusEngine";
 
 // -- Status catalog ---------------------------------------------------
 //
-// The catalog is the ONLY place status names live. UI components read
+// ONE catalog lives in `orderStatusEngine` (the pure status module). This
+// service re-exports its resolver so existing `import { resolveStatus } from
+// ordersService` callers (OrderRepository, tests) keep working without a
+// second copy that can drift out of sync with the engine. UI components read
 // from `OrderStatusMeta` so unknown backend codes render as a graceful
 // "Update in progress" without a code change.
-
-const STATUS_CATALOG: Record<string, Omit<OrderStatusMeta, "code">> = {
-  PLACED: { label: "Order placed", kind: "upcoming", terminal: false },
-  CONFIRMED: { label: "Order confirmed", kind: "upcoming", terminal: false },
-  PREPARING: { label: "Preparing your order", kind: "in_progress", terminal: false },
-  READY_FOR_PICKUP: { label: "Ready for pickup", kind: "in_progress", terminal: false },
-  OUT_FOR_DELIVERY: { label: "Out for delivery", kind: "in_progress", terminal: false },
-  DELIVERED: { label: "Delivered", kind: "completed", terminal: true },
-  PICKED_UP: { label: "Picked up", kind: "completed", terminal: true },
-  READY_TO_SERVE: { label: "Ready to serve", kind: "in_progress", terminal: false },
-  COMPLETED: { label: "Completed", kind: "completed", terminal: true },
-  CANCELLED: { label: "Cancelled", kind: "cancelled", terminal: true },
-  // Server terminal sets emit both spellings; the US spelling previously fell
-  // through to "Update in progress" and stayed in no bucket / kept polling.
-  CANCELED: { label: "Cancelled", kind: "cancelled", terminal: true },
-  REFUNDED: { label: "Refunded", kind: "cancelled", terminal: true },
-  // Timeline/code aliases used by the tracking surface.
-  ORDER_PLACED: { label: "Order placed", kind: "upcoming", terminal: false },
-  ACCEPTED: { label: "Order confirmed", kind: "upcoming", terminal: false },
-  KITCHEN_PREPARING: { label: "Preparing your order", kind: "in_progress", terminal: false },
-  FAILED: { label: "Failed", kind: "failed", terminal: true },
-};
-
-export function resolveStatus(code: OrderStatusCode): OrderStatusMeta {
-  const normalizedKey = (code as string)?.toUpperCase();
-  const known = STATUS_CATALOG[normalizedKey];
-  if (known) return { code, ...known };
-  return { code, label: "Update in progress", kind: "unknown", terminal: false };
-}
+export { resolveStatus };
 
 // -- Timeline recipes per fulfillment ---------------------------------
 
@@ -292,7 +271,10 @@ function syncCacheScope(user: { uid: string } | null | undefined): void {
  */
 const CONFIRMATION_RANK: Record<string, number> = {
   PLACED: 0,
-  ORDER_PLACED: 1,
+  // ORDER_PLACED is the legacy alias of PLACED (normalizeCodeForFulfillment
+  // maps it to the same first recipe step), so it ranks with it: a failed
+  // payment observed against it must rehydrate, not read as ORDER_TERMINAL.
+  ORDER_PLACED: 0,
   ACCEPTED: 1,
   CONFIRMED: 1,
   KITCHEN_PREPARING: 2,

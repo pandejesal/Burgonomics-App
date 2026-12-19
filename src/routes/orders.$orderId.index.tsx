@@ -516,7 +516,16 @@ function OrderDetailsPage() {
             <Text variant="titleLarge" className="mb-3">
               Price
             </Text>
-            <OrderPriceSummary totals={order.totals} promo={order.promo} />
+            {/* Legacy/server docs can omit totals entirely; the summary
+                dereferences it, so guard exactly like the confirmation route. */}
+            {order.totals && typeof order.totals === "object" ? (
+              <OrderPriceSummary totals={order.totals} promo={order.promo} />
+            ) : (
+              <Text variant="bodyMedium" tone="secondary">
+                The bill breakdown isn&apos;t available for this order. Please check your order
+                details or contact support.
+              </Text>
+            )}
           </section>
 
           {/* Payment */}

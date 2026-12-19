@@ -35,6 +35,10 @@ vi.mock("firebase/firestore", () => ({
 }));
 
 import { ordersService } from "./ordersService";
+import {
+  resolveStatus as engineResolveStatus,
+  STATUS_CATALOG as ENGINE_STATUS_CATALOG,
+} from "../utils/orderStatusEngine";
 
 const ORDER_ID = "ord_reg_1";
 
@@ -210,5 +214,25 @@ describe("status ingest: a document with no usable status hydrates to the unknow
       terminal: false,
     });
     expect(result.data?.steps.every((step) => step.state === "future")).toBe(true);
+  });
+});
+
+describe("status catalog has one source of truth (W17-R1-F03)", () => {
+  it("re-exports the engine catalog and resolver instead of a drifting duplicate", () => {
+    expect(ordersService._debug.catalog).toBe(ENGINE_STATUS_CATALOG);
+    for (const code of Object.keys(ENGINE_STATUS_CATALOG)) {
+      expect(ordersService._debug.resolveStatus(code)).toEqual(engineResolveStatus(code));
+    }
+  });
+
+  it("resolves every known code with the catalog's label/kind/terminal", () => {
+    for (const [code, meta] of Object.entries(ENGINE_STATUS_CATALOG)) {
+      expect(ordersService._debug.resolveStatus(code)).toMatchObject({
+        code,
+        label: meta.label,
+        kind: meta.kind,
+        terminal: meta.terminal,
+      });
+    }
   });
 });

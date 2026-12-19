@@ -341,22 +341,19 @@ function OrderConfirmationContent() {
   // `.terminal` / `.kind`.
   const orderStatus = resolveOrderStatus(order);
 
-  // A cancelled/failed order reopened here must not get the success
-  // celebration, countdown or tracking CTA below.
-  const rawStatus = order.status as unknown;
-  const statusKind =
-    rawStatus && typeof rawStatus === "object" ? (rawStatus as { kind?: unknown }).kind : undefined;
-  const statusCode =
-    typeof rawStatus === "string"
-      ? rawStatus
-      : rawStatus && typeof rawStatus === "object"
-        ? ((rawStatus as { code?: unknown }).code as string | undefined)
-        : undefined;
+  // A cancelled/failed/refunded order reopened here must not get the success
+  // celebration, countdown or tracking CTA below. Read the NORMALIZED meta,
+  // not the raw wire shape: a legacy flat-string status has no `.kind`, so
+  // "REFUNDED" used to fall through to the placed celebration.
+  const normalizedCode = String(orderStatus.code ?? "")
+    .trim()
+    .toUpperCase();
   const isCancelled =
-    statusKind === "cancelled" ||
-    statusCode?.toUpperCase() === "CANCELLED" ||
-    statusCode?.toUpperCase() === "CANCELED";
-  const isFailedOrder = statusKind === "failed" || statusCode?.toUpperCase() === "FAILED";
+    orderStatus.kind === "cancelled" ||
+    normalizedCode === "CANCELLED" ||
+    normalizedCode === "CANCELED" ||
+    normalizedCode === "REFUNDED";
+  const isFailedOrder = orderStatus.kind === "failed" || normalizedCode === "FAILED";
   if (isCancelled || isFailedOrder) {
     return (
       <AppShell
@@ -457,12 +454,16 @@ function OrderConfirmationContent() {
     "READY_TO_SERVE",
   ]);
   const isTerminalSuccess =
-    statusKind === "completed" ||
-    TERMINAL_SUCCESS_CODES.has(statusCode?.toUpperCase() ?? "") ||
-    order.status?.terminal === true;
+    orderStatus.kind === "completed" ||
+    TERMINAL_SUCCESS_CODES.has(normalizedCode) ||
+    orderStatus.terminal === true;
   if (isTerminalSuccess) {
     const completionLabel =
-      order.status?.label || (order.fulfillment === "delivery" ? "Delivered" : "Completed");
+      orderStatus.code !== "UNKNOWN"
+        ? orderStatus.label
+        : order.fulfillment === "delivery"
+          ? "Delivered"
+          : "Completed";
     return (
       <AppShell title="Order summary" showTabs={false} showTopBar>
         <div className="mx-auto max-w-[560px] space-y-5 px-4 pb-12 pt-8 sm:px-6">

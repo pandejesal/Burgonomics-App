@@ -196,4 +196,37 @@ describe("OrderDetailsPage — missing items & reorder busy state", () => {
     expect(reorderButton(container).disabled).toBe(false);
     await unmount();
   });
+
+  it("renders an honest unavailable bill breakdown instead of crashing when totals is missing", async () => {
+    // W17-R1-F01: a legacy order without totals used to take the route down
+    // inside OrderPriceSummary. Header, items and payment must still render.
+    vi.mocked(orderRepository.getOrder).mockResolvedValue({
+      success: true,
+      data: buildOrder({ totals: undefined }),
+    } as any);
+    const { container, unmount } = await mount();
+    const text = container.textContent ?? "";
+    expect(text).toContain("BG-EDGE1");
+    expect(text).toContain("Smashed Burger");
+    expect(text).toContain("Paid Online · Paid");
+    expect(text).toContain("The bill breakdown isn't available for this order");
+    await unmount();
+  });
+
+  it("renders the catalog label for a paid order with a legacy flat-string status", async () => {
+    // W17-R1-F04: displayOrderStatus used to return the raw string for a paid
+    // order whose flat status was not a completed terminal, so the badge read
+    // `.label` off a string and showed the unknown fallback.
+    vi.mocked(orderRepository.getOrder).mockResolvedValue({
+      success: true,
+      data: buildOrder({
+        status: "PREPARING",
+        payment: { method: "online", label: "Paid Online", status: "paid" },
+      }),
+    } as any);
+    const { container, unmount } = await mount();
+    expect(container.textContent).toContain("Preparing your order");
+    expect(container.textContent).not.toContain("Update in progress");
+    await unmount();
+  });
 });

@@ -164,7 +164,10 @@ function StoreContact({ order, address }: { order: Order; address?: boolean }) {
 }
 
 function PickupCode({ order }: { order: Order }) {
-  const code = order.shortCode.split("-").pop() ?? order.shortCode;
+  // Legacy cached takeaway docs can omit shortCode (and even id). Same
+  // fallback chain as OrderHistoryCard/track: never deref a missing code.
+  const shortCode = order.shortCode || order.id?.slice(-6).toUpperCase() || "Order";
+  const code = shortCode.split("-").pop() || shortCode;
   return (
     <Section icon={<Package className="h-4 w-4" aria-hidden />} title="Pickup code">
       <div className="mt-1 flex items-center gap-2">
