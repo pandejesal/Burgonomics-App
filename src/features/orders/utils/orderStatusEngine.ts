@@ -79,6 +79,30 @@ export function resolveStatus(code: OrderStatusCode): OrderStatusMeta {
   return { code, label: "Update in progress", kind: "unknown", terminal: false };
 }
 
+/**
+ * Canonical aliases for legacy/alternate wire codes. The server still emits
+ * these spellings for the same lifecycle state, so every consumer (timeline
+ * mapping, countdown stage, …) must resolve them through ONE map instead of
+ * matching raw codes and drifting apart.
+ */
+export const STATUS_CODE_ALIASES: Record<string, KnownOrderStatusCode> = {
+  ORDER_PLACED: "PLACED",
+  ACCEPTED: "PLACED",
+  // CONFIRMED is the state the server's payment-confirm and kitchen-accept
+  // write; the first timeline recipe step (PLACED, "Order confirmed") is it.
+  CONFIRMED: "PLACED",
+  KITCHEN_PREPARING: "PREPARING",
+};
+
+/**
+ * Upper-case/trim a status code and fold legacy aliases onto their canonical
+ * code. Fulfillment-specific recipe remaps stay with the timeline builder.
+ */
+export function normalizeStatusCode(code: OrderStatusCode): OrderStatusCode {
+  const upper = (typeof code === "string" ? code.trim().toUpperCase() : code) as OrderStatusCode;
+  return STATUS_CODE_ALIASES[upper] ?? upper;
+}
+
 export const TIMELINE_RECIPES: Record<
   FulfillmentType,
   Array<{ code: OrderStatusCode; title: string; description?: string }>

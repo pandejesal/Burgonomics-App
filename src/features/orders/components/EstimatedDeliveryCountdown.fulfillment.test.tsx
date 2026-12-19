@@ -131,6 +131,37 @@ describe("EstimatedDeliveryCountdown stage index resolves exact codes first", ()
   });
 });
 
+describe("EstimatedDeliveryCountdown resolves legacy status aliases", () => {
+  // W25-R1 F02: ACCEPTED / ORDER_PLACED were nodes 0 because only the exact
+  // canonical codes were matched, even though the engine maps them to PLACED.
+  it.each(["ACCEPTED", "ORDER_PLACED"])(
+    "%s (kind upcoming) marks the 2nd node current",
+    async (code) => {
+      const el = await mount(
+        "delivery",
+        statusMeta({ code, label: "Order confirmed", kind: "upcoming" }),
+      );
+      expect(currentStageIndex(el)).toBe(1);
+    },
+  );
+
+  it("CONFIRMED still marks the 2nd node current", async () => {
+    const el = await mount(
+      "delivery",
+      statusMeta({ code: "CONFIRMED", label: "Order confirmed", kind: "upcoming" }),
+    );
+    expect(currentStageIndex(el)).toBe(1);
+  });
+
+  it("KITCHEN_PREPARING marks the 3rd node", async () => {
+    const el = await mount(
+      "delivery",
+      statusMeta({ code: "KITCHEN_PREPARING", label: "Preparing", kind: "in_progress" }),
+    );
+    expect(currentStageIndex(el)).toBe(2);
+  });
+});
+
 describe("EstimatedDeliveryCountdown terminal header is honest", () => {
   // W24-R1 F04: terminal includes CANCELLED/FAILED, but the header used to
   // render success green + "This order is complete" for every terminal state.

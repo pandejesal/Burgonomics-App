@@ -3,6 +3,7 @@ import { Clock, Flame, ChefHat, CheckCircle2, Bike, Store } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Fulfillment } from "@/features/stores/models/Store";
 import type { OrderStatusMeta } from "../models";
+import { normalizeStatusCode } from "../utils/orderStatusEngine";
 
 interface EstimatedDeliveryCountdownProps {
   fulfillment: Fulfillment;
@@ -101,16 +102,20 @@ export function EstimatedDeliveryCountdown({
   // Determine active stage index. Exact codes are resolved FIRST: a
   // dispatched/ready order is also kind `in_progress`, and the old
   // kind-first branch pinned it to "On The Grill" while the 4th node stayed
-  // future. The coarse kind is only a fallback; an unknown status keeps the
-  // conservative first stage.
+  // future. The code is folded through the engine's ONE alias map first, so a
+  // legacy spelling (ACCEPTED / ORDER_PLACED / KITCHEN_PREPARING) lands on the
+  // same stage as its canonical code instead of falling back to node 0. The
+  // coarse kind is only a fallback; an unknown status keeps the conservative
+  // first stage.
   const statusKind = status.kind;
+  const statusCode = normalizeStatusCode(status.code);
   let activeIndex = 0;
-  if (status.code === "CONFIRMED" || status.code === "PLACED") activeIndex = 1;
-  else if (status.code === "PREPARING") activeIndex = 2;
+  if (statusCode === "PLACED") activeIndex = 1;
+  else if (statusCode === "PREPARING") activeIndex = 2;
   else if (
-    status.code === "OUT_FOR_DELIVERY" ||
-    status.code === "READY_FOR_PICKUP" ||
-    status.code === "READY_TO_SERVE"
+    statusCode === "OUT_FOR_DELIVERY" ||
+    statusCode === "READY_FOR_PICKUP" ||
+    statusCode === "READY_TO_SERVE"
   )
     activeIndex = 3;
   else if (statusKind === "completed") activeIndex = 3;

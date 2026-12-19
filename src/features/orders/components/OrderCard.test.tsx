@@ -48,3 +48,27 @@ describe("OrderCard", () => {
     expect(html).not.toContain("undefined");
   });
 });
+
+// W25-R1 F01: invalid Dates stringify to "Invalid Date" instead of throwing.
+describe("placedAt rendering is safe", () => {
+  it("omits an unparsable placedAt instead of rendering Invalid Date", () => {
+    const html = renderToStaticMarkup(<OrderCard order={makeOrder({ placedAt: "not-a-date" })} />);
+    expect(html).not.toContain("Invalid Date");
+    expect(html).not.toContain("not-a-date");
+  });
+
+  it("keeps the formatted date and time for a valid ISO placedAt", () => {
+    const placedAt = "2026-12-01T10:30:00.000Z";
+    const html = renderToStaticMarkup(<OrderCard order={makeOrder({ placedAt })} />);
+    const expectedDate = new Date(placedAt).toLocaleDateString([], {
+      day: "numeric",
+      month: "short",
+    });
+    const expectedTime = new Date(placedAt).toLocaleTimeString([], {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    expect(html).toContain(`BG-CARD1 · ${expectedDate}`);
+    expect(html).toContain(expectedTime);
+  });
+});

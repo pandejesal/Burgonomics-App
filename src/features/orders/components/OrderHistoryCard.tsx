@@ -17,6 +17,7 @@ import { orderRepository } from "../repositories/OrderRepository";
 import { ReorderDialogs } from "./ReorderDialogs";
 import { useReorderItems } from "../hooks/useReorderItems";
 import { displayOrderStatus, orderPaymentState, resolveOrderStatus } from "../utils/paymentState";
+import { formatOrderTimestamp } from "../utils/orderDate";
 import { persistRating, readSavedRating } from "../utils/ratingCache";
 import type { Order } from "../models";
 
@@ -88,12 +89,17 @@ export function OrderHistoryCard({ order }: OrderHistoryCardProps) {
   // cancelled or unpaid terminal order never gets "How was your meal?".
   const canRate = status.kind === "completed" && !isCancelled;
 
-  const dateFormatted = new Date(order.placedAt || Date.now()).toLocaleDateString("en-IN", {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  // A legacy/malformed row can carry a missing or unparsable placedAt; the
+  // helper returns "" instead of the literal "Invalid Date" the old
+  // new Date(...).toLocaleDateString() painted.
+  const dateFormatted = formatOrderTimestamp(order.placedAt, (date) =>
+    date.toLocaleDateString("en-IN", {
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+  );
 
   const handleRate = (stars: number) => {
     setRating(stars);

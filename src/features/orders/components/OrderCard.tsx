@@ -5,6 +5,7 @@ import { formatINR } from "@/core/utils/format";
 import type { Order } from "@/features/orders/models";
 import { OrderStatusBadge } from "./OrderStatusBadge";
 import { resolveOrderStatus } from "../utils/paymentState";
+import { formatOrderTimestamp } from "../utils/orderDate";
 
 interface Props {
   order: Order;
@@ -77,23 +78,19 @@ export function OrderCard({ order }: Props) {
 }
 
 function formatDate(iso: string): string {
-  try {
-    return new Date(iso).toLocaleDateString([], {
+  return formatOrderTimestamp(iso, (date) =>
+    date.toLocaleDateString([], {
       day: "numeric",
       month: "short",
-    });
-  } catch {
-    return "";
-  }
+    }),
+  );
 }
 
 function formatTime(iso: string): string {
-  try {
-    return new Date(iso).toLocaleTimeString([], {
+  return formatOrderTimestamp(iso, (date) =>
+    date.toLocaleTimeString([], {
       hour: "numeric",
       minute: "2-digit",
-    });
-  } catch {
-    return "";
-  }
+    }),
+  );
 }

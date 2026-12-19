@@ -55,8 +55,11 @@ import type { Fulfillment } from "@/features/stores/models/Store";
 import { sanitizeOrderSecrets } from "@/features/orders/utils/orderSecrets";
 import {
   advanceOrder,
+  nextStatusCode,
+  normalizeStatusCode,
   resolveStatus,
   STATUS_CATALOG,
+  TIMELINE_RECIPES,
 } from "@/features/orders/utils/orderStatusEngine";
 
 // -- Status catalog ---------------------------------------------------
@@ -70,68 +73,23 @@ import {
 export { resolveStatus };
 
 // -- Timeline recipes per fulfillment ---------------------------------
-
-const TIMELINE_RECIPES: Record<
-  Fulfillment,
-  Array<{ code: OrderStatusCode; title: string; description?: string }>
-> = {
-  delivery: [
-    { code: "PLACED", title: "Order confirmed", description: "We've received your order." },
-    {
-      code: "PREPARING",
-      title: "Preparing",
-      description: "Our chefs are cooking your order fresh.",
-    },
-    {
-      code: "READY_FOR_PICKUP",
-      title: "Ready for pickup",
-      description: "Waiting for the delivery partner.",
-    },
-    {
-      code: "OUT_FOR_DELIVERY",
-      title: "Out for delivery",
-      description: "On the way to your address.",
-    },
-    { code: "DELIVERED", title: "Delivered", description: "Enjoy your meal!" },
-  ],
-  takeaway: [
-    { code: "PLACED", title: "Order confirmed", description: "We've received your order." },
-    { code: "PREPARING", title: "Preparing", description: "Cooking your order fresh." },
-    {
-      code: "READY_FOR_PICKUP",
-      title: "Ready for pickup",
-      description: "Head to the counter with your pickup code.",
-    },
-    { code: "PICKED_UP", title: "Picked up", description: "Thanks for choosing Burgonomics." },
-  ],
-  dinein: [
-    { code: "PLACED", title: "Order confirmed", description: "We've received your order." },
-    { code: "PREPARING", title: "Preparing", description: "Your table is being served next." },
-    {
-      code: "READY_TO_SERVE",
-      title: "Ready to serve",
-      description: "Your order is on its way to the table.",
-    },
-    { code: "COMPLETED", title: "Completed", description: "Thanks for dining with us." },
-  ],
-};
+//
+// ONE definition lives in `orderStatusEngine` (the pure status module) and is
+// imported above: the tracking timeline here and the DEV progression engine
+// there used to hold identical private copies that could drift apart
+// (W25-R1 F03).
 
 function normalizeCodeForFulfillment(
   fulfillment: Fulfillment,
   code: OrderStatusCode,
 ): OrderStatusCode {
   // Wire codes arrive upper-cased from the server writers; normalize anyway so
-  // a legacy lower-case code still lands on its recipe step.
-  const upper = (typeof code === "string" ? code.trim().toUpperCase() : code) as OrderStatusCode;
-  // CONFIRMED is the state the server's payment-confirm writes (and the first
-  // post-placement kitchen state), but no recipe carries it as a step: without
-  // this map the timeline lookup misses every step and tracking renders the
-  // whole journey as "future" for an order the store already accepted. The
-  // first recipe step (PLACED, titled "Order confirmed") is that state.
-  // ACCEPTED/ORDER_PLACED and KITCHEN_PREPARING are legacy aliases the server
-  // still resolves to the same states; map them too so their timelines work.
-  if (upper === "CONFIRMED" || upper === "ACCEPTED" || upper === "ORDER_PLACED") return "PLACED";
-  if (upper === "KITCHEN_PREPARING") return "PREPARING";
+  // a legacy lower-case code still lands on its recipe step, and fold the
+  // canonical aliases (CONFIRMED/ACCEPTED/ORDER_PLACED → PLACED,
+  // KITCHEN_PREPARING → PREPARING) through the engine's ONE alias map so the
+  // timeline and the countdown resolve them identically. The fulfillment
+  // remaps below are recipe-specific and stay here.
+  const upper = normalizeStatusCode(code);
   if (fulfillment === "dinein") {
     if (upper === "READY_FOR_PICKUP") return "READY_TO_SERVE";
     if (upper === "DELIVERED" || upper === "PICKED_UP") return "COMPLETED";
@@ -305,16 +263,6 @@ const CONFIRMATION_RANK: Record<string, number> = {
   PICKED_UP: 4,
   COMPLETED: 4,
 };
-
-function nextStatusCode(
-  fulfillment: Fulfillment,
-  current: OrderStatusCode,
-): OrderStatusCode | null {
-  const recipe = TIMELINE_RECIPES[fulfillment];
-  const idx = recipe.findIndex((s) => s.code === current);
-  if (idx < 0 || idx >= recipe.length - 1) return null;
-  return recipe[idx + 1].code;
-}
 
 /**
  * Client-side status progression — DEV ONLY.
@@ -1882,7 +1830,9 @@ export const ordersService = {
   // -- Utilities --------------------------------------------------------
   _debug: {
     resolveStatus,
+    normalizeStatusCode,
     nextStatusCode,
+    timelineRecipes: TIMELINE_RECIPES,
     catalog: STATUS_CATALOG,
   },
 };

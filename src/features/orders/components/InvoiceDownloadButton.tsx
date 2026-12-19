@@ -4,6 +4,7 @@ import { formatINR } from "@/core/utils/format";
 import { APP, isUnsetRegistrationValue } from "@/core/constants/app";
 import { GST_ADDED_AT_CHECKOUT_NOTE } from "@/shared/pricing/gstDisclosure";
 import { orderTaxModel, resolveReceiptMoney } from "../utils/receiptMoney";
+import { formatOrderTimestamp } from "../utils/orderDate";
 import { invoicePrintButtonOnClick, invoicePrintScript } from "../utils/invoicePrint";
 import type { Order } from "../models";
 
@@ -67,10 +68,13 @@ export function InvoiceDownloadButton({
       }
 
       const shortOrder = currentOrder.shortCode || currentOrder.id.slice(-6).toUpperCase();
-      const dateFormatted = new Date(currentOrder.placedAt || Date.now()).toLocaleString("en-IN", {
-        dateStyle: "medium",
-        timeStyle: "short",
-      });
+      // Garbage in -> no date line on the receipt at all (never "Invalid Date").
+      const dateFormatted = formatOrderTimestamp(currentOrder.placedAt, (date) =>
+        date.toLocaleString("en-IN", {
+          dateStyle: "medium",
+          timeStyle: "short",
+        }),
+      );
 
       // M8: money comes from integer paise stamped by the server and a matching
       // pricing breakdown — never a stale cart total or an uncollected tip.
@@ -160,7 +164,7 @@ export function InvoiceDownloadButton({
         <div class="meta-grid">
           <div>
             <strong>Receipt &amp; Order:</strong> #${esc(shortOrder)}<br>
-            <strong>Date & Time:</strong> ${esc(dateFormatted)}<br>
+            ${dateFormatted ? `<strong>Date & Time:</strong> ${esc(dateFormatted)}<br>` : ""}
             <strong>Fulfillment:</strong> ${esc(currentOrder.fulfillment).toUpperCase()}<br>
             <strong>Payment Mode:</strong> ${currentOrder.payment?.method ? esc(currentOrder.payment.method.toUpperCase()) : "—"}
           </div>

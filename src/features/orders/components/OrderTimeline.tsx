@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { cn } from "@/lib/utils";
 import { Text } from "@/shared/components/common/Text";
 import type { OrderTimelineStep } from "@/features/orders/models";
+import { formatOrderTimestamp } from "../utils/orderDate";
 
 interface Props {
   steps: OrderTimelineStep[];
@@ -210,12 +211,10 @@ export function OrderTimeline({ steps, cancelled, className }: Props) {
 }
 
 function formatTime(iso: string): string {
-  try {
-    return new Date(iso).toLocaleTimeString([], {
+  return formatOrderTimestamp(iso, (date) =>
+    date.toLocaleTimeString([], {
       hour: "numeric",
       minute: "2-digit",
-    });
-  } catch {
-    return "";
-  }
+    }),
+  );
 }

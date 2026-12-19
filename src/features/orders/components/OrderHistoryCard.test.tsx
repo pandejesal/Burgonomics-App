@@ -169,3 +169,31 @@ describe("money rendering is finite-only", () => {
     expect(html).toContain("₹299.00");
   });
 });
+
+// W25-R1 F01: `new Date(garbage).toLocaleDateString()` does not throw - it
+// paints the literal "Invalid Date" - so the old try/catch never protected
+// the header. Garbage is omitted; a valid ISO timestamp formats as before.
+describe("placedAt rendering is safe", () => {
+  it("omits an unparsable placedAt instead of rendering Invalid Date", () => {
+    const order = makeOrder("delivery") as unknown as Record<string, any>;
+    order.placedAt = "not-a-date";
+    const html = renderToStaticMarkup(<OrderHistoryCard order={order as unknown as Order} />);
+    expect(html).not.toContain("Invalid Date");
+    expect(html).not.toContain("not-a-date");
+  });
+
+  it("keeps the formatted date for a valid ISO placedAt", () => {
+    const placedAt = "2026-12-01T10:30:00.000Z";
+    const order = makeOrder("delivery") as unknown as Record<string, any>;
+    order.placedAt = placedAt;
+    const html = renderToStaticMarkup(<OrderHistoryCard order={order as unknown as Order} />);
+    const expected = new Date(placedAt).toLocaleDateString("en-IN", {
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    expect(expected).not.toBe("");
+    expect(html).toContain(expected);
+  });
+});

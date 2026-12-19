@@ -36,8 +36,10 @@ vi.mock("firebase/firestore", () => ({
 
 import { ordersService } from "./ordersService";
 import {
+  nextStatusCode as engineNextStatusCode,
   resolveStatus as engineResolveStatus,
   STATUS_CATALOG as ENGINE_STATUS_CATALOG,
+  TIMELINE_RECIPES as ENGINE_TIMELINE_RECIPES,
 } from "../utils/orderStatusEngine";
 
 const ORDER_ID = "ord_reg_1";
@@ -234,5 +236,14 @@ describe("status catalog has one source of truth (W17-R1-F03)", () => {
         terminal: meta.terminal,
       });
     }
+  });
+});
+
+describe("timeline recipes have one source of truth (W25-R1 F03)", () => {
+  // ordersService kept a private copy of the engine's TIMELINE_RECIPES that
+  // could silently drift from the one advanceOrder/buildTimeline use.
+  it("uses the engine's TIMELINE_RECIPES and nextStatusCode instead of private copies", () => {
+    expect(ordersService._debug.timelineRecipes).toBe(ENGINE_TIMELINE_RECIPES);
+    expect(ordersService._debug.nextStatusCode).toBe(engineNextStatusCode);
   });
 });
