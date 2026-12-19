@@ -81,7 +81,8 @@ export function cancelledOrFailedKind(order: Order | null): "cancelled" | "faile
  * The status meta a surface may safely dereference (see
  * `./orderStatusMeta.ts`; re-exported here for existing callers).
  */
-export { resolveOrderStatus } from "./orderStatusMeta";
+import { resolveOrderStatus } from "./orderStatusMeta";
+export { resolveOrderStatus };
 
 const COMPLETED_TERMINAL_CODES = new Set([
   "COMPLETED",
@@ -358,7 +359,15 @@ export function paymentStatusLabel(
     if (hasStatus("pay_at_store")) return copy.payAtStore;
     return copy.cash;
   }
-  if (state === "paid") return hasStatus("refunded") ? "Refunded" : "Paid";
+  if (state === "paid") {
+    // The status badge reads the order's own meta: a REFUNDED order shows the
+    // "Refunded" badge even when the nested payment block still says paid.
+    // The payment line must agree with it instead of claiming "Paid".
+    const resolvedCode = String(resolveOrderStatus(order).code ?? "")
+      .trim()
+      .toUpperCase();
+    return hasStatus("refunded") || resolvedCode === "REFUNDED" ? "Refunded" : "Paid";
+  }
   if (state === "confirming") return "Confirming payment";
   if (state === "unpaid") {
     if (hasStatus("failed")) return "Payment Failed";

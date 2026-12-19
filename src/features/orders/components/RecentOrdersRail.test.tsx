@@ -141,6 +141,37 @@ describe("RecentOrdersRail — authenticated, empty-cart only", () => {
     view.cleanup();
   });
 
+  // W19-R1 F04: Firestore doubles can be NaN/Infinity and legacy rows can
+  // omit the total. The old `grandTotal ?? 0` painted ₹NaN / ₹∞ / a fake ₹0.
+  it("prints Total unavailable for missing or non-finite totals, finite unchanged", async () => {
+    fixture.user = { id: "uid-1" };
+    const nanOrder = completedOrder("o-nan", "Broken Total Outlet");
+    (nanOrder as unknown as Record<string, any>).totals = { grandTotal: Number.NaN };
+    const infiniteOrder = completedOrder("o-inf", "Endless Total Outlet");
+    (infiniteOrder as unknown as Record<string, any>).totals = {
+      grandTotal: Number.POSITIVE_INFINITY,
+    };
+    const missingOrder = completedOrder("o-missing", "Missing Total Outlet");
+    (missingOrder as unknown as Record<string, any>).totals = undefined;
+    fixture.listOrders.mockResolvedValue(
+      ok({
+        items: [nanOrder, infiniteOrder, missingOrder, completedOrder("o-ok", "Finite Outlet")],
+        page: 1,
+        pageSize: 5,
+        total: 4,
+        hasMore: false,
+      }),
+    );
+
+    const view = await renderRail();
+    expect(view.text().match(/Total unavailable/g)).toHaveLength(3);
+    expect(view.text()).not.toContain("NaN");
+    expect(view.text()).not.toContain("∞");
+    expect(view.text()).not.toContain("₹0.00");
+    expect(view.text()).toContain("₹299.00");
+    view.cleanup();
+  });
+
   it("stays hidden when the history read fails", async () => {
     fixture.user = { id: "uid-1" };
     fixture.listOrders.mockResolvedValue({

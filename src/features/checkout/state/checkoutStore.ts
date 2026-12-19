@@ -314,6 +314,11 @@ export const useCheckoutStore = create<CheckoutState>()(
     {
       name: "burg.checkout",
       version: 4,
+      // The persistence scope resolves the uid at call time: auto-hydrating at
+      // module load would read the GUEST key before auth bootstrap settles and
+      // adopt another device user's draft. The root finally rehydrates after
+      // bootstrap and onAuthUidChange re-scopes (same discipline as cart/orders).
+      skipHydration: true,
       storage: createJSONStorage(() =>
         scopedNamespacedStorage(browserOrMemoryStorage(), { legacyFallbackRead: true }),
       ),

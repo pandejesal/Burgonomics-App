@@ -111,15 +111,17 @@ vi.mock("@/features/stores/state/storeStore", () => ({
     },
   },
 }));
-vi.mock("@/features/checkout/state/checkoutStore", () => ({
-  useCheckoutStore: {
-    persist: {
-      rehydrate: () => {
-        h.calls.push("checkout");
-      },
-    },
-  },
-}));
+// The checkout store keeps its REAL persist configuration (skipHydration etc.)
+// so the ordering assertion below exercises the actual option, not a stub-only
+// claim; only rehydrate is recorded.
+vi.mock("@/features/checkout/state/checkoutStore", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/features/checkout/state/checkoutStore")>();
+  actual.useCheckoutStore.persist.rehydrate = (() => {
+    h.calls.push("checkout");
+    return Promise.resolve();
+  }) as typeof actual.useCheckoutStore.persist.rehydrate;
+  return { useCheckoutStore: actual.useCheckoutStore };
+});
 vi.mock("@/features/orders/state/ordersStore", () => ({
   useOrdersStore: {
     persist: {
@@ -229,6 +231,13 @@ async function mountRoot() {
 
 describe("RootComponent rehydrates uid-scoped stores only after auth bootstrap", () => {
   it("never exposes guest rows while bootstrap is pending, then hydrates the signed-in scope", async () => {
+    // Real persist configuration: the checkout store itself refuses to
+    // auto-hydrate, so the root is the only thing that may trigger it.
+    const { useCheckoutStore } = await import("@/features/checkout/state/checkoutStore");
+    expect(useCheckoutStore.persist.getOptions().skipHydration).toBe(true);
+    const guestCheckoutRow = JSON.stringify({ state: { orderNotes: "guest draft" }, version: 4 });
+    window.localStorage.setItem("burg.checkout", guestCheckoutRow);
+
     const { useAddressStore, addressRehydrate } = await mountRoot();
 
     // Bootstrap is still pending: the scoped stores (and the real address
@@ -237,6 +246,9 @@ describe("RootComponent rehydrates uid-scoped stores only after auth bootstrap",
     expect(h.calls).toEqual(expect.arrayContaining(DEVICE_STORES));
     for (const name of SCOPE_STORES) expect(h.calls).not.toContain(name);
     expect(addressRehydrate).not.toHaveBeenCalled();
+    // The guest checkout draft is neither read into memory nor consumed.
+    expect(useCheckoutStore.getState().orderNotes).toBe("");
+    expect(window.localStorage.getItem("burg.checkout")).toBe(guestCheckoutRow);
     expect(useAddressStore.getState().addresses).toEqual([]);
     expect(useAddressStore.getState().selectedId).toBeNull();
 

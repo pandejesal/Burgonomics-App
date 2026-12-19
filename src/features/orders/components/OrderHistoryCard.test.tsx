@@ -69,6 +69,25 @@ describe("O-09: courier tracking promise is delivery-only", () => {
   });
 });
 
+// W19-R1 F03: a FAILED order is terminal but not a success, and only a
+// completed meal may ask for a rating.
+describe("terminal tone and rating eligibility follow the status kind", () => {
+  it("renders a FAILED order with the error tone and no rating form", () => {
+    const order = makeOrder("delivery") as unknown as Record<string, any>;
+    order.status = { code: "FAILED", label: "Failed", kind: "failed", terminal: true };
+    order.payment = { method: "online", status: "failed" };
+    const html = renderToStaticMarkup(<OrderHistoryCard order={order as unknown as Order} />);
+    expect(html).toContain("bg-error/10");
+    expect(html).not.toContain("bg-success/10");
+    expect(html).not.toContain("How was your meal?");
+  });
+
+  it("keeps the rating form for a DELIVERED order", () => {
+    const html = renderToStaticMarkup(<OrderHistoryCard order={makeOrder("delivery", true)} />);
+    expect(html).toContain("How was your meal?");
+  });
+});
+
 /**
  * ordersService.quarantine only requires `status.kind`; a legacy doc can reach
  * the list with no `status.code`. `order.status.code.includes(...)` threw on

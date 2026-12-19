@@ -19,6 +19,42 @@ function hasRefundSignal(value: string | undefined): boolean {
   return !!value && !["none", "not_requested", "partially_refunded"].includes(value.toLowerCase());
 }
 
+/** Order-level capturable marker on a paise amount (number or numeric string). */
+function hasPositivePaise(value: unknown): boolean {
+  const amount =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && value.trim()
+        ? Number(value)
+        : NaN;
+  return Number.isFinite(amount) && amount > 0;
+}
+
+/**
+ * Paid truth the server writes outside the nested payment block (webhooks):
+ * top-level/dotted `paymentStatus`, dotted `payment.status` and
+ * `capturedAmountPaise` in every shape. Deliberately narrower than
+ * `orderPaymentState === "paid"`: that helper also reads a nested
+ * `payment.status: "completed"` and a refunded status as paid, which this
+ * display gate must keep refusing (the pinned ineligible matrix).
+ */
+function hasOrderLevelPaidMarker(order: Order): boolean {
+  const raw = order as Order & Record<string, unknown>;
+  const payment = order.payment as (Order["payment"] & Record<string, unknown>) | undefined;
+  const markers = [raw.paymentStatus, raw["payment.status"]].map((value) =>
+    typeof value === "string" ? value.trim().toLowerCase() : "",
+  );
+  if (
+    markers.some((marker) => marker === "paid" || marker === "captured" || marker === "completed")
+  )
+    return true;
+  return (
+    hasPositivePaise(raw.capturedAmountPaise) ||
+    hasPositivePaise(payment?.capturedAmountPaise) ||
+    hasPositivePaise(raw["payment.capturedAmountPaise"])
+  );
+}
+
 /** Eligibility is a display gate, never payment/ownership proof; the endpoint rechecks both. */
 export function DeliveryCodeCard({ order, orderId }: { order: Order; orderId: string }) {
   const uid = useAuthStore((s) => (selectIsAuthenticated(s) ? s.user?.id : null));
@@ -27,8 +63,13 @@ export function DeliveryCodeCard({ order, orderId }: { order: Order; orderId: st
     order.fulfillment === "delivery" &&
     // COD / zero-due cash orders are never "paid" pre-handover, yet the
     // server mints the code for exactly that hand-over — accept the server
-    // cash lane too. The endpoint rechecks eligibility either way.
-    (order.payment?.status === "paid" || orderPaymentState(order) === "cash") &&
+    // cash lane too. Webhook-paid orders keep their truth top-level
+    // (`paymentStatus`/dotted status/captured amount) while the nested block
+    // can still say pending, so the order-level markers count as well. The
+    // endpoint rechecks eligibility either way.
+    (order.payment?.status === "paid" ||
+      orderPaymentState(order) === "cash" ||
+      hasOrderLevelPaidMarker(order)) &&
     order.status?.terminal === false &&
     ACTIVE_DELIVERY_STATUSES.has(order.status?.code?.toUpperCase() ?? "") &&
     !["completed", "cancelled", "failed"].includes(order.status?.kind ?? "") &&

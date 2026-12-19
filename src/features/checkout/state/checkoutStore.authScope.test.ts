@@ -34,6 +34,35 @@ function signInAs(uid: string | null) {
   emitAuth({ user: uid ? { id: uid } : null });
 }
 
+describe("checkout hydration is deferred to auth bootstrap", () => {
+  it("pins the real persist option and loads only the account scope after bootstrap", async () => {
+    // No auto-hydration at module load: before bootstrap the scope resolves to
+    // the GUEST key, which may hold another device user's draft.
+    expect(useCheckoutStore.persist.getOptions().skipHydration).toBe(true);
+
+    currentUid = null;
+    useCheckoutStore.setState({ orderNotes: "" });
+    window.localStorage.clear();
+    const guestRow = JSON.stringify({ state: { orderNotes: "guest draft" }, version: 4 });
+    window.localStorage.setItem("burg.checkout", guestRow);
+
+    // Bootstrap pending: nothing rehydrates, so the guest row is neither read
+    // into memory nor consumed/rewritten.
+    expect(useCheckoutStore.getState().orderNotes).toBe("");
+    expect(window.localStorage.getItem("burg.checkout")).toBe(guestRow);
+
+    // Bootstrap settles as uid_qa and the root rehydrates: only the account's
+    // own scope lands; the guest row is left untouched.
+    currentUid = "uid_qa";
+    const accountRow = JSON.stringify({ state: { orderNotes: "account draft" }, version: 4 });
+    window.localStorage.setItem("burg.checkout::uid_qa", accountRow);
+    await useCheckoutStore.persist.rehydrate();
+    expect(useCheckoutStore.getState().orderNotes).toBe("account draft");
+    expect(window.localStorage.getItem("burg.checkout")).toBe(guestRow);
+    currentUid = null;
+  });
+});
+
 describe("checkout notes survive a mid-checkout sign-in", () => {
   beforeEach(() => {
     window.localStorage.clear();

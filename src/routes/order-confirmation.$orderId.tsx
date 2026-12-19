@@ -82,6 +82,43 @@ function mergeStatusMeta(cached: unknown, live: unknown): OrderStatusMeta {
   };
 }
 
+/**
+ * Paid truth the server writes OUTSIDE the nested payment block: webhooks set
+ * top-level `paymentStatus` / `capturedAmountPaise` and dotted
+ * `payment.status` / `payment.capturedAmountPaise` (see orderPaymentState).
+ * The live listener used to merge only the nested block, so the receipt stayed
+ * in the unpaid branch while the document said captured (W19-R1 F01).
+ */
+const LIVE_PAID_TRUTH_KEYS = [
+  "paymentStatus",
+  "capturedAmountPaise",
+  "payment.status",
+  "payment.capturedAmountPaise",
+] as const;
+
+/**
+ * Merge one live snapshot onto the cached order. Status resolves through the
+ * catalog (see mergeStatusMeta) and the nested payment block is merged, never
+ * replaced; server paid-truth fields are forwarded exactly as the document
+ * holds them.
+ */
+function mergeLiveOrder(cached: Order, liveData: Record<string, unknown>): Order {
+  const merged: Order & Record<string, unknown> = {
+    ...cached,
+    status: liveData.status ? mergeStatusMeta(cached.status, liveData.status) : cached.status,
+    payment: liveData.payment
+      ? { ...cached.payment, ...(liveData.payment as Order["payment"]) }
+      : cached.payment,
+    petpoojaStatus: liveData.petpoojaStatus as Order["petpoojaStatus"],
+    whatsappOptIn:
+      typeof liveData.whatsappOptIn === "boolean" ? liveData.whatsappOptIn : cached.whatsappOptIn,
+  };
+  for (const key of LIVE_PAID_TRUTH_KEYS) {
+    if (liveData[key] !== undefined) merged[key] = liveData[key];
+  }
+  return merged;
+}
+
 function OrderConfirmationPage() {
   // Same guard as the sibling order routes (orders/$orderId, .../track): the
   // screen only mounts once the session is bootstrapped and authenticated.
@@ -245,23 +282,7 @@ function OrderConfirmationContent() {
               const liveData = docSnap.data();
               setScope((prev) => {
                 if (prev.uid !== uid || !prev.order) return prev;
-                return {
-                  ...prev,
-                  order: {
-                    ...prev.order,
-                    status: liveData.status
-                      ? mergeStatusMeta(prev.order.status, liveData.status)
-                      : prev.order.status,
-                    payment: liveData.payment
-                      ? { ...prev.order.payment, ...liveData.payment }
-                      : prev.order.payment,
-                    petpoojaStatus: liveData.petpoojaStatus,
-                    whatsappOptIn:
-                      typeof liveData.whatsappOptIn === "boolean"
-                        ? liveData.whatsappOptIn
-                        : prev.order.whatsappOptIn,
-                  },
-                };
+                return { ...prev, order: mergeLiveOrder(prev.order, liveData) };
               });
             }
           },

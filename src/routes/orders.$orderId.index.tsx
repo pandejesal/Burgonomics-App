@@ -25,6 +25,7 @@ import {
   InvoiceDownloadButton,
   displayOrderStatus,
   orderPaymentState,
+  orderPayableAmount,
   type Order,
   type OrderTrackingSnapshot,
 } from "@/features/orders";
@@ -272,6 +273,11 @@ function OrderDetailsPage() {
   }
 
   const paymentState = orderPaymentState(order);
+  // A zero-payable order has nothing to complete: the payment gateway refuses
+  // amount <= 0, so the "Complete payment" CTA would be a dead end. Treat it as
+  // no-payment-due (the payment line already says so) and keep only cancel.
+  const payableAmount = orderPayableAmount(order);
+  const zeroPayable = payableAmount === 0;
   // Legacy/malformed docs can carry no status: normalize once so the badge
   // and the timeline read a real meta instead of throwing on `status.kind`.
   const orderStatus = resolveOrderStatus(order);
@@ -406,26 +412,34 @@ function OrderDetailsPage() {
           )}
 
           {/* CUS-16: an unpaid online order has no kitchen progress to show.
-              Offer the same two real paths as tracking. */}
+              Offer the same two real paths as tracking. A zero-payable order
+              (fully discounted) has nothing to pay: the gateway refuses
+              amount <= 0, so the notice and pay CTA are hidden and only the
+              cancel path remains (W19-R1 F06). */}
           {paymentState === "unpaid" && !hasReconciliationMarker && (
             <section
-              data-testid="unpaid-order-notice"
+              data-testid={zeroPayable ? "zero-payable-order-notice" : "unpaid-order-notice"}
               className="space-y-3 rounded-[var(--radius-large)] border border-warning/40 bg-warning/10 p-4"
             >
               <div>
-                <Text variant="titleLarge">Payment not completed</Text>
+                <Text variant="titleLarge">
+                  {zeroPayable ? "No payment due" : "Payment not completed"}
+                </Text>
                 <Text variant="bodyMedium" tone="secondary">
-                  This order has not been paid, so the kitchen has not received it. Complete the
-                  payment to send it, or cancel the order.
+                  {zeroPayable
+                    ? "There is nothing to pay for this order. You can cancel it if you no longer need it."
+                    : "This order has not been paid, so the kitchen has not received it. Complete the payment to send it, or cancel the order."}
                 </Text>
               </div>
               <div className="grid gap-2.5 sm:grid-cols-2">
-                <AppButton
-                  variant="cta"
-                  onClick={() => void navigate({ to: "/payment", search: { orderId: order.id } })}
-                >
-                  Complete payment
-                </AppButton>
+                {!zeroPayable && (
+                  <AppButton
+                    variant="cta"
+                    onClick={() => void navigate({ to: "/payment", search: { orderId: order.id } })}
+                  >
+                    Complete payment
+                  </AppButton>
+                )}
                 <AppButton
                   variant="secondary"
                   disabled={cancelling}

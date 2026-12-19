@@ -24,6 +24,9 @@ const fixture = vi.hoisted(() => ({
   getOrder: vi.fn(),
   setWhatsappOptIn: vi.fn(),
   cancelOrder: vi.fn(),
+  // The route imports orderPaymentState from the orders barrel; tests that
+  // exercise the real unpaid/paid branch install the real implementation.
+  orderPaymentState: null as null | ((order: any, now?: number) => string),
   listener: null as null | ((snap: { exists: () => boolean; data: () => unknown }) => void),
   unsubscribe: vi.fn(),
 }));
@@ -105,7 +108,8 @@ vi.mock("@/features/orders", async () => {
       selector({ byId: {} }),
     selectOrderById: (id: string) => (state: { byId: Record<string, unknown> }) =>
       state.byId[id] ?? null,
-    orderPaymentState: () => "paid",
+    orderPaymentState: (order: unknown, now?: number) =>
+      fixture.orderPaymentState ? fixture.orderPaymentState(order, now) : "paid",
     CancelOrderDialog: ({ open, onConfirm }: { open: boolean; onConfirm: () => void }) =>
       open ? (
         <button type="button" onClick={onConfirm}>
@@ -120,6 +124,7 @@ vi.mock("@/features/orders", async () => {
 });
 
 import { Route as ConfirmationRoute } from "./order-confirmation.$orderId";
+import { orderPaymentState as realOrderPaymentState } from "@/features/orders/utils/paymentState";
 
 const OrderConfirmationPage = (
   ConfirmationRoute as unknown as { options: { component: React.ComponentType } }
@@ -157,6 +162,7 @@ let root: Root;
 beforeEach(() => {
   vi.clearAllMocks();
   fixture.listener = null;
+  fixture.orderPaymentState = null;
   fixture.order = baseOrder();
   fixture.getOrder.mockResolvedValue({ success: true, data: fixture.order });
   container = document.createElement("div");
@@ -269,5 +275,43 @@ describe("F05: live snapshot status merge", () => {
     // "Delivered", not the stale cached "Grilling".
     expect(text).toContain("Delivered");
     expect(text).not.toContain("Grilling");
+  });
+});
+
+describe("F01 (W19-R1): the live snapshot keeps the server's paid truth", () => {
+  async function mountUnpaidLive() {
+    // The real helper drives the unpaid branch; the receipt's payment line
+    // already reads the same real module.
+    fixture.orderPaymentState = realOrderPaymentState;
+    fixture.order = baseOrder({
+      payment: { method: "online", label: "UPI", status: "pending" },
+    });
+    fixture.getOrder.mockResolvedValue({ success: true, data: fixture.order });
+    await mount();
+    expect(container.textContent).toContain("Payment not completed");
+    expect(container.textContent).toContain("Complete payment");
+  }
+
+  it.each([
+    ["top-level paymentStatus", { paymentStatus: "captured" }],
+    ["dotted payment.status only", { "payment.status": "paid" }],
+    ["top-level captured amount only", { capturedAmountPaise: 21900 }],
+  ])("leaves the unpaid branch when the live doc writes %s", async (_label, paidTruth) => {
+    await mountUnpaidLive();
+    await emitLive(paidTruth);
+
+    const text = container.textContent ?? "";
+    expect(text).not.toContain("Payment not completed");
+    expect(text).not.toContain("Complete payment");
+    expect(text).toContain("UPI · Paid");
+  });
+
+  it("keeps the existing nested payment.status merge", async () => {
+    await mountUnpaidLive();
+    await emitLive({ payment: { status: "paid" } });
+
+    const text = container.textContent ?? "";
+    expect(text).not.toContain("Payment not completed");
+    expect(text).toContain("UPI · Paid");
   });
 });

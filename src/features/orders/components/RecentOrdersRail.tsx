@@ -101,32 +101,41 @@ export function RecentOrdersRail({ enabled = true }: RecentOrdersRailProps) {
         </p>
       ) : (
         <ul className="space-y-2">
-          {orders.map((order) => (
-            <li
-              key={order.id}
-              className="flex items-center justify-between gap-3 rounded-2xl border border-divider bg-surface p-3.5 shadow-xs"
-            >
-              <div className="min-w-0">
-                <p className="truncate text-base font-medium text-text">
-                  {order.store?.name ?? "Burgonomics"}
-                </p>
-                <p className="text-sm text-text-secondary">
-                  #{order.shortCode || order.id.slice(-6).toUpperCase()} • {order.items.length}{" "}
-                  {order.items.length === 1 ? "item" : "items"} •{" "}
-                  {formatINR(order.totals?.grandTotal ?? 0)}
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={isReordering || pendingConfirmation !== null || outOfStockModal.isOpen}
-                onClick={() => void reorder(order)}
-                className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-sm font-semibold text-white transition-colors hover:bg-primary/90 disabled:opacity-50"
+          {orders.map((order) => {
+            // Firestore doubles can be NaN/Infinity and legacy rows can omit
+            // the total: Intl would paint "₹NaN"/"₹∞" or a fake "₹0" as money
+            // (same honest copy as OrderHistoryCard).
+            const grandTotal = order.totals?.grandTotal;
+            const totalLabel =
+              typeof grandTotal === "number" && Number.isFinite(grandTotal)
+                ? formatINR(grandTotal)
+                : "Total unavailable";
+            return (
+              <li
+                key={order.id}
+                className="flex items-center justify-between gap-3 rounded-2xl border border-divider bg-surface p-3.5 shadow-xs"
               >
-                <RotateCcw className="h-4 w-4" aria-hidden />
-                Reorder
-              </button>
-            </li>
-          ))}
+                <div className="min-w-0">
+                  <p className="truncate text-base font-medium text-text">
+                    {order.store?.name ?? "Burgonomics"}
+                  </p>
+                  <p className="text-sm text-text-secondary">
+                    #{order.shortCode || order.id.slice(-6).toUpperCase()} • {order.items.length}{" "}
+                    {order.items.length === 1 ? "item" : "items"} • {totalLabel}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={isReordering || pendingConfirmation !== null || outOfStockModal.isOpen}
+                  onClick={() => void reorder(order)}
+                  className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-sm font-semibold text-white transition-colors hover:bg-primary/90 disabled:opacity-50"
+                >
+                  <RotateCcw className="h-4 w-4" aria-hidden />
+                  Reorder
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
 

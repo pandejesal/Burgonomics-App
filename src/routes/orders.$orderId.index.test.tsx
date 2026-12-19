@@ -197,6 +197,29 @@ describe("OrderDetailsPage — hook order (P1-1)", () => {
     const { container, unmount } = await mount();
     expect(container.textContent).toContain("No payment due");
     expect(container.textContent).not.toContain("Awaiting Payment");
+    // W19-R1 F06: a zero-payable order has nothing to pay (the gateway
+    // refuses amount <= 0), so the unpaid notice and pay CTA are dead ends.
+    expect(container.textContent).not.toContain("Complete payment");
+    expect(container.querySelector('[data-testid="unpaid-order-notice"]')).toBeNull();
+    expect(container.querySelector('[data-testid="zero-payable-order-notice"]')).not.toBeNull();
+    // The cancel path is still offered.
+    expect(container.textContent).toContain("Cancel order");
+    await unmount();
+  });
+
+  it("keeps the unpaid notice and Complete payment for a nonzero unpaid order", async () => {
+    vi.mocked(orderRepository.getOrder).mockResolvedValue({
+      success: true,
+      data: buildOrder({
+        payment: { method: "online", label: "UPI", status: "pending" },
+        totals: { subtotal: 299, taxes: 0, deliveryFee: 0, grandTotal: 299 },
+      }),
+    } as any);
+    const { container, unmount } = await mount();
+    expect(container.textContent).toContain("Awaiting Payment");
+    expect(container.textContent).toContain("Complete payment");
+    expect(container.querySelector('[data-testid="unpaid-order-notice"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="zero-payable-order-notice"]')).toBeNull();
     await unmount();
   });
 

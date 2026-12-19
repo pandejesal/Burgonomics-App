@@ -265,6 +265,36 @@ describe("delivery handover code in component memory only", () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
+  // W19-R1 F02: webhooks write paid truth top-level while the nested block can
+  // still say pending. The card must use the same server truth, or a paid
+  // hand-over never gets its code.
+  it.each([
+    ["top-level paymentStatus", { paymentStatus: "captured" }],
+    ["dotted payment.status", { "payment.status": "paid" }],
+    ["top-level captured amount", { capturedAmountPaise: 21900 }],
+    ["nested captured amount", { payment: { status: "pending", capturedAmountPaise: 21900 } }],
+  ])("requests and shows the code for webhook paid truth (%s)", async (_label, marker) => {
+    await render(
+      order({
+        payment: { status: "pending", method: "online", label: "Pending" },
+        ...marker,
+      } as unknown as Partial<Order>),
+    );
+    expect(request).toHaveBeenCalledWith("order-a", "owner-a", expect.any(AbortSignal));
+    expect(code()).toBe("4826");
+  });
+
+  it("still refuses an order-level refunded marker with a pending nested block", async () => {
+    await render(
+      order({
+        payment: { status: "pending", method: "online", label: "Pending" },
+        paymentStatus: "refunded",
+      } as unknown as Partial<Order>),
+    );
+    expect(container.textContent).toBe("");
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("announces code with spaced digits in aria-label and matches section landmark aria-label to visible h2", async () => {
     request.mockResolvedValue(success("order-a", "1234"));
     await render();

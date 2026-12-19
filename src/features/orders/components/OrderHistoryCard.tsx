@@ -80,7 +80,13 @@ export function OrderHistoryCard({ order }: OrderHistoryCardProps) {
   const paymentState = orderPaymentState(order);
   const statusLabel = displayOrderStatus(order)?.label || statusCode || "Status unavailable";
   const isCancelled = status.kind === "cancelled" || statusCode.toUpperCase().includes("CANCEL");
+  // A FAILED order is terminal but is not a success: its tone must stay
+  // error, never the terminal-success green (W19-R1 F03).
+  const isFailed = status.kind === "failed";
   const isUnpaid = paymentState === "unpaid";
+  // The rating form belongs to a meal that was actually completed: a failed,
+  // cancelled or unpaid terminal order never gets "How was your meal?".
+  const canRate = status.kind === "completed" && !isCancelled;
 
   const dateFormatted = new Date(order.placedAt || Date.now()).toLocaleDateString("en-IN", {
     day: "numeric",
@@ -136,7 +142,7 @@ export function OrderHistoryCard({ order }: OrderHistoryCardProps) {
             <span className="type-price text-base text-text-primary">#{shortCode}</span>
             <span
               className={`rounded-full border px-2.5 py-1 type-caption font-medium ${
-                isCancelled || isUnpaid
+                isCancelled || isFailed || isUnpaid
                   ? "border-error/30 bg-error/10 text-error"
                   : isTerminal
                     ? "border-success/30 bg-success/10 text-success"
@@ -206,7 +212,7 @@ export function OrderHistoryCard({ order }: OrderHistoryCardProps) {
       </div>
 
       {/* Post-Order 5-Star Rating Box (Completed Orders) */}
-      {isTerminal && !isCancelled && !ratingSubmitted && (
+      {canRate && !ratingSubmitted && (
         <div className="p-3.5 rounded-2xl bg-bg-secondary border border-divider space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 type-body font-medium text-text-primary">
