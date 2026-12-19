@@ -352,13 +352,14 @@ The release facts that must hold regardless of which guide you follow:
 
 - **Package / Bundle ID**: `com.burgonomics`
 - **Android Release AAB** (one command per line; this workspace is Windows
-  PowerShell 5.1, which has no `&&`):
+  PowerShell 5.1, which has no `&&` and runs the `.bat` wrapper, not the POSIX
+  `gradlew` script):
 
-  ```bash
+  ```powershell
   npm run build:mobile
   npx cap sync android
   cd android
-  ./gradlew bundleRelease
+  .\gradlew.bat bundleRelease
   ```
 
 - **iOS Xcode Archive**: Run `./mac-build.sh` on macOS and upload via TestFlight / App Store Connect.

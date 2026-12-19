@@ -61,8 +61,11 @@ not skip on its own; a failure is a failure.
 npx --no-install playwright test -c tests/playwright/ui-a11y-gestures.config.ts
 ```
 
-Self-contained: no dev server, no Firebase env, no ports. A failure is a
-failure; the suite declares no skip path.
+Self-contained for the offline fixture tests, which always run: no dev server,
+no Firebase env, no ports. The served public-route block is optional locally
+(it skips without `UI_BASE_URL`) and mandatory in CI, where an unset
+`UI_BASE_URL` throws instead of skipping. A failure in either block is a
+failure.
 
 ### AppButton native submit contract (offline)
 

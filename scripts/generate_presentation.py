@@ -202,7 +202,7 @@ def create_presentation():
 
     agg_points = [
         ("18% - 28% Commission", "Substantial revenue cut taken on every single delivery order, eroding kitchen EBITDA."),
-        ("Zero Data Ownership", "Customer phone numbers and profiles are masked. You cannot remarket or build direct loyalty."),
+        ("Zero Data Ownership", "Customer phone numbers and profiles are masked. You cannot remarket or build a direct customer relationship."),
         ("Brand Dilution", "Customers are exposed to competitors' discounts and sponsored placements right next to your menu."),
         ("No Franchise Direct Routing", "Centralized aggregator payouts require tedious manual reconciliation for franchise splits.")
     ]
@@ -246,8 +246,8 @@ def create_presentation():
     d2c_points = [
         ("Only ~2% Gateway Fee", "Save 16% to 26% per order. Full revenue stays within the Burgonomics ecosystem."),
         ("100% 1st-Party Data", "Full customer profiles, mobile numbers, and order histories for free direct WhatsApp/SMS campaigns."),
-        ("Pure Brand Loyalty", "Dedicated 100% Pure Vegetarian experience with custom combos, rewards, and repeat ordering."),
-        ("Automated Split Transfers", "Direct settlement into franchisee accounts with automated brand royalty deductions.")
+        ("Pure Brand Experience", "Dedicated 100% Pure Vegetarian experience with custom combos, favourites, and repeat ordering."),
+        ("Central Collections", "One Razorpay account collects every order; franchise revenue is reconciled in month-end statements.")
     ]
     for title, desc in d2c_points:
         p = tf2.add_paragraph()
@@ -421,7 +421,7 @@ def create_presentation():
         pdesc.font.color.rgb = TEXT_DARK
 
     # -------------------------------------------------------------
-    # SLIDE 5: App Experience Showcase: Checkout & Loyalty
+    # SLIDE 5: App Experience Showcase: Checkout & Retention
     # -------------------------------------------------------------
     slide5 = prs.slides.add_slide(blank_layout)
     add_header(slide5, "Customer Journey: Frictionless Checkout, UPI & Retention", "App Visual Showcase", 5)
@@ -438,14 +438,14 @@ def create_presentation():
          "• Seamless UPI Intent: Google Pay, PhonePe, Paytm, CRED with 1 tap.\n"
          "• Credit / Debit Cards, Netbanking & Cash on Delivery (COD) support.\n"
          "• Secure HMAC signature verification on backend server.\n"
-         "• 99.8% payment success rate with instant refund fail-safes.\n"
+         "• Webhook-authoritative confirmation with idempotent retries.\n"
          "• Zero cart tampering through server-authoritative checkout."),
         
-        ("REPEAT & RETENTION", "Live Tracking & Loyalty",
+        ("REPEAT & RETENTION", "Live Tracking & Repeat Ordering",
          "• Visual 4-stage Order Tracker (Confirmed → Preparing → Out → Delivered).\n"
-         "• Instant 'Reorder Favorite' button for 10-second repeat purchases.\n"
-         "• Customer Loyalty Profile with completion ring & milestone rewards.\n"
-         "• Direct WhatsApp order notification & digital invoice dispatch.")
+         "• Instant 'Reorder Favorite' button that re-validates stock & prices against the live menu.\n"
+         "• Saved favourites for quick access from home and menu.\n"
+         "• Push notifications for order updates & offers; direct WhatsApp order notification & digital invoice dispatch.")
     ]
 
     for i, (tag, title, desc) in enumerate(showcase_cards_s5):
@@ -558,31 +558,29 @@ def create_presentation():
     cp1.font.color.rgb = TEXT_DARK
 
     # -------------------------------------------------------------
-    # SLIDE 7: Payment Architecture: Razorpay Routing Options
+    # SLIDE 7: Payment Architecture: Central Collections
     # -------------------------------------------------------------
     slide7 = prs.slides.add_slide(blank_layout)
-    add_header(slide7, "Payment Architecture: Multi-Store Revenue Routing Options", "Financial Infrastructure", 7)
+    add_header(slide7, "Payment Architecture: Central Collections & Franchise Reconciliation", "Financial Infrastructure", 7)
 
     options_s7 = [
-        ("RECOMMENDED (FRANCHISE HYBRID)", "Option A: Razorpay Route (Split Transfers)",
-         "• Master Razorpay account for Burgonomics HQ.\n"
-         "• Each franchise outlet onboarded as a Linked Account (acc_xxx).\n"
-         "• Example Order ₹500 at Mansi Circle:\n"
-         "   - ₹450 automatically settles into Franchisee bank account.\n"
-         "   - ₹50 (10% brand royalty) settles into HQ account.\n"
-         "• Eliminates manual reconciliation; unified brand on UPI/cards."),
+        ("CURRENT MODEL", "Central Razorpay Collection",
+         "• One Razorpay merchant account collects every online payment across the 16 outlets.\n"
+         "• Each order carries its storeId/branchId in the payment notes for outlet-wise reconciliation.\n"
+         "• Brand commission (5% + GST) is recorded on the order at capture.\n"
+         "• UPI/cards keep a single brand identity at checkout."),
         
-        ("BEST FOR 100% CORPORATE", "Option B: Single Central Master Account",
-         "• All payments from all 16 outlets flow into one primary corporate bank account.\n"
-         "• Every order is tagged with storeId in metadata.\n"
-         "• Central finance team reconciles outlet-wise revenue and transfers store payouts monthly/weekly based on POS reports.\n"
-         "• Simplest setup with single merchant KYC."),
+        ("RECONCILIATION", "Month-End Franchise Statements",
+         "• Central finance reconciles outlet revenue from tagged orders and POS reports.\n"
+         "• Franchise payouts are settled from the month-end statement, not per-order transfers to linked accounts.\n"
+         "• One merchant KYC and one webhook contract to secure and test.\n"
+         "• Refunds and reversals are handled once, server-side, by the payment webhook."),
         
-        ("INDEPENDENT LEGAL ENTITIES", "Option C: Dynamic Per-Store Merchant Keys",
-         "• If each outlet has distinct legal registrations & separate bank accounts.\n"
-         "• Backend securely loads store-specific keyId/secret dynamically per order.\n"
-         "• Customer pays directly into that store's independent merchant account.\n"
-         "• Requires separate Razorpay account approvals per outlet.")
+        ("OPERATIONS", "Store Attribution & Controls",
+         "• Every transaction is attributable to an outlet through order metadata.\n"
+         "• Payment capture is server-authoritative; the client never asserts a total.\n"
+         "• Statement lines give each franchisee an auditable monthly record.\n"
+         "• Credentials stay server-side and fail closed when unconfigured.")
     ]
 
     for i, (tag, title, desc) in enumerate(options_s7):
@@ -679,7 +677,7 @@ def create_presentation():
     c_and.line.color.rgb = PRIMARY_GREEN
     c_and.line.width = Pt(2.0)
 
-    add_badge(slide9, Inches(1.1), Inches(1.85), Inches(2.4), Inches(0.35), "100% PRODUCTION READY", PRIMARY_GREEN, WHITE)
+    add_badge(slide9, Inches(1.1), Inches(1.85), Inches(2.4), Inches(0.35), "PRODUCTION BUILD PREPARED", PRIMARY_GREEN, WHITE)
 
     tb_and = slide9.shapes.add_textbox(Inches(1.1), Inches(2.3), Inches(5.0), Inches(4.3))
     tf_and = tb_and.text_frame
@@ -695,7 +693,7 @@ def create_presentation():
     and_points = [
         ("Physical Device Verified", "Tested and running smoothly on physical test device (RZCX51TXRKB)."),
         ("Native Capacitor 8 Bridge", "Hardware haptics, geolocation permissions, and splash screen fully operational."),
-        ("Google Play Ready", "Production APK / Android App Bundle (.aab) ready for Play Console upload."),
+        ("Store Submission Pending", "A signed AAB can be produced, but Play submission waits on the per-outlet FSSAI licence, legal-page confirmation and release keys."),
         ("Performance Benchmark", "Smooth 60fps scrolling and instant touch response across low & high-end devices.")
     ]
     for title, desc in and_points:
@@ -755,9 +753,9 @@ def create_presentation():
     add_header(slide10, "Executive Decision Matrix: Actionable Choices to Go Live", "Decisions Required", 10)
 
     decisions_s10 = [
-        ("DECISION 1", "Payment Routing Model Sign-Off",
-         "• Choose between Option A (Razorpay Route automated split) or Option B (Central corporate master account).\n"
-         "• Outcome: We configure merchant credentials and webhook listeners accordingly."),
+        ("DECISION 1", "Payment Collection Confirmation",
+         "• Confirm the central Razorpay collection account and merchant credentials.\n"
+         "• Outcome: We configure webhook listeners and franchise statement settings against that account."),
         
         ("DECISION 2", "Petpooja Live API Credentials",
          "• Provide live Petpooja API Key, App Key, and store restID mapping for each of the 16 outlets.\n"
@@ -808,7 +806,7 @@ def create_presentation():
         pdesc.font.color.rgb = TEXT_DARK
 
     # -------------------------------------------------------------
-    # SLIDE 11: Production Go-Live Roadmap & Milestones
+    # SLIDE 11: Production Go-Live Roadmap & Phases
     # -------------------------------------------------------------
     slide11 = prs.slides.add_slide(blank_layout)
     add_header(slide11, "Launch Roadmap: Step-by-Step Path to Production", "Go-To-Market Plan", 11)
@@ -817,7 +815,7 @@ def create_presentation():
         ("PHASE 1 (TODAY)", "Executive Demo & Feedback",
          "• Walkthrough on Android device (RZCX51TXRKB).\n"
          "• Review store discovery, menu & cart flows.\n"
-         "• Align on Razorpay routing option (Route vs Central).",
+         "• Align on central Razorpay collection settings.",
          "In Progress"),
         
         ("PHASE 2 (WEEK 1)", "Petpooja Live Binding",
@@ -929,8 +927,13 @@ def create_presentation():
     p3_12.font.size = Pt(13)
     p3_12.font.color.rgb = RGBColor(140, 165, 150)
 
-    # Output file
-    output_path = os.path.join(os.path.dirname(base_dir), "BURGONOMICS_Executive_Demo_Presentation.pptx")
+    # Output file: the tracked deck sits at the root of THIS repository
+    # (burgonomics-foundation-core/BURGONOMICS_Executive_Demo_Presentation.pptx).
+    # base_dir is the repo root resolved from this script's own location, so the
+    # generator writes in-repo no matter which directory it is run from.
+    output_path = os.path.join(base_dir, "BURGONOMICS_Executive_Demo_Presentation.pptx")
+    if os.path.dirname(os.path.abspath(output_path)) != base_dir:
+        raise SystemExit(f"refusing to write the presentation outside the repository: {output_path}")
     prs.save(output_path)
     print(f"Presentation saved successfully to: {output_path}")
 

@@ -97,6 +97,20 @@ test("the web build never emits into the folder Capacitor packages", () => {
     !`${webOutDir}/`.startsWith(`${webDir}/`),
     `the web build outDir "${webOutDir}" must not be inside the Capacitor webDir "${webDir}"`,
   );
+
+  // ...and the reverse containment must hold: webDir stays UNDER the web
+  // build's outDir. The deletion rationale above is only true while that is
+  // so; if the mobile outDir ever moved outside `dist`, a web build would stop
+  // clearing a stale mobile bundle and this guard would silently permit it.
+  const normalize = (value) => value.replace(/\\/g, "/").replace(/\/+$/, "");
+  const isUnder = (candidate, root) => `${normalize(candidate)}/`.startsWith(`${normalize(root)}/`);
+  assert.ok(
+    isUnder(webDir, webOutDir),
+    `the Capacitor webDir "${webDir}" must stay under the web build outDir "${webOutDir}"`,
+  );
+  // Logic proof: a nested webDir passes, a sibling one fails.
+  assert.ok(isUnder("dist/mobile", "dist"), "dist/mobile is under dist");
+  assert.ok(!isUnder("mobile", "dist"), "a webDir outside the web outDir must fail the check");
 });
 
 test("build:mobile is the script that writes webDir, and the web build is not", () => {

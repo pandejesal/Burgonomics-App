@@ -2744,6 +2744,23 @@ function stalePresentationClaims(text) {
     [/#ff6600/i, "#FF6600"],
     [/\b32\/32\b/, "32/32"],
     [/customers can only create pending orders/i, "client-created pending orders"],
+    // W21-R2-F01: owner decisions taken after the deck was written.
+    // 2026-11-20: loyalty retired in the customer app (no coins, tiers, points,
+    // completion ring or milestone rewards; tests/loyalty-retired-customer.test.ts).
+    [/Loyalty Profile|milestone rewards/i, "Loyalty Profile/milestone rewards"],
+    // No reproducible source exists for a payment success rate, so none may be
+    // printed.
+    [/\b99\.8%/, "99.8% payment success rate"],
+    // 2026-11-30: Razorpay Route per-order split transfers are retired; online
+    // payments collect centrally and franchises are paid from month-end
+    // statements (references/razorpay_payments.md §3, central collections).
+    [
+      /Razorpay Route|Route split transfer|automated split settlement/i,
+      "Razorpay Route split settlement",
+    ],
+    // Per-outlet FSSAI licence is a release blocker (LEGAL-FACTS-NEEDED.md C2),
+    // so the deck may not claim store readiness.
+    [/100% PRODUCTION READY|Google Play Ready/, "store-ready claim"],
   ];
   return banned.filter(([pattern]) => pattern.test(text)).map(([, label]) => label);
 }
@@ -2761,6 +2778,10 @@ test("generate_presentation.py makes no stale backend, accent, test-count or ord
   assert.match(script, /#C2410C/, "the real accent token must be named");
   assert.match(script, /`npm test`/, "the test entry point must be named, not a count");
   assert.match(script, /server-only/, "order creation must be described as server-only");
+  // The shipped retention surface and collection model replace the stale ones.
+  assert.match(script, /push notifications/i, "the retention surface must name push notifications");
+  assert.match(script, /Reorder/i, "1-tap reorder must be named");
+  assert.match(script, /Central Razorpay Collection/i, "the live collection model must be named");
 
   // Negative fixture: the checker flags each banned claim it exists to catch.
   const fixture = [
@@ -2768,48 +2789,114 @@ test("generate_presentation.py makes no stale backend, accent, test-count or ord
     "Appetite Accent Orange (#FF6600)",
     "32/32 automated unit and parity tests",
     "Customers can only create pending orders",
+    "Customer Loyalty Profile with completion ring & milestone rewards",
+    "99.8% payment success rate with instant refund fail-safes",
+    "Option A: Razorpay Route (Split Transfers) with automated split settlement",
+    "100% PRODUCTION READY: Google Play Ready",
   ].join("\n");
   assert.deepEqual(stalePresentationClaims(fixture), [
     "Netlify",
     "#FF6600",
     "32/32",
     "client-created pending orders",
+    "Loyalty Profile/milestone rewards",
+    "99.8% payment success rate",
+    "Razorpay Route split settlement",
+    "store-ready claim",
   ]);
+});
+
+test("generate_presentation.py writes the deck inside the repository root", () => {
+  const script = read(PRESENTATION_SCRIPT);
+  // The tracked deck sits at the root of the app repo; the generator must
+  // target that file whatever the current working directory is.
+  assert.match(
+    script,
+    /output_path = os\.path\.join\(\s*base_dir,\s*"BURGONOMICS_Executive_Demo_Presentation\.pptx"\s*\)/,
+    "output_path must resolve from base_dir (the repo root), not its parent directory",
+  );
+  assert.ok(
+    !/os\.path\.dirname\(base_dir\)/.test(script),
+    "the deck must never be written to the workspace parent",
+  );
+  assert.match(
+    script,
+    /refusing to write the presentation outside the repository/,
+    "the generator must fail closed if the target ever leaves the repo root",
+  );
 });
 
 // ---------------------------------------------------------------------------
 // W20-R2-F03: README's Android release line chained four commands with `&&`,
 // which Windows PowerShell 5.1 cannot run. The commands are one per line now,
 // and the same rule is enforced over every command fence in the README.
+//
+// W21-R2-F03: the recipe still called the POSIX `./gradlew` wrapper script on a
+// Windows workspace, and the guard only scanned fences tagged bash/sh/shell/
+// console/powershell -- an untagged or `text` fence is still copy-pasted into a
+// shell. Every fence is scanned now, and the Android recipe must stay the
+// PowerShell form: `.\gradlew.bat`.
 // ---------------------------------------------------------------------------
+
+/**
+ * Every fenced block in the README as [language, body]. Untagged fences are
+ * included on purpose: a bare fence is still pasted into a shell. Fences may be
+ * indented inside a list item, so the marker allows leading spaces/tabs.
+ */
+function readmeFences(readme) {
+  return [...readme.matchAll(/^[ \t]*```([^\r\n]*)\r?\n([\s\S]*?)^[ \t]*```/gm)].map((match) => [
+    match[1].trim().toLowerCase(),
+    match[2],
+  ]);
+}
+
+/** Command lines of a fence: trimmed, non-empty, non-comment. */
+function fenceCommands(body) {
+  return body
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && !line.startsWith("#"));
+}
+
+/** Languages of the fences that chain commands with `&&` (empty means clean). */
+function chainedFenceLanguages(readme) {
+  return readmeFences(readme)
+    .filter(([, body]) => fenceCommands(body).some((command) => command.includes("&&")))
+    .map(([language]) => language || "(untagged)");
+}
 
 test("README command fences are PowerShell-safe: no && chaining", () => {
   const readme = read("README.md");
-  // Fences may be indented inside a list item, so the opening marker allows
-  // leading spaces/tabs (never newlines).
-  const fences = [
-    ...readme.matchAll(/^[ \t]*```(bash|sh|shell|console|powershell)\r?\n([\s\S]*?)^[ \t]*```/gm),
-  ];
-  assert.ok(fences.length >= 2, `expected README command fences, saw ${fences.length}`);
-  for (const [, language, body] of fences) {
-    for (const line of body.split("\n")) {
-      const command = line.trim();
-      if (command === "" || command.startsWith("#")) continue;
-      assert.ok(
-        !command.includes("&&"),
-        `README ${language} fence chains with &&: "${command}" (Windows PowerShell 5.1)`,
-      );
-    }
-  }
+  const fences = readmeFences(readme);
+  assert.ok(fences.length >= 2, `expected README fences, saw ${fences.length}`);
+  assert.deepEqual(
+    chainedFenceLanguages(readme),
+    [],
+    "README fences chain with &&; Windows PowerShell 5.1 cannot run that",
+  );
 
-  // The Android release recipe stays complete, one command per line.
-  const lines = readme.split("\n").map((line) => line.trim());
+  // Negative fixtures: the scan covers EVERY fence, tagged or not.
+  assert.deepEqual(chainedFenceLanguages("```\nnpm ci && npm test\n```"), ["(untagged)"]);
+  assert.deepEqual(chainedFenceLanguages("```text\nnpm ci && npm test\n```"), ["text"]);
+  assert.deepEqual(chainedFenceLanguages("```powershell\nnpm ci\nnpm test\n```"), []);
+
+  // The Android release recipe runs on this Windows PowerShell 5.1 workspace:
+  // the POSIX `./gradlew` shell script cannot run here, `.\gradlew.bat` can.
+  const recipe = fences.find(([, body]) => body.includes("cap sync android"));
+  assert.ok(recipe, "README must keep the Android release recipe");
+  const [language, body] = recipe;
+  assert.equal(language, "powershell", "the Android release recipe must be labelled PowerShell");
+  const commands = fenceCommands(body);
   for (const command of [
     "npm run build:mobile",
     "npx cap sync android",
     "cd android",
-    "./gradlew bundleRelease",
+    ".\\gradlew.bat bundleRelease",
   ]) {
-    assert.ok(lines.includes(command), `README must keep \`${command}\` as its own line`);
+    assert.ok(commands.includes(command), `README must keep \`${command}\` as its own line`);
   }
+  assert.ok(
+    !/\.\/gradlew(?!\.bat)/.test(body),
+    "the PowerShell recipe must not invoke the POSIX ./gradlew wrapper script",
+  );
 });
