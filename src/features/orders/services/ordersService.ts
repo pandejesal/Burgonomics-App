@@ -897,7 +897,13 @@ export const ordersService = {
       ) {
         const startedUid = user.uid;
         const ordersRef = collection(db, "orders");
-        const q = fsQuery(ordersRef, where("userId", "==", startedUid));
+        // F3 (W22-R5): `customerId` is the canonical owner and the only alias
+        // the orders read rule treats as ownership on its own (`userId` is a
+        // legacy fallback only while `customerId` is absent). Querying the
+        // legacy alias listed nothing for a guest-migrated order - migration
+        // rewrites `customerId` to the permanent uid - and under the tightened
+        // rule a `userId` query cannot prove canonical ownership at all.
+        const q = fsQuery(ordersRef, where("customerId", "==", startedUid));
         const snapshot = await Promise.race([
           getDocs(q),
           new Promise<never>((_, reject) =>
@@ -916,13 +922,38 @@ export const ordersService = {
             startedUid,
           });
         } else {
-          const fsOrders: Array<{ order: Order; server: Record<string, any> }> = [];
+          const historyDocs: Array<{ id: string; data: Record<string, any> }> = [];
           snapshot.forEach((doc) => {
-            const data = doc.data() as Record<string, any>;
+            historyDocs.push({ id: doc.id, data: doc.data() as Record<string, any> });
+          });
+          // Legacy orders predate `customerId` and carry only `userId`, so the
+          // canonical query above cannot see them. The userId query is
+          // BEST-EFFORT: the ownership rule refuses it outright when any
+          // returned order has a disagreeing `customerId`, and that refusal
+          // must never break canonical history. It runs only when the canonical
+          // read found nothing (an account whose history is entirely legacy),
+          // so the normal path keeps its single read.
+          if (historyDocs.length === 0) {
+            try {
+              const legacySnap = await Promise.race([
+                getDocs(fsQuery(ordersRef, where("userId", "==", startedUid))),
+                new Promise<never>((_, reject) =>
+                  setTimeout(() => reject(new Error("Firestore timeout")), HISTORY_READ_TIMEOUT_MS),
+                ),
+              ]);
+              legacySnap.forEach((doc) => {
+                historyDocs.push({ id: doc.id, data: doc.data() as Record<string, any> });
+              });
+            } catch {
+              // No legacy rows provable for this account: keep the canonical result.
+            }
+          }
+          const fsOrders: Array<{ order: Order; server: Record<string, any> }> = [];
+          for (const { id, data } of historyDocs) {
             // F7: the doc REF is authoritative for id/timestamp on server-
             // created cash orders; the body alone is not a renderable Order.
-            fsOrders.push({ order: orderFromFirestore(doc.id, data), server: data });
-          });
+            fsOrders.push({ order: orderFromFirestore(id, data), server: data });
+          }
 
           // Merge with the memory map (createOrder/cancelOrder writes land here
           // too) and re-anchor the timeline clock to the server's own timestamps.

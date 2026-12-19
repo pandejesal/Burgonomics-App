@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import type { TicketCategory, CreateTicketResult } from "../hooks/useCustomerTickets";
 import { createSupportIdempotencyKey } from "../services/supportService";
 import type { Order } from "@/features/orders";
+import { resolveOrderStatus } from "@/features/orders/utils/orderStatusMeta";
 
 interface CreateTicketFormProps {
   orders?: Order[];
@@ -303,12 +304,18 @@ export function CreateTicketForm({
                 #{preselectedOrderId.slice(-6).toUpperCase()} • Burgonomics
               </option>
             )}
-            {orders.map((o) => (
-              <option key={o.id} value={o.id}>
-                #{o.shortCode || o.id.slice(-6).toUpperCase()} • {o.store?.name || "Burgonomics"} (
-                {o.status?.label || o.status?.code})
-              </option>
-            ))}
+            {orders.map((o) => {
+              // Cache rows keep the raw persisted status (flat legacy strings
+              // included), so normalize per row like the order cards do and
+              // render the resolved label instead of an empty "()".
+              const status = resolveOrderStatus(o);
+              return (
+                <option key={o.id} value={o.id}>
+                  #{o.shortCode || o.id.slice(-6).toUpperCase()} • {o.store?.name || "Burgonomics"}{" "}
+                  ({status.label})
+                </option>
+              );
+            })}
           </select>
         </div>
       )}

@@ -109,7 +109,7 @@ describe("ordersService waits for the persisted auth session before reading", ()
     }
     expect(fixture.getDocs).toHaveBeenCalledTimes(1);
     const constraint = fixture.queryCalls[0][0] as any;
-    expect(constraint).toMatchObject({ field: "userId", value: "uid_live" });
+    expect(constraint).toMatchObject({ field: "customerId", value: "uid_live" });
   });
 
   it("getOrder waits for auth too, so a deep link is not reported as missing", async () => {

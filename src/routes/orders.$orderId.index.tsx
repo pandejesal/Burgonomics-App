@@ -290,6 +290,10 @@ function OrderDetailsPage() {
   // could not be applied, so the unpaid/confirming sections (and their
   // "Complete payment" CTA) must not render alongside it.
   const hasReconciliationMarker = order.reconciliation?.state === "payment_review";
+  // `placedAt` is required by the Order type but a hydrated legacy doc can
+  // omit it (orderFromFirestore drops an unparsable value), so format once
+  // and only render the separator when there is a real date to show.
+  const placedAtLabel = formatDateTime(order.placedAt);
 
   const share = async () => {
     const res = await orderRepository.buildShareMessage(order.id);
@@ -370,7 +374,8 @@ function OrderDetailsPage() {
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <Text variant="caption" tone="secondary" className="tabular-nums">
-                  {order.shortCode} · {formatDateTime(order.placedAt)}
+                  {order.shortCode}
+                  {placedAtLabel ? ` · ${placedAtLabel}` : ""}
                 </Text>
                 <Text variant="titleLarge" className="mt-0.5 truncate">
                   {order.store ? order.store.name : "Restaurant details unavailable"}
@@ -606,7 +611,10 @@ function OrderDetailsPage() {
   );
 }
 
-function formatDateTime(iso: string): string {
+function formatDateTime(iso?: string | null): string {
+  // Fail closed on a missing/unparsable timestamp: an invalid Date does not
+  // throw on toLocaleString, it renders the literal "Invalid Date".
+  if (!iso || Number.isNaN(Date.parse(iso))) return "";
   try {
     return new Date(iso).toLocaleString([], {
       day: "numeric",

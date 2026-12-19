@@ -89,7 +89,7 @@ describe("account switch drops the previous account's read caches", () => {
     const first = await ordersService.listOrders();
     expect(first.success).toBe(true);
     if (first.success) expect(first.data.items.map((o) => o.id)).toEqual(["ord_a1"]);
-    expect(mockWhere).toHaveBeenLastCalledWith("userId", "==", "cust_a");
+    expect(mockWhere).toHaveBeenLastCalledWith("customerId", "==", "cust_a");
 
     authState.currentUser = { uid: "cust_b" };
     mockGetDocs.mockResolvedValueOnce(snapshotOf([fsOrder("ord_b1", "cust_b")]));
@@ -98,7 +98,7 @@ describe("account switch drops the previous account's read caches", () => {
     if (!second.success) return;
     expect(second.data.items.map((o) => o.id)).toEqual(["ord_b1"]);
     expect(mockGetDocs).toHaveBeenCalledTimes(2);
-    expect(mockWhere).toHaveBeenLastCalledWith("userId", "==", "cust_b");
+    expect(mockWhere).toHaveBeenLastCalledWith("customerId", "==", "cust_b");
   });
 
   it("getOrder fails safe instead of serving A's cached order to B", async () => {
@@ -150,7 +150,7 @@ describe("late in-flight history fetch across an auth change", () => {
     );
     const pending = ordersService.listOrders();
     await vi.waitFor(() => expect(mockGetDocs).toHaveBeenCalledTimes(1));
-    expect(mockWhere).toHaveBeenLastCalledWith("userId", "==", "cust_a");
+    expect(mockWhere).toHaveBeenLastCalledWith("customerId", "==", "cust_a");
     authState.currentUser = { uid: "cust_b" };
     resolveA(snapshotOf([fsOrder("ord_a1", "cust_a")]));
     const stale = await pending;
@@ -160,7 +160,37 @@ describe("late in-flight history fetch across an auth change", () => {
     const fresh = await ordersService.listOrders();
     expect(fresh.success).toBe(true);
     if (fresh.success) expect(fresh.data.items.map((o) => o.id)).toEqual(["ord_b1"]);
-    expect(mockWhere).toHaveBeenLastCalledWith("userId", "==", "cust_b");
+    expect(mockWhere).toHaveBeenLastCalledWith("customerId", "==", "cust_b");
+  });
+});
+
+describe("legacy userId-only history", () => {
+  it("falls back to the legacy userId query when the canonical history is empty", async () => {
+    authState.currentUser = { uid: "cust_legacy" };
+    mockGetDocs
+      .mockResolvedValueOnce(snapshotOf([]))
+      .mockResolvedValueOnce(
+        snapshotOf([fsOrder("ord_legacy", "cust_legacy", { customerId: undefined })]),
+      );
+    const res = await ordersService.listOrders();
+    expect(res.success).toBe(true);
+    if (res.success) expect(res.data.items.map((o) => o.id)).toEqual(["ord_legacy"]);
+    // The legacy fallback keeps pre-`customerId` orders listable.
+    expect(mockWhere).toHaveBeenLastCalledWith("userId", "==", "cust_legacy");
+  });
+
+  it("keeps an empty canonical result when the rules refuse the legacy alias query", async () => {
+    authState.currentUser = { uid: "cust_legacy_refused" };
+    mockGetDocs.mockResolvedValueOnce(snapshotOf([])).mockRejectedValueOnce(
+      Object.assign(new Error("Missing or insufficient permissions."), {
+        code: "permission-denied",
+      }),
+    );
+    const res = await ordersService.listOrders();
+    // A refused legacy alias query (a disagreeing alias exists somewhere) must
+    // never turn the canonical history into an error.
+    expect(res.success).toBe(true);
+    if (res.success) expect(res.data.items).toEqual([]);
   });
 });
 
