@@ -3,6 +3,7 @@ import type { Order } from "@/features/orders";
 import { DEFAULT_COURIER_NAME, courierDisplayName } from "@/features/orders/utils/courierName";
 import { orderPayableAmount } from "@/features/orders/models";
 import { orderPaymentState, type CustomerPaymentState } from "@/features/orders/utils/paymentState";
+import { resolveOrderStatus } from "@/features/orders/utils/orderStatusMeta";
 import {
   COUNTER_UPI_CANCEL_PENDING_COPY,
   COUNTER_UPI_RETURN_COMPLETED_COPY,
@@ -111,8 +112,12 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
       ? order.tableNumber.trim()
       : undefined;
   const isTakeaway = order?.fulfillment === "takeaway" || isDineIn;
-  const statusCode = (order?.status?.code || "ORDER_PLACED").toUpperCase();
-  const statusKind = order?.status?.kind;
+  // Normalize once: a persisted legacy order can carry a flat-string status
+  // with no .code/.kind, and a cached CANCELLED/DELIVERED/REFUNDED row must
+  // render its real terminal stage before the server read arrives.
+  const status = resolveOrderStatus(order);
+  const statusCode = (status.code || "ORDER_PLACED").toUpperCase();
+  const statusKind = status.kind;
   // The counter reference is whatever the outlet actually identifies orders
   // by — a backend order number or the short code already shown in the
   // header. There is no PIN/OTP field anywhere in the order model; copy must
