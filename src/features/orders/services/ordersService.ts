@@ -177,12 +177,26 @@ function buildTimeline(
 // Mock persistence. Real backend replaces this whole layer.
 
 /**
- * Ownership gate for single-order reads. Logged-out callers keep legacy
- * behavior (rules decide); signed-in callers never see another user's order.
- * A doc with NO ownership fields, or a signed-in caller whose uid is unknown,
- * fails CLOSED — matching the money-proving paths (missing owner =
- * SERVER_DOC_SHAPE_INVALID). Firestore rules remain the real gate; this is
- * the same contract applied to plain reads.
+ * Canonical owner uid of an order document: `customerId` when it is a
+ * non-empty string, else the LEGACY `userId` fallback (same contract as
+ * firestore.rules orderBelongsToCaller). A `userId` that disagrees with a
+ * present `customerId` is an alias, never the owner; null means the doc
+ * proves no owner at all.
+ */
+function canonicalOwnerUid(data: Record<string, any>): string | null {
+  if (typeof data.customerId === "string" && data.customerId.length > 0) return data.customerId;
+  if (typeof data.userId === "string" && data.userId.length > 0) return data.userId;
+  return null;
+}
+
+/**
+ * Ownership gate for single-order reads. Signed-out callers see NOTHING
+ * (fail closed) — without a uid no ownership claim can be validated, so the
+ * rules are not asked to decide anything. Signed-in callers never see another
+ * user's order. A doc with NO ownership fields, or a signed-in caller whose
+ * uid is unknown, fails CLOSED too — matching the money-proving paths
+ * (missing owner = SERVER_DOC_SHAPE_INVALID). Firestore rules remain the real
+ * gate; this is the same contract applied to plain reads.
  * Exported for tests — deleting or weakening this check must break the suite.
  */
 export function isOrderVisibleTo(
@@ -194,10 +208,7 @@ export function isOrderVisibleTo(
   // firestore.rules orderBelongsToCaller). `??` preferred the legacy alias, so
   // an already-migrated doc {customerId: A, userId: B} was refused to its real
   // owner A (deep link: "Order not found" while history listed it).
-  const ownerId =
-    typeof data.customerId === "string" && data.customerId.length > 0
-      ? data.customerId
-      : data.userId;
+  const ownerId = canonicalOwnerUid(data);
   if (ownerId && myUid && ownerId !== myUid) return false;
   if (!ownerId) return false; // no provable owner -> visible to no one
   return Boolean(myUid);
@@ -608,20 +619,20 @@ export const ordersService = {
       );
     }
 
-    // Owner binding: every identity field the doc carries must equal the
-    // caller's uid (the same binding firestore.rules applies on create).
-    // No identity fields at all → shape flag; a foreign uid → NOT_OWNER.
-    const ownerFields = [data.customerId, data.userId].filter(
-      (v): v is string => typeof v === "string" && v.length > 0,
-    );
-    if (ownerFields.length === 0) {
+    // Owner binding: the CANONICAL owner must be the caller. `customerId`
+    // owns the doc; `userId` is a legacy fallback only while customerId is
+    // absent/empty (firestore.rules orderBelongsToCaller), so a disagreeing
+    // alias never owns it. No identity fields at all → shape flag; a foreign
+    // owner → NOT_OWNER.
+    const ownerUid = canonicalOwnerUid(data);
+    if (!ownerUid) {
       return fail(
         "SERVER_DOC_SHAPE_INVALID",
         "The server's order record is missing its owner — payment cannot be confirmed.",
         false,
       );
     }
-    if (ownerFields.some((o) => o !== startedUid)) {
+    if (ownerUid !== startedUid) {
       return fail(
         "NOT_OWNER",
         "This order belongs to a different account. Please check your order history.",
@@ -1489,20 +1500,20 @@ export const ordersService = {
       );
     }
 
-    // Owner binding: every identity field the doc carries must equal the
-    // caller's uid (the same binding firestore.rules applies on create).
-    // No identity fields at all → shape flag; a foreign uid → NOT_OWNER.
-    const ownerFields = [data.customerId, data.userId].filter(
-      (v): v is string => typeof v === "string" && v.length > 0,
-    );
-    if (ownerFields.length === 0) {
+    // Owner binding: the CANONICAL owner must be the caller. `customerId`
+    // owns the doc; `userId` is a legacy fallback only while customerId is
+    // absent/empty (firestore.rules orderBelongsToCaller), so a disagreeing
+    // alias never owns it. No identity fields at all → shape flag; a foreign
+    // owner → NOT_OWNER.
+    const ownerUid = canonicalOwnerUid(data);
+    if (!ownerUid) {
       return fail(
         "SERVER_DOC_SHAPE_INVALID",
         "The server's order record is missing its owner — payment cannot be checked from the client.",
         false,
       );
     }
-    if (ownerFields.some((o) => o !== startedUid)) {
+    if (ownerUid !== startedUid) {
       return fail(
         "NOT_OWNER",
         "This order belongs to a different account. Please check your order history.",

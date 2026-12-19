@@ -26,6 +26,17 @@ const STAGES = [
   { key: "dispatched", label: "On The Way / Ready", icon: Bike },
 ];
 
+/**
+ * Terminal header copy by lifecycle kind. Only a completed order may read as a
+ * success: a cancelled/failed order is terminal too, and the old single
+ * "This order is complete" line (in success green) celebrated it.
+ */
+const TERMINAL_COPY: Record<string, string> = {
+  completed: "This order is complete",
+  cancelled: "This order was cancelled",
+  failed: "This order did not complete",
+};
+
 export function EstimatedDeliveryCountdown({
   fulfillment,
   status,
@@ -87,15 +98,23 @@ export function EstimatedDeliveryCountdown({
   const overdueRemainder = overdueSeconds % 60;
   const formattedOverdue = `${overdueMinutes}:${overdueRemainder.toString().padStart(2, "0")}`;
 
-  // Determine active stage index
+  // Determine active stage index. Exact codes are resolved FIRST: a
+  // dispatched/ready order is also kind `in_progress`, and the old
+  // kind-first branch pinned it to "On The Grill" while the 4th node stayed
+  // future. The coarse kind is only a fallback; an unknown status keeps the
+  // conservative first stage.
   const statusKind = status.kind;
   let activeIndex = 0;
-  if (statusKind === "in_progress") activeIndex = 2;
-  else if (statusKind === "completed") activeIndex = 3;
-  else if (status.code === "CONFIRMED" || status.code === "PLACED") activeIndex = 1;
+  if (status.code === "CONFIRMED" || status.code === "PLACED") activeIndex = 1;
   else if (status.code === "PREPARING") activeIndex = 2;
-  else if (status.code === "OUT_FOR_DELIVERY" || status.code === "READY_FOR_PICKUP")
+  else if (
+    status.code === "OUT_FOR_DELIVERY" ||
+    status.code === "READY_FOR_PICKUP" ||
+    status.code === "READY_TO_SERVE"
+  )
     activeIndex = 3;
+  else if (statusKind === "completed") activeIndex = 3;
+  else if (statusKind === "in_progress") activeIndex = 2;
 
   const isDelivery = fulfillment === "delivery";
 
@@ -133,11 +152,16 @@ export function EstimatedDeliveryCountdown({
         <div className="shrink-0 text-right">
           {isTerminal ? (
             <>
-              <span className="text-sm font-semibold text-success">
+              <span
+                className={cn(
+                  "text-sm font-semibold",
+                  statusKind === "completed" ? "text-success" : "text-text-secondary",
+                )}
+              >
                 {status.label || (isDelivery ? "Delivered" : "Completed")}
               </span>
               <span className="block text-sm font-medium text-text-secondary">
-                This order is complete
+                {TERMINAL_COPY[statusKind] ?? "This order is closed"}
               </span>
             </>
           ) : hasEstimate ? (
