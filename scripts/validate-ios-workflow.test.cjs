@@ -8,8 +8,9 @@
 // What it pins down:
 //   CUSTOMER (.github/workflows/ios-build.yml + ios-unsigned-ipa.yml, owned by
 //     this lane; both are audited by deriving every xcodebuild job from the
-//     parsed document. ios-distribution.yml is excluded on purpose: it is the
-//     SIGNED release lane, covered by its own signing tests below):
+//     parsed document. ios-distribution.yml is the SIGNED release lane: its
+//     signing gate is asserted by its own tests below, and its runner label is
+//     audited by the same runnerLabelProblems check):
 //     - every job on a supported runner label (macos-15 / macos-26); the
 //       deprecated macos-13/14 labels fail the test
 //     - NO hardcoded Xcode app path (the old Xcode_15.4 pin is banned); the
@@ -291,7 +292,8 @@ test("customer: no hardcoded Xcode app path anywhere in the workflow", () => {
 // guards. ios-distribution.yml is deliberately EXCLUDED from this set: it is
 // the SIGNED release lane (archive_ios.py plus App Store Connect key
 // material), so CODE_SIGNING_ALLOWED=NO would be wrong there; its signing gate
-// is asserted by the distribution tests further below.
+// is asserted by the distribution tests further below, and its runner label by
+// the distribution runner test (the same deprecated-label set applies).
 // ---------------------------------------------------------------------------
 const UNSIGNED_IOS_WORKFLOWS = [CUSTOMER_WORKFLOW, UNSIGNED_IPA_WORKFLOW];
 
@@ -1760,6 +1762,37 @@ const DISTRIBUTION_WORKFLOW = path.join(
   "workflows",
   "ios-distribution.yml",
 );
+
+// The runner-label guard above iterates the UNSIGNED lanes only. The signed
+// distribution lane runs on the same macOS fleet, so it is audited here with
+// the same helper: a job silently moved to a removed image (macos-14) would
+// otherwise keep this suite green while the release lane never starts.
+test("customer: ios-distribution.yml also uses a supported macOS runner", () => {
+  const doc = loadYaml(DISTRIBUTION_WORKFLOW);
+  const jobNames = Object.keys(doc.jobs || {});
+  assert.ok(jobNames.length >= 1, "ios-distribution.yml: no jobs found");
+  const problems = runnerLabelProblems(doc);
+  assert.deepStrictEqual(
+    problems,
+    [],
+    `ios-distribution.yml runner problems:\n  ${problems.join("\n  ")}`,
+  );
+});
+
+test("customer: the runner guard fails when the distribution job moves to macos-14", () => {
+  const doc = loadYaml(DISTRIBUTION_WORKFLOW);
+  const jobName = Object.keys(doc.jobs || {})[0];
+  assert.ok(jobName, "ios-distribution.yml must declare its job");
+  const regressed = {
+    jobs: { ...doc.jobs, [jobName]: { ...doc.jobs[jobName], "runs-on": "macos-14" } },
+  };
+  const problems = runnerLabelProblems(regressed);
+  assert.ok(
+    problems.some((problem) => problem.startsWith(`${jobName}:`) && problem.includes('"macos-14"')),
+    `${jobName} on macos-14 must fail the guard, got:\n  ${problems.join("\n  ")}`,
+  );
+  assert.deepStrictEqual(runnerLabelProblems(doc), [], "the real document must stay clean");
+});
 
 // Pins that are verified against the live action tags and used by EVERY
 // workflow in this repository (see scripts/validate-workflow-action-pins.test.mjs).

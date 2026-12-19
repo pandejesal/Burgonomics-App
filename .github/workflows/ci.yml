@@ -36,6 +36,11 @@ jobs:
       # enforces both flags on every install in .github/workflows.
       - run: npm ci --ignore-scripts --legacy-peer-deps
       - run: node --test tests/ci/customer-unit-rules-split.workflow.test.mjs
+      # The rules-result integrity gate (scripts/check-rules-result.mjs + the
+      # `rules` job step that runs it) had its own contract test, but nothing
+      # executed it: vitest only collects tests/**/*.test.{ts,tsx}. A guard that
+      # never runs is not a guard.
+      - run: node --test tests/ci/rules-result-integrity.workflow.test.mjs
       # Static guards for the native/release tooling (2026-11-30): the iOS and
       # Android workflow validators, AASA generator, native-config preflight and
       # dependency guards. They ran in no CI, so a broken pin sat unnoticed on

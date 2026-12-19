@@ -88,6 +88,9 @@ collect; the unit files are `*.test.ts`.
   descendant**, not merely something inside the form.
 - `decideKill` — never signal an exited child; verify the OS start token before
   `taskkill /T` so a recycled PID cannot kill an unrelated process.
+- `classifySourceImportGraph` — release source (`src/**` and `index.html`) must
+  never import the emulator lane entry/connector; an offender makes the lane
+  verdict FAIL with its path named, and an empty scan is a problem, not a pass.
 
 `lane-gates.test.ts` proves the old weaker conditions (`exit !== 0`, `exit === 0`,
 `form.contains(hit)`) accepted bad inputs that the gates now reject.

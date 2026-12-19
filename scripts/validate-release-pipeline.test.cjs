@@ -2052,8 +2052,8 @@ test("the boot-budget narrative agrees with the committed baseline shape", () =>
   // an accidental change still requires an explicit edit here.
   assert.match(
     script,
-    /BOOT_GZIP_BUDGET_BYTES = 458_000;/,
-    "the 458,000 B budget must not drift silently",
+    /BOOT_GZIP_BUDGET_BYTES = 459_000;/,
+    "the 459,000 B budget must not drift silently (Wave 16 OTP-cache sanitization security fix)",
   );
 });
 
@@ -2477,5 +2477,109 @@ test("tests/playwright README inventory matches the configs on disk", () => {
     readme,
     /never reads it/,
     "the README must say the suite ignores the committed HTML",
+  );
+});
+
+// ===========================================================================
+// WAVE 16 (2026-12-19) -- the Apple distribution doc must match the lane.
+// ===========================================================================
+
+// ---------------------------------------------------------------------------
+// W16-R2-F03: NATIVE-RELEASE.md said "All present enables signed archive and
+// IPA export only, never automatic upload", but ios-distribution.yml has an
+// opt-in upload_to_testflight input that runs altool against App Store
+// Connect. The doc now states both halves, and says the distribution lane
+// fails closed instead of falling back to the archive_ios.py unsigned path
+// (which stays reachable only when the script is run directly).
+// ---------------------------------------------------------------------------
+
+test("NATIVE-RELEASE.md states the signed-archive and opt-in upload contract ios-distribution implements", () => {
+  const doc = read("NATIVE-RELEASE.md");
+  const start = doc.indexOf("## Apple distribution secrets");
+  assert.ok(start !== -1, "the Apple distribution secrets section must exist");
+  const next = doc.indexOf("## Apple web association", start);
+  assert.ok(next > start, "the section must be bounded by the next heading");
+  const section = doc.slice(start, next);
+
+  // The stale half-truth: export was described as the end of the lane, and the
+  // unsigned fallback as the lane's default when no secret is set.
+  assert.ok(
+    !/signed archive and IPA export only, never automatic upload/.test(section),
+    "the doc must not claim export is the end: upload_to_testflight exists",
+  );
+  assert.ok(
+    !/None set means unsigned archive/.test(section),
+    "the unsigned fallback must be scoped to the direct script, not the distribution lane",
+  );
+  assert.match(
+    section,
+    /All present enables the signed archive and IPA export/,
+    "the doc must say what the complete secret set enables",
+  );
+  assert.match(section, /upload_to_testflight/, "the doc must name the separate upload input");
+  assert.match(section, /TestFlight/, "the doc must say where the opt-in upload goes");
+  assert.match(section, /never automatic/, "the doc must say the upload is never automatic");
+  assert.match(
+    section,
+    /never submits for review/,
+    "upload must not be confused with review submission",
+  );
+  assert.match(
+    section,
+    /ios-distribution\.yml[^.]*fails closed/,
+    "the doc must state the distribution lane fails closed",
+  );
+  assert.match(
+    section,
+    /no unsigned archive path/,
+    "the doc must state the distribution lane has no unsigned path",
+  );
+  assert.match(
+    section,
+    /archive_ios\.py[\s\S]{0,200}unsigned archive/,
+    "the unsigned fallback must be attributed to the directly-run script",
+  );
+
+  // The workflow implements exactly that: opt-in upload, default off, gated
+  // after the signed archive, and a completeness preflight that fails closed.
+  const distribution = parseWorkflow(".github/workflows/ios-distribution.yml");
+  const on = distribution.on ?? distribution[true];
+  const input = on?.workflow_dispatch?.inputs?.upload_to_testflight;
+  assert.ok(input, "upload_to_testflight input missing");
+  assert.equal(input.type, "boolean");
+  assert.equal(input.default, false, "the upload must default to OFF");
+
+  const job = Object.values(distribution.jobs ?? {})[0];
+  assert.ok(job, "ios-distribution.yml must declare its job");
+  const steps = Array.isArray(job.steps) ? job.steps : [];
+  const upload = steps.find((step) => /TestFlight/.test(String(step.name || "")));
+  assert.ok(upload, "the TestFlight upload step must exist");
+  assert.equal(
+    upload.if,
+    "${{ inputs.upload_to_testflight == true }}",
+    "the upload must be gated on the ticked input",
+  );
+  const archiveIndex = steps.findIndex((step) => stepRunText(step).includes("archive_ios.py"));
+  assert.ok(archiveIndex !== -1, "the archive step must exist");
+  assert.ok(steps.indexOf(upload) > archiveIndex, "upload must run after the archive");
+  assert.equal(
+    steps[archiveIndex].env?.IOS_DISTRIBUTION_OPT_IN,
+    "true",
+    "only the archive step carries the consent token",
+  );
+  const preflightIndex = steps.findIndex((step) =>
+    /iOS signing material is incomplete/.test(stepRunText(step)),
+  );
+  assert.ok(preflightIndex !== -1, "the signing completeness preflight must exist");
+  assert.ok(preflightIndex < archiveIndex, "completeness must be checked before archiving");
+
+  // The direct-script fallback the doc now scopes really exists, and it is
+  // honest about producing no IPA.
+  const archiveScript = read("scripts/archive_ios.py");
+  assert.ok(archiveScript.includes("return 'unsigned'"), "the direct script keeps its fallback");
+  assert.match(
+    archiveScript,
+    /Signing secrets absent: creating unsigned archive, not an IPA/,
+    "the fallback must be honest about producing no IPA",
   );
 });

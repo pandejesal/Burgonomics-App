@@ -1,10 +1,17 @@
 /**
- * UNIT — pure acceptance-gate classification. No browser, no emulator, no I/O.
+ * UNIT — pure acceptance-gate classification. No browser, no emulator.
  *
  * Several cases assert that the OLD conditions (`negative exit !== 0`,
  * `positive exit === 0`, `form.contains(hit)`) accepted the bad input while the
  * hardened gates reject it. That is the RED→GREEN proof for M1/M2.
+ *
+ * The source import-graph case additionally reads the current release tree
+ * (like the lane does) to prove the real tree still passes.
  */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -13,6 +20,7 @@ import {
   REQUIRED_POSITIVE_TESTS,
   classifyNegativeReport,
   classifyPositiveReport,
+  classifySourceImportGraph,
   classifyStickyHits,
   decideKill,
   stripAnsi,
@@ -470,5 +478,77 @@ describe("kill identity gate", () => {
       kill: true,
       mode: "exit-code-only",
     });
+  });
+});
+
+const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+/** The scope run-lane.mjs scans: src/**\/*.{ts,tsx,js,jsx} plus index.html. */
+function releaseSourceFiles() {
+  const files: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.(ts|tsx|js|jsx)$/i.test(entry.name)) files.push(full);
+    }
+  };
+  walk(path.join(PROJECT_ROOT, "src"));
+  files.push(path.join(PROJECT_ROOT, "index.html"));
+  return files.map((file) => ({
+    path: path.relative(PROJECT_ROOT, file).split(path.sep).join("/"),
+    text: fs.readFileSync(file, "utf8"),
+  }));
+}
+
+describe("source import-graph gate", () => {
+  it("accepts a synthetic clean release source set", () => {
+    const gate = classifySourceImportGraph([
+      { path: "index.html", text: '<script type="module" src="/src/mobile-entry.tsx"></script>' },
+      { path: "src/boot.tsx", text: 'import { createRoot } from "react-dom/client";' },
+      {
+        path: "src/core/config/firebase.ts",
+        text: 'import { initializeApp } from "firebase/app";',
+      },
+    ]);
+    expect(gate.clean, gate.problems.join("; ")).toBe(true);
+    expect(gate.offenders).toEqual([]);
+    expect(gate.scanned).toBe(3);
+  });
+
+  it("RED: src importing the lane entry or connector FAILS with the offender named", () => {
+    for (const text of [
+      'import "../../tests/emulator/emulator-entry";',
+      'import { connectEmulators } from "./connect-emulators";',
+    ]) {
+      const gate = classifySourceImportGraph([
+        { path: "src/boot.tsx", text },
+        { path: "index.html", text: "<html></html>" },
+      ]);
+      expect(gate.clean, text).toBe(false);
+      expect(gate.offenders).toEqual(["src/boot.tsx"]);
+      expect(gate.problems.join("; ")).toContain("src/boot.tsx");
+    }
+  });
+
+  it("is not vacuous: an empty scan is a problem, not a pass", () => {
+    const gate = classifySourceImportGraph([]);
+    expect(gate.clean).toBe(false);
+    expect(gate.problems.join("; ")).toMatch(/no release source files/);
+  });
+
+  it("the current release tree is clean", () => {
+    const files = releaseSourceFiles();
+    expect(files.length).toBeGreaterThan(100);
+    const gate = classifySourceImportGraph(files);
+    expect(gate.clean, gate.problems.join("; ")).toBe(true);
+  });
+
+  it("run-lane turns a dirty source graph into a FAIL verdict, not just evidence", () => {
+    // The original bug: the manifest carried the flags while the verdict ignored
+    // them. Pin the wiring, because the pure gate above cannot see it.
+    const source = fs.readFileSync(path.join(PROJECT_ROOT, "tests/emulator/run-lane.mjs"), "utf8");
+    expect(source).toMatch(/if \(!sourceGraph\.clean\) \{\s*state\.problems\.push\(/);
+    expect(source).toMatch(/verdict: state\.problems\.length === 0 \? "PASS" : "FAIL"/);
   });
 });

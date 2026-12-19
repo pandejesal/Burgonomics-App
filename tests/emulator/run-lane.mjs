@@ -36,7 +36,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
-import { REQUIRED_POSITIVE_TESTS } from "./lane-gates.mjs";
+import { classifySourceImportGraph, REQUIRED_POSITIVE_TESTS } from "./lane-gates.mjs";
 import { captureStartToken, killTracked } from "./process-identity.mjs";
 
 const require = createRequire(import.meta.url);
@@ -617,11 +617,14 @@ function inspectReleaseBundle() {
     present: true,
     rebuiltByThisLane: false,
     freshReleaseProof: false,
-    note: "Pre-existing dist inspected read-only. The final release gate owns the rebuild; this is not fresh-release proof.",
+    note: "Pre-existing dist inspected read-only. The final release gate owns the rebuild; this is not fresh-release proof. Marker hits are informational evidence, not a verdict input for this lane.",
     filesScanned: files.length,
     markers,
     hits,
-    clean: hits.length === 0,
+    // Renamed from `clean`: a boolean that looked like a gate but never fed the
+    // verdict. The source import graph IS gated (classifySourceImportGraph);
+    // this pre-existing dist scan stays evidence only.
+    emulatorMarkersPresent: hits.length > 0,
   };
 }
 
@@ -631,17 +634,11 @@ function inspectSourceImportGraph() {
     path.join(PROJECT_ROOT, "index.html"),
   ].filter((file) => existsSync(file));
 
-  const offenders = [];
-  for (const file of sources) {
-    const text = readFileSync(file, "utf8");
-    if (/tests\/emulator|emulator-entry|connect-emulators/.test(text)) {
-      offenders.push(rel(file));
-    }
-  }
+  const gate = classifySourceImportGraph(
+    sources.map((file) => ({ path: rel(file), text: readFileSync(file, "utf8") })),
+  );
   return {
-    scanned: sources.length,
-    offenders,
-    clean: offenders.length === 0,
+    ...gate,
     note: "Release source must not import the lane entry/connector. dist is verified separately by the final build gate.",
   };
 }
@@ -752,7 +749,7 @@ function writeReport(manifest) {
     "## Release-bundle checks (read-only)",
     "",
     `- Existing \`dist\` scanned: ${manifest.dist.present ? `${manifest.dist.filesScanned} files` : "absent"}`,
-    `- Emulator markers in \`dist\`: ${manifest.dist.present ? JSON.stringify(manifest.dist.hits) : "n/a"}`,
+    `- Emulator markers in \`dist\` (informational, not a gate): ${manifest.dist.present ? JSON.stringify(manifest.dist.hits) : "n/a"}`,
     `- Fresh release proof: **${manifest.dist.freshReleaseProof ?? false}** (this lane never runs a production build)`,
     `- Source import-graph offenders: ${JSON.stringify(manifest.sourceGraph.offenders)}`,
     `- **Not done here:** no production build was run. The final release gate owns \`npm run build\`.`,
@@ -879,6 +876,15 @@ async function main() {
 
   await checkPorts("after");
 
+  // The manifest records evidence either way, but the verdict must FAIL when a
+  // release source file imports the emulator lane entry/connector: otherwise
+  // `clean: false` sits in the artifact next to "PASS".
+  const dist = inspectReleaseBundle();
+  const sourceGraph = inspectSourceImportGraph();
+  if (!sourceGraph.clean) {
+    state.problems.push(`source import graph is not clean: ${sourceGraph.problems.join("; ")}`);
+  }
+
   const manifest = {
     lane: "phase1-emulator-browser",
     startedAt: new Date(RUN_STARTED).toISOString(),
@@ -915,8 +921,8 @@ async function main() {
     },
     screenshots: screenshotEvidence(),
     sources: sourceHashes(),
-    dist: inspectReleaseBundle(),
-    sourceGraph: inspectSourceImportGraph(),
+    dist,
+    sourceGraph,
     env: {
       mode: "allowlist",
       allowlistedKeys: CHILD_ENV_ALLOWLIST,

@@ -466,3 +466,41 @@ export function decideKill({ exitCode, capturedToken, observedToken } = {}) {
     mode: capturedToken ? "token-verified" : "exit-code-only",
   };
 }
+
+/**
+ * Markers that mean a release source file reaches the emulator lane entry or
+ * its connector. The lane is test-only: `src/**` and `index.html` must never
+ * import it.
+ */
+const LANE_ENTRY_MARKERS = /tests\/emulator|emulator-entry|connect-emulators/;
+
+/**
+ * Source import-graph gate: release source must stay free of the emulator lane
+ * entry/connector. Pure -- takes `{ path, text }` records and performs no I/O,
+ * so `run-lane.mjs` and the unit suite judge the same rule.
+ *
+ * An empty scan is a problem, not a pass: a walk that found nothing proves
+ * nothing. Any offender is named in the problem list so the manifest shows
+ * which file to fix.
+ */
+export function classifySourceImportGraph(files) {
+  const records = Array.isArray(files) ? files : [];
+  const problems = [];
+  const offenders = [];
+  if (records.length === 0) problems.push("no release source files were scanned");
+  records.forEach((record, index) => {
+    const filePath =
+      isObject(record) && typeof record.path === "string" ? record.path : `<record ${index}>`;
+    if (!isObject(record) || typeof record.text !== "string") {
+      problems.push(`${filePath}: no text to scan`);
+      return;
+    }
+    if (LANE_ENTRY_MARKERS.test(record.text)) offenders.push(filePath);
+  });
+  if (offenders.length > 0) {
+    problems.push(
+      `release source imports the emulator lane entry/connector: ${JSON.stringify(offenders)}`,
+    );
+  }
+  return { scanned: records.length, offenders, clean: problems.length === 0, problems };
+}

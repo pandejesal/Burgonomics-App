@@ -131,12 +131,28 @@ export function classifyNegativeReport(input?: {
   logText?: string;
 }): NegativeGate;
 
-export function classifyStickyHits(measurement: StickyMeasurementLike | null | undefined): StickyGate;
+export function classifyStickyHits(
+  measurement: StickyMeasurementLike | null | undefined,
+): StickyGate;
 
 export function decideKill(input?: {
   exitCode?: number | null;
   capturedToken?: string | null;
   observedToken?: string | null;
 }): KillDecision;
+
+export interface SourceImportFile {
+  path?: string;
+  text?: string;
+}
+
+export interface SourceImportGate {
+  scanned: number;
+  offenders: string[];
+  clean: boolean;
+  problems: string[];
+}
+
+export function classifySourceImportGraph(files: SourceImportFile[]): SourceImportGate;
 
 export function stripAnsi(text: unknown): string;
