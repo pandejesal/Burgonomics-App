@@ -168,4 +168,17 @@ describe("TrackOrderPage with a status-less legacy order (W14-R1-F01)", () => {
     expect(container.textContent).not.toContain("undefined");
     await unmount();
   });
+
+  it("rejects an id-less row without crashing (W16-R1-F03)", async () => {
+    vi.mocked(orderRepository.getOrder).mockResolvedValue({
+      success: true,
+      data: { ...malformedOrder, id: undefined, shortCode: undefined } as any,
+    });
+    const { container, unmount } = await mount();
+    // The route's identity gate refuses a row that cannot be this order;
+    // `order.id.slice` used to be the crash once a row got past it.
+    expect(container.textContent).toContain("Order not found");
+    expect(container.textContent).not.toContain("undefined");
+    await unmount();
+  });
 });

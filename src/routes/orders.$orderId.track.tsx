@@ -276,7 +276,7 @@ function TrackOrderPage() {
     );
   };
 
-  const shortOrderNum = order.shortCode || order.id.slice(-6).toUpperCase();
+  const shortOrderNum = order.shortCode || order.id?.slice(-6).toUpperCase() || "Order";
   const addressText = order.address?.line1 || order.address?.label || "Delivery Destination";
 
   // Real outlet + destination coordinates only — no default store/drop

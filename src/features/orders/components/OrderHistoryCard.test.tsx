@@ -103,4 +103,15 @@ describe("malformed status cannot crash the history card", () => {
     expect(html).toContain("Status unavailable");
     expect(html).not.toContain("undefined");
   });
+
+  it("renders an id-less row with a placeholder short code (W16-R1-F03)", () => {
+    // Persisted rows used to be trusted with no id; `order.id.slice` then
+    // threw. The fallback chain must tolerate both id and shortCode missing.
+    const order = makeOrder("delivery") as unknown as Record<string, any>;
+    order.id = undefined;
+    order.shortCode = undefined;
+    const html = renderToStaticMarkup(<OrderHistoryCard order={order as unknown as Order} />);
+    expect(html).toContain("#Order");
+    expect(html).not.toContain("undefined");
+  });
 });

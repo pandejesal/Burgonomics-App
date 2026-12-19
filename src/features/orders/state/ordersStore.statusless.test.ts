@@ -82,6 +82,26 @@ describe("ordersStore.upsert with a status-less order", () => {
       terminal: true,
     });
   });
+
+  it("treats a code-only terminal meta as terminal and never regresses it", () => {
+    const order = makeOrder({ id: "ord_code_only", status: { code: "DELIVERED" } });
+    useOrdersStore.getState().setActiveOrderId(order.id);
+
+    useOrdersStore.getState().upsert(order);
+    expect(useOrdersStore.getState().activeOrderId).toBeNull();
+
+    // Older snapshot, no comparable stamps: the terminal guard must hold on
+    // the code alone (the object carries no `terminal` boolean).
+    useOrdersStore.getState().upsert(makeOrder({ id: "ord_code_only", status: "PREPARING" }));
+
+    const state = useOrdersStore.getState();
+    expect(resolveOrderStatus(state.byId.ord_code_only)).toMatchObject({
+      code: "DELIVERED",
+      kind: "completed",
+      terminal: true,
+    });
+    expect(state.activeOrderId).toBeNull();
+  });
 });
 
 describe("ordersStore re-scope rehydration", () => {
@@ -113,5 +133,30 @@ describe("ordersStore re-scope rehydration", () => {
     expect(state.byId.ord_garbage).toBeUndefined();
     expect(state.ids).toEqual(["ord_persisted"]);
     expect(state.activeOrderId).toBe("ord_persisted");
+  });
+
+  it("drops id-less rows and keeps them out of ids/activeOrderId", () => {
+    const uid = "uid_store_empty_row";
+    const persisted = {
+      state: {
+        byId: {
+          ord_empty: {},
+          ord_ok: makeOrder({ id: "ord_ok" }),
+        },
+        ids: ["ord_empty", "ord_ok"],
+        activeOrderId: "ord_empty",
+      },
+      version: 1,
+    };
+    window.localStorage.setItem(scopedStorageKey("burg.orders", uid), JSON.stringify(persisted));
+
+    configureAuthUidSource({ getUid: () => uid, subscribe: () => () => {} });
+
+    const state = useOrdersStore.getState();
+    // A row with no id used to be trusted under its key and then crashed
+    // `order.id.slice` in the history card / track route.
+    expect(state.byId.ord_empty).toBeUndefined();
+    expect(state.ids).toEqual(["ord_ok"]);
+    expect(state.activeOrderId).toBeNull();
   });
 });

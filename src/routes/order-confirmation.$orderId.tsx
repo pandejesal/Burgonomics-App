@@ -38,6 +38,7 @@ import {
   OrderSuccessCelebration,
   EstimatedDeliveryCountdown,
   type Order,
+  type OrderStatusMeta,
 } from "@/features/orders";
 import { ReviewItemsList } from "@/features/checkout";
 import { resolveOrderStatus } from "@/features/orders/utils/paymentState";
@@ -67,6 +68,19 @@ export const Route = createFileRoute("/order-confirmation/$orderId")({
   }),
   component: OrderConfirmationPage,
 });
+
+/**
+ * Merge a live snapshot status onto the cached one. Spreading the raw values
+ * used to explode a flat-string status into character-index keys (and lose the
+ * update entirely); resolving both through the status catalog keeps a complete
+ * meta, and a code-only object keeps the catalog kind/terminal.
+ */
+function mergeStatusMeta(cached: unknown, live: unknown): OrderStatusMeta {
+  return {
+    ...resolveOrderStatus({ status: cached } as Order),
+    ...resolveOrderStatus({ status: live } as Order),
+  };
+}
 
 function OrderConfirmationPage() {
   // Same guard as the sibling order routes (orders/$orderId, .../track): the
@@ -236,7 +250,7 @@ function OrderConfirmationContent() {
                   order: {
                     ...prev.order,
                     status: liveData.status
-                      ? { ...prev.order.status, ...liveData.status }
+                      ? mergeStatusMeta(prev.order.status, liveData.status)
                       : prev.order.status,
                     payment: liveData.payment
                       ? { ...prev.order.payment, ...liveData.payment }
@@ -311,6 +325,17 @@ function OrderConfirmationContent() {
     );
   }
 
+  // Legacy/partial documents can omit the collection fields this receipt
+  // renders (items, payment, totals, shortCode). Derive safe locals once:
+  // every branch below reads these instead of the raw order.
+  const items = Array.isArray(order.items) ? order.items : [];
+  const payment = {
+    method: order.payment?.method ?? ("unknown" as const),
+    label: order.payment?.label || "Payment",
+    status: order.payment?.status ?? ("pending" as const),
+  };
+  const shortCode = order.shortCode || order.id?.slice(-6).toUpperCase() || "Order";
+
   // Legacy/malformed docs can carry no status: the countdown and badge below
   // must receive a real meta, never a raw `order.status` that throws on
   // `.terminal` / `.kind`.
@@ -345,7 +370,7 @@ function OrderConfirmationContent() {
               {isCancelled ? "Order cancelled" : "Order failed"}
             </h1>
             <p className="text-sm leading-relaxed text-text-secondary">
-              Order {order.shortCode} —{" "}
+              Order {shortCode} —{" "}
               {isCancelled
                 ? "this order was cancelled and will not be prepared. If you paid online, any refund is handled by the store and your bank; please contact support if it does not arrive."
                 : "this order could not be completed and will not be prepared. Please contact support if you were charged."}
@@ -380,7 +405,7 @@ function OrderConfirmationContent() {
               {paymentState === "unpaid" ? "Payment not completed" : "Confirming payment"}
             </h1>
             <p className="text-sm leading-relaxed text-text-secondary">
-              Order {order.shortCode} —{" "}
+              Order {shortCode} —{" "}
               {paymentState === "unpaid"
                 ? "this order has not been paid, so the kitchen has not received it. Complete the payment to send it, or cancel the order."
                 : "we're confirming your payment with the bank. This usually takes a few seconds — please don't pay again."}
@@ -450,8 +475,8 @@ function OrderConfirmationContent() {
               <div className="min-w-0">
                 <h1 className="text-xl font-semibold text-text">{completionLabel}</h1>
                 <p className="text-sm leading-relaxed text-text-secondary">
-                  Order {order.shortCode} is complete. This is your read-only receipt — the kitchen
-                  is not preparing this order again.
+                  Order {shortCode} is complete. This is your read-only receipt — the kitchen is not
+                  preparing this order again.
                 </p>
               </div>
             </div>
@@ -459,7 +484,7 @@ function OrderConfirmationContent() {
             <div className="flex flex-wrap items-center gap-2 border-t border-divider pt-4">
               <OrderStatusBadge status={orderStatus} />
               <span className="type-caption text-text-secondary">
-                {order.items.length} {order.items.length === 1 ? "item" : "items"}
+                {items.length} {items.length === 1 ? "item" : "items"}
               </span>
             </div>
 
@@ -577,10 +602,7 @@ function OrderConfirmationContent() {
     <AppShell title="Order Confirmed" showTabs={false} showTopBar={false}>
       <div className="mx-auto flex min-h-[100dvh] max-w-[560px] flex-col space-y-5 px-4 pb-12 pt-8 sm:px-6">
         {/* 1. Celebratory Animation & Mascot */}
-        <OrderSuccessCelebration
-          orderNumber={order.shortCode}
-          petpoojaStatus={order.petpoojaStatus}
-        />
+        <OrderSuccessCelebration orderNumber={shortCode} petpoojaStatus={order.petpoojaStatus} />
 
         {/* 2. Real-Time Makeline & Delivery Countdown */}
         <EstimatedDeliveryCountdown
@@ -603,7 +625,7 @@ function OrderConfirmationContent() {
           <div className="flex items-center justify-between gap-3 border-b border-divider pb-4">
             <div>
               <span className="type-label-medium text-text-secondary">Order number</span>
-              <p className="text-base font-semibold tabular-nums text-text">{order.shortCode}</p>
+              <p className="text-base font-semibold tabular-nums text-text">{shortCode}</p>
             </div>
             <OrderStatusBadge status={orderStatus} />
           </div>
@@ -616,7 +638,7 @@ function OrderConfirmationContent() {
                   Counter pickup token
                 </span>
                 <span className="text-2xl font-semibold tabular-nums text-primary-text">
-                  {order.shortCode.split("-").pop() || order.shortCode}
+                  {shortCode.split("-").pop() || shortCode}
                 </span>
               </div>
               <span className="rounded-full bg-primary px-3 py-1 text-sm font-semibold text-primary-foreground shadow-xs">
@@ -662,16 +684,16 @@ function OrderConfirmationContent() {
 
             <MetaRow icon={<FileText className="h-4 w-4" />} label="Payment status">
               <span className="font-semibold text-text">
-                {order.payment.label} ·{" "}
-                {order.payment.status === "paid" ||
-                (order.payment.status as string) === "completed" ||
-                (order.payment.status as string) === "captured"
+                {payment.label} ·{" "}
+                {payment.status === "paid" ||
+                (payment.status as string) === "completed" ||
+                (payment.status as string) === "captured"
                   ? "Paid"
-                  : order.payment.status === "CASH_PENDING"
+                  : payment.status === "CASH_PENDING"
                     ? "Cash on Delivery (Pending)"
-                    : order.payment.status === "PAY_AT_STORE"
+                    : payment.status === "PAY_AT_STORE"
                       ? "Pay at Counter"
-                      : order.payment.status}
+                      : payment.status}
               </span>
             </MetaRow>
           </div>
@@ -683,9 +705,9 @@ function OrderConfirmationContent() {
           className="space-y-4 rounded-2xl border border-divider bg-surface p-4 sm:p-5 shadow-xs"
         >
           <h3 className="type-title-large text-text">
-            Your ordered items ({order.items.length} {order.items.length === 1 ? "Item" : "Items"})
+            Your ordered items ({items.length} {items.length === 1 ? "Item" : "Items"})
           </h3>
-          <ReviewItemsList lines={order.items} />
+          <ReviewItemsList lines={items} />
         </section>
 
         {/* 6. Bill Summary Breakdown */}
@@ -694,7 +716,14 @@ function OrderConfirmationContent() {
           className="space-y-4 rounded-2xl border border-divider bg-surface p-4 sm:p-5 shadow-xs"
         >
           <h3 className="type-title-large text-text">Price breakdown</h3>
-          <OrderPriceSummary totals={order.totals} promo={order.promo} />
+          {order.totals && typeof order.totals === "object" ? (
+            <OrderPriceSummary totals={order.totals} promo={order.promo} />
+          ) : (
+            <p className="text-sm leading-relaxed text-text-secondary">
+              The bill breakdown isn&apos;t available for this order. Please check your order
+              details or contact support.
+            </p>
+          )}
         </section>
 
         {/* 6b. One-time push opt-in — native only, once per install, only

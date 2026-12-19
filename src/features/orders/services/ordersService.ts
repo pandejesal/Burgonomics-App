@@ -52,8 +52,8 @@ import type {
   OrderTrackingSnapshot,
 } from "@/features/orders/models";
 import type { Fulfillment } from "@/features/stores/models/Store";
+import { sanitizeOrderSecrets } from "@/features/orders/utils/orderSecrets";
 import { advanceOrder } from "@/features/orders/utils/orderStatusEngine";
-import { resolveOrderStatus } from "@/features/orders/utils/orderStatusMeta";
 
 // -- Status catalog ---------------------------------------------------
 //
@@ -468,7 +468,10 @@ function orderFromFirestore(id: string | undefined, data: Record<string, any>): 
     ...data.payment,
   };
 
-  return {
+  // The raw document is spread into the Order: strip the server-owned
+  // handover-code family (top level, payment, meta) before it can reach any
+  // consumer or the persisted orders cache. Consumed-at/version stay.
+  return sanitizeOrderSecrets({
     ...orderData,
     ...(rawTotals !== undefined ? { totals } : {}),
     ...(data.items !== undefined ? { items } : {}),
@@ -476,7 +479,7 @@ function orderFromFirestore(id: string | undefined, data: Record<string, any>): 
     payment,
     status: statusMeta,
     ...(placedAt ? { placedAt } : {}),
-  } as Order;
+  } as Order);
 }
 
 /**
@@ -850,10 +853,14 @@ export const ordersService = {
         paidAt: asIso(paymentBlock?.verifiedAt) ?? undefined,
       },
     };
-    orders.set(id, canonical);
+    // Same secret boundary as orderFromFirestore: the canonical record is
+    // built from the raw server doc, so strip the handover-code family before
+    // it is cached or returned.
+    const safeCanonical = sanitizeOrderSecrets(canonical);
+    orders.set(id, safeCanonical);
     // Keep the timeline clock in step with the server's own timestamps.
-    seedProgression(id, canonical, data);
-    return ok(canonical);
+    seedProgression(id, safeCanonical, data);
+    return ok(safeCanonical);
   },
 
   async listOrders(
@@ -983,7 +990,7 @@ export const ordersService = {
       const okShape =
         o &&
         typeof o.id === "string" &&
-        typeof resolveOrderStatus(o).kind === "string" &&
+        typeof (o.status as OrderStatusMeta | undefined)?.kind === "string" &&
         typeof o.placedAt === "string";
       if (!okShape) {
         void import("@/core/logging/logger").then(({ logger }) =>
@@ -998,7 +1005,10 @@ export const ordersService = {
     let filtered = valid;
     if (query.bucket) {
       filtered = filtered.filter((o) => {
-        const kind = resolveOrderStatus(o).kind;
+        const kind =
+          typeof o.status === "string"
+            ? resolveStatus((o.status as unknown as string).trim().toUpperCase()).kind
+            : (o.status?.kind ?? "unknown");
         if (query.bucket === "ongoing")
           // "unknown" is non-terminal: it belongs with the live orders and
           // renders as "Update in progress", never silently disappears.
@@ -1566,8 +1576,9 @@ export const ordersService = {
           ...existing,
           payment: { ...existing.payment, status: "failed", paidAt: undefined },
         };
-        orders.set(cleanId, updated);
-        return ok(updated);
+        const safeUpdated = sanitizeOrderSecrets(updated);
+        orders.set(cleanId, safeUpdated);
+        return ok(safeUpdated);
       }
       // No session-cache entry: hydrate a canonical failed record from the
       // server document itself rather than inventing one.
@@ -1638,9 +1649,10 @@ export const ordersService = {
           paidAt: undefined,
         },
       };
-      orders.set(cleanId, rehydrated);
-      seedProgression(cleanId, rehydrated, data);
-      return ok(rehydrated);
+      const safeRehydrated = sanitizeOrderSecrets(rehydrated);
+      orders.set(cleanId, safeRehydrated);
+      seedProgression(cleanId, safeRehydrated, data);
+      return ok(safeRehydrated);
     }
 
     // Server-pending → honest typed refusal. Nothing was marked failed,
@@ -1665,7 +1677,11 @@ export const ordersService = {
     // A legacy/malformed cached doc can carry no usable status; resolve it
     // instead of dereferencing `.terminal` on undefined (the server re-checks
     // cancellability anyway, so an unknown non-terminal order proceeds).
-    if (resolveOrderStatus(existing).terminal) return ok(existing);
+    const existingStatus =
+      typeof existing.status === "string"
+        ? resolveStatus((existing.status as unknown as string).trim().toUpperCase())
+        : existing.status;
+    if (existingStatus?.terminal) return ok(existing);
     if (!startedUid) {
       return fail("UNAUTHORIZED", "Please sign in again to cancel this order.");
     }

@@ -67,7 +67,9 @@ export function OrderHistoryCard({ order }: OrderHistoryCardProps) {
   // clicks in the same frame would both pass an `isSubmittingRating` check.
   const submittingRatingRef = useRef(false);
 
-  const shortCode = order.shortCode || order.id.slice(-6).toUpperCase();
+  // A malformed row can arrive without an id (or short code): never
+  // dereference `id` unguarded here, the card must still render.
+  const shortCode = order.shortCode || order.id?.slice(-6).toUpperCase() || "Order";
   // A legacy/malformed doc can carry no usable status: normalize before any
   // dereference so the history row renders instead of taking the screen down.
   const status = resolveOrderStatus(order);

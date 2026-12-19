@@ -16,6 +16,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import type { Order } from "@/features/orders/models";
+import { sanitizeOrderSecrets } from "@/features/orders/utils/orderSecrets";
 import {
   scopedNamespacedStorage,
   browserOrMemoryStorage,
@@ -42,9 +43,13 @@ interface OrdersState {
 const TERMINAL_STATUS = /^(?:DELIVERED|PICKED_UP|COMPLETED|CANCELLED|CANCELED|REFUNDED|FAILED)$/;
 
 function isTerminalStatus(status: unknown): boolean {
-  return typeof status === "object" && status !== null
-    ? (status as { terminal?: unknown }).terminal === true
-    : typeof status === "string" && TERMINAL_STATUS.test(status.trim().toUpperCase());
+  const code = typeof status === "string" ? status : (status as { code?: unknown } | null)?.code;
+  // A code-only meta object ({code:"DELIVERED"}) is terminal too: a terminal
+  // record never regresses, and the catalog would resolve the code the same.
+  return (
+    (status as { terminal?: unknown } | null)?.terminal === true ||
+    (typeof code === "string" && TERMINAL_STATUS.test(code.trim().toUpperCase()))
+  );
 }
 
 /**
@@ -85,8 +90,12 @@ export const useOrdersStore = create<OrdersState>()(
       ids: [],
       activeOrderId: null,
 
-      upsert: (order) =>
+      upsert: (incoming) =>
         set((s) => {
+          // Persistence boundary: the handover-code family never enters the
+          // cache (a raw order doc can carry it top-level or in payment/meta),
+          // so it can never be written to storage either.
+          const order = sanitizeOrderSecrets(incoming);
           const existing = s.byId[order.id];
           // STRESS SWEEP 2026-10-24 (I): ordersStore upserts can land out of
           // order — a slower one-shot `getOrder` read resolving AFTER a newer
@@ -180,7 +189,12 @@ function readOrdersScope(uid: string | null): ScopedOrders {
       const byId: Record<string, Order> = {};
       if (rawById && typeof rawById === "object" && !Array.isArray(rawById)) {
         for (const [id, row] of Object.entries(rawById)) {
-          if (row && typeof row === "object" && !Array.isArray(row)) byId[id] = row as Order;
+          if (!row || typeof row !== "object" || Array.isArray(row)) continue;
+          const order = sanitizeOrderSecrets(row as Order);
+          // An id-less row used to be kept under its key, then crashed
+          // `order.id.slice` in the history card and track route. Require the
+          // row's id to match the key it was stored under.
+          if (id && order.id === id) byId[id] = order;
         }
       }
       const ids = Array.isArray(state.ids)
@@ -209,12 +223,3 @@ export const selectOrderById =
 
 export const selectAllOrders = (s: OrdersState): Order[] =>
   s.ids.map((id) => s.byId[id]).filter(Boolean) as Order[];
-
-export const selectActiveOrder = (s: OrdersState): Order | null =>
-  s.activeOrderId ? (s.byId[s.activeOrderId] ?? null) : null;
-
-/**
- * Legacy alias kept so existing imports (`useOrdersUi`) keep working
- * while the module is upgraded. New code should use `useOrdersStore`.
- */
-export const useOrdersUi = useOrdersStore;
