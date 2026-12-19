@@ -2199,6 +2199,26 @@ test("the boot-budget narrative agrees with the committed baseline shape", () =>
     deltas.length,
     "a chunk may appear only once in the delta list",
   );
+  // W25-R2-F04: the sum check alone accepted a renamed entry ("boott -29" is
+  // arithmetically identical to "boot -29"), so every listed name must be a
+  // live baseline key -- a group that departed the baseline has to be handled
+  // explicitly here, never silently summed -- and a listed delta must be
+  // nonzero.
+  const deltaProblems = (list, chunks) =>
+    list.flatMap(({ name, delta }) => {
+      if (!Object.hasOwn(chunks, name))
+        return [`${name}: listed but absent from the committed baseline`];
+      if (delta === 0) return [`${name}: listed with a zero delta`];
+      return [];
+    });
+  assert.deepEqual(deltaProblems(deltas, baseline.chunks), []);
+  // Negative fixtures: the typo and the no-op entry the guard exists to catch.
+  assert.deepEqual(deltaProblems([{ name: "boott", delta: -29 }], baseline.chunks), [
+    "boott: listed but absent from the committed baseline",
+  ]);
+  assert.deepEqual(deltaProblems([{ name: "boot", delta: 0 }], baseline.chunks), [
+    "boot: listed with a zero delta",
+  ]);
   const deltaSum = deltas.reduce((total, { delta }) => total + delta, 0);
   assert.equal(
     deltaSum,
@@ -2248,6 +2268,19 @@ test("the boot-budget narrative agrees with the committed baseline shape", () =>
     quotedBaselineProblems("`fixtureChunk` (4,100 B in the committed baseline)", fixtureChunks),
     ["fixtureChunk: narrative says 4100 B, baseline says 4200 B"],
     "the inline-quote check must reject a stale number, not just exist",
+  );
+  // W25-R2-F04: the Wave 22 `orderStatusEngine` group is quoted inline too, so
+  // it must stay quoted (non-vacuity) and a one-byte drift must be rejected.
+  assert.ok(
+    /`orderStatusEngine` \([\d,]+ B in the committed baseline\)/.test(prose),
+    "the Wave 22 orderStatusEngine group must stay quoted inline so it stays guarded",
+  );
+  assert.deepEqual(
+    quotedBaselineProblems("`orderStatusEngine` (438 B in the committed baseline)", {
+      orderStatusEngine: { gzipBytes: 437, chunkCount: 1 },
+    }),
+    ["orderStatusEngine: narrative says 438 B, baseline says 437 B"],
+    "the inline-quote check must cover the orderStatusEngine quote",
   );
   // The budget itself is a separate decision: Wave 9 updated it to 458,000 B
   // with a fresh measurement in the comment, and Wave 16 raised the pin to
@@ -2893,6 +2926,11 @@ function stalePresentationClaims(text) {
     [/#ff6600/i, "#FF6600"],
     [/\b32\/32\b/, "32/32"],
     [/customers can only create pending orders/i, "client-created pending orders"],
+    // W25-R2-F01: firestore.rules denies order create/delete outright, but an
+    // ALLOWLISTED operational update is still legal (staff `notes`; the
+    // customer's whatsappOptIn/updatedAt), so a flat "clients cannot update
+    // orders" is false. Status, money and dispatch fields stay server-only.
+    [/cannot [^.\n]*update[^.\n]*orders?/i, "clients cannot update orders"],
     // W21-R2-F01: owner decisions taken after the deck was written.
     // 2026-11-20: loyalty retired in the customer app (no coins, tiers, points,
     // completion ring or milestone rewards; tests/loyalty-retired-customer.test.ts).
@@ -2909,7 +2947,7 @@ function stalePresentationClaims(text) {
     ],
     // Per-outlet FSSAI licence is a release blocker (LEGAL-FACTS-NEEDED.md C2),
     // so the deck may not claim store readiness.
-    [/100% PRODUCTION READY|Google Play Ready/, "store-ready claim"],
+    [/100% PRODUCTION READY|Google Play Ready/i, "store-ready claim"],
     // W22-R2-F02: Google Play takes an Android App Bundle (AAB), not an APK;
     // android-build.yml uploads the AAB and README builds it with bundleRelease.
     [/APK to Google Play/i, "APK to Google Play"],
@@ -2925,6 +2963,24 @@ function stalePresentationClaims(text) {
     [/Cash on Delivery \(COD\) support/i, "unqualified COD support"],
   ];
   return banned.filter(([pattern]) => pattern.test(text)).map(([, label]) => label);
+}
+
+/**
+ * Type-safety claims that do not name the surface they cover. The app program
+ * (`tsconfig.json`) and the CI test program (`tsconfig.test.json`) typecheck
+ * cleanly, but the rest of tests/** is transpile-only with pre-existing errors
+ * (tsconfig.test.json:23-29), so "100% type-safe" / "zero TypeScript errors"
+ * is only true when the same line scopes it to those programs.
+ */
+function unqualifiedTypeSafetyClaims(text) {
+  const scoped =
+    /app (?:and|or) CI test|app program|CI test program|typechecked programs?|transpile-only|tracked follow-up/i;
+  return text
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .filter((line) => /100% type-safe|zero TypeScript errors|codebase typechecks/i.test(line))
+    .filter((line) => !scoped.test(line))
+    .map((line) => `unqualified type-safety claim: ${line.trim()}`);
 }
 
 test("generate_presentation.py makes no stale backend, accent, test-count or order-write claim", () => {
@@ -2963,6 +3019,7 @@ test("generate_presentation.py makes no stale backend, accent, test-count or ord
     "Appetite Accent Orange (#FF6600)",
     "32/32 automated unit and parity tests",
     "Customers can only create pending orders",
+    "Clients cannot create, update, or delete orders",
     "Customer Loyalty Profile with completion ring & milestone rewards",
     "99.8% payment success rate with instant refund fail-safes",
     "Option A: Razorpay Route (Split Transfers) with automated split settlement",
@@ -2978,6 +3035,7 @@ test("generate_presentation.py makes no stale backend, accent, test-count or ord
     "#FF6600",
     "32/32",
     "client-created pending orders",
+    "clients cannot update orders",
     "Loyalty Profile/milestone rewards",
     "99.8% payment success rate",
     "Razorpay Route split settlement",
@@ -2989,17 +3047,61 @@ test("generate_presentation.py makes no stale backend, accent, test-count or ord
     "unqualified COD support",
   ]);
 
-  // W24-R2-F05: these three patterns are case-insensitive like their
+  // W24-R2-F05 / W25-R2-F03: these patterns are case-insensitive like their
   // neighbours, so a lowercase restatement of the same claim is caught too.
   const lowercaseFixture = [
     "topics for discussion: payment model selection",
     "no franchise direct routing: payouts arrive as one lump",
     "credit / debit cards, netbanking & cash on delivery (cod) support.",
+    "100% production ready: google play ready",
   ].join("\n");
   assert.deepEqual(stalePresentationClaims(lowercaseFixture), [
+    // The store-ready pattern sits earlier in the banned list than the three
+    // Wave 24 ones, so it is reported first.
+    "store-ready claim",
     "Payment Model Selection",
     "franchise direct routing",
     "unqualified COD support",
+  ]);
+});
+
+// ---------------------------------------------------------------------------
+// W25-R2-F02: the deck claimed the whole codebase typechecks with zero errors.
+// Only the app program (tsconfig.json) and the CI test program
+// (tsconfig.test.json) do; the rest of tests/** is transpile-only with 194
+// pre-existing errors (tests/rules 150, the rest 44) and ci.yml records that as
+// a tracked follow-up. A repo-wide claim is false; a scoped one is not.
+// ---------------------------------------------------------------------------
+
+test("generate_presentation.py scopes its type-safety claim to the typechecked programs", () => {
+  const script = read(PRESENTATION_SCRIPT);
+  assert.deepEqual(unqualifiedTypeSafetyClaims(script), []);
+  // Non-vacuity: the qualification is present, not just the overclaim removed.
+  assert.match(
+    script,
+    /tracked follow-up/,
+    "the remaining test tree must stay named as a follow-up",
+  );
+  assert.match(
+    script,
+    /transpile-only/,
+    "the untypechecked test tree must be described accurately",
+  );
+
+  // Positive fixture: a claim scoped to the programs that really are clean.
+  assert.deepEqual(
+    unqualifiedTypeSafetyClaims(
+      "The app and CI test programs typecheck with zero TypeScript errors; the remaining test tree is transpile-only and a tracked follow-up.",
+    ),
+    [],
+  );
+  // Negative fixtures: the old repo-wide overclaim and the bare badge.
+  assert.deepEqual(
+    unqualifiedTypeSafetyClaims("The codebase typechecks with zero TypeScript errors"),
+    ["unqualified type-safety claim: The codebase typechecks with zero TypeScript errors"],
+  );
+  assert.deepEqual(unqualifiedTypeSafetyClaims("Zero Errors, 100% Type-Safe"), [
+    "unqualified type-safety claim: Zero Errors, 100% Type-Safe",
   ]);
 });
 

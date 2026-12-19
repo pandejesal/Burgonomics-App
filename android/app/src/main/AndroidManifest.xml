@@ -94,7 +94,10 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- No CAMERA permission: no camera code ships (no @capacitor/camera, no
-         picker). Declaring it invites Play Data-Safety questions. Re-add with
-         the scanner/upload feature. -->
+    <!-- No CAMERA permission is declared: the app never opens the camera
+         itself. The support form's input type=file accept=image/* delegates
+         capture/picking to the system (iOS declares its own
+         NSCameraUsageDescription for that flow), so declaring CAMERA here
+         would only invite Play Data-Safety questions. Re-add with a real
+         in-app scanner feature. -->
 </manifest>

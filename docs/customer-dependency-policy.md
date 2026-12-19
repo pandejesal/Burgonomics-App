@@ -42,7 +42,7 @@ npm ci --ignore-scripts --legacy-peer-deps
 *all* lifecycle scripts including `prepare`, so no package's install hook runs
 unreviewed. Packages in this tree that declare install scripts:
 `@firebase/util`, `esbuild`, `fsevents` (optional), `protobufjs`, `re2`
-(optional), `sharp`.
+(optional).
 
 The CI emulator lane applies the same rule to **both** of its installs: the
 workspace `npm ci --ignore-scripts --legacy-peer-deps`, and the ephemeral
@@ -51,8 +51,8 @@ repository's `.npmrc` so only lifecycle scripts are at stake there. A static tes
 asserts no `npm ci` in `.github/workflows` can omit either flag, and that no
 install in that workflow can omit `--ignore-scripts`.
 
-`esbuild` and `sharp` ship prebuilt binaries through a postinstall step. If a
-build later fails on a missing binary, the remedy is a **named, reviewed**
+`esbuild` ships prebuilt binaries through a postinstall step. If a build later
+fails on a missing binary, the remedy is a **named, reviewed**
 `npm rebuild esbuild` — never re-enabling scripts wholesale and never
 `--force`/`audit fix --force`.
 

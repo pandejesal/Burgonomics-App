@@ -626,9 +626,9 @@ def create_presentation():
     add_header(slide8, "Technical Architecture: Enterprise Rigor & Security", "Engineering Standards", 8)
 
     tech_cards_s8 = [
-        ("TypeScript & Automated Tests", "Zero Errors, 100% Type-Safe", "The codebase typechecks with zero TypeScript errors, and the automated unit and parity suites pass via `npm test`."),
+        ("TypeScript & Automated Tests", "Zero Errors in Typechecked Programs", "The app and CI test programs typecheck with zero TypeScript errors; the remaining test tree is transpile-only and a tracked follow-up. The automated unit and parity suites pass via `npm test`."),
         ("Server Pricing Engine", "Zero Cart Tampering", "Discounts, taxes (GST 5%), delivery charges, and packaging fees are calculated strictly on the server to prevent client manipulation."),
-        ("Firestore Security Lockdown", "Principle of Least Privilege", "Order documents are server-only: clients cannot create, update, or delete orders; Cloud Functions write them through the Admin SDK after server-side validation."),
+        ("Firestore Security Lockdown", "Principle of Least Privilege", "Order documents are server-created: clients can never create or delete an order, and updates are limited to an allowlisted set of operational fields; status, money and dispatch fields stay server-only, written by Cloud Functions through the Admin SDK after server-side validation."),
         ("Cross-Platform Android & iOS", "Native Hardware Integration", "Native haptic feedback on add-to-cart, background GPS geolocation, and splash screen animations powered by Capacitor 8.")
     ]
 

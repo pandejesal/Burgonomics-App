@@ -396,6 +396,57 @@ test("js-yaml is a declared exact devDependency, not an implicit transitive", ()
   assert.equal(packages["node_modules/js-yaml"]?.version, "4.3.2");
 });
 
+// -------------------------------------------------- install-script inventory
+
+/**
+ * Root package names that declare an install script in the lock, sorted, with
+ * ` (optional)` when every installed copy is optional. Derived from
+ * package-lock.json so the policy doc cannot list a package this tree does not
+ * have (sharp was listed once) or omit one it does.
+ */
+function installScriptPackages(lockPackages) {
+  const found = new Map();
+  for (const [key, entry] of Object.entries(lockPackages)) {
+    if (entry?.hasInstallScript !== true) continue;
+    const name = key.slice(key.lastIndexOf("node_modules/") + "node_modules/".length);
+    found.set(name, (found.get(name) ?? true) && entry.optional === true);
+  }
+  return [...found.entries()]
+    .map(([name, optional]) => (optional ? `${name} (optional)` : name))
+    .sort();
+}
+
+/**
+ * The packages the policy doc lists after "Packages in this tree that declare
+ * install scripts:", in the same `name` / `name (optional)` shape.
+ */
+function documentedInstallScriptPackages(doc) {
+  const block =
+    /Packages in this tree that declare install scripts:\s*([\s\S]*?)\.\s*(?:\r?\n|$)/.exec(doc);
+  assert.ok(block, "the policy doc must keep the install-script inventory");
+  return block[1]
+    .split(",")
+    .map((entry) => entry.replace(/`/g, "").replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .sort();
+}
+
+test("the documented install-script packages are exactly the lock's", () => {
+  const doc = readFileSync(path.join(root, "docs/customer-dependency-policy.md"), "utf8");
+  const derived = installScriptPackages(packages);
+  assert.deepEqual(
+    derived,
+    ["@firebase/util", "esbuild", "fsevents (optional)", "protobufjs", "re2 (optional)"],
+    "the lock's install-script inventory changed; review each script before updating the doc",
+  );
+  assert.deepEqual(documentedInstallScriptPackages(doc), derived);
+
+  // Negative control: a package the lock does not carry must be reported.
+  const drifted = doc.replace(/\(optional\)\./, "(optional), `sharp`.");
+  assert.notEqual(drifted, doc, "fixture must add a package");
+  assert.notDeepEqual(documentedInstallScriptPackages(drifted), derived);
+});
+
 // ------------------------------------------------------------ residuals ↔ doc
 
 /**

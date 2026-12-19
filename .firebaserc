@@ -1,4 +1,4 @@
 {
-  "//": "No default project on purpose. This checkout is the customer app, not a deploy root: rules/indexes deploy from the repository-root firebase.json, and every emulator command already passes --project explicitly (scripts/test-rules.mjs, .github/workflows/ci.yml). An unset default makes `firebase deploy` fail closed instead of silently aiming at whichever staging project was bound from the wrong directory.",
+  "//": "No default project on purpose. This checkout is the customer app, not a deploy root: rules/indexes deploy from the parent Burgonomics workspace's firebase.json, and every emulator command already passes --project explicitly (scripts/test-rules.mjs, .github/workflows/ci.yml). An unset default makes `firebase deploy` fail closed instead of silently aiming at whichever staging project was bound from the wrong directory.",
   "projects": {}
 }

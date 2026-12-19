@@ -1,8 +1,9 @@
 # Static-host header reference for the `.well-known` association files.
 #
 # There is NO Netlify deploy of this app. Production is Firebase Hosting: the
-# repository-root firebase.json publishes `burgonomics-foundation-core/dist/mobile`
-# (hosting target `burgonomics-app`) from the root deploy-hosting workflow, and
+# parent Burgonomics workspace's firebase.json publishes
+# `burgonomics-foundation-core/dist/mobile` (hosting target `burgonomics-app`)
+# from the root deploy-hosting workflow, and
 # its `headers` block is the LIVE rule set that sends `application/json` for
 # these two extension-less paths — without it, `X-Content-Type-Options: nosniff`
 # makes iOS reject the association file and universal links fail to verify.

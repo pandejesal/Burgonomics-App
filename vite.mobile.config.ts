@@ -4,9 +4,10 @@ import { releaseConfigGuard } from "./scripts/release-config";
  *
  * Static SPA in `dist/mobile` (with `index.html`) for `npx cap sync`
  * into Android + iOS shells, and the directory production hosting publishes
- * (repository-root firebase.json, hosting target `burgonomics-app`, root
- * deploy-hosting workflow). Separate output from `vite.config.ts`, whose `dist`
- * is a CI-only compile/boot-budget artifact so the two never share a folder.
+ * (the parent Burgonomics workspace's firebase.json, hosting target
+ * `burgonomics-app`, root deploy-hosting workflow). Separate output from
+ * `vite.config.ts`, whose `dist` is a CI-only compile/boot-budget artifact so
+ * the two never share a folder.
  *
  *   npm run build:mobile   # emits dist/mobile/index.html + hashed assets
  *   npx cap sync           # copies dist/mobile into android/ + ios/
