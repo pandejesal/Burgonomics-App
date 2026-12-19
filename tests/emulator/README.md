@@ -86,8 +86,14 @@ collect; the unit files are `*.test.ts`.
   attempts, no production host.
 - `classifyStickyHits` — the visible input midpoint must hit the **input or a
   descendant**, not merely something inside the form.
-- `decideKill` — never signal an exited child; verify the OS start token before
-  `taskkill /T` so a recycled PID cannot kill an unrelated process.
+- `decideKill` — never signals an exited child. When the OS start token captured
+  at spawn is available, it must match the observed token before `taskkill /T`,
+  so a recycled PID is refused. If the token could not be captured (very fast
+  exit or an unreadable OS query), the decision is recorded as `exit-code-only`
+  degraded mode: the lane still refuses an exited child but cannot prove PID
+  identity, so the PID-reuse window is **not** closed for that kill. The
+  manifest records `degraded-exit-code-only` under `teardown.identity` when it
+  happens.
 - `classifySourceImportGraph` — release source (`src/**` and `index.html`) must
   never import the emulator lane entry/connector; an offender makes the lane
   verdict FAIL with its path named, and an empty scan is a problem, not a pass.

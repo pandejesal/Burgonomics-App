@@ -141,6 +141,17 @@ export function decideKill(input?: {
   observedToken?: string | null;
 }): KillDecision;
 
+export interface ChildEnvAllowlistClassification {
+  credentialShaped: string[];
+  credentialValuesCopied: boolean;
+}
+
+export function isCredentialShapedEnvName(name: unknown): boolean;
+
+export function classifyChildEnvAllowlist(
+  names: readonly unknown[],
+): ChildEnvAllowlistClassification;
+
 export interface SourceImportFile {
   path?: string;
   text?: string;

@@ -6,6 +6,11 @@
  * captured at spawn. This closes the PID-reuse window: `taskkill /T /F <pid>` is
  * never issued for an exited child whose PID may belong to an unrelated process.
  *
+ * When the start token cannot be captured, `decideKill` records
+ * `exit-code-only` degraded mode instead of pretending identity was verified:
+ * the exited-child guard still applies, but the PID-reuse window is not closed
+ * for that kill (the manifest records the degraded identity).
+ *
  * Nothing here enumerates or kills unknown node/java processes.
  */
 import { spawnSync } from "node:child_process";

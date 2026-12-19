@@ -2,8 +2,8 @@
 //
 // A07 (2026-10-14). Charter: no full build, no network, no CI trigger, no
 // native project edit. This test only READS workflow YAML and the toolchain
-// discovery script, using js-yaml (already present in node_modules as a
-// transitive dependency — no package.json change).
+// discovery script, using js-yaml (a declared devDependency pinned at 4.3.2 in
+// package.json; scripts/customer-dependency-guards.test.mjs enforces the pin).
 //
 // What it pins down:
 //   CUSTOMER (.github/workflows/ios-build.yml + ios-unsigned-ipa.yml, owned by
@@ -68,8 +68,8 @@ const PARTNER_WORKFLOW =
   PARTNER_WORKFLOW_CANDIDATES.find((p) => fs.existsSync(p)) ?? PARTNER_WORKFLOW_CANDIDATES[0];
 const TOOLCHAIN_SCRIPT = path.join(CUSTOMER_ROOT, "scripts", "select-xcode-toolchain.sh");
 
-// js-yaml is present in this app's node_modules (4.3.2, transitive). No
-// dependency was added for this test.
+// js-yaml is a declared devDependency of this app (exact 4.3.2 in
+// package.json and package-lock.json), so this guard needs no install step.
 let yaml;
 try {
   yaml = require("js-yaml");

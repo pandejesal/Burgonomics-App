@@ -204,7 +204,7 @@ def create_presentation():
         ("18% - 28% Commission", "Substantial revenue cut taken on every single delivery order, eroding kitchen EBITDA."),
         ("Zero Data Ownership", "Customer phone numbers and profiles are masked. You cannot remarket or build a direct customer relationship."),
         ("Brand Dilution", "Customers are exposed to competitors' discounts and sponsored placements right next to your menu."),
-        ("No Franchise Direct Routing", "Aggregator payouts arrive as one opaque lump per cycle; splitting them per outlet means tedious manual reconciliation.")
+        ("Opaque Franchise Reconciliation", "Aggregator settlements arrive as one lump per cycle rather than per outlet; splitting them across franchises is manual month-end reconciliation.")
     ]
     for title, desc in agg_points:
         p = tf1.add_paragraph()
@@ -247,7 +247,7 @@ def create_presentation():
         ("Only ~2% Gateway Fee", "Save 16% to 26% per order. Full revenue stays within the Burgonomics ecosystem."),
         ("100% 1st-Party Data", "Full customer profiles, mobile numbers, and order histories for free direct WhatsApp/SMS campaigns."),
         ("Pure Brand Experience", "Dedicated 100% Pure Vegetarian experience with custom combos, favourites, and repeat ordering."),
-        ("Central Collections", "One Razorpay account collects every online payment; COD/counter-UPI are reconciled separately.")
+        ("Central Collections", "One Razorpay account collects every online payment; cash and counter-UPI are reconciled separately.")
     ]
     for title, desc in d2c_points:
         p = tf2.add_paragraph()
@@ -436,7 +436,7 @@ def create_presentation():
         
         ("1-CLICK PAYMENTS", "Native Razorpay Integration",
          "• Seamless UPI Intent: Google Pay, PhonePe, Paytm, CRED with 1 tap.\n"
-         "• Credit / Debit Cards, Netbanking & Cash on Delivery (COD) support.\n"
+         "• Credit / Debit Cards, Netbanking & UPI for prepaid delivery; cash or counter QR for takeaway & dine-in.\n"
          "• Secure HMAC signature verification on backend server.\n"
          "• Webhook-authoritative confirmation with idempotent retries.\n"
          "• Zero cart tampering through server-authoritative checkout."),
@@ -927,10 +927,12 @@ def create_presentation():
     p3_12.font.size = Pt(13)
     p3_12.font.color.rgb = RGBColor(140, 165, 150)
 
-    # Output file: the tracked deck sits at the root of THIS repository
-    # (burgonomics-foundation-core/BURGONOMICS_Executive_Demo_Presentation.pptx).
-    # base_dir is the repo root resolved from this script's own location, so the
-    # generator writes in-repo no matter which directory it is run from.
+    # Output file: the deck is GENERATED LOCALLY at the root of THIS repository
+    # (burgonomics-foundation-core/BURGONOMICS_Executive_Demo_Presentation.pptx)
+    # and is NOT tracked: .gitignore ignores *.pptx and .gitattributes marks it
+    # binary (W23-R2-F01). Run `python scripts/generate_presentation.py` to build
+    # it. base_dir is the repo root resolved from this script's own location, so
+    # the generator writes in-repo no matter which directory it is run from.
     output_path = os.path.join(base_dir, "BURGONOMICS_Executive_Demo_Presentation.pptx")
     if os.path.dirname(os.path.abspath(output_path)) != base_dir:
         raise SystemExit(f"refusing to write the presentation outside the repository: {output_path}")

@@ -1327,6 +1327,71 @@ test("index.html meta CSP falls back to 'self', not to whole schemes", () => {
     "connect-src gained an origin outside the reviewed set; add it deliberately (and to the hosting header)",
   );
 
+  // W23-R2-F08: script-src/frame-src were only checked for the PRESENCE of a few
+  // origins, so appending https://attacker.example passed. Pin the complete
+  // reviewed sets like connect-src, with negative fixtures proving the check
+  // rejects an injected origin.
+  const unexpectedCspSources = (list, allowed) => list.filter((source) => !allowed.has(source));
+
+  const ALLOWED_SCRIPT = new Set([
+    "'self'",
+    "https://checkout.razorpay.com",
+    "https://*.razorpay.com",
+    "https://apis.google.com",
+    "https://www.google.com",
+    "https://www.gstatic.com",
+  ]);
+  const scriptSrc = sources("script-src");
+  assert.ok(scriptSrc.length >= 5, `only ${scriptSrc.length} script-src sources — vacuous`);
+  assert.deepStrictEqual(
+    unexpectedCspSources(scriptSrc, ALLOWED_SCRIPT),
+    [],
+    "script-src gained an origin outside the reviewed set; add it deliberately (and to the hosting header)",
+  );
+
+  const ALLOWED_FRAME = new Set([
+    "'self'",
+    "https://checkout.razorpay.com",
+    "https://*.razorpay.com",
+    "https://*.firebaseapp.com",
+    "https://www.google.com",
+  ]);
+  const frameSrc = sources("frame-src");
+  assert.ok(frameSrc.length >= 4, `only ${frameSrc.length} frame-src sources — vacuous`);
+  assert.deepStrictEqual(
+    unexpectedCspSources(frameSrc, ALLOWED_FRAME),
+    [],
+    "frame-src gained an origin outside the reviewed set; add it deliberately (and to the hosting header)",
+  );
+
+  const ALLOWED_WORKER = new Set(["'self'"]);
+  assert.deepStrictEqual(
+    unexpectedCspSources(sources("worker-src"), ALLOWED_WORKER),
+    [],
+    "worker-src must stay 'self' (the messaging service worker is same-origin)",
+  );
+
+  const ALLOWED_IMG = new Set(["'self'", "data:", "blob:", "https:"]);
+  assert.deepStrictEqual(
+    unexpectedCspSources(sources("img-src"), ALLOWED_IMG),
+    [],
+    "img-src gained a scheme/origin outside the reviewed set",
+  );
+
+  // Negative fixtures: the check must reject an injected origin instead of
+  // passing because the reviewed origins are still present.
+  assert.deepStrictEqual(
+    unexpectedCspSources([...scriptSrc, "https://attacker.example"], ALLOWED_SCRIPT),
+    ["https://attacker.example"],
+  );
+  assert.deepStrictEqual(
+    unexpectedCspSources(
+      parseCsp("frame-src 'self' https://attacker.example").get("frame-src"),
+      ALLOWED_FRAME,
+    ),
+    ["https://attacker.example"],
+  );
+
   // Hosting parity: every origin the meta policy allows is also named by the
   // deployed hosting header, so the packaged WebView cannot be laxer than the
   // served site. The root firebase.json only exists in the monorepo checkout;
@@ -2774,7 +2839,8 @@ test("the Gradle wrapper verifies its distribution with a pinned SHA-256", () =>
 // Functions own the server, styles.css/values/colors.xml carry #C2410C, the
 // suite has no pinned count (README points at `npm test`), and firestore.rules
 // makes order creation server-only (`allow create: if false` at orders).
-// The deck itself is a tracked binary and is NOT regenerated here.
+// The deck itself is a generated local artifact (W23-R2-F01): *.pptx is
+// gitignored, nothing here reads or regenerates the binary.
 // ---------------------------------------------------------------------------
 
 const PRESENTATION_SCRIPT = "scripts/generate_presentation.py";
@@ -2810,6 +2876,12 @@ function stalePresentationClaims(text) {
     // are collected at the store, and the central collection model is decided.
     [/collects every order/i, "collects every order"],
     [/Payment Model Selection/i, "Payment Model Selection"],
+    // W23-R2-F02: aggregator settlements arrive as a lump per cycle; the deck
+    // may describe the reconciliation pain, not invent per-outlet routing.
+    [/Direct Routing/i, "franchise direct routing"],
+    // W23-R2-F03: delivery is prepaid online (Razorpay); cash is a counter lane
+    // for takeaway/dine-in only (checkoutFeesTypes.ts, DELIVERY_ONLINE_ONLY_REASON).
+    [/Cash on Delivery \(COD\) support/i, "unqualified COD support"],
   ];
   return banned.filter(([pattern]) => pattern.test(text)).map(([, label]) => label);
 }
@@ -2831,6 +2903,18 @@ test("generate_presentation.py makes no stale backend, accent, test-count or ord
   assert.match(script, /push notifications/i, "the retention surface must name push notifications");
   assert.match(script, /Reorder/i, "1-tap reorder must be named");
   assert.match(script, /Central Razorpay Collection/i, "the live collection model must be named");
+  // W23-R2-F02/F03: the honest reconciliation pain replaces the routing claim,
+  // and cash is scoped to the counter lanes instead of a blanket COD claim.
+  assert.match(
+    script,
+    /Opaque Franchise Reconciliation/,
+    "aggregator reconciliation must be described honestly",
+  );
+  assert.match(
+    script,
+    /cash or counter QR for takeaway & dine-in/i,
+    "cash must be scoped to takeaway/dine-in; delivery stays prepaid online",
+  );
 
   // Negative fixture: the checker flags each banned claim it exists to catch.
   const fixture = [
@@ -2845,6 +2929,8 @@ test("generate_presentation.py makes no stale backend, accent, test-count or ord
     "Publish Android APK to Google Play Store",
     "One Razorpay account collects every order; franchise revenue is reconciled in month-end statements",
     "Topics for Discussion: Payment Model Selection",
+    "No Franchise Direct Routing: payouts arrive as one lump",
+    "Credit / Debit Cards, Netbanking & Cash on Delivery (COD) support.",
   ].join("\n");
   assert.deepEqual(stalePresentationClaims(fixture), [
     "Netlify",
@@ -2858,12 +2944,14 @@ test("generate_presentation.py makes no stale backend, accent, test-count or ord
     "APK to Google Play",
     "collects every order",
     "Payment Model Selection",
+    "franchise direct routing",
+    "unqualified COD support",
   ]);
 });
 
 test("generate_presentation.py writes the deck inside the repository root", () => {
   const script = read(PRESENTATION_SCRIPT);
-  // The tracked deck sits at the root of the app repo; the generator must
+  // The deck is generated at the root of the app repo; the generator must
   // target that file whatever the current working directory is.
   assert.match(
     script,
@@ -2878,6 +2966,60 @@ test("generate_presentation.py writes the deck inside the repository root", () =
     script,
     /refusing to write the presentation outside the repository/,
     "the generator must fail closed if the target ever leaves the repo root",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// W23-R2-F01: the deck used to be committed as a binary, so it silently drifted
+// from the script that generates it and no guard could read it (a binary is not
+// reviewable). It is a local generated artifact now: *.pptx is gitignored and
+// marked binary, the README documents regeneration, and the generator says the
+// deck is not tracked. This suite never reads, regenerates or edits the binary.
+// ---------------------------------------------------------------------------
+
+/** True when `name` is ignored by the pinned `*.pptx` rule in `gitignore`. */
+function pptxIgnored(gitignore, name) {
+  const rules = gitignore
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && !line.startsWith("#"));
+  return rules.includes("*.pptx") && /\.pptx$/i.test(name);
+}
+
+test("the presentation deck is a generated, untracked artifact", () => {
+  const gitignore = read(".gitignore");
+  const gitattributes = read(".gitattributes");
+  const readme = read("README.md");
+  const script = read(PRESENTATION_SCRIPT);
+
+  assert.ok(
+    pptxIgnored(gitignore, "BURGONOMICS_Executive_Demo_Presentation.pptx"),
+    "the generated deck must be gitignored, never committed",
+  );
+  // Negative fixture: the rule ignores the deck extension only, not notes or
+  // renamed files beside it.
+  assert.ok(!pptxIgnored(gitignore, "BURGONOMICS_Executive_Demo_Presentation.pptx.md"));
+  assert.ok(!pptxIgnored(gitignore, "presentation-notes.txt"));
+
+  assert.match(
+    gitattributes,
+    /^\*\.pptx\s+binary\s*$/m,
+    "a local .pptx must be marked binary, never line-ending normalised",
+  );
+  assert.match(
+    readme,
+    /python scripts\/generate_presentation\.py/,
+    "README must document how to regenerate the deck",
+  );
+  assert.match(
+    readme,
+    /not a\s+committed binary/i,
+    "README must say the deck is generated, not committed",
+  );
+  assert.match(
+    script,
+    /GENERATED LOCALLY|NOT tracked/i,
+    "the generator itself must say the deck is a local, untracked artifact",
   );
 });
 

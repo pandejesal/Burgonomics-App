@@ -84,6 +84,11 @@ gradlew  text eol=lf
 *.apk   binary
 *.aab   binary
 
+# The executive demo deck is generated locally (scripts/generate_presentation.py)
+# and is never committed (W23-R2-F01); mark it binary so a stray local copy can
+# never be line-ending-normalised or diffed as text.
+*.pptx  binary
+
 # TanStack Router regenerates this file; it must stay LF so the generator's
 # output is byte-stable (tests/generated-route-eol.test.ts pins it).
 src/routeTree.gen.ts text eol=lf

@@ -1965,7 +1965,8 @@ if (verifiedVendorTargets.has(geolocationPluginSwift)) {
 // regression, and it silently reverted the deliberate fix recorded in
 // references/verification/8.1-ios.md (Gap 4).
 //
-// Evidence from the installed native sources (@capacitor/ios 8.5.2):
+// Evidence from the installed native sources (@capacitor/ios 8.6.0, re-verified
+// 2026-12-19 against node_modules):
 //   node_modules/@capacitor/ios/Capacitor/Capacitor/CAPApplicationDelegateProxy.swift
 //     application(_:continue:restorationHandler:) already performs the SAME guard
 //     (activityType == NSUserActivityTypeBrowsingWeb, webpageURL != nil), posts the

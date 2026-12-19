@@ -468,13 +468,54 @@ export function decideKill({ exitCode, capturedToken, observedToken } = {}) {
 }
 
 /**
+ * Credential-shaped environment variable names. The emulator lane forwards only
+ * `CHILD_ENV_ALLOWLIST` entries to its children, so an allowlisted name in one
+ * of these namespaces would copy a real credential value into the child env.
+ * Shared by run-lane.mjs (manifest) and the unit suite (allowlist guard).
+ */
+const CREDENTIAL_ENV_PREFIXES = [
+  "VITE_",
+  "FIREBASE_",
+  "FIRESTORE_",
+  "GOOGLE_",
+  "GCLOUD_",
+  "RAZORPAY_",
+  "PETPOOJA_",
+  "BORZO_",
+  "SHADOWFAX_",
+  "FCM_",
+  "SMTP_",
+  "TWILIO_",
+  "SENDGRID_",
+  "AWS_",
+  "AZURE_",
+];
+
+/** True when `name` belongs to a documented credential-bearing namespace. */
+export function isCredentialShapedEnvName(name) {
+  if (typeof name !== "string" || name.length === 0) return false;
+  const upper = name.toUpperCase();
+  return CREDENTIAL_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix));
+}
+
+/**
+ * Classify a child-env allowlist. `credentialValuesCopied` is COMPUTED, never
+ * hardcoded: adding a credential-shaped name (e.g. VITE_FIREBASE_API_KEY) to the
+ * allowlist flips it to true, which the unit suite and the lane manifest gate
+ * both reject.
+ */
+export function classifyChildEnvAllowlist(names) {
+  const allowlist = Array.isArray(names) ? names.filter((name) => typeof name === "string") : [];
+  const credentialShaped = allowlist.filter(isCredentialShapedEnvName);
+  return { credentialShaped, credentialValuesCopied: credentialShaped.length > 0 };
+}
+
+/**
  * Markers that mean a release source file reaches the emulator lane entry or
  * its connector. The lane is test-only: `src/**` and `index.html` must never
  * import it.
  */
-const LANE_ENTRY_MARKERS = /tests\/emulator|emulator-entry|connect-emulators/;
-
-/**
+const LANE_ENTRY_MARKERS = /tests\/emulator|emulator-entry|connect-emulators/; /**
  * Source import-graph gate: release source must stay free of the emulator lane
  * entry/connector. Pure -- takes `{ path, text }` records and performs no I/O,
  * so `run-lane.mjs` and the unit suite judge the same rule.

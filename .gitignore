@@ -105,6 +105,12 @@ ios/App/LocalPackages/
 __pycache__/
 *.pyc
 
+# The executive demo deck is a LOCAL generated artifact, never committed
+# (W23-R2-F01). Build it with: python scripts/generate_presentation.py
+# The generator writes BURGONOMICS_Executive_Demo_Presentation.pptx at the
+# repo root; a committed binary drifts from the script that produces it.
+*.pptx
+
 # Tracked junk from earlier tooling runs (W8-R2-F8). `crosscode.exe` was a 9-byte
 # "Not Found" placeholder response saved as a binary, and
 # `screenshot_4_customizer.png` was a 1.3 MB agent screenshot referenced by

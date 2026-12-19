@@ -9,8 +9,8 @@
  *      Java >= 21 (ignores the machine's Java 8 default; prefers the installed JBR),
  *      the cached Firestore emulator JAR (no download unless explicitly allowed),
  *      and the canonical rules file (explicit BLOCKED when absent);
- *   2. strips credential-bearing env vars BY NAME (values are never read/logged) and
- *      sets only synthetic demo VITE_* flags;
+ *   2. builds the child env from an allowlist of benign OS variables and sets
+ *      only synthetic demo VITE_* flags;
  *   3. materializes an effective firebase config with an absolute, hash-verified
  *      rules path (firebase-tools rejects a `..` path and defaults to allow-all when
  *      the rules file is missing);
@@ -36,7 +36,11 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
-import { classifySourceImportGraph, REQUIRED_POSITIVE_TESTS } from "./lane-gates.mjs";
+import {
+  classifyChildEnvAllowlist,
+  classifySourceImportGraph,
+  REQUIRED_POSITIVE_TESTS,
+} from "./lane-gates.mjs";
 import { captureStartToken, killTracked } from "./process-identity.mjs";
 
 const require = createRequire(import.meta.url);
@@ -119,6 +123,13 @@ const CHILD_ENV_ALLOWLIST = [
   "XDG_CACHE_HOME",
   "XDG_CONFIG_HOME",
 ];
+
+/**
+ * Computed from the allowlist, never hardcoded (W23-R2-F06): a credential-shaped
+ * allowlisted name would copy that variable's value into every child, and the
+ * manifest gate in customer-emulator-lane.yml rejects `credentialValuesCopied`.
+ */
+const CHILD_ENV_CREDENTIALS = classifyChildEnvAllowlist(CHILD_ENV_ALLOWLIST);
 
 function log(message) {
   process.stdout.write(`[run-lane] ${message}\n`);
@@ -935,7 +946,8 @@ async function main() {
         "EMULATOR_LANE_ARTIFACTS",
         "EMULATOR_CANONICAL_RULES",
       ],
-      credentialValuesCopied: false,
+      credentialValuesCopied: CHILD_ENV_CREDENTIALS.credentialValuesCopied,
+      credentialShapedAllowlistedKeys: CHILD_ENV_CREDENTIALS.credentialShaped,
       credentialKeysNeverRead: [
         "VITE_*",
         "FIREBASE_*",

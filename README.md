@@ -333,6 +333,22 @@ npm run test:budget:mobile
 # needs the live release environment (scripts/release-config.ts).
 ```
 
+### Executive demo presentation (generated locally, not tracked)
+
+`BURGONOMICS_Executive_Demo_Presentation.pptx` is a local artifact, not a
+committed binary. `.gitignore` ignores `*.pptx`, so a generated deck can never be
+committed, and `.gitattributes` marks it binary so a local copy is never
+line-ending-normalised. Regenerate it from the reviewed script:
+
+```bash
+python scripts/generate_presentation.py
+```
+
+The generator writes the deck at the repository root (it resolves the output
+from its own location, and refuses to write outside the repository). It needs
+Python with `python-pptx` installed; the deck is not part of the build or of
+`npm test`.
+
 ### Native App Store & Play Store Release
 
 The release inputs shipped in this clone are documented in

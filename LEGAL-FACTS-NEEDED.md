@@ -8,10 +8,11 @@ Policy, and Grievance Redressal — plus a standalone account-deletion page at
 `/legal/delete-account` for the Google Play deletion-URL requirement. The four documents are
 reachable in the app (Profile → More, plus terms and privacy on the sign-in screen), and all five
 pages are published as static HTML under `/legal/` on the Customer app's own Firebase Hosting site
-(the index at `/legal/` links them; the staging base is the staging project's `.web.app` host; the
-production hosting base is only confirmed after `deploy-hosting` runs). They are not served from
-`burgonomics.com`, which is out of scope for this wave and remains unattached — store forms keep
-`[NEEDS: production hosting base]` until the live production URL is verified.
+(the index at `/legal/` links them). The production hosting base is
+`https://burgonomics.web.app` (hosting target `burgonomics-app` → site `burgonomics`; verified
+live 2026-12-19), and the staging base is the staging project's `.web.app` host. They are not
+served from `burgonomics.com`, which remains unattached; whether the brand domain should also
+serve them is a separate owner decision.
 
 Two things must be true before those pages go to a store:
 

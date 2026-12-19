@@ -18,11 +18,13 @@ import {
   NEGATIVE_INVERTED_TITLE,
   NEGATIVE_PROBE_TITLE,
   REQUIRED_POSITIVE_TESTS,
+  classifyChildEnvAllowlist,
   classifyNegativeReport,
   classifyPositiveReport,
   classifySourceImportGraph,
   classifyStickyHits,
   decideKill,
+  isCredentialShapedEnvName,
   stripAnsi,
 } from "./lane-gates.mjs";
 
@@ -550,5 +552,63 @@ describe("source import-graph gate", () => {
     const source = fs.readFileSync(path.join(PROJECT_ROOT, "tests/emulator/run-lane.mjs"), "utf8");
     expect(source).toMatch(/if \(!sourceGraph\.clean\) \{\s*state\.problems\.push\(/);
     expect(source).toMatch(/verdict: state\.problems\.length === 0 \? "PASS" : "FAIL"/);
+  });
+});
+
+describe("child env allowlist", () => {
+  /** The real allowlist, read from run-lane.mjs so this guard tracks the lane. */
+  function allowlistedNames(): string[] {
+    const source = fs.readFileSync(path.join(PROJECT_ROOT, "tests/emulator/run-lane.mjs"), "utf8");
+    const block = /const CHILD_ENV_ALLOWLIST = \[([\s\S]*?)\];/.exec(source);
+    expect(block, "CHILD_ENV_ALLOWLIST must stay a literal array").toBeTruthy();
+    return [...block![1].matchAll(/"([^"]+)"/g)].map(([, name]) => name);
+  }
+
+  it("recognises the documented credential namespaces", () => {
+    for (const name of [
+      "VITE_FIREBASE_API_KEY",
+      "FIREBASE_TOKEN",
+      "FIRESTORE_EMULATOR_HOST",
+      "GOOGLE_APPLICATION_CREDENTIALS",
+      "GCLOUD_PROJECT",
+      "RAZORPAY_KEY_SECRET",
+      "PETPOOJA_APP_KEY",
+      "BORZO_API_TOKEN",
+      "SHADOWFAX_PASSWORD",
+      "FCM_SERVER_KEY",
+      "SMTP_PASSWORD",
+      "TWILIO_AUTH_TOKEN",
+      "SENDGRID_API_KEY",
+      "AWS_SECRET_ACCESS_KEY",
+      "AZURE_CLIENT_SECRET",
+      "vite_anything",
+    ]) {
+      expect(isCredentialShapedEnvName(name), name).toBe(true);
+    }
+    for (const name of ["PATH", "SystemRoot", "TEMP", "USERNAME", "LANG", "XDG_CONFIG_HOME"]) {
+      expect(isCredentialShapedEnvName(name), name).toBe(false);
+    }
+  });
+
+  it("the real allowlist carries no credential-shaped name", () => {
+    const names = allowlistedNames();
+    expect(names.length).toBeGreaterThan(20);
+    const classification = classifyChildEnvAllowlist(names);
+    expect(classification.credentialShaped).toEqual([]);
+    expect(classification.credentialValuesCopied).toBe(false);
+  });
+
+  it("RED: adding a credential-shaped name flips the computed flag", () => {
+    const classification = classifyChildEnvAllowlist(["PATH", "VITE_FIREBASE_API_KEY"]);
+    expect(classification.credentialShaped).toEqual(["VITE_FIREBASE_API_KEY"]);
+    expect(classification.credentialValuesCopied).toBe(true);
+  });
+
+  it("run-lane does not hardcode the manifest flag", () => {
+    const source = fs.readFileSync(path.join(PROJECT_ROOT, "tests/emulator/run-lane.mjs"), "utf8");
+    expect(source).not.toMatch(/credentialValuesCopied:\s*false/);
+    expect(source).toMatch(
+      /credentialValuesCopied:\s*CHILD_ENV_CREDENTIALS\.credentialValuesCopied/,
+    );
   });
 });
