@@ -13,7 +13,8 @@
  * Coverage:
  * - C1/C2 removals, C3 direct floors, platform quadruple, no plugin blanket bump.
  * - Transitive floors reached through legitimate parent ranges (no overrides).
- * - The firebase-tools 15.35.0 leaf floors, and the residuals that stay open.
+ * - The firebase-tools 15.35.0 leaf floors, and the residual split (still open
+ *   vs resolved history) kept in step with the policy doc.
  * - Synthetic prerelease boundaries on the comparator itself.
  * - npm 11.17.0 as declared intent (a field, not enforcement) and `.npmrc`.
  */
@@ -393,4 +394,80 @@ test("js-yaml is a declared exact devDependency, not an implicit transitive", ()
   assert.equal(declaredRange(devDeps, "js-yaml"), "4.3.2");
   assert.equal(declaredRange(deps, "js-yaml"), undefined, "js-yaml belongs in devDependencies");
   assert.equal(packages["node_modules/js-yaml"]?.version, "4.3.2");
+});
+
+// ------------------------------------------------------------ residuals ↔ doc
+
+/**
+ * The residual bullets under one `### <heading>` section of the policy doc.
+ * Each bullet carries the node in backticks and its status marker, e.g.
+ * "- `minimatch` (**open**) -- ...".
+ */
+function docResiduals(doc, heading) {
+  const start = doc.indexOf(`### ${heading}`);
+  assert.ok(start !== -1, `the policy doc must keep the "${heading}" section`);
+  const next = doc.indexOf("\n### ", start + 1);
+  const section = doc.slice(start, next === -1 ? doc.length : next);
+  return [...section.matchAll(/^- `([^`]+)` \(\*\*([a-z-]+)\*\*\)/gm)].map((match) => ({
+    node: match[1],
+    status: match[2],
+  }));
+}
+
+test("every KNOWN_RESIDUALS entry is in the policy doc with its true status", () => {
+  const doc = readFileSync(path.join(root, "docs/customer-dependency-policy.md"), "utf8");
+  const STATUSES = new Set(["open", "resolved-history"]);
+  for (const entry of KNOWN_RESIDUALS) {
+    assert.ok(STATUSES.has(entry.status), `${entry.node} has unknown status ${entry.status}`);
+  }
+  const expected = (status) =>
+    KNOWN_RESIDUALS.filter((entry) => entry.status === status)
+      .map((entry) => entry.node)
+      .sort();
+
+  // Every entry exactly once across both sections ...
+  const listed = [...docResiduals(doc, "Still open"), ...docResiduals(doc, "Resolved history")].map(
+    (entry) => entry.node,
+  );
+  assert.deepEqual(
+    [...listed].sort(),
+    KNOWN_RESIDUALS.map((entry) => entry.node).sort(),
+    "the doc must list every residual exactly once",
+  );
+
+  // ... and each in the section its status names. A resolved entry still filed
+  // as open (or the reverse) is a false finding claim, not a formatting nit.
+  for (const [heading, status] of [
+    ["Still open", "open"],
+    ["Resolved history", "resolved-history"],
+  ]) {
+    const bullets = docResiduals(doc, heading);
+    for (const bullet of bullets) {
+      assert.equal(
+        bullet.status,
+        status,
+        `${bullet.node} is marked ${bullet.status} under "${heading}"`,
+      );
+    }
+    assert.deepEqual(
+      bullets.map((bullet) => bullet.node).sort(),
+      expected(status),
+      `"${heading}" must list exactly the ${status} entries`,
+    );
+  }
+
+  // Negative control: retagging a resolved entry as open must be reported.
+  const resolvedNode = KNOWN_RESIDUALS.find((entry) => entry.status === "resolved-history").node;
+  const retagged = doc.replace(
+    new RegExp(
+      `^- \`${resolvedNode.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\` \\(\\*\\*resolved-history\\*\\*\\)`,
+      "m",
+    ),
+    `- \`${resolvedNode}\` (**open**)`,
+  );
+  assert.notEqual(retagged, doc, "fixture must retag a listed entry");
+  assert.ok(
+    docResiduals(retagged, "Resolved history").some((entry) => entry.status !== "resolved-history"),
+    "a resolved-history entry tagged open must fail the split",
+  );
 });

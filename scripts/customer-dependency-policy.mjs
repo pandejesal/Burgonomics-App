@@ -58,12 +58,18 @@ export const REMOVED_PACKAGES = Object.freeze([
 ]);
 
 /**
- * Range-residual findings that this slice does NOT fix. Listing them here keeps
- * them explicit and falsifiable rather than silently absent from the guard.
+ * Residual findings, kept explicit and falsifiable rather than silently absent
+ * from the guard. Each entry carries a `status`:
+ * - `open` — still a live finding; it must never be reported as fixed.
+ * - `resolved-history` — a parent bump resolved it; the entry is kept as a
+ *   named record (and its detail says what would mean the parent regressed).
+ * `docs/customer-dependency-policy.md` lists every entry under the matching
+ * heading, and the guards assert the two lists equal this data exactly.
  */
 export const KNOWN_RESIDUALS = Object.freeze([
   {
     node: "minimatch",
+    status: "open",
     detail:
       "eslint 10.x / @eslint/config-array 0.23.5 / typescript-eslint 8.x all declare ^10.2.x. " +
       "minimatch 10.2.6 is vulnerable (range 7.0.0-11.0.0) and 11.0.1 is outside those carets. " +
@@ -72,6 +78,7 @@ export const KNOWN_RESIDUALS = Object.freeze([
   },
   {
     node: "@grpc/grpc-js",
+    status: "open",
     detail:
       "Firestore pins ~1.9.0; the fix needs >=1.13.6, outside the parent range. No override is " +
       "applied. Browser builds load the `browser` export condition, so a WebView does not load " +
@@ -79,6 +86,7 @@ export const KNOWN_RESIDUALS = Object.freeze([
   },
   {
     node: "stream-json",
+    status: "resolved-history",
     detail:
       "Resolved by the approved firebase-tools 15.35.0 parent: it declares ^3.6.0 " +
       "(installed 3.9.0) with stream-chain ^4.2.5. Kept here as history; the guard " +
@@ -86,22 +94,26 @@ export const KNOWN_RESIDUALS = Object.freeze([
   },
   {
     node: "basic-ftp",
+    status: "resolved-history",
     detail:
       "Resolved by firebase-tools 15.35.0, which dropped proxy-agent/get-uri/pac-proxy-agent " +
       "and therefore the basic-ftp chain entirely. Absence is asserted by the guard.",
   },
   {
     node: "csv-parse",
+    status: "resolved-history",
     detail:
       "Resolved by firebase-tools 15.35.0: it declares ^7.0.2 (installed 7.0.3). " +
       "The earlier ^5.0.4 constraint no longer applies.",
   },
   {
     node: "@opentelemetry/core",
+    status: "open",
     detail: "@google-cloud/pubsub 5.3.1 declares ^1.30.1; the fix needs 2.8.0, a major migration.",
   },
   {
     node: "archiver",
+    status: "open",
     detail:
       "firebase-tools 15.35.0 still declares ^7.0.0; 7.0.0-7.0.1 are the advisory range and " +
       "no 7.0.2 exists, so the parent bump did not close this one.",

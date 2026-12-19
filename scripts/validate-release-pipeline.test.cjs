@@ -2720,3 +2720,96 @@ test("the Gradle wrapper verifies its distribution with a pinned SHA-256", () =>
     "checksum must describe the declared version",
   );
 });
+
+// ===========================================================================
+// WAVE 20 (2026-12-19) -- presentation claims and README command chains.
+// ===========================================================================
+
+// ---------------------------------------------------------------------------
+// W20-R2-F01: generate_presentation.py still sold a Netlify serverless backend,
+// the retired #FF6600 accent, a fixed 32/32 test count and client-created
+// pending orders. Each is contradicted by the shipped tree: Firebase Cloud
+// Functions own the server, styles.css/values/colors.xml carry #C2410C, the
+// suite has no pinned count (README points at `npm test`), and firestore.rules
+// makes order creation server-only (`allow create: if false` at orders).
+// The deck itself is a tracked binary and is NOT regenerated here.
+// ---------------------------------------------------------------------------
+
+const PRESENTATION_SCRIPT = "scripts/generate_presentation.py";
+
+/** Labels of the stale claims still present in `text` (empty means clean). */
+function stalePresentationClaims(text) {
+  const banned = [
+    [/netlify/i, "Netlify"],
+    [/#ff6600/i, "#FF6600"],
+    [/\b32\/32\b/, "32/32"],
+    [/customers can only create pending orders/i, "client-created pending orders"],
+  ];
+  return banned.filter(([pattern]) => pattern.test(text)).map(([, label]) => label);
+}
+
+test("generate_presentation.py makes no stale backend, accent, test-count or order-write claim", () => {
+  const script = read(PRESENTATION_SCRIPT);
+  assert.deepEqual(
+    stalePresentationClaims(script),
+    [],
+    "the deck script must not repeat claims the shipped tree contradicts",
+  );
+
+  // Non-vacuity: the real facts are named, not merely the stale ones removed.
+  assert.match(script, /Firebase Cloud Functions/, "the server must be named");
+  assert.match(script, /#C2410C/, "the real accent token must be named");
+  assert.match(script, /`npm test`/, "the test entry point must be named, not a count");
+  assert.match(script, /server-only/, "order creation must be described as server-only");
+
+  // Negative fixture: the checker flags each banned claim it exists to catch.
+  const fixture = [
+    "Netlify serverless engine validates pricing",
+    "Appetite Accent Orange (#FF6600)",
+    "32/32 automated unit and parity tests",
+    "Customers can only create pending orders",
+  ].join("\n");
+  assert.deepEqual(stalePresentationClaims(fixture), [
+    "Netlify",
+    "#FF6600",
+    "32/32",
+    "client-created pending orders",
+  ]);
+});
+
+// ---------------------------------------------------------------------------
+// W20-R2-F03: README's Android release line chained four commands with `&&`,
+// which Windows PowerShell 5.1 cannot run. The commands are one per line now,
+// and the same rule is enforced over every command fence in the README.
+// ---------------------------------------------------------------------------
+
+test("README command fences are PowerShell-safe: no && chaining", () => {
+  const readme = read("README.md");
+  // Fences may be indented inside a list item, so the opening marker allows
+  // leading spaces/tabs (never newlines).
+  const fences = [
+    ...readme.matchAll(/^[ \t]*```(bash|sh|shell|console|powershell)\r?\n([\s\S]*?)^[ \t]*```/gm),
+  ];
+  assert.ok(fences.length >= 2, `expected README command fences, saw ${fences.length}`);
+  for (const [, language, body] of fences) {
+    for (const line of body.split("\n")) {
+      const command = line.trim();
+      if (command === "" || command.startsWith("#")) continue;
+      assert.ok(
+        !command.includes("&&"),
+        `README ${language} fence chains with &&: "${command}" (Windows PowerShell 5.1)`,
+      );
+    }
+  }
+
+  // The Android release recipe stays complete, one command per line.
+  const lines = readme.split("\n").map((line) => line.trim());
+  for (const command of [
+    "npm run build:mobile",
+    "npx cap sync android",
+    "cd android",
+    "./gradlew bundleRelease",
+  ]) {
+    assert.ok(lines.includes(command), `README must keep \`${command}\` as its own line`);
+  }
+});

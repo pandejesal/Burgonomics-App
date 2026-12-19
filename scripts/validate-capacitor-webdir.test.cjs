@@ -77,9 +77,17 @@ test("webDir is a plain repo-relative path (never absolute, never escaping the r
 test("the web build never emits into the folder Capacitor packages", () => {
   // The web bundle is built with `import.meta.env.IS_CAPACITOR_BUILD = "false"`
   // and the mobile bundle with "true"; packaging one in place of the other is a
-  // silent behaviour change, not a location detail. `dist/mobile` sitting under
-  // the web `dist` is fine (Vite empties only its own outDir), but the reverse —
-  // the web build writing into webDir — must never be possible.
+  // silent behaviour change, not a location detail. `dist/mobile` sits UNDER the
+  // web `dist`, and vite.config.ts sets outDir "dist" with emptyOutDir true, so
+  // a web build DELETES dist/mobile. That is why every cap:sync script and CI
+  // lane rebuilds the mobile bundle first (pinned below): a stale mobile bundle
+  // must never be what gets packaged. The reverse -- the web build writing into
+  // webDir -- must never be possible either.
+  assert.match(
+    withoutLineComments(read(WEB_VITE_CONFIG)),
+    /emptyOutDir\s*:\s*true/,
+    `${WEB_VITE_CONFIG} must keep emptyOutDir true: the rebuild-before-sync rule below rests on the web build deleting ${webDir}`,
+  );
   assert.notEqual(
     webOutDir,
     webDir,

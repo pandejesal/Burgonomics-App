@@ -22,7 +22,7 @@ def create_presentation():
     # Brand Design System & Color Palette
     # -------------------------------------------------------------
     PRIMARY_GREEN    = RGBColor(14, 72, 37)     # #0E4825 (30% brand color)
-    ACCENT_ORANGE    = RGBColor(255, 102, 0)    # #FF6600 (10% brand color)
+    ACCENT_ORANGE    = RGBColor(194, 65, 12)    # #C2410C (10% brand color, AA accent token)
     DARK_BG          = RGBColor(16, 26, 18)     # #101A12 (Dark obsidian background)
     DARK_SURFACE     = RGBColor(24, 38, 28)     # #18261C (Dark card surface)
     DARK_BORDER      = RGBColor(38, 58, 44)     # #263A2C
@@ -324,9 +324,9 @@ def create_presentation():
         ("📍 Intelligent Store Discovery", "GPS-powered automatic proximity sorting. Customers see live distance (km) and delivery/pickup ETA in minutes across all 16 locations."),
         ("🍔 Dynamic Rich Menu (63 Items)", "Full catalog with high-res food photography, category carousels, customizable burger modifiers, and combo deals."),
         ("⚡ 60fps Native Gestures", "Built on Capacitor 8 & high-performance touch delegate. Dual-axis scroll allows seamless diagonal swipe on rails without sticking."),
-        ("🎨 60-30-10 Brand Theme", "Curated visual identity: 60% White/Black canvas, 30% Deep Forest Green (#0E4825), and 10% Appetite Accent Orange (#FF6600)."),
+        ("🎨 60-30-10 Brand Theme", "Curated visual identity: 60% White/Black canvas, 30% Deep Forest Green (#0E4825), and 10% Appetite Accent Orange (#C2410C, the AA accent token)."),
         ("🛍️ Flexible Fulfillment Modes", "Full support for Delivery, Quick Takeaway, and Dine-In with automated minimum cart and delivery fee tier calculations."),
-        ("🔒 Server-Authoritative Engine", "Cart tampering eliminated. Netlify serverless engine validates pricing, GST (5%), and Razorpay payment signatures.")
+        ("🔒 Server-Authoritative Engine", "Cart tampering eliminated. Firebase Cloud Functions validate pricing, GST (5%), and Razorpay payment signatures before an order is written.")
     ]
 
     for i, (title, desc) in enumerate(features_s3):
@@ -494,7 +494,7 @@ def create_presentation():
 
     steps_s6 = [
         ("Step 1: Order Placed", "Customer selects outlet (e.g. Navrangpura) & completes checkout on mobile app.", "App → Cloud"),
-        ("Step 2: Server Routing", "Netlify backend validates price & resolves store's unique Petpooja ID (petpoojaRestId).", "Secure Validation"),
+        ("Step 2: Server Routing", "Firebase Cloud Functions validate price & resolve the store's unique Petpooja ID (petpoojaRestId).", "Secure Validation"),
         ("Step 3: Petpooja Dispatch", "Order is pushed via secure API directly to Petpooja Cloud with exact item modifier codes.", "Cloud Dispatch"),
         ("Step 4: Kitchen KOT Print", "Instant KOT printout at kitchen counter + live register display update. Zero staff typing.", "Hardware KOT")
     ]
@@ -625,9 +625,9 @@ def create_presentation():
     add_header(slide8, "Technical Architecture: Enterprise Rigor & Security", "Engineering Standards", 8)
 
     tech_cards_s8 = [
-        ("TypeScript & Automated Tests", "Zero Errors, 100% Type-Safe", "Complete codebase runs with 0 TypeScript compilation errors and 32/32 automated unit and parity tests passing cleanly across all services."),
+        ("TypeScript & Automated Tests", "Zero Errors, 100% Type-Safe", "The codebase typechecks with zero TypeScript errors, and the automated unit and parity suites pass via `npm test`."),
         ("Server Pricing Engine", "Zero Cart Tampering", "Discounts, taxes (GST 5%), delivery charges, and packaging fees are calculated strictly on the server to prevent client manipulation."),
-        ("Firestore Security Lockdown", "Principle of Least Privilege", "Customers can only create pending orders; updating, editing, or deleting orders is blocked by database-level security rules."),
+        ("Firestore Security Lockdown", "Principle of Least Privilege", "Order documents are server-only: clients cannot create, update, or delete orders; Cloud Functions write them through the Admin SDK after server-side validation."),
         ("Cross-Platform Android & iOS", "Native Hardware Integration", "Native haptic feedback on add-to-cart, background GPS geolocation, and splash screen animations powered by Capacitor 8.")
     ]
 

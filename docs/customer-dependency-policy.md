@@ -107,23 +107,42 @@ genuinely incompatible parent range instead of resolving it.
   privacy manifests and native pins belong to the iOS owner. This policy covers
   package metadata only.
 
-## Open residuals
+## Residuals
 
-These are not fixed and must not be reported as fixed:
+Each entry's exact reason and status are recorded in `KNOWN_RESIDUALS` in the
+policy module, which the guards import. The guards parse the two lists below and
+require them to equal that data exactly, so prose cannot drift from it. A status
+is either **open** (a live finding, never to be reported as fixed) or
+**resolved-history** (kept as a named record because a parent bump resolved it;
+not an open finding).
 
-- **ESLint nested `minimatch` 10.2.6.** eslint 10.x, `@eslint/config-array`
-  0.23.5 and `typescript-eslint` 8.x all declare `^10.2.x`, which cannot reach
-  11.0.1. Only the `rimraf → glob 14` chain reaches the floor. A guard asserts
-  this residual is still present, so a future resolution that quietly claims it
-  fixed will fail the suite rather than pass unnoticed.
-- **`@grpc/grpc-js` 1.9.16** — parent-pinned, see above.
-- **CLI-cluster majors** requiring a parent the pinned `firebase-tools` does not
-  offer: `basic-ftp` 6.x, `csv-parse` 7.x, `@opentelemetry/core` 2.x,
-  `stream-json` 3.x, and `archiver` (no 7.0.2 exists).
+### Still open
 
-Each residual's exact reason is recorded in `KNOWN_RESIDUALS` in the policy
-module, which the guards import — so the list is data under test, not prose that
-can drift.
+- `minimatch` (**open**) — ESLint nested 10.2.6. eslint 10.x,
+  `@eslint/config-array` 0.23.5 and `typescript-eslint` 8.x all declare
+  `^10.2.x`, which cannot reach 11.0.1. Only the `rimraf → glob 14` chain
+  reaches the floor. A guard asserts this residual is still present, so a
+  future resolution that quietly claims it fixed will fail the suite rather
+  than pass unnoticed.
+- `@grpc/grpc-js` (**open**) — 1.9.16, parent-pinned by Firestore's `~1.9.0`;
+  see the Firebase paragraph above.
+- `@opentelemetry/core` (**open**) — `@google-cloud/pubsub` 5.3.1 declares
+  `^1.30.1`; the fix needs 2.8.0, a major migration no parent offers.
+- `archiver` (**open**) — `firebase-tools` 15.35.0 still declares `^7.0.0`;
+  7.0.0–7.0.1 are the advisory range and no 7.0.2 exists, so the parent bump
+  did not close this one.
+
+### Resolved history
+
+- `basic-ftp` (**resolved-history**) — resolved by `firebase-tools` 15.35.0,
+  which dropped proxy-agent/get-uri/pac-proxy-agent and therefore the
+  basic-ftp chain entirely. The guard asserts its absence.
+- `csv-parse` (**resolved-history**) — resolved by `firebase-tools` 15.35.0:
+  it declares `^7.0.2` (installed 7.0.3); the earlier `^5.0.4` constraint no
+  longer applies.
+- `stream-json` (**resolved-history**) — resolved by the approved
+  `firebase-tools` 15.35.0 parent: it declares `^3.6.0` (installed 3.9.0) with
+  `stream-chain` `^4.2.5`. This entry failing again means the parent regressed.
 
 ## Reachability vocabulary
 

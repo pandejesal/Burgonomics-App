@@ -351,5 +351,14 @@ cannot resolve them. They are plain paths, not links, on purpose:
 The release facts that must hold regardless of which guide you follow:
 
 - **Package / Bundle ID**: `com.burgonomics`
-- **Android Release AAB**: `npm run build:mobile && npx cap sync android && cd android && ./gradlew bundleRelease`
+- **Android Release AAB** (one command per line; this workspace is Windows
+  PowerShell 5.1, which has no `&&`):
+
+  ```bash
+  npm run build:mobile
+  npx cap sync android
+  cd android
+  ./gradlew bundleRelease
+  ```
+
 - **iOS Xcode Archive**: Run `./mac-build.sh` on macOS and upload via TestFlight / App Store Connect.
