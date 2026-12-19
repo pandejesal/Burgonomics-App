@@ -281,4 +281,87 @@ describe("R1 orders security", () => {
       });
     });
   });
+
+  // F3 (W22-R5): `userId` is a legacy alias only - it is ownership only while
+  // `customerId` is ABSENT. A document whose aliases disagree belongs to the
+  // `customerId` account and never to the stale `userId` one.
+  describe("canonical order ownership", () => {
+    const seedAliases = () =>
+      environment.withSecurityRulesDisabled(async (context) => {
+        const server = context.firestore();
+        await setDoc(doc(server, "orders", "canonical"), {
+          customerId: "customer",
+          userId: "customer",
+          branchId: "a",
+          status,
+        });
+        await setDoc(doc(server, "orders", "legacy_user_only"), {
+          userId: "customer",
+          branchId: "a",
+          status,
+        });
+        await setDoc(doc(server, "orders", "stale_alias"), {
+          customerId: "other",
+          userId: "customer",
+          branchId: "a",
+          status,
+        });
+        await setDoc(doc(server, "orders", "canonical_with_stale_alias"), {
+          customerId: "customer",
+          userId: "other",
+          branchId: "a",
+          status,
+        });
+      });
+
+    it("the disagreeing userId alias never reads the order", async () => {
+      await seedAliases();
+      await assertFails(getDoc(doc(db("customer"), "orders", "stale_alias")));
+      await assertFails(getDoc(doc(db("other"), "orders", "canonical_with_stale_alias")));
+      await assertFails(getDoc(doc(db("other"), "orders", "canonical")));
+    });
+
+    it("the canonical customerId owner still reads its order despite a stale alias", async () => {
+      await seedAliases();
+      await assertSucceeds(getDoc(doc(db("customer"), "orders", "canonical_with_stale_alias")));
+      await assertSucceeds(getDoc(doc(db("customer"), "orders", "canonical")));
+    });
+
+    it("a legacy order with only userId stays readable by its owner", async () => {
+      await seedAliases();
+      await assertSucceeds(getDoc(doc(db("customer"), "orders", "legacy_user_only")));
+    });
+
+    it("history lists by the canonical customerId field", async () => {
+      await seedAliases();
+      const listed = await assertSucceeds(
+        getDocs(query(collection(db("customer"), "orders"), where("customerId", "==", "customer"))),
+      );
+      expect(listed.docs.map((d) => d.id).sort()).toEqual([
+        "a",
+        "canonical",
+        "canonical_with_stale_alias",
+      ]);
+    });
+
+    // The customer app's legacy-history fallback queries `userId`. It is
+    // allowed while every returned document is owned by the caller; a
+    // disagreeing alias anywhere in the result makes Firestore refuse the
+    // whole query (never leak it), which the fallback catches.
+    it("allows the legacy userId query when no disagreeing alias is returned", async () => {
+      await environment.withSecurityRulesDisabled(async (context) => {
+        const server = context.firestore();
+        await setDoc(doc(server, "orders", "legacy_clean_1"), {
+          userId: "legacy_owner",
+          branchId: "a",
+          status,
+        });
+      });
+      await assertSucceeds(
+        getDocs(
+          query(collection(db("legacy_owner"), "orders"), where("userId", "==", "legacy_owner")),
+        ),
+      );
+    });
+  });
 });
