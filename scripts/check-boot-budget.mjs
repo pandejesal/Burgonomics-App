@@ -35,17 +35,17 @@
  * lists 40 stable names whose chunkCount values sum to 42 chunks (index.esm
  * appears as 3 chunks), including `pricingEngine` (1,332 B in the committed
  * baseline, admitted by `defaultAllowanceBytes` when it was new), refreshed
- * with the documented Wave 17 build measurement.
+ * with the documented Wave 18 build measurement.
  *
  * The totals below are PROVENANCE, re-measured on every run by this script:
- * 1,457,566 B raw / 458,126 B gzip in `dist` and 1,457,566 B raw / 458,151 B
- * gzip in `dist/mobile` (staging-mode builds after the Wave 17 customer-app
- * legacy-order guards, single status catalog and handover fixes, checked
+ * 1,457,615 B raw / 458,150 B gzip in `dist` and 1,457,615 B raw / 458,137 B
+ * gzip in `dist/mobile` (staging-mode builds after the Wave 18 customer-app
+ * order-evidence, payment-truth and post-bootstrap hydration fixes, checked
  * 2026-12-19).
  * The `dist` total is exactly the sum of scripts/boot-budget-baseline.json,
  * because that file was regenerated from this same build with
- * `--write-baseline` (40 stable names, 42 chunks, 458,126 B); the `dist/mobile`
- * total is 25 B higher. That equality is a snapshot, not a coupling: the gate
+ * `--write-baseline` (40 stable names, 42 chunks, 458,150 B); the `dist/mobile`
+ * total is 13 B lower. That equality is a snapshot, not a coupling: the gate
  * compares each group against its own ceiling plus tolerance, so a rebuild that
  * shrinks or grows a group by a few hundred bytes neither rewrites the baseline
  * nor invalidates this comment.
@@ -77,18 +77,18 @@ import { fileURLToPath } from "node:url";
  * GZIP bytes budget for the web boot closure, measured on 2026-12-19 from the
  * latest successful staging-mode builds (`npm run build -- --mode staging` and
  * `npm run build:mobile:staging`, no env block, no credentials) after the
- * Wave 17 customer-app legacy-order guards, single status catalog and handover
- * fixes:
+ * Wave 18 customer-app order-evidence, payment-truth and post-bootstrap
+ * hydration fixes:
  *
- *   42 chunks, 1,457,566 B raw / 458,126 B gzip  in `dist`        (CI web build)
- *   42 chunks, 1,457,566 B raw / 458,151 B gzip  in `dist/mobile` (shipped build)
+ *   42 chunks, 1,457,615 B raw / 458,150 B gzip  in `dist`        (CI web build)
+ *   42 chunks, 1,457,615 B raw / 458,137 B gzip  in `dist/mobile` (shipped build)
  *
  * `dist/mobile` is what production hosting publishes (repository-root
  * firebase.json, hosting target `burgonomics-app`); `dist` exists for the CI
  * compile/lint/gate build. The two Vite configs emit the same chunk groups and
  * differ in the substituted `import.meta.env.IS_CAPACITOR_BUILD` value, which
  * folds to the same-width `!1` / `!0` in minified code; the measured raw totals
- * were equal in this build (1,457,566 B) with the gzip totals 25 B apart. One
+ * were equal in this build (1,457,615 B) with the gzip totals 13 B apart. One
  * budget covers both. It does NOT cover a production-mode build: that build
  * embeds live credentials and cannot run in CI, so no byte count is claimed for
  * it (the staging build is what this guard gates).
@@ -97,7 +97,7 @@ import { fileURLToPath } from "node:url";
  * unrelated reviewed changes land, and every CI run re-measures both artifacts.
  * The `dist` total equals the sum of scripts/boot-budget-baseline.json (the
  * baseline was regenerated from this build: 40 stable names / 42 chunks), while
- * `dist/mobile` measures 25 B higher. The gate still compares each group against
+ * `dist/mobile` measures 13 B lower. The gate still compares each group against
  * its own ceiling plus tolerance, so a few-hundred-byte rebuild neither rewrites
  * the baseline nor invalidates this note.
  *
@@ -105,10 +105,10 @@ import { fileURLToPath } from "node:url";
  * render (src/mobile-entry.tsx), so that dynamic import and its static closure
  * are measured here; router-lazy route chunks are not.
  *
- * Measured value: the Wave 16 measurements (458,153 B dist / 458,136 B mobile,
- * 42 chunks) changed by -27 B dist / +15 B mobile after the Wave 17
- * customer-app fixes (now 458,126 B dist / 458,151 B mobile; 42 chunks),
- * leaving 874 B / 849 B of headroom under the 459,000 B ceiling set in Wave 16
+ * Measured value: the Wave 17 measurements (458,126 B dist / 458,151 B mobile,
+ * 42 chunks) changed by +24 B dist / -14 B mobile after the Wave 18
+ * customer-app fixes (now 458,150 B dist / 458,137 B mobile; 42 chunks),
+ * leaving 850 B / 863 B of headroom under the 459,000 B ceiling set in Wave 16
  * for the mandatory delivery-handover OTP cache sanitization (W16-R1-F01); it
  * remains a strict budget with no additional policy headroom granted.
  * It buys import cost, NOT new
@@ -123,19 +123,19 @@ export const BOOT_GZIP_BUDGET_BYTES = 459_000;
 export const BOOT_DEFAULT_DIST_RELATIVE_PATH = "dist";
 
 /**
- * Per-chunk ceilings refreshed from the Wave 17 build (2026-12-19):
+ * Per-chunk ceilings refreshed from the Wave 18 build (2026-12-19):
  * scripts/boot-budget-baseline.json lists 40 stable names whose chunkCount
  * values sum to 42 chunks (index.esm appears as 3 chunks), including
- * `pricingEngine` (1,332 B in the committed baseline): it was admitted by
+ * `pricingEngine` (1,334 B in the committed baseline): it was admitted by
  * `defaultAllowanceBytes` when it was new and is now an explicit baseline
  * entry, so its effective tolerance is the 1,024 B floor, not the default
  * allowance. The
- * refresh recorded the reviewed Wave 17 customer-app deltas
- * (boot -10 for deleting the duplicated status catalog from ordersService,
- * AppShell -3, BrandMascot -3, Spinner -4, authStore -3, index -4,
- * lazyRouteComponent -2, useNavigate -2, useSearch -2, menuService -1,
- * storeStore -1; CartRepository +2, fileRoute +2, firebase +2,
- * triangle-alert +1, utils +1) and the other
+ * refresh recorded the reviewed Wave 18 customer-app deltas
+ * (boot +8 for the shared payment-status label and post-bootstrap scoped
+ * store hydration, notificationsService +3, authStore +3, AppShell +3,
+ * OfferRepository +2, Spinner +2, pricingEngine +2 for shared refund/flat
+ * status resolution, useAuthGuard +2, index +2; CartRepository -1, esm -1,
+ * fileRoute -3, firebase -2, storeStore -1) and the other
  * current-build ceilings; it was written
  * once with `--write-baseline`, never per run. The total is re-measured every
  * CI run while

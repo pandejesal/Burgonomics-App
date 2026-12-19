@@ -586,7 +586,7 @@ test("local parser: deep YAML syntax validation when an existing parser is resol
     assert.equal(
       typeof doc.on,
       "object",
-      "`on:` must remain a mapping (boolean塌陷 would break GitHub parsing)",
+      "`on:` must remain a mapping (a boolean collapse would break GitHub parsing)",
     );
     assert.ok(doc.jobs["emulator-lane"], "job id emulator-lane");
   });
