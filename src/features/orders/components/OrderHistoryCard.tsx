@@ -158,7 +158,8 @@ export function OrderHistoryCard({ order }: OrderHistoryCardProps) {
 
         <div className="shrink-0 text-right">
           <span className="type-price whitespace-nowrap text-base text-text-primary">
-            {typeof order.totals?.grandTotal === "number"
+            {typeof order.totals?.grandTotal === "number" &&
+            Number.isFinite(order.totals.grandTotal)
               ? formatINR(order.totals.grandTotal)
               : "Total unavailable"}
           </span>
@@ -175,16 +176,33 @@ export function OrderHistoryCard({ order }: OrderHistoryCardProps) {
 
       {/* Item Summary Checklist */}
       <div className="space-y-2.5 type-caption text-text-secondary">
-        {order.items?.map((item, idx) => (
-          <div key={idx} className="flex items-start justify-between gap-3">
-            <span className="min-w-0 flex-1 break-words">
-              {item.quantity}x {item.name}
-            </span>
-            <span className="type-price shrink-0 whitespace-nowrap text-text-primary">
-              {formatINR((item.unitPrice || 0) * (item.quantity || 1))}
-            </span>
-          </div>
-        ))}
+        {order.items?.map((item, idx) => {
+          // Firestore doubles can be NaN/Infinity; Intl would paint
+          // "₹NaN"/"₹∞" as if it were money. Only a finite unit price can
+          // produce a line amount, and the product must be finite too, so an
+          // unrenderable line price is omitted instead of fabricated.
+          const lineTotal =
+            typeof item.unitPrice === "number" && Number.isFinite(item.unitPrice)
+              ? item.unitPrice *
+                (typeof item.quantity === "number" &&
+                Number.isFinite(item.quantity) &&
+                item.quantity
+                  ? item.quantity
+                  : 1)
+              : null;
+          return (
+            <div key={idx} className="flex items-start justify-between gap-3">
+              <span className="min-w-0 flex-1 break-words">
+                {item.quantity}x {item.name}
+              </span>
+              {lineTotal !== null && Number.isFinite(lineTotal) && (
+                <span className="type-price shrink-0 whitespace-nowrap text-text-primary">
+                  {formatINR(lineTotal)}
+                </span>
+              )}
+            </div>
+          );
+        })}
       </div>
 
       {/* Post-Order 5-Star Rating Box (Completed Orders) */}

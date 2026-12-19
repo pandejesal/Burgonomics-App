@@ -7,7 +7,7 @@
  * must read this helper instead of `order.status` alone (CUS-16), otherwise the
  * customer is told the kitchen received an order it never got.
  */
-import type { Order, OrderStatusMeta } from "../models";
+import { orderPayableAmount, type Order, type OrderStatusMeta } from "../models";
 import { resolveStatus } from "./orderStatusEngine";
 
 /**
@@ -316,6 +316,60 @@ export function orderPaymentState(
   return "unpaid";
 }
 
+/** Tender copy for the payment line; each screen keeps its own wording. */
+export interface PaymentStatusLabels {
+  cashPending: string;
+  payAtStore: string;
+  cash: string;
+}
+
+const DEFAULT_PAYMENT_STATUS_LABELS: PaymentStatusLabels = {
+  cashPending: "Cash Pending",
+  payAtStore: "Pay at Store",
+  cash: "Cash",
+};
+
+/**
+ * The customer-facing payment line shared by the order details and
+ * confirmation screens. Derived from `orderPaymentState`, never from the
+ * nested `payment.status` alone: webhooks write the paid truth top-level
+ * (`paymentStatus`, dotted `payment.status`), so a nested "pending" that
+ * disagrees must never downgrade a server-paid order to "Awaiting Payment".
+ * Cash orders keep their existing tender labels (passed per screen).
+ */
+export function paymentStatusLabel(
+  order: Order | null,
+  labels: Partial<PaymentStatusLabels> = {},
+  now: number = Date.now(),
+): string {
+  const copy = { ...DEFAULT_PAYMENT_STATUS_LABELS, ...labels };
+  const state = orderPaymentState(order, now);
+  const raw = order as (Order & Record<string, unknown>) | null;
+  const payment = order?.payment as (Order["payment"] & Record<string, unknown>) | undefined;
+  const statuses = [
+    normalizeStatus(payment?.status),
+    normalizeStatus(raw?.paymentStatus),
+    normalizeStatus(raw?.["payment.status"]),
+  ];
+  const hasStatus = (value: string) => statuses.some((status) => status === value);
+
+  if (state === "cash") {
+    if (hasStatus("cash_pending")) return copy.cashPending;
+    if (hasStatus("pay_at_store")) return copy.payAtStore;
+    return copy.cash;
+  }
+  if (state === "paid") return hasStatus("refunded") ? "Refunded" : "Paid";
+  if (state === "confirming") return "Confirming payment";
+  if (state === "unpaid") {
+    if (hasStatus("failed")) return "Payment Failed";
+    return order && orderPayableAmount(order) === 0 ? "No payment due" : "Awaiting Payment";
+  }
+  // not_payable: a cancelled/failed order with no captured-money marker. The
+  // status badge already names the terminal state; the payment line must not
+  // imply money is still awaited.
+  return hasStatus("failed") ? "Payment Failed" : "Not payable";
+}
+
 /**
  * The status a screen may show. Paid/cash/deep-linked-paid orders keep the
  * server meta exactly; unpaid and confirming orders get honest labels that
@@ -377,32 +431,17 @@ export function displayOrderStatus(
     }
     return order.status;
   }
-  // Paid/cash flat-string shapes carry no meta to hand back. Terminal ones
-  // get the honest completed meta (kept as before), and every other flat
-  // string is resolved through the ONE status catalog instead of leaking the
+  // Paid/cash flat-string shapes carry no meta to hand back. Every flat
+  // string resolves through the ONE status catalog instead of leaking the
   // raw string where consumers read `.label`/`.kind` (a paid order with
-  // legacy status "PREPARING" used to render "Status unavailable").
-  // (`isCompletedTerminal` only sees meta objects, so the flat string is
-  // classified here explicitly.)
+  // legacy status "PREPARING" used to render "Status unavailable"). The
+  // catalog already knows the completed terminals (COMPLETED/DELIVERED/
+  // PICKED_UP) and classifies REFUNDED as a cancelled terminal: a local
+  // completed-map here used to paint a refunded order green (kind completed
+  // -> success badge) against that catalog truth.
   const rawTerminalStatus = (order as unknown as { status?: unknown }).status;
   if (typeof rawTerminalStatus === "string") {
-    const code = rawTerminalStatus.trim().toUpperCase();
-    const flatCompleted = new Set(["COMPLETED", "DELIVERED", "PICKED_UP", "REFUNDED"]);
-    if (flatCompleted.has(code)) {
-      const labels: Record<string, string> = {
-        COMPLETED: "Completed",
-        DELIVERED: "Delivered",
-        PICKED_UP: "Picked up",
-        REFUNDED: "Refunded",
-      };
-      return {
-        code,
-        label: labels[code] ?? code,
-        kind: "completed",
-        terminal: true,
-      };
-    }
-    return resolveStatus(code);
+    return resolveStatus(rawTerminalStatus.trim().toUpperCase());
   }
   return order.status;
 }

@@ -126,3 +126,27 @@ describe("malformed status cannot crash the history card", () => {
     expect(html).not.toContain("Status unavailable");
   });
 });
+
+// W18-R1-F04: Firestore doubles can be NaN/Infinity; Intl formatted those as
+// "₹NaN"/"₹∞" as if they were money.
+describe("money rendering is finite-only", () => {
+  it("withholds a non-finite grand total and omits unrenderable line prices", () => {
+    const order = makeOrder("delivery", true) as unknown as Record<string, any>;
+    order.totals = { grandTotal: Number.NaN };
+    order.items = [
+      { name: "Bad Price Burger", quantity: 2, unitPrice: Number.POSITIVE_INFINITY },
+      { name: "Good Price Burger", quantity: 2, unitPrice: 149 },
+    ];
+    const html = renderToStaticMarkup(<OrderHistoryCard order={order as unknown as Order} />);
+    expect(html).toContain("Total unavailable");
+    // The finite line keeps its exact previous math and format.
+    expect(html).toContain("₹298.00");
+    expect(html).not.toContain("NaN");
+    expect(html).not.toContain("∞");
+  });
+
+  it("renders a finite grand total unchanged", () => {
+    const html = renderToStaticMarkup(<OrderHistoryCard order={makeOrder("delivery", true)} />);
+    expect(html).toContain("₹299.00");
+  });
+});

@@ -14,6 +14,7 @@ import {
   orderPaymentState,
   resolveOrderStatus,
 } from "./paymentState";
+import { resolveStatus } from "./orderStatusEngine";
 
 const NOW = Date.parse("2026-12-13T12:00:00.000Z");
 const iso = (msAgo: number) => new Date(NOW - msAgo).toISOString();
@@ -246,6 +247,19 @@ describe("paid/cash flat-string statuses resolve to catalog meta", () => {
       code: "DELIVERED",
       label: "Delivered",
       kind: "completed",
+      terminal: true,
+    });
+  });
+
+  it("resolves a flat REFUNDED order through the catalog's cancelled terminal (W18-R1-F02)", () => {
+    // A local completed-map used to override the catalog here, painting a
+    // refunded order green (kind completed -> success badge).
+    const order = makeOrder({ status: "REFUNDED", payment: { status: "paid" } });
+    expect(displayOrderStatus(order, NOW)).toEqual(resolveStatus("REFUNDED"));
+    expect(displayOrderStatus(order, NOW)).toEqual({
+      code: "REFUNDED",
+      label: "Refunded",
+      kind: "cancelled",
       terminal: true,
     });
   });

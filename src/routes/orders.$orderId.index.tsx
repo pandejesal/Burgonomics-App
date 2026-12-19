@@ -23,7 +23,6 @@ import {
   OrderTimeline,
   FulfillmentPanel,
   InvoiceDownloadButton,
-  orderPayableAmount,
   displayOrderStatus,
   orderPaymentState,
   type Order,
@@ -34,7 +33,7 @@ import { PaymentRecoveryPanel } from "@/features/payments/components/PaymentReco
 import { recoveryReasonForOrderMarker } from "@/features/payments/utils/paymentRecovery";
 import { useReorderItems } from "@/features/orders/hooks/useReorderItems";
 import { ReorderDialogs } from "@/features/orders/components/ReorderDialogs";
-import { resolveOrderStatus } from "@/features/orders/utils/paymentState";
+import { paymentStatusLabel, resolveOrderStatus } from "@/features/orders/utils/paymentState";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/orders/$orderId/")({
@@ -280,7 +279,6 @@ function OrderDetailsPage() {
   // defaulted local instead of dereferencing `order.payment` directly; the
   // service also normalizes, but this keeps a hand-built/cached order safe.
   const payment = order.payment ?? { method: "unknown", label: "Payment", status: "pending" };
-  const rawPaymentStatus = payment.status as string;
   // The parked-payment recovery panel is the ONE payment surface for a
   // reconciliation-marked order. The marker means money was captured but
   // could not be applied, so the unpaid/confirming sections (and their
@@ -535,28 +533,7 @@ function OrderDetailsPage() {
             </Text>
             <Text variant="bodyMedium" tone="secondary">
               {payment.label} ·{" "}
-              {hasReconciliationMarker
-                ? "Payment under review"
-                : payment.status === "paid"
-                  ? "Paid"
-                  : payment.status === "CASH_PENDING"
-                    ? "Cash Pending"
-                    : payment.status === "PAY_AT_STORE"
-                      ? "Pay at Store"
-                      : payment.status === "pending"
-                        ? orderPayableAmount(order) === 0
-                          ? "No payment due"
-                          : "Awaiting Payment"
-                        : payment.status === "failed"
-                          ? "Payment Failed"
-                          : payment.status === "refunded"
-                            ? "Refunded"
-                            : rawPaymentStatus === "authorized" ||
-                                rawPaymentStatus === "awaiting_capture"
-                              ? "Confirming payment"
-                              : rawPaymentStatus === "completed" || rawPaymentStatus === "captured"
-                                ? "Paid"
-                                : payment.status}
+              {hasReconciliationMarker ? "Payment under review" : paymentStatusLabel(order)}
             </Text>
             {payment.transactionId && (
               <Text variant="caption" tone="secondary" className="mt-0.5 block">

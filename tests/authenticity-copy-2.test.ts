@@ -61,7 +61,7 @@ const SURFACES: readonly Surface[] = [
       'content: "Your 100% Pure Veg order is being prepared.",',
       "Order sent to kitchen",
       "<span>Track your order</span>",
-      '? "Paid"',
+      "paymentStatusLabel(order,",
     ],
     absent: [
       "Your delicious 100% Pure Veg burgers",

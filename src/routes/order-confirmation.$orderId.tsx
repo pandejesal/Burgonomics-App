@@ -41,7 +41,7 @@ import {
   type OrderStatusMeta,
 } from "@/features/orders";
 import { ReviewItemsList } from "@/features/checkout";
-import { resolveOrderStatus } from "@/features/orders/utils/paymentState";
+import { paymentStatusLabel, resolveOrderStatus } from "@/features/orders/utils/paymentState";
 import { PushOptInCard } from "@/features/notifications/components/PushOptInCard";
 import {
   readPushPromptDecision,
@@ -446,13 +446,11 @@ function OrderConfirmationContent() {
   // "Order Placed Successfully! / Your order is being prepared." with confetti
   // and a live countdown. The celebration belongs to the moment an order is
   // placed; reopening the receipt later shows a read-only completion summary.
-  const TERMINAL_SUCCESS_CODES = new Set([
-    "DELIVERED",
-    "PICKED_UP",
-    "PICKEDUP",
-    "COMPLETED",
-    "READY_TO_SERVE",
-  ]);
+  // READY_TO_SERVE is deliberately absent: the catalog classifies it
+  // in_progress / non-terminal (the dine-in recipe still has COMPLETED after
+  // it), so it must keep the live receipt with its Track CTA instead of a
+  // read-only "is complete" summary.
+  const TERMINAL_SUCCESS_CODES = new Set(["DELIVERED", "PICKED_UP", "PICKEDUP", "COMPLETED"]);
   const isTerminalSuccess =
     orderStatus.kind === "completed" ||
     TERMINAL_SUCCESS_CODES.has(normalizedCode) ||
@@ -686,15 +684,11 @@ function OrderConfirmationContent() {
             <MetaRow icon={<FileText className="h-4 w-4" />} label="Payment status">
               <span className="font-semibold text-text">
                 {payment.label} ·{" "}
-                {payment.status === "paid" ||
-                (payment.status as string) === "completed" ||
-                (payment.status as string) === "captured"
-                  ? "Paid"
-                  : payment.status === "CASH_PENDING"
-                    ? "Cash on Delivery (Pending)"
-                    : payment.status === "PAY_AT_STORE"
-                      ? "Pay at Counter"
-                      : payment.status}
+                {paymentStatusLabel(order, {
+                  cashPending: "Cash on Delivery (Pending)",
+                  payAtStore: "Pay at Counter",
+                  cash: "Cash on Delivery",
+                })}
               </span>
             </MetaRow>
           </div>

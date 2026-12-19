@@ -197,13 +197,39 @@ describe("F02: partial/legacy order document renders", () => {
     // Real ReviewItemsList over the derived empty array.
     expect(container.querySelector('ul[aria-label="Order items"]')).not.toBeNull();
     expect(text).toContain("(0 Items)");
-    // Default payment block, not `undefined · undefined`.
-    expect(text).toContain("Payment · pending");
+    // Default payment block, not `undefined · undefined`. The line is derived
+    // from the payment state now (W18-R1-F01): no payment information at all
+    // reads as the honest awaiting copy, never a claimed status.
+    expect(text).toContain("Payment · Awaiting Payment");
     // No totals object: the summary is withheld with honest copy.
     expect(text).toContain("isn't available for this order");
     // shortCode derived from the id (last 6, upper-cased).
     expect(text).toContain("ARTIAL");
     expect(text).not.toContain("undefined");
+  });
+});
+
+describe("F01 (W18-R1): payment line follows the server's paid truth", () => {
+  it("renders Paid when the nested payment.status disagrees with a top-level paid marker", async () => {
+    fixture.order = baseOrder({
+      payment: { method: "online", label: "UPI", status: "pending" },
+      paymentStatus: "completed",
+    });
+    fixture.getOrder.mockResolvedValue({ success: true, data: fixture.order });
+    await mount();
+
+    const text = container.textContent ?? "";
+    expect(text).toContain("UPI · Paid");
+    expect(text).not.toContain("Awaiting Payment");
+  });
+
+  it("keeps the cash tender labels unchanged", async () => {
+    fixture.order = baseOrder({
+      payment: { method: "cod", label: "Cash", status: "CASH_PENDING" },
+    });
+    fixture.getOrder.mockResolvedValue({ success: true, data: fixture.order });
+    await mount();
+    expect(container.textContent).toContain("Cash · Cash on Delivery (Pending)");
   });
 });
 

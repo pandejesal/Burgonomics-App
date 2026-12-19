@@ -231,6 +231,33 @@ describe("order-confirmation edge states", () => {
     expect(text).not.toMatch(/Counter pickup token/i);
   });
 
+  // W18-R1-F03: READY_TO_SERVE is in_progress / non-terminal in the catalog
+  // (the dine-in recipe still expects COMPLETED), so it must keep the live
+  // receipt instead of a read-only "is complete" summary.
+  it.each([
+    ["flat string", "READY_TO_SERVE"],
+    [
+      "object meta",
+      { code: "READY_TO_SERVE", label: "Ready to serve", kind: "in_progress", terminal: false },
+    ],
+  ])("keeps the live receipt for a %s READY_TO_SERVE order", async (_shape, status) => {
+    fixture.order.status = status;
+    fixture.order.fulfillment = "dinein";
+    await mount();
+    const text = container.textContent ?? "";
+    expect(text).toMatch(/Track your order/i);
+    expect(text).not.toMatch(/is complete/i);
+    expect(text).not.toMatch(/read-only receipt/i);
+  });
+
+  it("keeps the completion summary for a flat-string COMPLETED order", async () => {
+    fixture.order.status = "COMPLETED";
+    await mount();
+    const text = container.textContent ?? "";
+    expect(text).toMatch(/is complete/i);
+    expect(text).not.toMatch(/Track your order/i);
+  });
+
   it.each([
     ["flat string", "REFUNDED"],
     ["object meta", { code: "REFUNDED", label: "Refunded", kind: "cancelled", terminal: true }],

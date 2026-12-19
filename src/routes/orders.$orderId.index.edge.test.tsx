@@ -229,4 +229,69 @@ describe("OrderDetailsPage — missing items & reorder busy state", () => {
     expect(container.textContent).not.toContain("Update in progress");
     await unmount();
   });
+
+  // W18-R1-F01: the payment line read only the nested `payment.status`, so a
+  // webhook-paid order whose nested block still said "pending" rendered
+  // "Awaiting Payment" over real money.
+  it("renders Paid when the top-level paymentStatus is paid but the nested block says pending", async () => {
+    vi.mocked(orderRepository.getOrder).mockResolvedValue({
+      success: true,
+      data: buildOrder({
+        payment: { method: "online", label: "UPI", status: "pending" },
+        paymentStatus: "completed",
+      }),
+    } as any);
+    const { container, unmount } = await mount();
+    expect(container.textContent).toContain("UPI · Paid");
+    expect(container.textContent).not.toContain("Awaiting Payment");
+    await unmount();
+  });
+
+  it("keeps the unpaid notice and awaiting copy for a genuinely unpaid order", async () => {
+    vi.mocked(orderRepository.getOrder).mockResolvedValue({
+      success: true,
+      data: buildOrder({
+        payment: { method: "online", label: "UPI", status: "pending" },
+      }),
+    } as any);
+    const { container, unmount } = await mount();
+    expect(container.textContent).toContain("UPI · Awaiting Payment");
+    expect(container.querySelector('[data-testid="unpaid-order-notice"]')).not.toBeNull();
+    await unmount();
+  });
+
+  it.each([
+    ["CASH_PENDING", "Cash Pending"],
+    ["PAY_AT_STORE", "Pay at Store"],
+  ])("keeps the %s tender label unchanged", async (status, label) => {
+    vi.mocked(orderRepository.getOrder).mockResolvedValue({
+      success: true,
+      data: buildOrder({
+        payment: { method: "cod", label: "Cash", status },
+      }),
+    } as any);
+    const { container, unmount } = await mount();
+    expect(container.textContent).toContain(`Cash · ${label}`);
+    await unmount();
+  });
+
+  // W18-R1-F02: a flat-string REFUNDED order used to be painted as a completed
+  // (green) status by a local map, against the catalog's cancelled terminal.
+  it("renders a refunded flat-string order with the cancelled/error badge, not success", async () => {
+    vi.mocked(orderRepository.getOrder).mockResolvedValue({
+      success: true,
+      data: buildOrder({
+        status: "REFUNDED",
+        payment: { method: "online", label: "UPI", status: "paid" },
+      }),
+    } as any);
+    const { container, unmount } = await mount();
+    const badge = [...container.querySelectorAll("span")].find(
+      (element) => element.textContent === "Refunded",
+    );
+    expect(badge).toBeTruthy();
+    expect(badge!.className).toContain("bg-error");
+    expect(badge!.className).not.toContain("bg-success");
+    await unmount();
+  });
 });

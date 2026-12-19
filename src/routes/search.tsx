@@ -117,7 +117,6 @@ function SearchPage() {
   const [visiblePage, setVisiblePage] = useState({ key: "", count: SEARCH_PAGE_SIZE });
 
   useEffect(() => {
-    useSearchStore.persist.rehydrate();
     void fetchTrending(store?.id);
   }, [store?.id, fetchTrending]);
 

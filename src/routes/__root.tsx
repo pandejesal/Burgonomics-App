@@ -197,6 +197,12 @@ function RootComponent() {
     // The cart's authoring-uid gate needs the REAL session, not the temporary
     // null uid before async bootstrap. Rehydrating it first wiped a signed-in
     // user's persisted cart on every cold start; hydrate it once auth settles.
+    // Every uid-scoped store has the same problem: before bootstrap the
+    // persistence scope resolves to the GUEST key, so a signed-in cold start
+    // briefly adopts the previous device user's rows (addressStore documents
+    // this; orders/favorites/notifications/search share the scoping). Their
+    // onAuthUidChange handlers re-scope after bootstrap anyway, so hydrating
+    // them only in this finally keeps the cold-start privacy gate intact.
     void (async () => {
       try {
         await useAuthStore.getState().bootstrap();
@@ -206,16 +212,19 @@ function RootComponent() {
         // auth settles adopts the guest legacy draft over the account's own
         // scoped draft on the first auth emit.
         void useCheckoutStore.persist.rehydrate();
+        void useAddressStore.persist.rehydrate();
+        void useOrdersStore.persist.rehydrate();
+        void useFavoritesStore.persist.rehydrate();
+        void useNotificationsStore.persist.rehydrate();
+        void useSearchStore.persist.rehydrate();
       }
     })();
+    // Device-level stores hold no account rows: hydrate them immediately so
+    // the selected outlet, appearance and profile cache paint without waiting
+    // on secure storage / the Firebase session probe.
     void useStoreSelection.persist.rehydrate();
-    void useAddressStore.persist.rehydrate();
-    void useOrdersStore.persist.rehydrate();
     void useProfileStore.persist.rehydrate();
-    void useFavoritesStore.persist.rehydrate();
-    void useNotificationsStore.persist.rehydrate();
     void useSettingsStore.persist.rehydrate();
-    void useSearchStore.persist.rehydrate();
   }, []);
 
   // Single theme authority: re-apply after rehydration, follow OS changes while
