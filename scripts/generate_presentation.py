@@ -244,7 +244,7 @@ def create_presentation():
     p.space_after = Pt(10)
 
     d2c_points = [
-        ("Only ~2% Gateway Fee", "Save 16% to 26% per order. Full revenue stays within the Burgonomics ecosystem."),
+        ("Only ~2% Gateway Fee", "Estimated saving of 16% to 26% per order (modelled from the commission range above). Full revenue stays within the Burgonomics ecosystem."),
         ("100% 1st-Party Data", "Full customer profiles, mobile numbers, and order histories for free direct WhatsApp/SMS campaigns."),
         ("Pure Brand Experience", "Dedicated 100% Pure Vegetarian experience with custom combos, favourites, and repeat ordering."),
         ("Central Collections", "One Razorpay account collects every online payment; cash and counter-UPI are reconciled separately.")
@@ -297,10 +297,13 @@ def create_presentation():
     p.font.color.rgb = TEXT_DARK
     p.space_after = Pt(12)
 
+    # Owner-supplied projections. The numbers are kept exactly as given, but
+    # each line says it is a model, not a measurement: no benchmark in this
+    # repository produced them.
     metrics_list = [
-        ("Store-Level EBITDA", "+₹1.2L - ₹1.8L monthly profit per outlet"),
-        ("Customer Re-order Rate", "+35% higher repeat orders via push alerts"),
-        ("KOT Labor Efficiency", "Zero manual order entry errors at counter")
+        ("Store-Level EBITDA", "(modelled estimate, not a measured result) +₹1.2L - ₹1.8L monthly profit per outlet"),
+        ("Customer Re-order Rate", "(modelled estimate, not a measured result) +35% higher repeat orders via push alerts"),
+        ("KOT Labor Efficiency", "(operational target, not a measured count) Zero manual order entry errors at counter")
     ]
     for label, val in metrics_list:
         p = tf3.add_paragraph()
@@ -323,7 +326,7 @@ def create_presentation():
     features_s3 = [
         ("📍 Intelligent Store Discovery", "GPS-powered automatic proximity sorting. Customers see live distance (km) and delivery/pickup ETA in minutes across all 16 locations."),
         ("🍔 Dynamic Rich Menu (63 Items)", "Full catalog with high-res food photography, category carousels, customizable burger modifiers, and combo deals."),
-        ("⚡ 60fps Native Gestures", "Built on Capacitor 8 & high-performance touch delegate. Dual-axis scroll allows seamless diagonal swipe on rails without sticking."),
+        ("⚡ 60fps Native Gestures (design target)", "60fps is a design target, not a measured benchmark. Built on Capacitor 8 & high-performance touch delegate. Dual-axis scroll allows seamless diagonal swipe on rails without sticking."),
         ("🎨 60-30-10 Brand Theme", "Curated visual identity: 60% White/Black canvas, 30% Deep Forest Green (#0E4825), and 10% Appetite Accent Orange (#C2410C, the AA accent token)."),
         ("🛍️ Flexible Fulfillment Modes", "Full support for Delivery, Quick Takeaway, and Dine-In with automated minimum cart and delivery fee tier calculations."),
         ("🔒 Server-Authoritative Engine", "Cart tampering eliminated. Firebase Cloud Functions validate pricing, GST (5%), and Razorpay payment signatures before an order is written.")
@@ -694,7 +697,7 @@ def create_presentation():
         ("Physical Device Verified", "Tested and running smoothly on physical test device (RZCX51TXRKB)."),
         ("Native Capacitor 8 Bridge", "Hardware haptics, geolocation permissions, and splash screen fully operational."),
         ("Store Submission Pending", "A signed AAB can be produced, but Play submission waits on the per-outlet FSSAI licence, legal-page confirmation and release keys."),
-        ("Performance Benchmark", "Smooth 60fps scrolling and instant touch response across low & high-end devices.")
+        ("Performance Target (modelled)", "Smooth 60fps scrolling and instant touch response are targets, not measured results; low- & high-end device coverage is a plan, not a benchmark.")
     ]
     for title, desc in and_points:
         p = tf_and.add_paragraph()
@@ -729,7 +732,7 @@ def create_presentation():
     p.space_after = Pt(10)
 
     ios_points = [
-        ("Unified Codebase", "100% of UI and business logic is shared with iOS. Zero rewrite needed."),
+        ("Unified Codebase", "Illustrative estimate, not a measured result: 100% of UI and business logic shared with iOS; zero rewrite is the target."),
         ("Pending Xcode Compilation", "iOS bundle has not yet been compiled on macOS Xcode workstation."),
         ("Apple Developer Enrollment", "Requires organization enrollment on developer.apple.com ($99/year)."),
         ("TestFlight Beta Phase", "Ready for 1-week macOS compile & TestFlight beta testing prior to public App Store submission.")

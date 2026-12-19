@@ -9,10 +9,19 @@ Policy, and Grievance Redressal — plus a standalone account-deletion page at
 reachable in the app (Profile → More, plus terms and privacy on the sign-in screen), and all five
 pages are published as static HTML under `/legal/` on the Customer app's own Firebase Hosting site
 (the index at `/legal/` links them). The production hosting base is
-`https://burgonomics.web.app` (hosting target `burgonomics-app` → site `burgonomics`; verified
-live 2026-12-19), and the staging base is the staging project's `.web.app` host. They are not
+`https://burgonomics.web.app` (hosting target `burgonomics-app` → site `burgonomics`; reachable,
+HTTP 200, on 2026-12-20), and the staging base is the staging project's `.web.app` host. They are not
 served from `burgonomics.com`, which remains unattached; whether the brand domain should also
 serve them is a separate owner decision.
+
+**The live legal content is NOT verified.** Reachability is not freshness: as of 2026-12-20 the
+production host still serves a build older than 2026-12-19. The live documents carry the previous
+contact and officer copy, `[TO BE SUPPLIED: …]` marks and GST-inclusive terms, and
+`/legal/delete-account` returns the SPA shell instead of the deletion page. The committed source
+and pages described here are current; do not cite the live URLs as verified legal content.
+Redeploy the customer app only after the owner supplies a real Apple Team ID
+(`APPLE_TEAM_ID`, mapped to `TEAM_ID` at build time; the live AASA declares no apps) and a live
+customer `VITE_RAZORPAY_KEY_ID` plus deploy credentials.
 
 Two things must be true before those pages go to a store:
 

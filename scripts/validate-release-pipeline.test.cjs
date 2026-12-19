@@ -334,10 +334,15 @@ test("associated domains name exactly the hosts that serve an AASA (Android pari
     ["burgonomics.web.app"],
     "the declared App/Universal Link host set must be the verified association host",
   );
-  // The Firebase project domain serves the staging deploy, not this app's AASA.
+  // Observed live 2026-12-20: burgonomics.firebaseapp.com serves the SAME
+  // production build as burgonomics.web.app, while the staging deploy is
+  // burgonomics-7faa8.web.app. The project domain is still not an associated
+  // domain: the App/Universal Link host set is pinned to the one host the AASA
+  // is generated for (burgonomics.web.app), and Firebase auth domains belong
+  // in WKAppBoundDomains for the webview (ios/App/App/Info.plist) instead.
   assert.ok(
     !array.includes("firebaseapp.com"),
-    "a Firebase project domain must not be an associated domain (it is a WKAppBoundDomain instead)",
+    "a Firebase project domain must not be an associated domain (App Link hosts are pinned to burgonomics.web.app; auth domains are WKAppBoundDomains)",
   );
 });
 
@@ -2253,6 +2258,42 @@ test("the boot-budget narrative agrees with the committed baseline shape", () =>
     /BOOT_GZIP_BUDGET_BYTES = 459_000;/,
     "the 459,000 B budget must not drift silently (Wave 16 OTP-cache sanitization security fix)",
   );
+
+  // W24-R2-F03: the per-chunk rationale quoted the total's "~10% headroom"
+  // while the budget is only a few hundred bytes above the measured total
+  // (~0.1%): a percentage that contradicts budget - measured is worse than no
+  // percentage. Any `N% headroom` claim must match the current arithmetic.
+  const budget = Number(/BOOT_GZIP_BUDGET_BYTES = ([\d_]+);/.exec(script)?.[1]?.replace(/_/g, ""));
+  assert.ok(
+    budget > baselineSum,
+    `the budget (${budget} B) must exceed the ${baselineSum} B total`,
+  );
+  const headroomPercent = ((budget - baselineSum) / baselineSum) * 100;
+  const headroomClaimProblems = (text, actualPercent) =>
+    [...text.matchAll(/~?([\d.]+)%\s+headroom/g)]
+      .map(([, claimed]) => Number(claimed))
+      .filter((claimed) => Math.abs(claimed - actualPercent) > 0.05)
+      .map(
+        (claimed) => `narrative claims ${claimed}% headroom, measured ${actualPercent.toFixed(2)}%`,
+      );
+  assert.deepEqual(
+    headroomClaimProblems(prose, headroomPercent),
+    [],
+    "a headroom percentage in the narrative must equal (budget - measured total) / measured total",
+  );
+  // Non-vacuity: the stale ~10% claim is rejected, a truthful ~0.1% is
+  // accepted, and prose with no percentage passes.
+  assert.deepEqual(headroomClaimProblems("under the total's ~10% headroom", headroomPercent), [
+    `narrative claims 10% headroom, measured ${headroomPercent.toFixed(2)}%`,
+  ]);
+  assert.deepEqual(
+    headroomClaimProblems(
+      `under the total's ~${headroomPercent.toFixed(1)}% headroom`,
+      headroomPercent,
+    ),
+    [],
+  );
+  assert.deepEqual(headroomClaimProblems("under whatever headroom remains", headroomPercent), []);
 });
 
 // ===========================================================================
@@ -2947,6 +2988,68 @@ test("generate_presentation.py makes no stale backend, accent, test-count or ord
     "franchise direct routing",
     "unqualified COD support",
   ]);
+
+  // W24-R2-F05: these three patterns are case-insensitive like their
+  // neighbours, so a lowercase restatement of the same claim is caught too.
+  const lowercaseFixture = [
+    "topics for discussion: payment model selection",
+    "no franchise direct routing: payouts arrive as one lump",
+    "credit / debit cards, netbanking & cash on delivery (cod) support.",
+  ].join("\n");
+  assert.deepEqual(stalePresentationClaims(lowercaseFixture), [
+    "Payment Model Selection",
+    "franchise direct routing",
+    "unqualified COD support",
+  ]);
+});
+
+// ---------------------------------------------------------------------------
+// W24-R2-F06: the deck printed owner-supplied projections as measured metrics
+// -- store-level EBITDA +₹1.2L - ₹1.8L per outlet, a +35% re-order rate, 60fps
+// on low- and high-end devices, "100% of UI shared with iOS" -- while only the
+// headline ₹1.5 Cr - ₹3.0 Cr+ range was marked "Estimated". The numbers stay
+// (they are the owner's), but each line carrying one must also say it is a
+// modelled/illustrative estimate or a target, never a measurement.
+// ---------------------------------------------------------------------------
+
+/** Numeric projections whose own line carries no estimate/target qualifier. */
+function unqualifiedProjectionClaims(text) {
+  const projections = [
+    ["+₹1.2L - ₹1.8L", "store-level EBITDA"],
+    ["+35% higher repeat orders", "customer re-order rate"],
+    ["60fps", "60fps"],
+    ["100% of UI and business logic", "shared codebase"],
+  ];
+  const qualifier = /illustrative|modelled|modeled|estimate|estimated|target|not a measured/i;
+  return text
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .flatMap((line) =>
+      projections
+        .filter(([needle]) => line.includes(needle) && !qualifier.test(line))
+        .map(([, label]) => `unqualified projection: ${label} -- ${line.trim()}`),
+    );
+}
+
+test("generate_presentation.py labels every numeric projection as an estimate", () => {
+  const script = read(PRESENTATION_SCRIPT);
+  assert.deepEqual(unqualifiedProjectionClaims(script), []);
+  // Non-vacuity: the owner's figures still appear (they are qualified, not
+  // deleted), and an unqualified restatement is rejected.
+  for (const needle of [
+    "+₹1.2L - ₹1.8L",
+    "+35% higher repeat orders",
+    "60fps",
+    "100% of UI and business logic",
+  ]) {
+    assert.ok(script.includes(needle), `the owner figure ${needle} must stay in the deck`);
+  }
+  assert.deepEqual(
+    unqualifiedProjectionClaims('p.text = "+35% higher repeat orders via push alerts"'),
+    [
+      'unqualified projection: customer re-order rate -- p.text = "+35% higher repeat orders via push alerts"',
+    ],
+  );
 });
 
 test("generate_presentation.py writes the deck inside the repository root", () => {
@@ -2975,6 +3078,11 @@ test("generate_presentation.py writes the deck inside the repository root", () =
 // reviewable). It is a local generated artifact now: *.pptx is gitignored and
 // marked binary, the README documents regeneration, and the generator says the
 // deck is not tracked. This suite never reads, regenerates or edits the binary.
+//
+// W24-R2-F02: the guard only read .gitignore, which is vacuous against a deck
+// that was force-added earlier -- an ignore rule cannot untrack a committed
+// file. It now asks git for the tracked set and fails closed when git cannot
+// answer.
 // ---------------------------------------------------------------------------
 
 /** True when `name` is ignored by the pinned `*.pptx` rule in `gitignore`. */
@@ -2984,6 +3092,30 @@ function pptxIgnored(gitignore, name) {
     .map((line) => line.trim())
     .filter((line) => line !== "" && !line.startsWith("#"));
   return rules.includes("*.pptx") && /\.pptx$/i.test(name);
+}
+
+/**
+ * Tracked `*.pptx` paths under `cwd`, asked of git itself. Throws when git
+ * cannot answer (missing binary or non-zero exit): an unavailable check is a
+ * failure, never a pass. `spawn` is injectable so the negative fixtures need no
+ * scratch repository.
+ */
+function trackedPptx(cwd, spawn = spawnSync) {
+  const result = spawn("git", ["ls-files", "-z", "--", "*.pptx"], { cwd, encoding: "utf8" });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    throw new Error(`git ls-files failed (status ${result.status}): ${result.stderr}`);
+  }
+  return result.stdout.split("\0").filter(Boolean);
+}
+
+/** Fails when any `*.pptx` is tracked under `cwd`. */
+function assertNoTrackedPptx(cwd, spawn = spawnSync) {
+  assert.deepStrictEqual(
+    trackedPptx(cwd, spawn),
+    [],
+    "the generated deck must stay untracked: *.pptx is gitignored, but an ignore rule cannot untrack a committed binary",
+  );
 }
 
 test("the presentation deck is a generated, untracked artifact", () => {
@@ -3000,6 +3132,33 @@ test("the presentation deck is a generated, untracked artifact", () => {
   // renamed files beside it.
   assert.ok(!pptxIgnored(gitignore, "BURGONOMICS_Executive_Demo_Presentation.pptx.md"));
   assert.ok(!pptxIgnored(gitignore, "presentation-notes.txt"));
+
+  // W24-R2-F02: the ignore rule is necessary, not sufficient -- it does nothing
+  // to a deck that was force-added earlier. Ask git for the tracked set, and
+  // fail closed when git cannot answer.
+  assertNoTrackedPptx(ROOT);
+  // Negative fixtures through an injected spawn (no scratch repo, so the guard
+  // stays fast on Windows): a tracked deck fails the guard...
+  assert.throws(
+    () =>
+      assertNoTrackedPptx("fixture", () => ({
+        status: 0,
+        stdout: "BURGONOMICS_Executive_Demo_Presentation.pptx\0",
+        stderr: "",
+      })),
+    /must stay untracked/,
+  );
+  // ...and a git error is never a silent pass.
+  assert.throws(
+    () =>
+      assertNoTrackedPptx("fixture", () => ({
+        error: new Error("spawn git ENOENT"),
+        status: null,
+        stdout: "",
+        stderr: "",
+      })),
+    /spawn git ENOENT/,
+  );
 
   assert.match(
     gitattributes,

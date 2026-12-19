@@ -1,7 +1,8 @@
 "use strict";
 /**
  * Encoding guard for the executable scripts, workflow tests, workflow YAML,
- * root config files and operator docs (W8-R2-F7, extended by W19-R2-F3).
+ * root config files and operator docs (W8-R2-F7, extended by W19-R2-F3 and
+ * W24-R2-F04).
  *
  * A mis-decoded UTF-8 em dash / ellipsis / accented letter does not break a
  * script, so it survives review: `scripts/validate-ios-workflow.test.cjs`
@@ -15,6 +16,11 @@
  * tests/ci/**, .github/workflows/*.yml and the root config files. It also flags
  * Han/kana characters: these sources are English-only, so a CJK character is a
  * paste accident, not copy.
+ *
+ * The scripts scan covers every executable extension in scripts/, not only
+ * Node's `.cjs`/`.mjs`: the Python release helpers and the plain JS/TS tooling
+ * live in the same directory and were invisible to it. Real non-ASCII copy
+ * (₹, emoji) is not a finding; only mojibake, CJK and a BOM are.
  *
  * The needles below are built from code points, never written literally, so
  * this file cannot fail its own scan.
@@ -105,12 +111,33 @@ function findingsFor(relatives) {
   );
 }
 
+/**
+ * Script extensions scanned in scripts/: Node scripts of both module systems,
+ * plain JS and TS tooling, and the Python release helpers. A `.py` file is as
+ * executable as a `.cjs` one, and an unscanned extension is where corruption
+ * survives review.
+ */
+const SCRIPT_FILE = /\.(?:cjs|mjs|js|ts|py)$/;
+
 test("scripts carry no mojibake, BOM or CJK", () => {
   const files = fs
-    .readdirSync(SCRIPTS)
-    .filter((name) => /\.(?:cjs|mjs)$/.test(name))
+    .readdirSync(SCRIPTS, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && SCRIPT_FILE.test(entry.name))
+    .map((entry) => entry.name)
     .sort();
   assert.ok(files.length >= 20, `only ${files.length} script files scanned — the guard is vacuous`);
+
+  // Non-vacuity per language: every extension in the glob is represented by a
+  // real file, so a typo in the pattern cannot silently narrow the scan.
+  for (const expected of [
+    "check-boot-budget.mjs",
+    "generate_presentation.py",
+    "patch-ios-spm.js",
+    "render-legal-facts.ts",
+    "validate-release-pipeline.test.cjs",
+  ]) {
+    assert.ok(files.includes(expected), `${expected} must be scanned`);
+  }
 
   const findings = findingsFor(files.map((name) => `scripts/${name}`));
   assert.deepStrictEqual(
@@ -189,4 +216,16 @@ test("the detector is not vacuous: mojibake and CJK samples are caught, clean te
   assert.deepStrictEqual(encodingFindings("tests/ci/fixture.workflow.test.mjs", BOM + "// x"), [
     "tests/ci/fixture.workflow.test.mjs:1: UTF-8 BOM",
   ]);
+
+  // The scripts scan now includes Python, JS and TS beside the Node scripts:
+  // a corrupted .py must be flagged exactly like a .cjs one.
+  const pyFindings = encodingFindings("scripts/fixture.py", `# ${han} caf${eAcuteMojibake}`);
+  assert.ok(
+    pyFindings.some((finding) => finding.includes("CJK character")),
+    `a .py script with CJK text must be flagged: ${pyFindings}`,
+  );
+  assert.ok(
+    pyFindings.some((finding) => finding.includes("double-encoded accented letter")),
+    `a .py script with mojibake must be flagged: ${pyFindings}`,
+  );
 });
