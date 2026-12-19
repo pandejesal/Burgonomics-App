@@ -2096,6 +2096,47 @@ test("the boot-budget narrative agrees with the committed baseline shape", () =>
     `the stated \`dist\` total (${stated} B) must equal the sum of ${names} baseline entries ` +
       `(${baselineSum} B): the baseline was regenerated from that build`,
   );
+
+  // W19-R2-F1: the narrative also quotes individual entries inline, like
+  // `pricingEngine` (1,334 B in the committed baseline). One of those numbers
+  // went stale when the baseline was refreshed, so every quote is now resolved
+  // against the JSON instead of trusted as prose.
+  const quotedBaselineProblems = (text, chunks) => {
+    const problems = [];
+    for (const match of text.matchAll(
+      /`([A-Za-z0-9@._-]+)` \(([\d,]+) B in the committed baseline/g,
+    )) {
+      const name = match[1];
+      const quoted = Number(match[2].replace(/,/g, ""));
+      const entry = chunks[name];
+      if (entry === undefined) problems.push(`${name}: quoted but absent from the baseline`);
+      else if (entry.gzipBytes !== quoted)
+        problems.push(`${name}: narrative says ${quoted} B, baseline says ${entry.gzipBytes} B`);
+    }
+    return problems;
+  };
+  const quoted = [
+    ...prose.matchAll(/`([A-Za-z0-9@._-]+)` \(([\d,]+) B in the committed baseline/g),
+  ];
+  assert.ok(quoted.length > 0, "the narrative must quote at least one baseline entry inline");
+  assert.deepEqual(
+    quotedBaselineProblems(prose, baseline.chunks),
+    [],
+    "every inline `name (N B in the committed baseline)` quote must equal its baseline entry",
+  );
+  // Positive fixture: a matching quote is accepted...
+  const fixtureChunks = { fixtureChunk: { gzipBytes: 4200, chunkCount: 1 } };
+  assert.deepEqual(
+    quotedBaselineProblems("`fixtureChunk` (4,200 B in the committed baseline)", fixtureChunks),
+    [],
+    "the inline-quote check must accept a quote that matches its baseline entry",
+  );
+  // ...and a stale one is rejected (the shape of the Wave 19 finding).
+  assert.deepEqual(
+    quotedBaselineProblems("`fixtureChunk` (4,100 B in the committed baseline)", fixtureChunks),
+    ["fixtureChunk: narrative says 4100 B, baseline says 4200 B"],
+    "the inline-quote check must reject a stale number, not just exist",
+  );
   // The budget itself is a separate decision: Wave 9 updated it to 458,000 B
   // with a fresh measurement in the comment, and Wave 16 raised the pin to
   // 459,000 B for the OTP-cache sanitization security fix. The guard pins the
@@ -2650,5 +2691,32 @@ test("NATIVE-RELEASE.md states the signed-archive and opt-in upload contract ios
     archiveScript,
     /Signing secrets absent: creating unsigned archive, not an IPA/,
     "the fallback must be honest about producing no IPA",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// W19-R2-F2: android/gradle/wrapper/gradle-wrapper.properties declared
+// gradle-8.14.3-all.zip without distributionSha256Sum, so the wrapper executed
+// whatever the URL served (a tampered or truncated download included). The
+// digest below is the official <distributionUrl>.sha256 from
+// services.gradle.org, fetched and checked on 2026-12-19; the partner app pins
+// the identical distribution and digest. A wrapper bump must update this pin
+// deliberately, never silently.
+// ---------------------------------------------------------------------------
+
+test("the Gradle wrapper verifies its distribution with a pinned SHA-256", () => {
+  const wrapper = read("android/gradle/wrapper/gradle-wrapper.properties");
+  const url = /distributionUrl=.*gradle-([0-9.]+)-all\.zip/.exec(wrapper);
+  assert.ok(url, "distributionUrl missing");
+  const sha = /distributionSha256Sum=([0-9a-f]{64})/.exec(wrapper);
+  assert.ok(sha, "distributionSha256Sum must pin the declared distribution (64 lowercase hex)");
+  assert.equal(
+    sha[1],
+    "ed1a8d686605fd7c23bdf62c7fc7add1c5b23b2bbc3721e661934ef4a4911d7c",
+    "wrapper checksum changed; re-fetch <distributionUrl>.sha256 and update deliberately",
+  );
+  assert.ok(
+    wrapper.includes(`gradle-${url[1]}-all.zip`),
+    "checksum must describe the declared version",
   );
 });

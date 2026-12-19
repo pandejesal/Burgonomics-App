@@ -84,7 +84,9 @@ function loadYamlParser() {
     try {
       const pkgPath = req.resolve(`${name}/package.json`, { paths }).split("\\").join("/");
       const pkgJson = JSON.parse(readFileSync(pkgPath, "utf8"));
-      const mod = req(pkgPath.replace(/package\.json$/, "index.js"), { paths });
+      // Resolve the package's declared entry (yaml -> ./dist/index.js); a
+      // synthesized <pkg>/index.js path throws and silently downgrades the run.
+      const mod = req(name, { paths });
       return { name: pkgJson.name, version: pkgJson.version, mod };
     } catch {
       /* next candidate */
