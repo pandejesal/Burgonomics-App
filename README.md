@@ -325,8 +325,12 @@ npm test
 npx tsc --noEmit
 npx tsc -p tsconfig.test.json --noEmit
 
-# Compile static mobile bundle
-npm run build:mobile
+# Mobile artifact, credential-free: staging compile + boot-budget gate
+npm run build:mobile:staging
+npm run test:budget:mobile
+
+# Production release build only: `npm run build:mobile` is fail-closed and
+# needs the live release environment (scripts/release-config.ts).
 ```
 
 ### Native App Store & Play Store Release

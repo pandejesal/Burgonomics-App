@@ -114,9 +114,17 @@ jobs:
           distribution: temurin
           java-version: "21"
       - run: npm ci --ignore-scripts --legacy-peer-deps
-      - run: npx firebase emulators:exec --only firestore --project burgonomics-test-rules "npx vitest run tests/rules --reporter=verbose --hookTimeout=120000 --fileParallelism=false"
+      # The JSON report is the real gate: vitest exits 0 when every test is
+      # skipped, so the emulator's exit code alone cannot prove the rules ran.
+      - name: Run the rules suite (JSON summary is the gate)
+        run: npx firebase emulators:exec --only firestore --project burgonomics-test-rules "npx vitest run tests/rules --reporter=verbose --reporter=json --outputFile=rules-result.json --hookTimeout=120000 --fileParallelism=false"
         env:
           CANDIDATE_RULES_PATH: backend-rules/firestore.rules
+      # Fails closed unless the summary shows >=146 passed, 0 failed, 0 pending
+      # (scripts/check-rules-result.mjs, shared with scripts/test-rules.mjs).
+      # --cleanup removes the report so it cannot leak into a later step.
+      - name: Enforce rules result integrity (no skipped or failed tests)
+        run: node scripts/check-rules-result.mjs rules-result.json --cleanup
 
   secret-scan:
     name: Secret scan (gitleaks)

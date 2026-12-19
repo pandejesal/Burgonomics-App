@@ -12,7 +12,16 @@
  * Run: node --test tests/ci/customer-emulator-lane.workflow.test.mjs
  */
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -24,6 +33,19 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, "..", "..");
 const WORKFLOW_REL = ".github/workflows/customer-emulator-lane.yml";
 const WORKFLOW = readFileSync(path.join(REPO_ROOT, WORKFLOW_REL), "utf8").replace(/\r\n?/g, "\n");
+
+/**
+ * Existence problems for the lane workflow, checked against a real filesystem
+ * root. Empty means the file is present as a regular file.
+ * @param {string} repoRoot
+ * @returns {string[]}
+ */
+function workflowFileProblems(repoRoot) {
+  const workflowPath = path.join(repoRoot, WORKFLOW_REL);
+  if (!existsSync(workflowPath)) return [`${WORKFLOW_REL} is missing at ${workflowPath}`];
+  if (!statSync(workflowPath).isFile()) return [`${WORKFLOW_REL} is not a regular file`];
+  return [];
+}
 
 /** Values verified against the official actions repos via `gh api` (2026-10-27). */
 export const PINNED_ACTIONS = {
@@ -84,8 +106,21 @@ function loadYamlParser() {
 }
 
 test("workflow file exists at its required path", () => {
-  assert.equal(WORKFLOW_REL in { [WORKFLOW_REL]: 1 }, true);
-  assert.ok(WORKFLOW.length > 0);
+  assert.deepEqual(workflowFileProblems(REPO_ROOT), [], "the lane workflow must exist on disk");
+  assert.ok(WORKFLOW.length > 0, "the lane workflow must not be empty");
+});
+
+test("workflow existence check fails closed when the file is absent", () => {
+  // A synthetic root without the workflow proves the check really hits the
+  // filesystem, without renaming the tracked file out from under a crash.
+  const emptyRoot = mkdtempSync(path.join(os.tmpdir(), "customer-lane-missing-"));
+  try {
+    const problems = workflowFileProblems(emptyRoot);
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /customer-emulator-lane\.yml is missing/);
+  } finally {
+    rmSync(emptyRoot, { recursive: true, force: true });
+  }
 });
 
 test("triggers: pull_request (gating) + optional workflow_dispatch", () => {

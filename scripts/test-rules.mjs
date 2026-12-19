@@ -1,5 +1,10 @@
 import { spawnSync } from "child_process";
-import { existsSync, readFileSync, unlinkSync } from "fs";
+import { existsSync, unlinkSync } from "fs";
+import {
+  MIN_PASSED_RULES_TESTS,
+  readRulesResult,
+  rulesResultProblems,
+} from "./check-rules-result.mjs";
 
 // Local runner for the Firestore rules suite (needs a Firestore emulator).
 // Windows: reuse the Android Studio JBR when present; otherwise fall back to
@@ -53,19 +58,17 @@ const result = spawnSync(
 
 let gateError = null;
 try {
-  if (!existsSync(resultFile)) {
-    gateError = "rules result JSON was not written";
+  // Shared with the CI `rules` job: a missing/malformed report or an
+  // all-skipped/failed run is red even when vitest exited 0.
+  const { summary, error } = readRulesResult(resultFile);
+  if (error) {
+    gateError = error;
   } else {
-    const summary = JSON.parse(readFileSync(resultFile, "utf8"));
-    const passed = Number(summary.numPassedTests ?? 0);
-    const pending = Number(summary.numPendingTests ?? 0);
-    const failed = Number(summary.numFailedTests ?? 0);
-    if (pending !== 0 || failed !== 0 || passed < 146) {
-      gateError = `rules gate integrity failed: passed=${passed} failed=${failed} pending=${pending} (requires >=146 passed, 0 failed, 0 pending)`;
+    const problems = rulesResultProblems(summary);
+    if (problems.length > 0) {
+      gateError = `rules gate integrity failed: ${problems.join("; ")}`;
     }
   }
-} catch (err) {
-  gateError = `rules result JSON could not be parsed: ${err instanceof Error ? err.message : String(err)}`;
 } finally {
   try {
     if (existsSync(resultFile)) unlinkSync(resultFile);
@@ -83,5 +86,5 @@ if (result.status === null || result.status !== 0) {
   process.exit(1);
 }
 
-console.log("RULES GATE GREEN: 146+ passed, 0 failed, 0 pending");
+console.log(`RULES GATE GREEN: ${MIN_PASSED_RULES_TESTS}+ passed, 0 failed, 0 pending`);
 process.exit(0);

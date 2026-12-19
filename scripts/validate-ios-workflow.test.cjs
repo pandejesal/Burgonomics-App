@@ -10,7 +10,7 @@
 //     this lane; both are audited by deriving every xcodebuild job from the
 //     parsed document. ios-distribution.yml is excluded on purpose: it is the
 //     SIGNED release lane, covered by its own signing tests below):
-//     - both jobs on a supported runner label (macos-15 / macos-26); the
+//     - every job on a supported runner label (macos-15 / macos-26); the
 //       deprecated macos-13/14 labels fail the test
 //     - NO hardcoded Xcode app path (the old Xcode_15.4 pin is banned); the
 //       toolchain must be discovered, not guessed
@@ -123,16 +123,57 @@ test("customer ios-build.yml parses as YAML", () => {
   assert.strictEqual(doc.jobs["ios-archive"], undefined, "ios-build.yml must be simulator-only");
 });
 
-test("customer: both jobs use a supported macOS runner, none deprecated", () => {
-  const doc = loadYaml(CUSTOMER_WORKFLOW);
-  for (const name of REQUIRED_IOS_JOBS) {
-    const runner = doc.jobs[name]["runs-on"];
-    assert.ok(
-      SUPPORTED_MACOS_RUNNERS.has(runner),
-      `${name}: runs-on "${runner}" not in {${[...SUPPORTED_MACOS_RUNNERS].join(", ")}}
-       (macos-13/14 are deprecated; macos-14 removal 2026-11-02)`,
+/**
+ * Runner-label problems for every job of one parsed workflow. Empty means all
+ * jobs sit on a supported macOS image. Derived from the document, so a new job
+ * cannot silently escape the check.
+ * @param {object} doc parsed workflow document
+ * @returns {string[]}
+ */
+function runnerLabelProblems(doc) {
+  const problems = [];
+  for (const [name, job] of Object.entries((doc && doc.jobs) || {})) {
+    const runner = job && job["runs-on"];
+    if (!SUPPORTED_MACOS_RUNNERS.has(runner)) {
+      problems.push(
+        `${name}: runs-on "${runner}" not in {${[...SUPPORTED_MACOS_RUNNERS].join(", ")}} ` +
+          "(macos-13/14 are deprecated; macos-14 removal 2026-11-02)",
+      );
+    }
+  }
+  return problems;
+}
+
+test("customer: every job in the owned iOS workflows uses a supported macOS runner", () => {
+  for (const workflow of UNSIGNED_IOS_WORKFLOWS) {
+    const doc = loadYaml(workflow);
+    const jobNames = Object.keys(doc.jobs || {});
+    assert.ok(jobNames.length >= 1, `${path.basename(workflow)}: no jobs found`);
+    const problems = runnerLabelProblems(doc);
+    assert.deepStrictEqual(
+      problems,
+      [],
+      `${path.basename(workflow)} runner problems:\n  ${problems.join("\n  ")}`,
     );
   }
+});
+
+test("customer: the runner guard fails when a job moves to a deprecated label", () => {
+  const doc = loadYaml(CUSTOMER_WORKFLOW);
+  const regressed = {
+    jobs: {
+      ...doc.jobs,
+      "ios-sim-smoke": { ...doc.jobs["ios-sim-smoke"], "runs-on": "macos-14" },
+    },
+  };
+  const problems = runnerLabelProblems(regressed);
+  assert.ok(
+    problems.some(
+      (problem) => problem.startsWith("ios-sim-smoke:") && problem.includes('"macos-14"'),
+    ),
+    `ios-sim-smoke on macos-14 must fail the guard, got:\n  ${problems.join("\n  ")}`,
+  );
+  assert.deepStrictEqual(runnerLabelProblems(doc), [], "the real document must stay clean");
 });
 
 // Strips YAML comment lines before literal scans. The workflow header
@@ -486,22 +527,69 @@ test("distribution signing is manual, complete-secret gated and export-only", ()
   assert.ok(workflow.includes("archive_ios.py"), "distribution must invoke the archive script");
 });
 
-test('customer: "cap sync ios" is always followed by scripts/patch-ios-spm.js', () => {
-  const doc = loadYaml(CUSTOMER_WORKFLOW);
-  for (const name of REQUIRED_IOS_JOBS) {
-    const runs = jobSteps(doc, name).map(stepRun);
-    const syncIdx = runs.findIndex((r) => r.includes("cap sync ios"));
+/**
+ * `cap sync ios` regenerates CapApp-SPM/Package.swift, so any later patch of
+ * that graph must run AFTER the sync in the same job. Empty means clean.
+ * @param {object} doc parsed workflow document
+ * @returns {string[]}
+ */
+function capSyncPatchProblems(doc) {
+  const problems = [];
+  for (const [name, job] of Object.entries((doc && doc.jobs) || {})) {
+    const runs = (Array.isArray(job.steps) ? job.steps : []).map(stepRun);
+    const syncIdx = runs.findIndex((run) => run.includes("cap sync ios"));
     if (syncIdx === -1) continue;
-    const patchIdx = runs.findIndex((r) => r.includes("patch-ios-spm.js"));
-    assert.ok(
-      patchIdx !== -1,
-      `${name}: patch-ios-spm.js missing (the SPM graph must be validated against the installed @capacitor/ios after cap sync)`,
-    );
-    assert.ok(
-      patchIdx > syncIdx,
-      `${name}: patch-ios-spm.js must run AFTER cap sync ios (sync regenerates Package.swift)`,
-    );
+    const patchIdx = runs.findIndex((run) => run.includes("patch-ios-spm.js"));
+    if (patchIdx === -1) {
+      problems.push(
+        `${name}: patch-ios-spm.js missing (the SPM graph must be validated against the installed @capacitor/ios after cap sync)`,
+      );
+    } else if (patchIdx < syncIdx) {
+      problems.push(
+        `${name}: patch-ios-spm.js must run AFTER cap sync ios (sync regenerates Package.swift)`,
+      );
+    }
   }
+  return problems;
+}
+
+test('customer: "cap sync ios" is always followed by scripts/patch-ios-spm.js in every owned workflow', () => {
+  let syncedJobs = 0;
+  for (const workflow of UNSIGNED_IOS_WORKFLOWS) {
+    const doc = loadYaml(workflow);
+    syncedJobs += Object.values(doc.jobs || {}).filter((job) =>
+      (Array.isArray(job.steps) ? job.steps : []).some((step) =>
+        stepRun(step).includes("cap sync ios"),
+      ),
+    ).length;
+    const problems = capSyncPatchProblems(doc);
+    assert.deepStrictEqual(problems, [], `${path.basename(workflow)}:\n  ${problems.join("\n  ")}`);
+  }
+  assert.ok(
+    syncedJobs >= 2,
+    "both owned unsigned workflows run cap sync ios; the ordering guard must not be vacuous",
+  );
+});
+
+test("customer: the cap sync -> patch ordering guard fails when patch runs before sync", () => {
+  const doc = loadYaml(UNSIGNED_IPA_WORKFLOW);
+  const job = doc.jobs["build-unsigned-ipa"];
+  const steps = job.steps;
+  const syncIdx = steps.findIndex((step) => stepRun(step).includes("cap sync ios"));
+  const patchIdx = steps.findIndex((step) => stepRun(step).includes("patch-ios-spm.js"));
+  assert.ok(syncIdx !== -1, "fixture: the unsigned lane must sync");
+  assert.ok(patchIdx > syncIdx, "fixture: the real workflow must sync before patching");
+
+  const reordered = [...steps];
+  const [patchStep] = reordered.splice(patchIdx, 1);
+  reordered.splice(syncIdx, 0, patchStep);
+  const problems = capSyncPatchProblems({
+    jobs: { "build-unsigned-ipa": { ...job, steps: reordered } },
+  });
+  assert.ok(
+    problems.some((problem) => /must run AFTER cap sync ios/.test(problem)),
+    `moving patch-ios-spm.js before cap sync must fail, got:\n  ${problems.join("\n  ")}`,
+  );
 });
 
 test("customer: artifact uploads reference only build outputs (.zip/.xcarchive/.log)", () => {
@@ -775,6 +863,13 @@ test("secret-scope: FAILS when a secret is used to build an artifact name", () =
 // The archive job moved to ios-distribution.yml; the simulator file now owns
 // only build-ios (+ the manual launch-smoke job, which runs no Node install).
 const REQUIRED_IOS_JOBS = ["build-ios"];
+// Each owned unsigned workflow's mandatory building jobs: the simulator file's
+// build-ios and the unsigned IPA lane's device-build job. They are audited even
+// if a future edit drops their build signal.
+const REQUIRED_IOS_JOBS_BY_WORKFLOW = new Map([
+  [CUSTOMER_WORKFLOW, REQUIRED_IOS_JOBS],
+  [UNSIGNED_IPA_WORKFLOW, ["build-unsigned-ipa"]],
+]);
 // Verified against https://nodejs.org/dist/index.json (security release
 // 2026-10-20, bundled npm 10.9.9). Local verification runs Node 24.18.0, so
 // this pin is a source-level decision, not a locally executed CI runtime.
@@ -826,7 +921,8 @@ function inspectJobInstall(jobName, job) {
       `${jobName}: job-level continue-on-error would let a failed install or build pass the job`,
     );
   }
-  // build-ios must always run; ios-archive keeps its sanctioned release gate.
+  // build-ios must always run. Other audited jobs (the manual launch-smoke
+  // job) keep their own sanctioned gates.
   if (jobName === "build-ios" && job.if !== undefined) {
     problems.push(
       `${jobName}: job must not be conditional (if: ${JSON.stringify(job.if)}) — the simulator build must always run`,
@@ -926,11 +1022,6 @@ function inspectJobInstall(jobName, job) {
   return problems;
 }
 
-/**
- * Determinism problems across both owned iOS jobs. Empty array means clean.
- * @param {object} doc parsed workflow document
- * @returns {string[]}
- */
 /** Does this job build anything that needs the frozen install? */
 function jobBuilds(job) {
   const steps = job && Array.isArray(job.steps) ? job.steps : [];
@@ -939,19 +1030,25 @@ function jobBuilds(job) {
   );
 }
 
-function auditInstallDeterminism(doc) {
+/**
+ * Determinism problems for one workflow. Empty array means clean.
+ * @param {object} doc parsed workflow document
+ * @param {string[]} [requiredJobs] jobs that must exist and be audited even if they stop building
+ * @returns {string[]}
+ */
+function auditInstallDeterminism(doc, requiredJobs = REQUIRED_IOS_JOBS) {
   const problems = [];
   const jobs = (doc && doc.jobs) || {};
   // Required jobs must exist and build. Every other job is audited only when it
   // actually builds, so a pure artifact-download/launch job (no npm) is not
   // forced to grow a setup-node step it does not need.
-  for (const name of new Set([...REQUIRED_IOS_JOBS, ...Object.keys(jobs)])) {
+  for (const name of new Set([...requiredJobs, ...Object.keys(jobs)])) {
     const job = jobs[name];
     if (!job) {
       problems.push(`${name}: job missing from the workflow`);
       continue;
     }
-    if (!REQUIRED_IOS_JOBS.includes(name) && !jobBuilds(job)) continue;
+    if (!requiredJobs.includes(name) && !jobBuilds(job)) continue;
     problems.push(...inspectJobInstall(name, job));
   }
   return problems;
@@ -992,9 +1089,36 @@ test("customer: iOS jobs pin the quoted exact Node patch and keep the npm cache"
 });
 
 test("customer: iOS jobs install exactly with the reviewed frozen command before any build step", () => {
-  const doc = loadYaml(CUSTOMER_WORKFLOW);
-  const problems = auditInstallDeterminism(doc);
-  assert.deepStrictEqual(problems, [], `install determinism problems:\n  ${problems.join("\n  ")}`);
+  for (const workflow of UNSIGNED_IOS_WORKFLOWS) {
+    const doc = loadYaml(workflow);
+    const requiredJobs = REQUIRED_IOS_JOBS_BY_WORKFLOW.get(workflow);
+    assert.ok(requiredJobs, `no required jobs registered for ${path.basename(workflow)}`);
+    const problems = auditInstallDeterminism(doc, requiredJobs);
+    assert.deepStrictEqual(
+      problems,
+      [],
+      `${path.basename(workflow)} install determinism problems:\n  ${problems.join("\n  ")}`,
+    );
+  }
+});
+
+test("install guard: the unsigned IPA workflow is audited, not just the simulator file", () => {
+  const doc = loadYaml(UNSIGNED_IPA_WORKFLOW);
+  const job = doc.jobs["build-unsigned-ipa"];
+  const regressedSteps = job.steps.map((step) =>
+    stepRun(step).includes("npm ci") ? { ...step, run: "npm install --legacy-peer-deps" } : step,
+  );
+  const problems = auditInstallDeterminism(
+    { jobs: { "build-unsigned-ipa": { ...job, steps: regressedSteps } } },
+    ["build-unsigned-ipa"],
+  ).join("\n");
+  assert.match(
+    problems,
+    /build-unsigned-ipa: npm install step \d+ must be exactly/,
+    "a regressed install in the unsigned lane must be reported",
+  );
+  // Positive control: the real document is clean.
+  assert.deepStrictEqual(auditInstallDeterminism(doc, ["build-unsigned-ipa"]), []);
 });
 
 test("customer: real-staging fixture lane stays separate from the archive lane", () => {
