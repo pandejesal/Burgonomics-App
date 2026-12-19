@@ -33,13 +33,40 @@ test("mac-build.sh: configure-ios-firebase runs after cap sync ios and before pa
 // exactly the gap a reviewer cannot see by reading one workflow at a time.
 // ---------------------------------------------------------------------------
 
-/** Executable lines of a shell-ish file: comment-only lines are dropped. */
+/**
+ * Executable lines of a shell-ish file: comment-only lines are dropped. Each
+ * entry keeps its original 1-based line number, so a reported location points
+ * at the real file line instead of the index left after filtering comments.
+ * @returns {{ line: string, number: number }[]}
+ */
 function executableLines(text) {
   return text
     .replace(/\r\n?/g, "\n")
     .split("\n")
-    .filter((line) => !line.trim().startsWith("#"));
+    .map((line, index) => ({ line, number: index + 1 }))
+    .filter(({ line }) => !line.trim().startsWith("#"));
 }
+
+test("executableLines reports the real 1-based line number after dropping comments", () => {
+  const fixture = [
+    "# leading comment",
+    "",
+    "  # indented comment",
+    "npm ci --ignore-scripts",
+    "echo keep",
+    "npm install",
+  ].join("\n");
+  assert.deepStrictEqual(
+    executableLines(fixture).map(({ line, number }) => [number, line]),
+    [
+      [2, ""],
+      [4, "npm ci --ignore-scripts"],
+      [5, "echo keep"],
+      [6, "npm install"],
+    ],
+    "the offender on file line 4 must not be reported as filtered index 2",
+  );
+});
 
 /**
  * Problems with the install lines of a Mac archive script (empty means clean).
@@ -48,7 +75,9 @@ function executableLines(text) {
  * on the peer graph the committed lock was built with.
  */
 function macBuildInstallProblems(text) {
-  const installs = executableLines(text).filter((line) => /^\s*npm\s+(ci|install)\b/.test(line));
+  const installs = executableLines(text)
+    .map(({ line }) => line)
+    .filter((line) => /^\s*npm\s+(ci|install)\b/.test(line));
   const problems = [];
   if (installs.length < 2) problems.push(`mac-build.sh installs not found (${installs.length})`);
   for (const line of installs) {
@@ -69,17 +98,17 @@ test("every `npm ci` in .github/workflows and mac-build.sh disables lifecycle sc
   const locations = [];
   for (const name of workflows) {
     const rel = `.github/workflows/${name}`;
-    for (const [index, line] of executableLines(read(rel)).entries()) {
+    for (const { line, number } of executableLines(read(rel))) {
       if (!/(?:^|[\s;&|(])npm\s+ci\b/.test(line)) continue;
-      locations.push(`${rel}:${index + 1}`);
-      if (!line.includes("--ignore-scripts")) offenders.push(`${rel}:${index + 1}: ${line.trim()}`);
+      locations.push(`${rel}:${number}`);
+      if (!line.includes("--ignore-scripts")) offenders.push(`${rel}:${number}: ${line.trim()}`);
     }
     // `npm install` performs the same lifecycle hooks, so it is only acceptable
     // when it disables them (the lane's ephemeral --prefix toolchain install).
-    for (const [index, line] of executableLines(read(rel)).entries()) {
+    for (const { line, number } of executableLines(read(rel))) {
       if (!/(?:^|[\s;&|(])npm\s+install\b/.test(line)) continue;
       if (line.includes("--ignore-scripts")) continue;
-      offenders.push(`${rel}:${index + 1}: ${line.trim()} (add --ignore-scripts)`);
+      offenders.push(`${rel}:${number}: ${line.trim()} (add --ignore-scripts)`);
     }
   }
   assert.ok(
@@ -101,10 +130,10 @@ test("every `npm ci` in .github/workflows and mac-build.sh disables lifecycle sc
   const missingPeerFlag = [];
   for (const name of workflows) {
     const rel = `.github/workflows/${name}`;
-    for (const [index, line] of executableLines(read(rel)).entries()) {
+    for (const { line, number } of executableLines(read(rel))) {
       if (!/(?:^|[\s;&|(])npm\s+ci\b/.test(line)) continue;
       if (line.includes("--legacy-peer-deps")) continue;
-      missingPeerFlag.push(`${rel}:${index + 1}: ${line.trim()}`);
+      missingPeerFlag.push(`${rel}:${number}: ${line.trim()}`);
     }
   }
   assert.deepStrictEqual(
@@ -1255,6 +1284,24 @@ test("index.html meta CSP falls back to 'self', not to whole schemes", () => {
     connect.includes("wss://*.firebaseio.com"),
     "Firestore's socket channel stays allowed by name (hosting-header parity)",
   );
+  // W17: App Check's reCAPTCHA v3 provider is wired on web when
+  // VITE_RECAPTCHA_SITE_KEY is set; its script loads from www.google.com and
+  // token XHRs go to www.google.com and *.gstatic.com. If script-src/frame-src
+  // sponsor the provider, connect-src must name both origins (the hosting
+  // header already allows them; the deployed policy is the intersection).
+  const recaptchaSponsors = [...sources("script-src"), ...sources("frame-src")];
+  assert.ok(
+    recaptchaSponsors.some((source) =>
+      /^https:\/\/(?:www\.google\.com|recaptcha\.google\.com|www\.gstatic\.com)$/.test(source),
+    ),
+    "reCAPTCHA script/frame origins stay pinned in the CSP",
+  );
+  for (const origin of ["https://www.google.com", "https://*.gstatic.com"]) {
+    assert.ok(
+      connect.includes(origin),
+      `App Check reCAPTCHA v3 requires connect-src ${origin} or web attestation is blocked`,
+    );
+  }
   // Standalone clone: the hosting config lives in the parent workspace, so pin
   // the complete origin set here. A new remote origin has to be added here on
   // purpose — the check never passes by defaulting to a scheme.
@@ -1267,6 +1314,8 @@ test("index.html meta CSP falls back to 'self', not to whole schemes", () => {
     "https://*.firebaseio.com",
     "https://*.googleapis.com",
     "https://*.cloudfunctions.net",
+    "https://www.google.com",
+    "https://*.gstatic.com",
     "https://nominatim.openstreetmap.org",
     "wss://*.firebaseio.com",
   ]);
@@ -2048,8 +2097,9 @@ test("the boot-budget narrative agrees with the committed baseline shape", () =>
       `(${baselineSum} B): the baseline was regenerated from that build`,
   );
   // The budget itself is a separate decision: Wave 9 updated it to 458,000 B
-  // with a fresh measurement in the comment, and the guard pins that value so
-  // an accidental change still requires an explicit edit here.
+  // with a fresh measurement in the comment, and Wave 16 raised the pin to
+  // 459,000 B for the OTP-cache sanitization security fix. The guard pins the
+  // current value so an accidental change still requires an explicit edit here.
   assert.match(
     script,
     /BOOT_GZIP_BUDGET_BYTES = 459_000;/,
@@ -2538,6 +2588,25 @@ test("NATIVE-RELEASE.md states the signed-archive and opt-in upload contract ios
     section,
     /archive_ios\.py[\s\S]{0,200}unsigned archive/,
     "the unsigned fallback must be attributed to the directly-run script",
+  );
+
+  // W17-R2-F5: signing_mode checks consent BEFORE completeness, so missing
+  // secret names are only reported once IOS_DISTRIBUTION_OPT_IN is set; material
+  // without consent is refused outright. The doc must describe both branches,
+  // not collapse them into "partial configuration fails with the missing names".
+  assert.ok(
+    !/partial configuration fails with the missing names/.test(section),
+    "the doc must not claim missing secret names are reported before consent",
+  );
+  assert.match(
+    section,
+    /without IOS_DISTRIBUTION_OPT_IN[^.]*refused/,
+    "the doc must say signing material without consent is refused",
+  );
+  assert.match(
+    section,
+    /once opted in[^.]*missing secrets are named/,
+    "the doc must scope the missing-names report to the opted-in branch",
   );
 
   // The workflow implements exactly that: opt-in upload, default off, gated

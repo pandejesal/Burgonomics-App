@@ -5,7 +5,7 @@
  * WHY THIS EXISTS
  * ---------------
  * `ci.yml`'s `web` job used to run `npx vitest run`, which collects everything
- * under `vitest.config.ts`'s `include` — including `tests/rules/**`. Those nine
+ * under `vitest.config.ts`'s `include` — including `tests/rules/**`. The
  * Firestore-rules files need a live Firestore emulator, so the unit job failed
  * them while the dedicated, emulator-backed `rules` job passed the very same
  * tests. The routing now is:

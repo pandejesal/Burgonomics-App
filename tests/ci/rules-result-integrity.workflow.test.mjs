@@ -8,13 +8,15 @@
  * `vitest run tests/rules` exits 0 when every test is skipped, so the
  * emulator's exit code alone cannot gate the rules job. CI and
  * scripts/test-rules.mjs therefore parse the JSON reporter summary and fail
- * closed unless it shows >=146 passed, 0 failed and 0 pending. This file
- * proves the pure gate rejects a skipped/failed report and that ci.yml keeps
- * the step wired to the same report file the suite writes.
+ * closed unless it shows >=146 passed, 0 failed, 0 pending, and exactly the
+ * pinned rules-file inventory with every assertion passed. This file proves
+ * the pure gate rejects a skipped/failed report and a report missing a pinned
+ * file, that the pinned inventory matches tests/rules on disk, and that ci.yml
+ * keeps the step wired to the same report file the suite writes.
  *
  * Run: node --test tests/ci/rules-result-integrity.workflow.test.mjs
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -23,6 +25,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  EXPECTED_RULES_TEST_FILES,
   MIN_PASSED_RULES_TESTS,
   main,
   readRulesResult,
@@ -34,11 +37,19 @@ const REPO_ROOT = path.resolve(HERE, "..", "..");
 const CI_REL = ".github/workflows/ci.yml";
 const CI_TEXT = readFileSync(path.join(REPO_ROOT, CI_REL), "utf8").replace(/\r\n?/g, "\n");
 
-/** A green summary at the floor. */
+/** One passing rules file in the shape the vitest JSON reporter writes. */
+const greenFile = (name) => ({
+  name: `tests/rules/${name}`,
+  status: "passed",
+  assertionResults: [{ title: name, status: "passed" }],
+});
+
+/** A green summary at the floor: every pinned file present and passing. */
 const greenSummary = () => ({
   numPassedTests: MIN_PASSED_RULES_TESTS,
   numFailedTests: 0,
   numPendingTests: 0,
+  testResults: EXPECTED_RULES_TEST_FILES.map(greenFile),
 });
 
 /** Parse ci.yml with an installed parser (never installs one). */
@@ -133,6 +144,67 @@ test("a real run at or above the floor passes", () => {
   );
 });
 
+test("the pinned inventory is exactly the rules files on disk", () => {
+  const onDisk = readdirSync(path.join(REPO_ROOT, "tests", "rules"))
+    .filter((name) => name.endsWith(".rules.test.ts"))
+    .sort();
+  assert.ok(onDisk.length > 0, "tests/rules must still contain rules tests");
+  assert.deepEqual(
+    [...EXPECTED_RULES_TEST_FILES].sort(),
+    onDisk,
+    "EXPECTED_RULES_TEST_FILES must match tests/rules: adding or deleting a rules file is an explicit manifest edit",
+  );
+});
+
+test("a report missing a pinned rules file is red and names the file", () => {
+  const missing = EXPECTED_RULES_TEST_FILES[0];
+  const summary = greenSummary();
+  // Counts and the floor stay green: only the inventory can notice this.
+  summary.testResults = summary.testResults.filter(
+    (file) => file.name !== `tests/rules/${missing}`,
+  );
+  const problems = rulesResultProblems(summary);
+  assert.ok(
+    problems.some((problem) => problem.includes(missing)),
+    `a missing ${missing} must be named, got: ${problems.join("; ")}`,
+  );
+});
+
+test("a report with an unexpected rules file is red until the manifest is updated", () => {
+  const summary = greenSummary();
+  summary.testResults.push(greenFile("new-unpinned.rules.test.ts"));
+  const problems = rulesResultProblems(summary);
+  assert.ok(
+    problems.some((problem) =>
+      /unexpected rules test file new-unpinned\.rules\.test\.ts/.test(problem),
+    ),
+    problems.join("; "),
+  );
+});
+
+test("a pinned file whose assertions did not all pass is red even at the pass floor", () => {
+  const pinned = EXPECTED_RULES_TEST_FILES[0];
+  const summary = greenSummary();
+  summary.testResults[0] = {
+    ...summary.testResults[0],
+    assertionResults: [{ title: "skipped", status: "skipped" }],
+  };
+  const problems = rulesResultProblems(summary);
+  assert.ok(
+    problems.some((problem) => problem.includes(pinned) && /non-passed/.test(problem)),
+    problems.join("; "),
+  );
+});
+
+test("Windows absolute report paths normalise to the pinned inventory", () => {
+  const summary = greenSummary();
+  summary.testResults = summary.testResults.map((file) => ({
+    ...file,
+    name: `C:\\runner\\_work\\burgonomics\\tests\\rules\\${file.name.split("/").pop()}`,
+  }));
+  assert.deepEqual(rulesResultProblems(summary), []);
+});
+
 test("an all-skipped run fails: vitest exit 0 is not a pass", () => {
   const problems = rulesResultProblems({
     numPassedTests: 0,
@@ -171,7 +243,15 @@ test("a run below the pass floor fails", () => {
 });
 
 test("a truncated or non-object report fails closed", () => {
-  for (const summary of [{}, null, [], "green", { numPassedTests: "many" }]) {
+  for (const summary of [
+    {},
+    null,
+    [],
+    "green",
+    { numPassedTests: "many" },
+    { ...greenSummary(), testResults: "not an array" },
+    { ...greenSummary(), testResults: [null] },
+  ]) {
     assert.ok(
       rulesResultProblems(summary).length > 0,
       `${JSON.stringify(summary)} must be rejected, not treated as green`,

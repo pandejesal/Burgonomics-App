@@ -6,7 +6,11 @@
  * exit code alone cannot prove the rules were actually tested. Both the local
  * runner (scripts/test-rules.mjs) and the CI `rules` job write the JSON
  * reporter output and run this gate: it fails closed unless the summary shows
- * at least MIN_PASSED_RULES_TESTS passed, 0 failed and 0 pending.
+ * at least MIN_PASSED_RULES_TESTS passed, 0 failed and 0 pending, AND the
+ * `testResults` inventory is exactly EXPECTED_RULES_TEST_FILES with every
+ * assertion passed. The floor alone cannot notice a deleted file: the suite
+ * has far more than 146 tests, so one file's tests can disappear and the
+ * remainder still clears the floor.
  *
  * Usage: node scripts/check-rules-result.mjs <result.json> [--cleanup]
  */
@@ -16,6 +20,53 @@ import { fileURLToPath } from "node:url";
 
 /** Floor of rules tests that must actually pass. Raise it with the suite. */
 export const MIN_PASSED_RULES_TESTS = 146;
+
+/**
+ * Every rules test file the report must contain, each fully passed.
+ *
+ * This is the inventory half of the gate, deliberately committed rather than
+ * read from disk: a file deleted from the repository must turn the gate red,
+ * which cannot happen if the expectation is derived from what is left. Adding
+ * or removing a rules file is therefore an explicit edit here, reviewed with
+ * the suite change (the guard test keeps this list equal to tests/rules).
+ */
+export const EXPECTED_RULES_TEST_FILES = [
+  "branch-announcement-shape.rules.test.ts",
+  "branch-announcements.rules.test.ts",
+  "branch-customer-privilege.rules.test.ts",
+  "chat-suspended-staff.rules.test.ts",
+  "coupon-authority.rules.test.ts",
+  "firestore.rules.test.ts",
+  "franchise-privacy.rules.test.ts",
+  "hardening-1104.rules.test.ts",
+  "monthly-fee.rules.test.ts",
+  "notification-server-only.rules.test.ts",
+  "order-dispatch-fields-server-owned.rules.test.ts",
+  "order-ratings-server-only.rules.test.ts",
+  "order-server-only.rules.test.ts",
+  "orders-security-r1.rules.test.ts",
+  "receipt-evidence.rules.test.ts",
+  "regression.chat-create-mask.rules.test.ts",
+  "store-close-clamp-2step.rules.test.ts",
+  "ticket-resolution-lease.rules.test.ts",
+  "users-fcm-tokens.rules.test.ts",
+];
+
+/**
+ * Stable rules-file name from a vitest `testResults[].name`. The JSON reporter
+ * writes an absolute, platform-specific filepath (backslashes on Windows), so
+ * the comparison is on the basename after the `tests/rules/` segment.
+ * @param {unknown} reportPath
+ * @returns {string}
+ */
+function rulesFileFromReportPath(reportPath) {
+  const normalized = String(reportPath ?? "").replace(/\\/g, "/");
+  const marker = "tests/rules/";
+  const index = normalized.lastIndexOf(marker);
+  return index === -1
+    ? (normalized.split("/").pop() ?? "")
+    : normalized.slice(index + marker.length);
+}
 
 /**
  * Parse the written JSON report. A missing or unreadable file is an error,
@@ -36,6 +87,8 @@ export function readRulesResult(file) {
 /**
  * Integrity problems in one parsed vitest JSON summary. Empty means green.
  * Missing counts read as 0, so a truncated report can never look green.
+ * The `testResults` inventory is checked too: a report is red when a pinned
+ * rules file is absent, unexpected, or has any assertion that did not pass.
  * @param {unknown} summary
  * @returns {string[]}
  */
@@ -53,6 +106,44 @@ export function rulesResultProblems(summary) {
   }
   if (!Number.isFinite(failed) || failed !== 0) problems.push(`failed=${failed} (requires 0)`);
   if (!Number.isFinite(pending) || pending !== 0) problems.push(`pending=${pending} (requires 0)`);
+
+  const testResults = summary.testResults;
+  if (!Array.isArray(testResults)) {
+    problems.push("testResults missing: cannot verify the rules file inventory");
+    return problems;
+  }
+  const reported = new Set();
+  for (const fileResult of testResults) {
+    if (fileResult === null || typeof fileResult !== "object") {
+      problems.push("testResults contains a non-object entry");
+      continue;
+    }
+    const name = rulesFileFromReportPath(fileResult.name);
+    if (!EXPECTED_RULES_TEST_FILES.includes(name)) {
+      problems.push(
+        `unexpected rules test file ${name || "<unnamed>"} (update EXPECTED_RULES_TEST_FILES)`,
+      );
+      continue;
+    }
+    reported.add(name);
+    const assertions = Array.isArray(fileResult.assertionResults)
+      ? fileResult.assertionResults
+      : [];
+    if (assertions.length === 0) {
+      problems.push(`rules file ${name} has no assertion results (not run?)`);
+      continue;
+    }
+    const notPassed = assertions.filter((assertion) => assertion?.status !== "passed");
+    if (notPassed.length > 0) {
+      problems.push(`rules file ${name} has ${notPassed.length} non-passed assertion(s)`);
+    }
+    if (fileResult.status !== undefined && fileResult.status !== "passed") {
+      problems.push(`rules file ${name} reported status=${String(fileResult.status)}`);
+    }
+  }
+  for (const expected of EXPECTED_RULES_TEST_FILES) {
+    if (!reported.has(expected)) problems.push(`missing rules test file ${expected}`);
+  }
   return problems;
 }
 
