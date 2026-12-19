@@ -204,7 +204,7 @@ def create_presentation():
         ("18% - 28% Commission", "Substantial revenue cut taken on every single delivery order, eroding kitchen EBITDA."),
         ("Zero Data Ownership", "Customer phone numbers and profiles are masked. You cannot remarket or build a direct customer relationship."),
         ("Brand Dilution", "Customers are exposed to competitors' discounts and sponsored placements right next to your menu."),
-        ("No Franchise Direct Routing", "Centralized aggregator payouts require tedious manual reconciliation for franchise splits.")
+        ("No Franchise Direct Routing", "Aggregator payouts arrive as one opaque lump per cycle; splitting them per outlet means tedious manual reconciliation.")
     ]
     for title, desc in agg_points:
         p = tf1.add_paragraph()
@@ -247,7 +247,7 @@ def create_presentation():
         ("Only ~2% Gateway Fee", "Save 16% to 26% per order. Full revenue stays within the Burgonomics ecosystem."),
         ("100% 1st-Party Data", "Full customer profiles, mobile numbers, and order histories for free direct WhatsApp/SMS campaigns."),
         ("Pure Brand Experience", "Dedicated 100% Pure Vegetarian experience with custom combos, favourites, and repeat ordering."),
-        ("Central Collections", "One Razorpay account collects every order; franchise revenue is reconciled in month-end statements.")
+        ("Central Collections", "One Razorpay account collects every online payment; COD/counter-UPI are reconciled separately.")
     ]
     for title, desc in d2c_points:
         p = tf2.add_paragraph()
@@ -831,7 +831,7 @@ def create_presentation():
          "Upcoming"),
         
         ("PHASE 4 (LAUNCH)", "Store Release & Marketing",
-         "• Publish Android APK to Google Play Store.\n"
+         "• Publish the Android App Bundle (AAB) to Google Play Store.\n"
          "• Submit iOS bundle to Apple App Store.\n"
          "• Deploy in-store QR standees at all 16 outlets.",
          "Go Live")
@@ -923,7 +923,7 @@ def create_presentation():
     p2_12.space_after = Pt(8)
 
     p3_12 = tf12.add_paragraph()
-    p3_12.text = "Topics for Discussion: Payment Model Selection • Petpooja Live API Onboarding • Launch Schedule"
+    p3_12.text = "Topics for Discussion: Payment Collection Confirmation • Petpooja Live API Onboarding • Launch Schedule"
     p3_12.font.size = Pt(13)
     p3_12.font.color.rgb = RGBColor(140, 165, 150)
 

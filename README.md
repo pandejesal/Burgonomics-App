@@ -310,7 +310,7 @@ Unit and component suites live under `tests/` and beside their sources as
 how many tests that is — this document deliberately pins no count, because a
 hardcoded total drifts on the first added test. Representative areas:
 
-- **Pricing & cart calculations**: `tests/pricing/gst-inclusive-parity.test.ts`, `tests/cart-validate-min-order.test.ts`, `tests/cart-promo-recheck-server.test.ts`
+- **Pricing & cart calculations**: `tests/pricing/gst-exclusive-parity.test.ts`, `tests/cart-validate-min-order.test.ts`, `tests/cart-promo-recheck-server.test.ts`
 - **3-Way fulfillment & geofencing**: `tests/service-area.test.ts`, `tests/stores-nearest.test.ts`, `tests/checkout/delivery-quote.test.ts`
 - **Menu catalog & customizer**: `src/features/menu/components/MenuCategorySection.edge-cases.test.tsx`, `src/features/menu/components/ProductCustomizerModal.test.tsx`
 - **Payments & Razorpay**: `tests/payments/payments-flow.test.ts`, `tests/server-payment-truth-guards.test.ts`, `src/routes/payment.test.tsx`

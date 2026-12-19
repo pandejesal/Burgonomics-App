@@ -2064,16 +2064,16 @@ test("the boot-budget narrative agrees with the committed baseline shape", () =>
   // The stale single-closure claim is gone, and the measured size is stated.
   assert.ok(
     !/41-chunk boot closure/.test(prose),
-    "the narrative must not call the current closure 41 chunks: it measures 42",
+    "the narrative must not call the old closure 41 chunks",
   );
   assert.match(
     prose,
-    /42 chunks over (?:the same )?40 stable names/,
-    "the narrative must distinguish the current measurement (42 chunks / 40 names)",
+    new RegExp(`${chunkSum} chunks over (?:the same )?${names} stable names`),
+    `the narrative must distinguish the current measurement (${chunkSum} chunks / ${names} names)`,
   );
   assert.ok(
     prose.includes("pricingEngine"),
-    "the narrative must name the group that is new since the baseline snapshot",
+    "the narrative must name the long-standing baseline group it re-measures",
   );
   // W10-R2-F1: after f7e6d3d regenerated the baseline from the same `dist`
   // build, the old "baseline is an earlier snapshot, ~400 B lower" paragraph
@@ -2096,6 +2096,48 @@ test("the boot-budget narrative agrees with the committed baseline shape", () =>
     `the stated \`dist\` total (${stated} B) must equal the sum of ${names} baseline entries ` +
       `(${baselineSum} B): the baseline was regenerated from that build`,
   );
+
+  // W22-R2-F01: the Wave 21 delta list is prose an operator trusts, and it
+  // listed only a subset of the changed groups (-11 B instead of -15 B). The
+  // Wave 20 total and the net change are quoted in the same paragraph, so the
+  // list's sum is checked against them (and against the committed baseline)
+  // instead of trusted.
+  const previousWave = Number(/Wave (\d+) measurements \(/.exec(prose)?.[1]);
+  assert.ok(previousWave > 0, "the narrative must name the previous wave it diffs from");
+  const wavePrevTotal = Number(
+    new RegExp(`Wave ${previousWave} measurements \\(([\\d,]+) B dist`)
+      .exec(prose)?.[1]
+      ?.replace(/,/g, ""),
+  );
+  assert.ok(wavePrevTotal > 0, "the narrative must quote the previous wave's `dist` total");
+  const currentWaveMatch = /after the Wave (\d+) customer-app/.exec(prose);
+  const currentWave = Number(currentWaveMatch?.[1]);
+  assert.ok(currentWave > previousWave, "the narrative must name the current wave it measures");
+  const deltaBlock = new RegExp(`Wave ${currentWave} customer-app deltas \\(([^)]*)\\)`).exec(
+    prose,
+  )?.[1];
+  assert.ok(deltaBlock, `the narrative must list the reviewed Wave ${currentWave} deltas`);
+  const deltas = [...deltaBlock.matchAll(/([A-Za-z0-9@._-]+) ([+-]\d+)/g)].map(
+    ([, name, delta]) => ({ name, delta: Number(delta) }),
+  );
+  assert.ok(
+    deltas.length >= 10,
+    `only ${deltas.length} delta entries parsed — the scan is vacuous`,
+  );
+  assert.equal(
+    new Set(deltas.map(({ name }) => name)).size,
+    deltas.length,
+    "a chunk may appear only once in the delta list",
+  );
+  const deltaSum = deltas.reduce((total, { delta }) => total + delta, 0);
+  assert.equal(
+    deltaSum,
+    baselineSum - wavePrevTotal,
+    `the listed deltas sum to ${deltaSum}, but the baseline moved ${baselineSum - wavePrevTotal} B ` +
+      `(${wavePrevTotal} -> ${baselineSum}): every changed group must be listed with its real delta`,
+  );
+  const claimedNet = Number(/changed by ([+-]?[\d,]+) B dist/.exec(prose)?.[1]?.replace(/,/g, ""));
+  assert.equal(deltaSum, claimedNet, "the listed deltas must sum to the quoted net `dist` change");
 
   // W19-R2-F1: the narrative also quotes individual entries inline, like
   // `pricingEngine` (1,334 B in the committed baseline). One of those numbers
@@ -2761,6 +2803,13 @@ function stalePresentationClaims(text) {
     // Per-outlet FSSAI licence is a release blocker (LEGAL-FACTS-NEEDED.md C2),
     // so the deck may not claim store readiness.
     [/100% PRODUCTION READY|Google Play Ready/, "store-ready claim"],
+    // W22-R2-F02: Google Play takes an Android App Bundle (AAB), not an APK;
+    // android-build.yml uploads the AAB and README builds it with bundleRelease.
+    [/APK to Google Play/i, "APK to Google Play"],
+    // W22-R2-F03: Razorpay only collects ONLINE payments; COD and counter-UPI
+    // are collected at the store, and the central collection model is decided.
+    [/collects every order/i, "collects every order"],
+    [/Payment Model Selection/i, "Payment Model Selection"],
   ];
   return banned.filter(([pattern]) => pattern.test(text)).map(([, label]) => label);
 }
@@ -2793,6 +2842,9 @@ test("generate_presentation.py makes no stale backend, accent, test-count or ord
     "99.8% payment success rate with instant refund fail-safes",
     "Option A: Razorpay Route (Split Transfers) with automated split settlement",
     "100% PRODUCTION READY: Google Play Ready",
+    "Publish Android APK to Google Play Store",
+    "One Razorpay account collects every order; franchise revenue is reconciled in month-end statements",
+    "Topics for Discussion: Payment Model Selection",
   ].join("\n");
   assert.deepEqual(stalePresentationClaims(fixture), [
     "Netlify",
@@ -2803,6 +2855,9 @@ test("generate_presentation.py makes no stale backend, accent, test-count or ord
     "99.8% payment success rate",
     "Razorpay Route split settlement",
     "store-ready claim",
+    "APK to Google Play",
+    "collects every order",
+    "Payment Model Selection",
   ]);
 });
 
