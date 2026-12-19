@@ -131,6 +131,22 @@ export function coordsStorageKey(uid?: string | null): string {
 }
 
 /**
+ * Best-effort write of the last GPS fix. Storage can be blocked (private mode,
+ * third-party iframe) or full (quota), and localStorage then THROWS from
+ * setItem. The cache is an optimisation only — the caller has already put the
+ * fix in memory — so a failed write must never break a watch callback or turn
+ * a granted permission request into a rejection.
+ */
+export function cacheCoords(coords: Coords): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(coordsStorageKey(), JSON.stringify(coords));
+  } catch {
+    // Storage blocked or full: keep the in-memory coordinates.
+  }
+}
+
+/**
  * Drops the anonymous (pre-login) coords row. Called on every identity
  * boundary — login, logout and account switch — so precise guest location
  * never survives into an account, out of one, or onto the next device user.
@@ -339,7 +355,7 @@ export function useLocationPermission() {
                     savedAt: Date.now(),
                   };
                   setCoords(newCoords);
-                  window.localStorage.setItem(coordsStorageKey(), JSON.stringify(newCoords));
+                  cacheCoords(newCoords);
                 }
               },
             );
@@ -353,7 +369,7 @@ export function useLocationPermission() {
                   savedAt: Date.now(),
                 };
                 setCoords(newCoords);
-                window.localStorage.setItem(coordsStorageKey(), JSON.stringify(newCoords));
+                cacheCoords(newCoords);
               },
               (err) => {
                 setError(err?.message || "Location watch failed.");
@@ -408,7 +424,7 @@ export function useLocationPermission() {
     if (result.status === "granted" && result.coords) {
       const stamped = { ...result.coords, savedAt: Date.now() };
       setCoords(stamped);
-      window.localStorage.setItem(coordsStorageKey(), JSON.stringify(stamped));
+      cacheCoords(stamped);
       setError(null);
     } else {
       setError(result.error || "Unable to acquire location.");

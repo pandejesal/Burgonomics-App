@@ -134,3 +134,56 @@ describe("REFUNDED / REFUNDING tracking terminal branch", () => {
     expect(state.stageDescription).not.toContain("awaiting kitchen confirmation");
   });
 });
+
+describe("REFUNDED / REFUNDING through the catalog-normalized meta (W20-R1 F02)", () => {
+  // The catalog maps REFUNDED to kind "cancelled" / terminal true. The raw
+  // shape above (kind unknown) bypassed the generic cancelled branch, so the
+  // regression only shows with the normalized meta.
+  const normalized = (codeValue: string) =>
+    order({
+      status: { code: codeValue, label: codeValue, kind: "cancelled", terminal: true },
+      payment: { status: "pending", method: "online", label: "Payment" },
+    });
+
+  it("REFUNDED still renders the completed-refund copy, not Order Cancelled", () => {
+    const state = getTrackingStateFromOrder(normalized("REFUNDED"));
+    expect(state.stageName).toBe("Order Refunded");
+    expect(state.stageDescription).toBe(
+      "This order was refunded. The money has been returned to you.",
+    );
+    expect(state.isCancelled).toBe(true);
+  });
+
+  it("REFUNDING still renders refund-in-progress, not Order Cancelled", () => {
+    const state = getTrackingStateFromOrder(normalized("REFUNDING"));
+    expect(state.stageName).toBe("Refund in Progress");
+    expect(state.stageDescription).toContain("being processed");
+  });
+
+  it("CANCELLED stays Order Cancelled and FAILED stays Order Failed", () => {
+    expect(getTrackingStateFromOrder(normalized("CANCELLED")).stageName).toBe("Order Cancelled");
+    expect(
+      getTrackingStateFromOrder(
+        order({
+          status: { code: "FAILED", label: "Failed", kind: "failed", terminal: true },
+        }),
+      ).stageName,
+    ).toBe("Order Failed");
+  });
+
+  it.each([
+    ["top-level paymentStatus", { paymentStatus: "refunded" }],
+    ["dotted payment.status", { "payment.status": "refunded" }],
+  ])("reads refund truth from %s, not only the nested payment block", (_label, truth) => {
+    const state = getTrackingStateFromOrder(
+      order({
+        status: { code: "CANCELLED", label: "Cancelled", kind: "cancelled", terminal: true },
+        payment: { status: "pending", method: "online", label: "Payment" },
+        ...truth,
+      } as never),
+    );
+    expect(state.stageDescription).toBe(
+      "This order was cancelled. Your refund has been initiated.",
+    );
+  });
+});

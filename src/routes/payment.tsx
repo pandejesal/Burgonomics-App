@@ -990,35 +990,43 @@ function PaymentPage() {
     if (resumeState && resumeState.kind !== "payable") {
       const settled = resumeState.kind === "paid";
       const atCounter = resumeState.kind === "cash";
+      // A fully discounted order has nothing to charge. Saying "could not be
+      // completed" would be false, and opening the gateway for ₹0 is refused
+      // as INVALID_AMOUNT and marks the order payment-failed (W20-R1 F01).
+      const nothingDue = resumeState.kind === "zero_due";
       const blockedReason = resumeState.kind === "blocked" ? resumeState.reason : null;
       const title = settled
         ? "This order is already paid"
-        : atCounter
-          ? "This order is paid at the counter"
-          : blockedReason === "expired"
-            ? "This order expired before it was paid"
-            : blockedReason === "cancelled"
-              ? "This order was cancelled"
-              : blockedReason === "review"
-                ? "Payment is under review"
-                : "This order could not be completed";
+        : nothingDue
+          ? "No payment due"
+          : atCounter
+            ? "This order is paid at the counter"
+            : blockedReason === "expired"
+              ? "This order expired before it was paid"
+              : blockedReason === "cancelled"
+                ? "This order was cancelled"
+                : blockedReason === "review"
+                  ? "Payment is under review"
+                  : "This order could not be completed";
       const description = settled
         ? "Nothing is left to pay. Open the order to follow it or see the receipt."
-        : atCounter
-          ? "Cash and pay-at-store orders are settled at the outlet, so there is nothing to pay online."
-          : blockedReason === "expired"
-            ? "Unpaid orders expire so the kitchen is never sent food nobody paid for. Place a new order to try again."
-            : blockedReason === "review"
-              ? "Do not pay again. Our team is reconciling a payment for this order; open it for status or contact support."
-              : "No payment can be taken for this order. Open it for its full status, or contact support.";
+        : nothingDue
+          ? "There is nothing left to pay for this order. Open it to follow its status, or cancel it if you no longer need it."
+          : atCounter
+            ? "Cash and pay-at-store orders are settled at the outlet, so there is nothing to pay online."
+            : blockedReason === "expired"
+              ? "Unpaid orders expire so the kitchen is never sent food nobody paid for. Place a new order to try again."
+              : blockedReason === "review"
+                ? "Do not pay again. Our team is reconciling a payment for this order; open it for status or contact support."
+                : "No payment can be taken for this order. Open it for its full status, or contact support.";
       return (
         <AppShell title="Payment" backTo="/orders" showTabs={false} showTopBar>
           <EmptyState
             title={title}
             description={description}
-            actionLabel={settled || atCounter ? "View order" : "View my orders"}
+            actionLabel={settled || atCounter || nothingDue ? "View order" : "View my orders"}
             onAction={() =>
-              settled || atCounter
+              settled || atCounter || nothingDue
                 ? void navigate({
                     to: "/orders/$orderId/track",
                     params: { orderId: resumeOrderId },
@@ -1531,7 +1539,9 @@ function PaymentPage() {
       setPreflightIssue(
         resumeState.kind === "paid"
           ? "This order is already paid."
-          : "This order can no longer be paid.",
+          : resumeState.kind === "zero_due"
+            ? "There is nothing to pay for this order."
+            : "This order can no longer be paid.",
       );
       return;
     }
@@ -1624,6 +1634,17 @@ function PaymentPage() {
     // creator as cash checkout. Never open Razorpay or mint an unpaid draft.
     if (!resume && billVerified && displayedBillTotal === 0) {
       await finishCash({ zeroDueOnly: true });
+      return;
+    }
+    // A resumed order with a zero live bill has nothing to charge, and the
+    // zero-due creator above cannot finish an EXISTING order (it creates one
+    // from the cart). Asking the gateway for a ₹0 order is refused as
+    // INVALID_AMOUNT, which the repository treats as proven pre-gateway and
+    // marks the order payment-failed. Stop honestly instead (W20-R1 F01).
+    if (resume && billVerified && displayedBillTotal === 0) {
+      payInFlight.current = false;
+      setStatus("idle");
+      setPreflightIssue("There is nothing to pay for this order.");
       return;
     }
 

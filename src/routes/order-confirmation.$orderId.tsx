@@ -42,6 +42,7 @@ import {
 } from "@/features/orders";
 import { ReviewItemsList } from "@/features/checkout";
 import { paymentStatusLabel, resolveOrderStatus } from "@/features/orders/utils/paymentState";
+import { orderPayableAmount } from "@/features/orders/models";
 import { PushOptInCard } from "@/features/notifications/components/PushOptInCard";
 import {
   readPushPromptDecision,
@@ -410,32 +411,42 @@ function OrderConfirmationContent() {
   // payment never completed. "Order Confirmed" would be false, so show the
   // payment truth and the two real paths (pay, or cancel via the repository).
   const paymentState = orderPaymentState(order);
+  // A zero-payable order (fully discounted / free) has nothing to complete:
+  // the gateway refuses amount <= 0, so the "Complete payment" CTA would be a
+  // dead end that ends up marking the order payment-failed. Mirror the order
+  // details screen: no-payment-due copy and only the cancel path (W20-R1 F01).
+  const zeroPayable = orderPayableAmount(order) === 0;
   if (paymentState === "unpaid" || paymentState === "confirming") {
+    const unpaidTitle = zeroPayable ? "No payment due" : "Payment not completed";
     return (
       <AppShell
-        title={paymentState === "unpaid" ? "Payment not completed" : "Confirming payment"}
+        title={paymentState === "unpaid" ? unpaidTitle : "Confirming payment"}
         showTabs={false}
         showTopBar={false}
       >
         <div className="mx-auto max-w-[560px] space-y-5 px-4 pb-12 pt-8 sm:px-6">
           <section className="space-y-4 rounded-2xl border border-warning/40 bg-warning/10 p-5 shadow-xs">
             <h1 className="text-xl font-semibold text-text">
-              {paymentState === "unpaid" ? "Payment not completed" : "Confirming payment"}
+              {paymentState === "unpaid" ? unpaidTitle : "Confirming payment"}
             </h1>
             <p className="text-sm leading-relaxed text-text-secondary">
               Order {shortCode} —{" "}
               {paymentState === "unpaid"
-                ? "this order has not been paid, so the kitchen has not received it. Complete the payment to send it, or cancel the order."
+                ? zeroPayable
+                  ? "there is nothing to pay for this order. You can cancel it if you no longer need it."
+                  : "this order has not been paid, so the kitchen has not received it. Complete the payment to send it, or cancel the order."
                 : "we're confirming your payment with the bank. This usually takes a few seconds — please don't pay again."}
             </p>
             {paymentState === "unpaid" && (
               <div className="grid gap-2.5 sm:grid-cols-2">
-                <AppButton
-                  variant="cta"
-                  onClick={() => void navigate({ to: "/payment", search: { orderId: order.id } })}
-                >
-                  Complete payment
-                </AppButton>
+                {!zeroPayable && (
+                  <AppButton
+                    variant="cta"
+                    onClick={() => void navigate({ to: "/payment", search: { orderId: order.id } })}
+                  >
+                    Complete payment
+                  </AppButton>
+                )}
                 <AppButton
                   variant="secondary"
                   disabled={cancellingUnpaid}

@@ -37,6 +37,7 @@ import {
 } from "@/features/orders";
 import { resolveReceiptMoney } from "@/features/orders/utils/receiptMoney";
 import { orderPaymentState, resolveOrderStatus } from "@/features/orders/utils/paymentState";
+import { orderPayableAmount } from "@/features/orders/models";
 import {
   COUNTER_UPI_CANCEL_PENDING_COPY,
   COUNTER_UPI_RETURN_PENDING_COPY,
@@ -572,6 +573,11 @@ function UnpaidOrderCard({
   const navigate = useNavigate();
   const [busy, setBusy] = React.useState(false);
   const [confirmOpen, setConfirmOpen] = React.useState(false);
+  // A zero-payable order (fully discounted / free) has nothing to complete:
+  // the gateway refuses amount <= 0, so the pay CTA would be a dead end that
+  // ends up marking the order payment-failed. Mirror the order details
+  // screen: no-payment-due copy, only the cancel path (W20-R1 F01).
+  const zeroPayable = orderPayableAmount(order) === 0;
 
   const handleCancel = async () => {
     setBusy(true);
@@ -602,24 +608,32 @@ function UnpaidOrderCard({
     >
       <div className="space-y-1">
         <h3 className="type-title-large text-text">
-          {paymentState === "confirming" ? "Confirming payment" : "Payment not completed"}
+          {paymentState === "confirming"
+            ? "Confirming payment"
+            : zeroPayable
+              ? "No payment due"
+              : "Payment not completed"}
         </h3>
         <p className="text-sm leading-relaxed text-text-secondary">
           {paymentState === "confirming"
             ? "We're confirming your payment with the bank. This usually takes a few seconds — please don't pay again. The kitchen starts only after payment is confirmed."
-            : "This order has not been paid, so the kitchen has not received it. Complete the payment to send it, or cancel the order."}
+            : zeroPayable
+              ? "There is nothing to pay for this order. You can cancel it if you no longer need it."
+              : "This order has not been paid, so the kitchen has not received it. Complete the payment to send it, or cancel the order."}
         </p>
       </div>
 
       {paymentState === "unpaid" && (
         <div className="grid gap-2.5 sm:grid-cols-2">
-          <Link
-            to="/payment"
-            search={{ orderId: order.id }}
-            className="flex min-h-11 items-center justify-center rounded-xl bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover"
-          >
-            Complete payment
-          </Link>
+          {!zeroPayable && (
+            <Link
+              to="/payment"
+              search={{ orderId: order.id }}
+              className="flex min-h-11 items-center justify-center rounded-xl bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover"
+            >
+              Complete payment
+            </Link>
+          )}
           <button
             type="button"
             data-testid="cancel-unpaid-order"

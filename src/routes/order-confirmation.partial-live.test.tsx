@@ -315,3 +315,23 @@ describe("F01 (W19-R1): the live snapshot keeps the server's paid truth", () => 
     expect(text).toContain("UPI · Paid");
   });
 });
+
+describe("W20-R1 F01: zero-payable unpaid order", () => {
+  it("hides the dead-end pay CTA but keeps cancel", async () => {
+    // Fully discounted order: the gateway refuses amount <= 0, so the pay CTA
+    // would only end in INVALID_AMOUNT + markPaymentFailed.
+    fixture.orderPaymentState = realOrderPaymentState;
+    fixture.order = baseOrder({
+      payment: { method: "online", label: "Free order", status: "pending" },
+      totals: { subtotal: 150, taxes: 0, deliveryFee: 0, grandTotal: 0 },
+    });
+    fixture.getOrder.mockResolvedValue({ success: true, data: fixture.order });
+    await mount();
+
+    const text = container.textContent ?? "";
+    expect(text).toContain("No payment due");
+    expect(text).not.toContain("Complete payment");
+    // The cancel path is still offered.
+    expect(text).toContain("Cancel order");
+  });
+});

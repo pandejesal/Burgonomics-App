@@ -36,6 +36,7 @@ const fixture = vi.hoisted(() => ({
   cancel: vi.fn(),
   sdkInit: vi.fn(),
   sdkOpen: vi.fn(),
+  markPaymentFailed: vi.fn(),
   authEpoch: 0,
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
@@ -226,7 +227,7 @@ vi.mock("@/features/orders/repositories/OrderRepository", () => ({
     getOrder: fixture.getOrder,
     createOnlineDraft: fixture.createOnlineDraft,
     finalizePaidOrder: fixture.finalizePaidOrder,
-    markPaymentFailed: vi.fn(async () => ({ success: true })),
+    markPaymentFailed: fixture.markPaymentFailed,
     cancelOrder: vi.fn(),
   },
 }));
@@ -599,6 +600,30 @@ describe("CUS-16 — an unpaid order is paid from the ORDER, with an empty cart"
     expect(text).toContain("already paid");
     expect(buttonWithText("Pay Online")).toBeUndefined();
     expect(fixture.createOrder).not.toHaveBeenCalled();
+  });
+
+  it("a zero-payable order says no payment due and never mints a ₹0 gateway order", async () => {
+    // Fully discounted order: the gateway refuses amount <= 0, and the
+    // repository's proven-pre-gateway branch would mark it payment-failed.
+    fixture.order = unpaidOrder({
+      totals: {
+        subtotal: 110,
+        itemDiscount: 110,
+        promoDiscount: 0,
+        taxes: 0,
+        deliveryFee: 0,
+        packingFee: 0,
+        grandTotal: 0,
+        currency: "INR",
+      },
+    } as never);
+    await mount();
+
+    const text = container.textContent ?? "";
+    expect(text).toContain("No payment due");
+    expect(buttonWithText("Pay Online")).toBeUndefined();
+    expect(fixture.createOrder).not.toHaveBeenCalled();
+    expect(fixture.markPaymentFailed).not.toHaveBeenCalled();
   });
 
   it("a cancelled order cannot be paid, and an expired one says it expired", async () => {

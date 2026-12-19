@@ -86,4 +86,17 @@ describe("classifyResumableOrder (P2)", () => {
       kind: "paid",
     });
   });
+
+  it("zero-payable order is refused as zero due, never payable (W20-R1 F01)", () => {
+    // The gateway refuses amount <= 0 and the repository would mark the order
+    // payment-failed, so a fully discounted order must not resume as payable.
+    expect(classifyResumableOrder(makeOrder({ totals: { subtotal: 150, grandTotal: 0 } }))).toEqual(
+      { kind: "zero_due" },
+    );
+    expect(
+      classifyResumableOrder(
+        makeOrder({ totals: { subtotal: 150, grandTotal: 50 }, loyaltyPointsRedeemed: 50 }),
+      ),
+    ).toEqual({ kind: "zero_due" });
+  });
 });

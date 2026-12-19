@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import type { Order } from "@/features/orders";
 import { DEFAULT_COURIER_NAME, courierDisplayName } from "@/features/orders/utils/courierName";
+import { orderPayableAmount } from "@/features/orders/models";
 import { orderPaymentState, type CustomerPaymentState } from "@/features/orders/utils/paymentState";
 import {
   COUNTER_UPI_CANCEL_PENDING_COPY,
@@ -122,9 +123,16 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
   // never asserts a provider brand the order does not name.
   const partnerName = courierDisplayName(order);
   const hasNamedCourier = partnerName !== DEFAULT_COURIER_NAME;
-  // Refund claims are only made when the SERVER wrote a refunded payment
-  // marker — the client initiates no refund anywhere.
-  const serverRefunded = order?.payment?.status === "refunded";
+  // Refund claims are only made when the SERVER wrote a refund marker. The
+  // marker is not confined to the nested payment block: webhooks write
+  // top-level `paymentStatus` and dotted `payment.status` too, and a nested
+  // "pending" that disagrees must not hide it (same read as orderPaymentState).
+  const paymentStatuses = [
+    order?.payment?.status,
+    (order as (Order & Record<string, unknown>) | null)?.paymentStatus,
+    (order as (Order & Record<string, unknown>) | null)?.["payment.status"],
+  ].map((status) => (typeof status === "string" ? status.trim().toLowerCase() : ""));
+  const serverRefunded = paymentStatuses.includes("refunded");
   // Counter UPI was paid at the till: its cancellation is a store-return, not
   // a gateway refund. The server's review/completion stamp picks the wording.
   const counterUpiReturn = counterUpiReturnState(order);
@@ -146,18 +154,35 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
   // a courier actually being on the way.
   let awaitingCourier = false;
 
-  if (statusKind === "cancelled" || statusCode.includes("CANCEL")) {
+  // REFUNDED/REFUNDING are terminal for tracking: neither kitchen nor courier
+  // is still progressing. The status catalog normalizes REFUNDED to the
+  // cancelled kind (terminal), so this is decided BEFORE the generic cancelled
+  // branch below — otherwise a normalized refund order reads "Order Cancelled"
+  // and the refund copy is unreachable. Exact codes only: a partial refund can
+  // coexist with a live order and must keep progressing.
+  const refundCode = statusCode === "REFUNDED" || statusCode === "REFUNDING" ? statusCode : null;
+
+  if (statusKind === "cancelled" || statusCode.includes("CANCEL") || refundCode) {
     return {
       currentStage: 1,
-      stageName: "Order Cancelled",
+      stageName:
+        refundCode === "REFUNDED"
+          ? "Order Refunded"
+          : refundCode === "REFUNDING"
+            ? "Refund in Progress"
+            : "Order Cancelled",
       stageDescription:
         counterUpiReturn === "returned"
           ? COUNTER_UPI_RETURN_COMPLETED_COPY
           : counterUpiReturn === "pending"
             ? COUNTER_UPI_CANCEL_PENDING_COPY
-            : serverRefunded
-              ? "This order was cancelled. Your refund has been initiated."
-              : "This order was cancelled.",
+            : refundCode === "REFUNDED"
+              ? "This order was refunded. The money has been returned to you."
+              : refundCode === "REFUNDING"
+                ? "Your refund is being processed. This order is no longer in progress."
+                : serverRefunded
+                  ? "This order was cancelled. Your refund has been initiated."
+                  : "This order was cancelled.",
       awaitingCourier: false,
       // A cancelled order has nothing left to estimate.
       etaMinutes: null,
@@ -199,45 +224,27 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
     };
   }
 
-  // REFUNDED/REFUNDING are terminal for tracking: neither kitchen nor courier
-  // is still progressing. Without this branch they fell through to the
-  // stage-1 "awaiting kitchen confirmation" state, promising preparation
-  // that had already ended in a refund. Exact codes only — a partial refund
-  // can coexist with a live order and must keep progressing.
-  if (statusCode === "REFUNDED" || statusCode === "REFUNDING") {
-    const refunded = statusCode === "REFUNDED";
-    return {
-      currentStage: 1,
-      stageName: refunded ? "Order Refunded" : "Refund in Progress",
-      stageDescription: refunded
-        ? "This order was refunded. The money has been returned to you."
-        : "Your refund is being processed. This order is no longer in progress.",
-      awaitingCourier: false,
-      etaMinutes: null,
-      storeLocation,
-      dropLocation,
-      riderLocation: null,
-      partnerName,
-      isDineIn,
-      tableNumber,
-      isTakeawayOrDineIn: isTakeaway,
-      isDelivered: false,
-      isCancelled: true,
-      isReconnecting: false,
-      paymentState,
-    };
-  }
-
   // CUS-16: a pending online order has no kitchen stage. Show the real payment
   // state and, while the gateway/webhook is still landing, "confirming" —
   // never "payment failed" for someone who just paid.
   if (paymentState === "unpaid" || paymentState === "confirming") {
+    // A zero-payable order has no payment to complete; pointing at a pay CTA
+    // that cannot exist would be a dead end (W20-R1 F01).
+    const zeroPayable =
+      paymentState === "unpaid" && order !== null && orderPayableAmount(order) === 0;
     return {
       currentStage: 1,
-      stageName: paymentState === "unpaid" ? "Payment not completed" : "Confirming payment",
+      stageName:
+        paymentState === "unpaid"
+          ? zeroPayable
+            ? "No payment due"
+            : "Payment not completed"
+          : "Confirming payment",
       stageDescription:
         paymentState === "unpaid"
-          ? "Your payment didn't complete, so the kitchen has not received this order. Complete payment or cancel it below."
+          ? zeroPayable
+            ? "There is nothing to pay for this order. You can cancel it below if you no longer need it."
+            : "Your payment didn't complete, so the kitchen has not received this order. Complete payment or cancel it below."
           : "We're confirming your payment with the bank. This usually takes a few seconds — please don't pay again.",
       awaitingCourier: false,
       etaMinutes: null,

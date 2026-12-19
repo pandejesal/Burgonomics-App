@@ -117,6 +117,7 @@ function serverOrder(
     placedAt?: string;
     statusCode?: string;
     paymentAttempt?: { status: string; startedAt: number };
+    grandTotal?: number;
   } = {},
 ): Order {
   return {
@@ -157,7 +158,7 @@ function serverOrder(
       packingFee: 0,
       deliveryFee: 0,
       promoDiscount: 0,
-      grandTotal: 10,
+      grandTotal: overrides.grandTotal ?? 10,
     },
     payment: {
       method: overrides.method ?? "online",
@@ -212,6 +213,23 @@ describe("CUS-16 — tracking derives status from the real payment state", () =>
     expect(payLink?.getAttribute("href")).toContain(
       `orderId=${encodeURIComponent(fixture.orderId)}`,
     );
+    expect(container.querySelector('[data-testid="cancel-unpaid-order"]')).not.toBeNull();
+  });
+
+  it("a zero-payable unpaid order hides the dead-end pay link but keeps cancel", async () => {
+    // Fully discounted order: the gateway refuses amount <= 0, so the pay CTA
+    // would only end in INVALID_AMOUNT + markPaymentFailed (W20-R1 F01).
+    fixture.order = serverOrder({ grandTotal: 0 });
+    await mount();
+
+    const text = container.textContent ?? "";
+    expect(text).toContain("No payment due");
+    expect(text).not.toContain("Complete payment");
+    const payLink = Array.from(container.querySelectorAll("a")).find((a) =>
+      (a.getAttribute("href") ?? "").startsWith("/payment"),
+    );
+    expect(payLink).toBeUndefined();
+    // The cancel path is still offered.
     expect(container.querySelector('[data-testid="cancel-unpaid-order"]')).not.toBeNull();
   });
 

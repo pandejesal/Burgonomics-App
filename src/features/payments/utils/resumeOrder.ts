@@ -11,6 +11,7 @@
  * pay" either.
  */
 import type { Order } from "@/features/orders/models";
+import { orderPayableAmount } from "@/features/orders/models";
 import { cancelledOrFailedKind, orderPaymentState } from "@/features/orders/utils/paymentState";
 
 export type ResumableOrderState =
@@ -22,6 +23,8 @@ export type ResumableOrderState =
   | { kind: "blocked"; reason: "expired" | "cancelled" | "failed" | "review" }
   /** A cash / pay-at-store order, which is not an online payment. */
   | { kind: "cash" }
+  /** Nothing left to charge (fully discounted): no gateway order may exist. */
+  | { kind: "zero_due" }
   /** Unpaid and still payable. */
   | { kind: "payable" };
 
@@ -101,6 +104,10 @@ export function classifyResumableOrder(order: Order | null): ResumableOrderState
   if (!order.totals || typeof order.totals !== "object") {
     return { kind: "blocked", reason: "failed" };
   }
+  // A zero-payable order has nothing to charge: the gateway refuses amount
+  // <= 0, and the payment repository treats that refusal as proven pre-gateway
+  // and marks the order payment-failed. Never resume it as payable (W20-R1 F01).
+  if (orderPayableAmount(order) === 0) return { kind: "zero_due" };
   // "unpaid" is the only state that may be paid from this screen.
   return { kind: "payable" };
 }
