@@ -22,6 +22,23 @@ describe("Order privacy + share URL (real code)", () => {
     expect(isOrderVisibleTo({ userId: "uid_x" }, null)).toBe(false);
   });
 
+  it("resolves the canonical customerId owner first, never the legacy userId alias", () => {
+    // Already-migrated docs can keep both aliases with different values.
+    // firestore.rules orderBelongsToCaller makes customerId the owner and
+    // treats userId as a fallback only while customerId is absent, so the
+    // deep link / tracking read must agree: A sees it, B does not.
+    const migrated = { customerId: "uid_owner_a", userId: "uid_legacy_b" };
+    expect(isOrderVisibleTo(migrated, "uid_owner_a")).toBe(true);
+    expect(isOrderVisibleTo(migrated, "uid_legacy_b")).toBe(false);
+  });
+
+  it("keeps single-field docs working (legacy userId-only and customerId-only)", () => {
+    expect(isOrderVisibleTo({ userId: "uid_only" }, "uid_only")).toBe(true);
+    expect(isOrderVisibleTo({ userId: "uid_only" }, "uid_other")).toBe(false);
+    expect(isOrderVisibleTo({ customerId: "uid_only" }, "uid_only")).toBe(true);
+    expect(isOrderVisibleTo({ customerId: "uid_only" }, "uid_other")).toBe(false);
+  });
+
   it("builds the canonical track URL both share call sites must use", () => {
     expect(buildTrackUrl("ord_123", "https://burgonomics.com")).toBe(
       "https://burgonomics.com/orders/ord_123/track",

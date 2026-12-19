@@ -189,7 +189,15 @@ export function isOrderVisibleTo(
   data: Record<string, any>,
   myUid: string | null | undefined,
 ): boolean {
-  const ownerId = data.userId ?? data.customerId;
+  // Canonical owner first: `customerId` is the owner and `userId` is a LEGACY
+  // fallback only while `customerId` is absent/empty (same contract as
+  // firestore.rules orderBelongsToCaller). `??` preferred the legacy alias, so
+  // an already-migrated doc {customerId: A, userId: B} was refused to its real
+  // owner A (deep link: "Order not found" while history listed it).
+  const ownerId =
+    typeof data.customerId === "string" && data.customerId.length > 0
+      ? data.customerId
+      : data.userId;
   if (ownerId && myUid && ownerId !== myUid) return false;
   if (!ownerId) return false; // no provable owner -> visible to no one
   return Boolean(myUid);
