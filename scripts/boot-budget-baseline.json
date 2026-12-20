@@ -6,19 +6,19 @@
       "chunkCount": 1
     },
     "AppShell": {
-      "gzipBytes": 11759,
+      "gzipBytes": 11758,
       "chunkCount": 1
     },
     "BrandMascot": {
-      "gzipBytes": 509,
+      "gzipBytes": 506,
       "chunkCount": 1
     },
     "CartRepository": {
-      "gzipBytes": 5816,
+      "gzipBytes": 5811,
       "chunkCount": 1
     },
     "MenuRepository": {
-      "gzipBytes": 436,
+      "gzipBytes": 435,
       "chunkCount": 1
     },
     "MotionConfigContext": {
@@ -26,23 +26,23 @@
       "chunkCount": 1
     },
     "OfferRepository": {
-      "gzipBytes": 2595,
+      "gzipBytes": 2594,
       "chunkCount": 1
     },
     "Spinner": {
-      "gzipBytes": 593,
+      "gzipBytes": 589,
       "chunkCount": 1
     },
     "app": {
-      "gzipBytes": 470,
+      "gzipBytes": 471,
       "chunkCount": 1
     },
     "authStore": {
-      "gzipBytes": 9040,
+      "gzipBytes": 9036,
       "chunkCount": 1
     },
     "boot": {
-      "gzipBytes": 75533,
+      "gzipBytes": 75548,
       "chunkCount": 1
     },
     "defineProperty": {
@@ -58,11 +58,11 @@
       "chunkCount": 1
     },
     "env": {
-      "gzipBytes": 2028,
+      "gzipBytes": 2029,
       "chunkCount": 1
     },
     "esm": {
-      "gzipBytes": 275,
+      "gzipBytes": 273,
       "chunkCount": 1
     },
     "fetchWithTimeout": {
@@ -70,11 +70,11 @@
       "chunkCount": 1
     },
     "fileRoute": {
-      "gzipBytes": 1237,
+      "gzipBytes": 1235,
       "chunkCount": 1
     },
     "firebase": {
-      "gzipBytes": 29213,
+      "gzipBytes": 29211,
       "chunkCount": 1
     },
     "functionsBase": {
@@ -86,11 +86,11 @@
       "chunkCount": 1
     },
     "httpClient": {
-      "gzipBytes": 2547,
+      "gzipBytes": 2546,
       "chunkCount": 1
     },
     "index": {
-      "gzipBytes": 68805,
+      "gzipBytes": 68801,
       "chunkCount": 1
     },
     "index.esm": {
@@ -98,19 +98,19 @@
       "chunkCount": 3
     },
     "lazyRouteComponent": {
-      "gzipBytes": 423,
+      "gzipBytes": 422,
       "chunkCount": 1
     },
     "logger": {
-      "gzipBytes": 2752,
+      "gzipBytes": 2750,
       "chunkCount": 1
     },
     "menuService": {
-      "gzipBytes": 5968,
+      "gzipBytes": 5966,
       "chunkCount": 1
     },
     "notificationsService": {
-      "gzipBytes": 19373,
+      "gzipBytes": 19368,
       "chunkCount": 1
     },
     "orderStatusEngine": {
@@ -126,7 +126,7 @@
       "chunkCount": 1
     },
     "pricingEngine": {
-      "gzipBytes": 1334,
+      "gzipBytes": 1333,
       "chunkCount": 1
     },
     "react": {
@@ -142,7 +142,7 @@
       "chunkCount": 1
     },
     "storeStore": {
-      "gzipBytes": 5755,
+      "gzipBytes": 5751,
       "chunkCount": 1
     },
     "triangle-alert": {
@@ -150,19 +150,19 @@
       "chunkCount": 1
     },
     "useAuthGuard": {
-      "gzipBytes": 552,
+      "gzipBytes": 551,
       "chunkCount": 1
     },
     "useNavigate": {
-      "gzipBytes": 219,
+      "gzipBytes": 217,
       "chunkCount": 1
     },
     "useSearch": {
-      "gzipBytes": 169,
+      "gzipBytes": 168,
       "chunkCount": 1
     },
     "utils": {
-      "gzipBytes": 13904,
+      "gzipBytes": 13903,
       "chunkCount": 1
     }
   },
