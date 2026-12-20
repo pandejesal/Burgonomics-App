@@ -670,7 +670,7 @@
   letter-spacing: 0.005em;
   text-transform: none;
 }
-/* Numeric content: Montserrat with tabular figures. */
+/* Numeric content: Inter (--font-sans) with tabular figures. */
 .type-price {
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;

@@ -6,19 +6,19 @@
       "chunkCount": 1
     },
     "AppShell": {
-      "gzipBytes": 11757,
+      "gzipBytes": 11758,
       "chunkCount": 1
     },
     "BrandMascot": {
-      "gzipBytes": 506,
+      "gzipBytes": 508,
       "chunkCount": 1
     },
     "CartRepository": {
-      "gzipBytes": 5815,
+      "gzipBytes": 5812,
       "chunkCount": 1
     },
     "MenuRepository": {
-      "gzipBytes": 437,
+      "gzipBytes": 435,
       "chunkCount": 1
     },
     "MotionConfigContext": {
@@ -26,11 +26,11 @@
       "chunkCount": 1
     },
     "OfferRepository": {
-      "gzipBytes": 2596,
+      "gzipBytes": 2595,
       "chunkCount": 1
     },
     "Spinner": {
-      "gzipBytes": 588,
+      "gzipBytes": 590,
       "chunkCount": 1
     },
     "app": {
@@ -38,11 +38,11 @@
       "chunkCount": 1
     },
     "authStore": {
-      "gzipBytes": 9037,
+      "gzipBytes": 9038,
       "chunkCount": 1
     },
     "boot": {
-      "gzipBytes": 75391,
+      "gzipBytes": 75397,
       "chunkCount": 1
     },
     "defineProperty": {
@@ -70,11 +70,11 @@
       "chunkCount": 1
     },
     "fileRoute": {
-      "gzipBytes": 1234,
+      "gzipBytes": 1233,
       "chunkCount": 1
     },
     "firebase": {
-      "gzipBytes": 29214,
+      "gzipBytes": 29211,
       "chunkCount": 1
     },
     "functionsBase": {
@@ -90,7 +90,7 @@
       "chunkCount": 1
     },
     "index": {
-      "gzipBytes": 68798,
+      "gzipBytes": 68802,
       "chunkCount": 1
     },
     "index.esm": {
@@ -98,7 +98,7 @@
       "chunkCount": 3
     },
     "lazyRouteComponent": {
-      "gzipBytes": 422,
+      "gzipBytes": 424,
       "chunkCount": 1
     },
     "logger": {
@@ -110,7 +110,7 @@
       "chunkCount": 1
     },
     "notificationsService": {
-      "gzipBytes": 19373,
+      "gzipBytes": 19372,
       "chunkCount": 1
     },
     "orderStatusEngine": {
@@ -146,7 +146,7 @@
       "chunkCount": 1
     },
     "triangle-alert": {
-      "gzipBytes": 249,
+      "gzipBytes": 250,
       "chunkCount": 1
     },
     "useAuthGuard": {
@@ -154,11 +154,11 @@
       "chunkCount": 1
     },
     "useNavigate": {
-      "gzipBytes": 217,
+      "gzipBytes": 219,
       "chunkCount": 1
     },
     "useSearch": {
-      "gzipBytes": 167,
+      "gzipBytes": 170,
       "chunkCount": 1
     },
     "utils": {

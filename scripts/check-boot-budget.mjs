@@ -38,16 +38,16 @@
  * appears as 3 chunks), including `pricingEngine` (1,333 B in the committed
  * baseline) and the Wave 22 group `orderStatusEngine` (1,083 B in the committed
  * baseline), both admitted by `defaultAllowanceBytes` when new and now explicit
- * baseline entries, refreshed with the documented Wave 30 build measurement.
+ * baseline entries, refreshed with the documented Wave 31 build measurement.
  *
  * The totals below are PROVENANCE, re-measured on every run by this script:
- * 1,458,327 B raw / 458,594 B gzip in `dist` and 458,575 B gzip in `dist/mobile`
- * (staging-mode builds after the Wave 30 customer-app changes, checked
+ * 1,458,386 B raw / 458,607 B gzip in `dist` and 458,621 B gzip in `dist/mobile`
+ * (staging-mode builds after the Wave 31 customer-app changes, checked
  * 2026-12-20).
  * The `dist` total is exactly the sum of scripts/boot-budget-baseline.json,
  * because that file was regenerated from this same build with
- * `--write-baseline` (41 stable names, 43 chunks, 458,594 B); the `dist/mobile`
- * total measured 458,575 B in this build (19 B smaller). That equality is a
+ * `--write-baseline` (41 stable names, 43 chunks, 458,607 B); the `dist/mobile`
+ * total measured 458,621 B in this build (14 B larger). That equality is a
  * snapshot, not a coupling: the gate
  * compares each group against its own ceiling plus tolerance, so a rebuild that
  * shrinks or grows a group by a few hundred bytes neither rewrites the baseline
@@ -80,18 +80,18 @@ import { fileURLToPath } from "node:url";
  * GZIP bytes budget for the web boot closure, measured on 2026-12-20 from the
  * latest successful staging-mode builds (`npm run build -- --mode staging` and
  * `npm run build:mobile:staging`, no env block, no credentials) after the
- * Wave 30 customer-app changes:
+ * Wave 31 customer-app changes:
  *
- *   43 chunks, 1,458,327 B raw / 458,594 B gzip  in `dist`        (CI web build)
- *   43 chunks, 1,458,327 B raw / 458,575 B gzip  in `dist/mobile` (shipped build)
+ *   43 chunks, 1,458,386 B raw / 458,607 B gzip  in `dist`        (CI web build)
+ *   43 chunks, 1,458,386 B raw / 458,621 B gzip  in `dist/mobile` (shipped build)
  *
  * `dist/mobile` is what production hosting publishes (the parent Burgonomics
  * workspace's firebase.json, hosting target `burgonomics-app`); `dist` exists
  * for the CI compile/lint/gate build. The two Vite configs emit the same chunk
  * groups and differ in the substituted `import.meta.env.IS_CAPACITOR_BUILD`
  * value, which folds to the same-width `!1` / `!0` in minified code; the
- * measured raw totals were equal in this build (1,458,327 B raw), while gzip
- * measured 458,594 B in `dist` and 458,575 B in `dist/mobile`. One budget
+ * measured raw totals were equal in this build (1,458,386 B raw), while gzip
+ * measured 458,607 B in `dist` and 458,621 B in `dist/mobile`. One budget
  * covers both. It does NOT cover a production-mode
  * build: that build
  * embeds live credentials and cannot run in CI, so no byte count is claimed for
@@ -101,7 +101,7 @@ import { fileURLToPath } from "node:url";
  * unrelated reviewed changes land, and every CI run re-measures both artifacts.
  * The `dist` total equals the sum of scripts/boot-budget-baseline.json (the
  * baseline was regenerated from this build: 41 stable names / 43 chunks), and
- * `dist/mobile` measured 458,575 B in this build. The gate still compares each group against
+ * `dist/mobile` measured 458,621 B in this build. The gate still compares each group against
  * its own ceiling plus tolerance, so a few-hundred-byte rebuild neither rewrites
  * the baseline nor invalidates this note.
  *
@@ -109,10 +109,10 @@ import { fileURLToPath } from "node:url";
  * render (src/mobile-entry.tsx), so that dynamic import and its static closure
  * are measured here; router-lazy route chunks are not.
  *
- * Measured value: the Wave 29 measurements (458,596 B dist / 458,626 B mobile,
- * 43 chunks) changed by -2 B dist / -51 B mobile after the Wave 30
- * customer-app changes (now 458,594 B dist / 458,575 B mobile; 43 chunks),
- * leaving 406 B / 425 B of headroom under the 459,000 B ceiling set in Wave 16
+ * Measured value: the Wave 30 measurements (458,594 B dist / 458,575 B mobile,
+ * 43 chunks) changed by +13 B dist / +46 B mobile after the Wave 31
+ * customer-app changes (now 458,607 B dist / 458,621 B mobile; 43 chunks),
+ * leaving 393 B / 379 B of headroom under the 459,000 B ceiling set in Wave 16
  * for the mandatory delivery-handover OTP cache sanitization (W16-R1-F01); it
  * remains a strict budget with no additional policy headroom granted.
  * It buys import cost, NOT new
@@ -127,18 +127,17 @@ export const BOOT_GZIP_BUDGET_BYTES = 459_000;
 export const BOOT_DEFAULT_DIST_RELATIVE_PATH = "dist";
 
 /**
- * Per-chunk ceilings refreshed from the Wave 30 build (2026-12-20):
+ * Per-chunk ceilings refreshed from the Wave 31 build (2026-12-20):
  * scripts/boot-budget-baseline.json lists 41 stable names whose chunkCount
  * values sum to 43 chunks (index.esm appears as 3 chunks), including
  * `pricingEngine` (1,333 B) and `orderStatusEngine` (1,083 B): both were admitted
  * by `defaultAllowanceBytes` when new and are now explicit baseline entries, so
  * their effective tolerance is the 1,024 B floor, not the default allowance. The
- * refresh recorded the reviewed Wave 30 customer-app deltas
- * (AppShell -2, BrandMascot -2, CartRepository +2, MenuRepository +2,
- * Spinner -4, authStore -1, boot +3, fileRoute -2, firebase +3, index -4,
- * lazyRouteComponent -1, notificationsService +5, orderStatusEngine +1,
- * storeStore -1, triangle-alert +2, useAuthGuard +2, useNavigate -2,
- * useSearch -2, utils -1) and the other
+ * refresh recorded the reviewed Wave 31 customer-app deltas
+ * (AppShell +1, BrandMascot +2, CartRepository -3, MenuRepository -2,
+ * OfferRepository -1, Spinner +2, authStore +1, boot +6, fileRoute -1,
+ * firebase -3, index +4, lazyRouteComponent +2, notificationsService -1,
+ * triangle-alert +1, useNavigate +2, useSearch +3) and the other
  * current-build ceilings; it was written
  * once with `--write-baseline`, never per run. The total is re-measured every
  * CI run while
