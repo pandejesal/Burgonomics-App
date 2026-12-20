@@ -34,9 +34,12 @@ One command per line: this workspace runs on Windows PowerShell 5.1, which has n
 masked by a later one.
 
 ```bash
-# Type programs: the app (src/**) and the co-located test suites
+# Type programs: the app (src/**), the co-located test suites, the tsx-run
+# scripts and the emulator lane helpers
 npx tsc -p tsconfig.json --noEmit
 npx tsc -p tsconfig.test.json --noEmit
+npx tsc -p tsconfig.scripts.json --noEmit
+npx tsc -p tests/emulator/tsconfig.json --noEmit
 
 # Lint, then the unit/component suites (tests/rules needs the emulator: npm run test:rules)
 npm run lint

@@ -1,9 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * Real-browser sticky-scrollport regression, keyed to a SERVED production
- * `dist`. `@playwright/test` is a declared devDependency (1.63.0); the config
- * resolves from this app on a clean `npm ci`.
+ * Real-browser sticky-scrollport regression, keyed to a SERVED CI/STAGING build
+ * (`npm run build -- --mode staging`). `@playwright/test` is a declared
+ * devDependency (1.63.0); the config resolves from this app on a clean `npm ci`.
  *
  * Root cause under test: `html, body { overflow-x: hidden }` (src/styles.css)
  * forced `overflow-y` from `visible` to `auto`, making html AND body scroll
@@ -12,7 +12,7 @@ import { defineConfig, devices } from "@playwright/test";
  * document. The fix is root-only `overflow-x: clip` with a root-only `hidden`
  * fallback, leaving `body` overflow `visible`.
  *
- * Run against an already-served production build:
+ * Run against an already-served CI/staging build:
  *
  *   $env:UI_BASE_URL = "http://127.0.0.1:5194"
  *   npx playwright test -c tests/playwright/playwright.sticky-scroll.config.ts

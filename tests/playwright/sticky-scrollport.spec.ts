@@ -2,7 +2,8 @@ import { test, expect, type Page } from "@playwright/test";
 
 /**
  * Sticky-scrollport regression — real Chromium geometry against a SERVED
- * PRODUCTION `dist`. No clock/DOM mocking, no injected geometry fixtures.
+ * CI/STAGING build (`npm run build -- --mode staging`). No clock/DOM mocking,
+ * no injected geometry fixtures.
  *
  * What is proven (all measured, never hardcoded):
  *   1. `html` contains horizontal overflow; `body` is NOT an intermediate
@@ -20,7 +21,7 @@ import { test, expect, type Page } from "@playwright/test";
  *      iOS 15 / Safari 15 device run.
  *
  * Gate policy:
- *   - `UI_BASE_URL` points at the served production build.
+ *   - `UI_BASE_URL` points at the served CI/staging build.
  *   - Unset URL: hard FAIL when `CI` or `UI_GATE_REQUIRED=1`; otherwise an
  *     explicitly labelled LOCAL OPTIONAL SKIP. A skip is never counted as a
  *     pass and is visible in the runner summary.
@@ -94,12 +95,12 @@ test.beforeEach(async ({ page }) => {
     if (GATE_REQUIRED) {
       throw new Error(
         "UI_BASE_URL is required for the sticky-scrollport gate (CI / UI_GATE_REQUIRED=1). " +
-          "Serve the production build and pass its origin; a missing URL must not skip the gate.",
+          "Serve the CI/staging build (`npm run build -- --mode staging`) and pass its origin; a missing URL must not skip the gate.",
       );
     }
     test.skip(
       true,
-      "LOCAL OPTIONAL SKIP (not a pass): UI_BASE_URL is unset — no served production build to measure.",
+      "LOCAL OPTIONAL SKIP (not a pass): UI_BASE_URL is unset — no served CI/staging build to measure.",
     );
   }
   await page.setViewportSize({ width: 320, height: 568 });

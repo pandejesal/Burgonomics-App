@@ -89,6 +89,17 @@ jobs:
       # part of tests/** remains transpile-only — a tracked follow-up; widening
       # this program's include to it fails on ~194 pre-existing type errors.
       - run: npx tsc -p tsconfig.test.json --noEmit
+      # Wave 34: scripts/**/*.ts is executed through tsx (prebuild legal pages,
+      # release config, catalog verifier, native tooling) and sat in NO tsc
+      # program, so a type error surfaced only at runtime. tsconfig.scripts.json
+      # is that program.
+      - run: npx tsc -p tsconfig.scripts.json --noEmit
+      # Wave 34: tests/emulator/tsconfig.json is the scoped program for the
+      # emulator lane helpers (node + vite-client types over tests/emulator/**).
+      # This is a STATIC typecheck that boots no emulator; the exemption in
+      # tests/ci/customer-unit-rules-split.workflow.test.mjs is pinned to exactly
+      # this command with no env/if/continue-on-error.
+      - run: npx tsc -p tests/emulator/tsconfig.json --noEmit
       - run: npm run lint
       - run: npm test
 

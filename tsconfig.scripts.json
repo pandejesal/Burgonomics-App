@@ -1,0 +1,11 @@
+{
+  "//": "Typecheck program for scripts/**/*.ts: the tsx-run release/legal/catalog tooling that no other tsc program covers. Run with: npx tsc -p tsconfig.scripts.json --noEmit",
+  "//allowJs": "verify-catalog.ts imports catalog-project.mjs, which has JSDoc types but no .d.mts; checkJs stays off, so only the TypeScript files are gated",
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "allowJs": true
+  },
+  "include": ["scripts/**/*.ts"],
+  "exclude": ["tests/**"]
+}

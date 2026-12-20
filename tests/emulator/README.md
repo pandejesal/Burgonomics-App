@@ -70,6 +70,10 @@ npx tsc -p tests/emulator/tsconfig.json --noEmit
 npx vitest run --config tests/emulator/vitest.emulator.config.ts
 ```
 
+Both are CI gates: `ci.yml`'s `web` job runs the typecheck (the root `npm test`
+also collects these `*.test.ts` files), and `customer-emulator-lane.yml` runs
+the scoped Vitest config before the browser lane.
+
 The Playwright specs are `*.spec.ts`, which the root Vitest `include` list does not
 collect; the unit files are `*.test.ts`.
 

@@ -21,6 +21,7 @@
     "cap:open:android": "npx cap open android",
     "cap:open:ios": "npx cap open ios",
     "lint": "eslint .",
+    "typecheck:scripts": "tsc -p tsconfig.scripts.json --noEmit",
     "format": "prettier --write .",
     "test": "vitest run --exclude \"tests/rules/**\"",
     "test:budget": "node scripts/check-boot-budget.mjs",

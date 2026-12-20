@@ -42,8 +42,13 @@ name: Customer Emulator Lane
 
 on:
   pull_request:
+    # The lane serves the app from the worktree root: vite.emulator.config.ts
+    # rewrites index.html in memory and Vite serves public/** as static assets,
+    # so a change to either must re-run the lane.
     paths:
       - "src/**"
+      - "index.html"
+      - "public/**"
       - "tests/**"
       - "firestore.rules"
       - "package.json"
@@ -90,6 +95,14 @@ jobs:
 
       - name: Install workspace dependencies (clean, lockfile-pinned)
         run: npm ci --ignore-scripts --legacy-peer-deps
+
+      # The emulator helpers' pure unit tests (lane gates, URL policy, warmup,
+      # connector) run under their scoped config: TEMP cache (never the shared
+      # node_modules/.vite) and no app/DOM setup file. The root `npm test` also
+      # collects them; this step proves the scoped command documented in
+      # tests/emulator/README.md actually runs in CI.
+      - name: Pure emulator helper unit tests (scoped config)
+        run: ./node_modules/.bin/vitest run --config tests/emulator/vitest.emulator.config.ts
 
       - name: Install exact pinned lane tooling into an ephemeral prefix
         run: |

@@ -75,6 +75,11 @@ const EXPECTED_WEB_RUNS = [
   // typechecked by their own program (tsconfig.test.json). Dropping this step
   // silently returns them to transpile-only checking.
   "npx tsc -p tsconfig.test.json --noEmit",
+  // Wave 34: scripts/**/*.ts runs through tsx in no other tsc program.
+  "npx tsc -p tsconfig.scripts.json --noEmit",
+  // Wave 34: the emulator lane's scoped typecheck program was documented but
+  // never run by CI or npm. It is a static tsc pass, not an emulator boot.
+  "npx tsc -p tests/emulator/tsconfig.json --noEmit",
   "npm run lint",
   "npm test",
 ];
@@ -97,6 +102,31 @@ function isStaticContractStep(step) {
     STATIC_CONTRACT_RUN.test(stepRun(step)) &&
     Object.keys(step).every((key) => key === "run" || key === "name")
   );
+}
+
+/**
+ * The one other deliberately narrow exemption (Wave 34): the emulator lane's
+ * scoped TYPE program is a static `tsc` pass over tests/emulator/**; it boots no
+ * emulator and reads no rules. The command must be exact, and the step may carry
+ * nothing beyond `run`/`name` — an env/if/continue-on-error block could smuggle a
+ * real emulator or rules invocation past the token scan.
+ */
+const EMULATOR_TYPECHECK_RUN = "npx tsc -p tests/emulator/tsconfig.json --noEmit";
+function isEmulatorTypecheckStep(step) {
+  return (
+    stepRun(step) === EMULATOR_TYPECHECK_RUN &&
+    Object.keys(step).every((key) => key === "run" || key === "name")
+  );
+}
+
+function isExemptStep(step) {
+  return isStaticContractStep(step) || isEmulatorTypecheckStep(step);
+}
+
+/** WEB_FORBIDDEN tokens mentioned by any step that is not narrowly exempt. */
+function forbiddenMentions(steps) {
+  const serialized = JSON.stringify(steps.filter((step) => !isExemptStep(step))).toLowerCase();
+  return WEB_FORBIDDEN.filter((token) => serialized.includes(token.toLowerCase()));
 }
 
 function loadYamlParser() {
@@ -216,25 +246,61 @@ test("web job measures the boot budget on the bundle it just built, with no cred
 });
 
 test("web job runs no rules test and boots no emulator", () => {
-  const scanned = webSteps.filter((step) => !isStaticContractStep(step));
+  const scanned = webSteps.filter((step) => !isExemptStep(step));
   assert.ok(
     scanned.length < webSteps.length,
-    "a static workflow-contract step must be recognized, or the exemption is dead code",
+    "an exempt step must be recognized, or the exemption is dead code",
   );
-  const serialized = JSON.stringify(scanned);
-  for (const token of WEB_FORBIDDEN) {
-    assert.equal(
-      serialized.toLowerCase().includes(token.toLowerCase()),
-      false,
-      `web job must not mention "${token}" — rules tests need the emulator and belong to the rules job`,
-    );
-  }
+  // Both exemptions must be live: the static contract tests and the exact
+  // static emulator typecheck (Wave 34). A stale exemption is how a forbidden
+  // token silently becomes allowed again.
+  assert.ok(webSteps.some(isStaticContractStep), "a static workflow-contract step must be exempt");
+  assert.ok(
+    webSteps.some(isEmulatorTypecheckStep),
+    "the exact static emulator typecheck step must be exempt",
+  );
+  assert.deepEqual(
+    forbiddenMentions(webSteps),
+    [],
+    `web job must not mention ${WEB_FORBIDDEN.join(", ")} outside the narrow exemptions — ` +
+      "rules tests need the emulator and belong to the rules job",
+  );
   // The unit step must be the package script, never a hand-rolled vitest call.
   assert.equal(
     webRuns.filter((run) => /^npm (run )?test\b/.test(run)).length,
     1,
     "exactly one unit-test invocation (`npm test`) must exist in the web job",
   );
+});
+
+test("the web-job emulator exemption is narrow: a real emulator/rules step still fails", () => {
+  // Positive: the exact static typecheck, alone, is exempt.
+  assert.deepEqual(forbiddenMentions([{ run: EMULATOR_TYPECHECK_RUN }]), []);
+  assert.deepEqual(
+    forbiddenMentions([{ run: EMULATOR_TYPECHECK_RUN, name: "Emulator types" }]),
+    [],
+  );
+
+  // Negative: the same command with env / if / continue-on-error is not exempt.
+  for (const extra of [{ env: { CI: "1" } }, { if: "always()" }, { "continue-on-error": true }]) {
+    assert.ok(
+      forbiddenMentions([{ run: EMULATOR_TYPECHECK_RUN, ...extra }]).includes("emulator"),
+      `a typecheck step carrying ${JSON.stringify(extra)} must not be exempt`,
+    );
+  }
+
+  // Negative: a near-miss command (no --noEmit) is not the pinned step.
+  assert.ok(
+    forbiddenMentions([{ run: "npx tsc -p tests/emulator/tsconfig.json" }]).includes("emulator"),
+  );
+
+  // Negative: a real emulator/rules invocation is still refused, even beside
+  // the exempt typecheck.
+  const rulesRun = 'npx firebase emulators:exec --only firestore "npx vitest run tests/rules"';
+  const mentions = forbiddenMentions([{ run: EMULATOR_TYPECHECK_RUN }, { run: rulesRun }]);
+  for (const token of ["vitest", "firebase", "emulator", "tests/rules"]) {
+    assert.ok(mentions.includes(token), `a real rules run must still trip "${token}"`);
+  }
 });
 
 test("package.json `test` really excludes the whole rules directory", () => {

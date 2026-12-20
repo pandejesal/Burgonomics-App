@@ -58,6 +58,8 @@ export const PINNED_ACTIONS = {
 /** The exact DEC-09 relevant-PR path filter (adding/removing is a contract change). */
 export const REQUIRED_PATHS = [
   "src/**",
+  "index.html",
+  "public/**",
   "tests/**",
   "firestore.rules",
   "package.json",

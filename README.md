@@ -321,9 +321,11 @@ hardcoded total drifts on the first added test. Representative areas:
 # Unit & component suites: the package script decides what runs
 npm test
 
-# Static type checks: app program, then the co-located test program
+# Static type checks: app, co-located tests, scripts tooling, emulator helpers
 npx tsc --noEmit
 npx tsc -p tsconfig.test.json --noEmit
+npx tsc -p tsconfig.scripts.json --noEmit
+npx tsc -p tests/emulator/tsconfig.json --noEmit
 
 # Mobile artifact, credential-free: staging compile + boot-budget gate
 npm run build:mobile:staging
