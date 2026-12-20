@@ -68,4 +68,22 @@ describe("FulfillmentPanel EtaRow non-finite guard", () => {
     expect(host.textContent).toContain("~25 min");
     await act(async () => root.unmount());
   });
+
+  it("hides the live ETA row when the order is terminal (getTracking returns 0)", async () => {
+    const terminalOrder = {
+      ...order,
+      status: { code: "DELIVERED", label: "Delivered", kind: "completed", terminal: true },
+    } as unknown as Order;
+    const { host, root } = await mount(<FulfillmentPanel order={terminalOrder} etaMinutes={0} />);
+    expect(host.textContent).not.toContain("Estimated delivery");
+    expect(host.textContent).not.toContain("Any moment");
+    await act(async () => root.unmount());
+  });
+
+  it("keeps the overdue 'Any moment' copy for a non-terminal order with 0 minutes", async () => {
+    const { host, root } = await mount(<FulfillmentPanel order={order} etaMinutes={0} />);
+    expect(host.textContent).toContain("Estimated delivery");
+    expect(host.textContent).toContain("Any moment");
+    await act(async () => root.unmount());
+  });
 });

@@ -4,6 +4,7 @@ import { AppButton } from "@/shared/components/common/AppButton";
 import { isSafeTelNumber } from "@/shared/utils/urlSafety";
 import { useStorePhone } from "@/features/orders/hooks/useStorePhone";
 import type { Order } from "@/features/orders/models";
+import { resolveOrderStatus } from "@/features/orders/utils/orderStatusMeta";
 
 interface Props {
   order: Order;
@@ -15,10 +16,13 @@ interface Props {
  * is data-driven from the order + repository. No hardcoded status.
  */
 export function FulfillmentPanel({ order, etaMinutes }: Props) {
+  // A terminal order's tracking override is etaMinutes=0 ("ETA passed"), not
+  // "Any moment": never render a live ETA claim for delivered/cancelled orders.
+  const displayEta = resolveOrderStatus(order).terminal ? undefined : etaMinutes;
   if (order.fulfillment === "delivery") {
     return (
       <div className="space-y-4">
-        <EtaRow etaMinutes={etaMinutes} label="Estimated delivery" />
+        <EtaRow etaMinutes={displayEta} label="Estimated delivery" />
         {order.address && (
           <Section icon={<MapPin className="h-4 w-4" aria-hidden />} title="Delivery address">
             <Text variant="titleMedium" className="mt-0.5">
@@ -68,7 +72,7 @@ export function FulfillmentPanel({ order, etaMinutes }: Props) {
   if (order.fulfillment === "takeaway") {
     return (
       <div className="space-y-4">
-        <EtaRow etaMinutes={etaMinutes} label="Ready in" />
+        <EtaRow etaMinutes={displayEta} label="Ready in" />
         <PickupCode order={order} />
         <StoreContact order={order} address />
         <Section icon={<Package className="h-4 w-4" aria-hidden />} title="Pickup instructions">
@@ -84,7 +88,7 @@ export function FulfillmentPanel({ order, etaMinutes }: Props) {
   // dinein
   return (
     <div className="space-y-4">
-      <EtaRow etaMinutes={etaMinutes} label="Prep time" />
+      <EtaRow etaMinutes={displayEta} label="Prep time" />
       {order.tableNumber && (
         <div className="rounded-[var(--radius-large)] border border-primary/20 bg-primary/5 p-4 flex items-center justify-between">
           <div>
