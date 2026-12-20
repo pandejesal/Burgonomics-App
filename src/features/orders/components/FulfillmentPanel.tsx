@@ -195,7 +195,7 @@ function PickupCode({ order }: { order: Order }) {
 }
 
 function EtaRow({ etaMinutes, label }: { etaMinutes?: number; label: string }) {
-  if (etaMinutes == null) return null;
+  if (etaMinutes == null || !Number.isFinite(etaMinutes)) return null;
   return (
     <div className="rounded-[var(--radius-large)] border border-primary/20 bg-primary/5 p-4">
       <Text variant="caption" tone="secondary">

@@ -1212,8 +1212,12 @@ export const ordersService = {
                 : nestedPayment === "paid"
                   ? "paid"
                   : order.payment?.status;
-    const etaMinutes = order.estimatedAt
-      ? Math.max(0, Math.round((+new Date(order.estimatedAt) - Date.now()) / 60_000))
+    // Raw Firestore data may carry a Timestamp object or a garbage string;
+    // only a parseable ISO string yields a finite ETA, never NaN.
+    const estimatedMs =
+      typeof order.estimatedAt === "string" ? Date.parse(order.estimatedAt) : Number.NaN;
+    const etaMinutes = Number.isFinite(estimatedMs)
+      ? Math.max(0, Math.round((estimatedMs - Date.now()) / 60_000))
       : undefined;
     return ok({
       orderId: id,

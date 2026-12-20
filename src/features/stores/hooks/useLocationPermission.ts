@@ -331,7 +331,7 @@ export function useLocationPermission() {
         try {
           if (isNative()) {
             const { Geolocation } = await import("@capacitor/geolocation");
-            watchId = await Geolocation.watchPosition(
+            const createdId = await Geolocation.watchPosition(
               {
                 enableHighAccuracy: true,
                 timeout: 10000,
@@ -359,8 +359,15 @@ export function useLocationPermission() {
                 }
               },
             );
+            // The effect may have unmounted while the import/watch promise was
+            // in flight; cleanup could not clear an id it had not seen yet.
+            if (isCancelled) {
+              void Geolocation.clearWatch({ id: String(createdId) });
+              return;
+            }
+            watchId = createdId;
           } else if (navigator.geolocation) {
-            watchId = navigator.geolocation.watchPosition(
+            const createdId = navigator.geolocation.watchPosition(
               (position) => {
                 if (isCancelled) return;
                 const newCoords = {
@@ -381,6 +388,11 @@ export function useLocationPermission() {
                 maximumAge: 5000,
               },
             );
+            if (isCancelled) {
+              navigator.geolocation.clearWatch(createdId);
+              return;
+            }
+            watchId = createdId;
           }
         } catch (e: unknown) {
           logger.error("location.watcher_setup_failed", e, {
