@@ -253,6 +253,20 @@ const PRODUCTION_API_BASE_FIXTURES = {
     "https://api.example.com",
     "https://api.example",
     "https://api.invalid",
+    // Wave 34: reserved DNS suffixes can never be a public API host.
+    "https://api.foo.test",
+    "https://foo.local",
+    // Wave 34: private, CGNAT and link-local IPv4 (WHATWG normalizes the quad).
+    "https://10.0.0.5",
+    "https://172.16.0.5",
+    "https://172.31.255.255",
+    "https://192.168.1.10",
+    "https://169.254.169.254",
+    "https://100.64.0.1",
+    // Wave 34: unique-local and link-local IPv6, plus a mapped private IPv4.
+    "https://[fd00::1]",
+    "https://[fe80::1]",
+    "https://[::ffff:10.0.0.5]",
     "https://user:password@api.burgonomics.com",
     "https://user@api.burgonomics.com",
     "https://:password@api.burgonomics.com",
@@ -266,6 +280,12 @@ const PRODUCTION_API_BASE_FIXTURES = {
     // Merely containing "example"/"localhost" is not itself a placeholder.
     "https://example-api.burgonomics.com/v1",
     "https://localhost-api.run.app",
+    // Wave 34 boundaries: just outside each refused IPv4 range, and public IPv6.
+    "https://172.15.0.1",
+    "https://172.32.0.1",
+    "https://100.63.0.1",
+    "https://100.128.0.1",
+    "https://[2001:4860:4860::8888]",
   ],
 };
 
