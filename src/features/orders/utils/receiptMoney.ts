@@ -202,11 +202,13 @@ function legacyReceiptMoney(order: Order): ReceiptMoney {
   // `pricing` stamp is the only other honest source (the server reprices at
   // intent time and never overwrites `totals`); with neither, withhold it.
   const rawGrandTotal = order.totals?.grandTotal;
-  const grandTotal =
+  const storedTotal =
     typeof rawGrandTotal === "number" && Number.isFinite(rawGrandTotal) && rawGrandTotal >= 0
       ? rawGrandTotal
-      : serverBreakdown(order)?.total;
-  if (grandTotal === undefined) {
+      : undefined;
+  const breakdown = storedTotal === undefined ? serverBreakdown(order) : null;
+  const resolvedTotal = storedTotal ?? breakdown?.total;
+  if (resolvedTotal === undefined) {
     return {
       source: "legacy",
       totalLabel: "Total unavailable",
@@ -215,49 +217,84 @@ function legacyReceiptMoney(order: Order): ReceiptMoney {
       itemPrices: [],
     };
   }
+  const total = round2(resolvedTotal);
+
+  // When the total itself came from the server's `pricing` stamp, the rows must
+  // come from the SAME stamp. Deriving them from `totals` siblings and a plug
+  // subtotal equal to the pricing total printed a Subtotal that was just the
+  // total again, with every real fee and coupon missing.
+  if (breakdown) {
+    const candidate = serverRows(breakdown.pricing, breakdown.couponCode);
+    const reconciled = additiveRowPaise(candidate) === toPaise(total);
+    const foodRaw = breakdown.pricing.foodSubtotal ?? breakdown.pricing.subtotal;
+    const foodPaise =
+      typeof foodRaw === "number" && Number.isFinite(foodRaw) ? toPaise(foodRaw) : null;
+    return {
+      source: "legacy",
+      totalLabel: "Order Total",
+      total,
+      rows: reconciled ? candidate : [],
+      itemPrices: reconciled ? verifiedItemPrices(order, foodPaise) : [],
+    };
+  }
+
   // Same class of corruption one level down: a string/NaN fee or discount must
   // not poison the arithmetic (absence still means zero for discounts/fees).
+  // Negative money is corruption too, not a credit, so it is clamped to zero
+  // instead of being added to (or subtracted from) the bill.
   const finiteRupees = (value: unknown): number =>
     typeof value === "number" && Number.isFinite(value) ? value : 0;
-  const itemDiscount = finiteRupees(order.totals?.itemDiscount);
+  const nonNegativeRupees = (value: unknown): number => {
+    const amount = finiteRupees(value);
+    return amount >= 0 ? amount : 0;
+  };
+  const itemDiscount = nonNegativeRupees(order.totals?.itemDiscount);
+  // An explicit stored 0 is a real "no promo": only an absent/non-finite value
+  // may fall back to the promo snapshot, which can be stale.
+  const storedPromo = order.totals?.promoDiscount;
   const promoDiscount =
-    finiteRupees(order.totals?.promoDiscount) || finiteRupees(order.promo?.discount);
+    typeof storedPromo === "number" && Number.isFinite(storedPromo)
+      ? Math.max(0, storedPromo)
+      : nonNegativeRupees(order.promo?.discount);
   const couponCode =
     (typeof raw.couponCode === "string" ? raw.couponCode : "") || order.promo?.code || "";
-  const packing = finiteRupees(order.totals?.packingFee);
-  const delivery = finiteRupees(order.totals?.deliveryFee);
+  const packing = nonNegativeRupees(order.totals?.packingFee);
+  const delivery = nonNegativeRupees(order.totals?.deliveryFee);
   // Exclusive orders (GST added on top) are identified by the stamp the
   // engine/server wrote; anything without it is a legacy inclusive order.
-  const rawPricing = (raw?.pricing ?? {}) as Record<string, any>;
   const exclusive = orderTaxModel(order) === "exclusive";
-  const rawSubtotal = order.totals?.subtotal;
   const rawTaxes = order.totals?.taxes;
+  const storedTaxes =
+    typeof rawTaxes === "number" && Number.isFinite(rawTaxes) && rawTaxes >= 0
+      ? rawTaxes
+      : undefined;
+  const rawSubtotal = order.totals?.subtotal;
   const subtotal =
     typeof rawSubtotal === "number" && Number.isFinite(rawSubtotal) && rawSubtotal >= 0
       ? rawSubtotal
       : round2(
-          grandTotal +
+          resolvedTotal +
             itemDiscount +
             promoDiscount -
             packing -
             delivery -
-            (exclusive
-              ? typeof rawTaxes === "number" && Number.isFinite(rawTaxes)
-                ? rawTaxes
-                : 0
-              : 0),
+            (exclusive ? (storedTaxes ?? 0) : 0),
         );
+  // The stored subtotal is checked above, but a DERIVED one can still go
+  // negative when the siblings are corrupt (`{grandTotal: 0, deliveryFee: 50}`
+  // derives -50 and used to print "Subtotal -₹50"). A negative subtotal is not
+  // a bill: withhold the rows and line prices, keep the honest total.
+  if (!Number.isFinite(subtotal) || subtotal < 0) {
+    return { source: "legacy", totalLabel: "Order Total", total, rows: [], itemPrices: [] };
+  }
   // Owner decision 2026-11-25 (#1): the delivery tip is hidden at launch and is
   // part of NO billed figure. A legacy order that stored one still prints only
   // what was actually charged: the server total as recorded, no tip row and no
   // tip added on top.
   const netFood = round2(Math.max(0, subtotal - itemDiscount - promoDiscount));
   const taxes =
-    typeof rawTaxes === "number" && Number.isFinite(rawTaxes)
-      ? rawTaxes
-      : exclusive
-        ? round2(addedGst(netFood) + addedGst(packing))
-        : includedGst(netFood);
+    storedTaxes ??
+    (exclusive ? round2(addedGst(netFood) + addedGst(packing)) : includedGst(netFood));
 
   const rows: ReceiptRow[] = [{ label: "Subtotal", amount: subtotal }];
   if (itemDiscount > 0) rows.push({ label: "Item discount", amount: -itemDiscount });
@@ -275,7 +312,6 @@ function legacyReceiptMoney(order: Order): ReceiptMoney {
     rows.push({ label: GST_INCLUDED_LABEL, amount: taxes, informational: true });
   }
 
-  const total = round2(grandTotal);
   // Item prices are only safe when the WHOLE legacy bill reconciles. A stale
   // subtotal that disagrees with the total must hide both price columns too.
   const reconciled = additiveRowPaise(rows) === toPaise(total);

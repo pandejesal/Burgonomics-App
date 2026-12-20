@@ -79,6 +79,27 @@ describe("receiptMoney — an unusable grand total is withheld, never fabricated
     expect(money.total).toBe(259);
     // An uncorroborated capture field never becomes a Paid claim.
     expect(money.totalLabel).not.toBe("Total Amount Paid");
+    // Rows come from the SAME pricing stamp as the total, never from a plug
+    // subtotal equal to that total (which hid the coupon and the delivery fee).
+    expect(money.rows.find((row) => row.label === "Subtotal")?.amount).toBe(268);
+    expect(money.rows.find((row) => /Coupon discount/.test(row.label))?.amount).toBe(-54);
+    expect(money.rows.find((row) => row.label === "Delivery Fee")?.amount).toBe(45);
+    const gst = money.rows.find((row) => row.label.startsWith("Incl. GST"));
+    expect(gst?.amount).toBe(10.19);
+    expect(gst?.informational).toBe(true);
+    expect(money.rows.some((row) => row.label === "Subtotal" && row.amount === 259)).toBe(false);
+  });
+
+  it("withholds pricing rows that do not reconcile to the pricing total", () => {
+    const money = resolveReceiptMoney(
+      legacyOrder(undefined, {
+        pricing: { foodSubtotal: 268, discount: 0, deliveryFee: 0, gst: 0, grandTotal: 259 },
+      }),
+    );
+
+    expect(money.total).toBe(259);
+    expect(money.rows).toEqual([]);
+    expect(money.itemPrices).toEqual([]);
   });
 
   it("withholds even the pricing fallback when it is not a real number", () => {
@@ -117,5 +138,45 @@ describe("receiptMoney — an unusable grand total is withheld, never fabricated
 
     expect(money.total).toBe(199);
     for (const row of money.rows) expect(Number.isFinite(row.amount)).toBe(true);
+  });
+
+  it("an explicit zero promoDiscount never revives a stale promo snapshot", () => {
+    // `0 || promo.discount` used to resurrect the stale ₹50 snapshot and print
+    // a coupon row with an inflated plug subtotal.
+    const money = resolveReceiptMoney(
+      legacyOrder(
+        { grandTotal: 199, promoDiscount: 0 },
+        { promo: { code: "SAVE50", discount: 50 } },
+      ),
+    );
+
+    expect(money.total).toBe(199);
+    expect(money.rows.find((row) => row.label === "Subtotal")?.amount).toBe(199);
+    expect(money.rows.some((row) => /Coupon discount|SAVE50/.test(row.label))).toBe(false);
+  });
+
+  it("a derived negative subtotal withholds rows instead of printing a negative Subtotal", () => {
+    // `{grandTotal: 0, deliveryFee: 50}` derives subtotal -50: the honest total
+    // stays 0, but a negative bill line must never be printed.
+    const money = resolveReceiptMoney(legacyOrder({ grandTotal: 0, deliveryFee: 50 }));
+
+    expect(money.source).toBe("legacy");
+    expect(money.totalLabel).toBe("Order Total");
+    expect(money.total).toBe(0);
+    const subtotalRow = money.rows.find((row) => row.label === "Subtotal");
+    expect(subtotalRow === undefined || subtotalRow.amount >= 0).toBe(true);
+    expect(money.itemPrices).toEqual([]);
+  });
+
+  it("negative stored taxes or discounts are invalid, not additive credits", () => {
+    const money = resolveReceiptMoney(
+      legacyOrder({ subtotal: 100, taxes: -10, promoDiscount: -5, grandTotal: 100 }),
+    );
+
+    expect(money.total).toBe(100);
+    expect(money.rows.find((row) => row.label === "Subtotal")?.amount).toBe(100);
+    expect(money.rows.some((row) => /Coupon/.test(row.label))).toBe(false);
+    const gst = money.rows.find((row) => row.label.startsWith("Incl. GST"));
+    expect(gst === undefined || gst.amount >= 0).toBe(true);
   });
 });
