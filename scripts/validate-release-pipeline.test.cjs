@@ -1654,6 +1654,66 @@ test(".env.example states the server-owned Petpooja contract, not a mock gateway
 });
 
 // ---------------------------------------------------------------------------
+// W27-R2-P3: `.env.example`'s header claimed every key was read by
+// src/core/config/env.ts, but firebase.ts reads the VITE_FIREBASE_* set (plus
+// VITE_RECAPTCHA_SITE_KEY) and functionsBase.ts reads VITE_FUNCTIONS_API_URL,
+// VITE_PETPOOJA_PROXY_URL, VITE_FIREBASE_PROJECT_ID and
+// VITE_PAYMENTS_API_BASE_URL. The header names all three readers now, and this
+// guard keeps the documented set honest: a key nobody under src/core/config/
+// reads is a lie in the template.
+// ---------------------------------------------------------------------------
+
+/** VITE_* tokens documented in a .env.example body (comments included). */
+function documentedViteKeys(text) {
+  const found = String(text).match(/\bVITE_[A-Z0-9]+(?:_[A-Z0-9]+)*\b/g) ?? [];
+  return [...new Set(found)];
+}
+
+/** Documented keys no config source names (empty means clean). */
+function documentedKeysWithoutReader(exampleText, configSources) {
+  return documentedViteKeys(exampleText).filter(
+    (key) => !configSources.some((source) => source.includes(key)),
+  );
+}
+
+test(".env.example documents only VITE_* keys the src/core/config modules read", () => {
+  const configDir = path.join(ROOT, "src", "core", "config");
+  const configSources = fs
+    .readdirSync(configDir)
+    .filter((name) => /\.ts$/.test(name) && !/\.test\.ts$/.test(name))
+    .map((name) => fs.readFileSync(path.join(configDir, name), "utf8"));
+  assert.ok(configSources.length >= 3, "env.ts, firebase.ts and functionsBase.ts must be scanned");
+
+  const example = read(".env.example");
+  const keys = documentedViteKeys(example);
+  assert.ok(keys.length >= 25, `only ${keys.length} documented VITE_* keys found`);
+  assert.deepStrictEqual(
+    documentedKeysWithoutReader(example, configSources),
+    [],
+    "every VITE_* key documented in .env.example must be read by a src/core/config module",
+  );
+
+  // The three readers the header names are real files, and the keys that moved
+  // the header's claim are still read there.
+  for (const reader of ["env.ts", "firebase.ts", "functionsBase.ts"]) {
+    assert.ok(fs.existsSync(path.join(configDir, reader)), `${reader} must exist`);
+  }
+  const configText = configSources.join("\n");
+  for (const key of [
+    "VITE_RECAPTCHA_SITE_KEY",
+    "VITE_FUNCTIONS_API_URL",
+    "VITE_PETPOOJA_PROXY_URL",
+  ]) {
+    assert.ok(configText.includes(key), `${key} must still be read under src/core/config/`);
+  }
+  assert.deepStrictEqual(
+    documentedKeysWithoutReader("VITE_APP_ENV=x\nVITE_DEFINITELY_NOT_READ=y\n", configSources),
+    ["VITE_DEFINITELY_NOT_READ"],
+    "a documented key with no reader must fail the guard",
+  );
+});
+
+// ---------------------------------------------------------------------------
 // W8-R2-F2: README §5/§6 described repositories as "mock today, api later",
 // a `RepositoryVariant` switch and a fetch dispatcher that is "intentionally
 // not wired". The shipped app reads Firestore/Cloud Functions through real
@@ -3005,6 +3065,12 @@ function stalePresentationClaims(text, { backgroundLocation = backgroundLocation
       "WhatsApp order notification/dispatch",
     ],
     [/invoice[^.\n]*(?:dispatch|WhatsApp)/i, "invoice dispatch"],
+    // W27-R2-P3: physical KOT printer round-trips are UNVERIFIED
+    // (PRODUCTION_HANDOFF), and the deck's own roadmap lists Petpooja live
+    // binding as Phase 2 "Ready to Start". An unhedged instant/live KOT print
+    // claim at the counter is therefore false; the qualified form ("KOT prints
+    // at the counter once the printer and binding are live") stays allowed.
+    [/\b(?:instant|live)\s+KOT\s+print(?:out|ing|s)?\b/i, "unhedged KOT print claim"],
   ];
   return banned.filter(([pattern]) => pattern.test(text)).map(([, label]) => label);
 }
@@ -3064,6 +3130,13 @@ test("generate_presentation.py makes no stale backend, accent, test-count or ord
     script,
     /Invoice available to download or print in the app/,
     "the invoice is a client-side download/print, not a dispatch",
+  );
+  // W27-R2-P3: the KOT step stays qualified -- the printer round-trip is
+  // UNVERIFIED, so the deck may not print an unhedged present-tense claim.
+  assert.match(
+    script,
+    /KOT prints at the counter once/,
+    "the KOT step must name the condition (printer + binding live), not just the outcome",
   );
   assert.equal(
     backgroundLocationDeclared(),
@@ -3132,6 +3205,7 @@ test("generate_presentation.py makes no stale backend, accent, test-count or ord
     "foreground GPS geolocation (when-in-use only)",
     "Optional WhatsApp updates only after opt-in, where available.",
     "Invoice available to download or print in the app.",
+    "Order is pushed to Petpooja; the KOT prints at the counter once the outlet printer and Petpooja binding are live.",
   ].join("\n");
   assert.deepEqual(
     stalePresentationClaims(correctedClaims, { backgroundLocation: false }),
@@ -3154,6 +3228,17 @@ test("generate_presentation.py makes no stale backend, accent, test-count or ord
     }),
     ["WhatsApp order notification/dispatch", "invoice dispatch"],
     "an unqualified WhatsApp sender / invoice dispatch claim must be rejected",
+  );
+  // W27-R2-P3: the deck's old Step 4 line. A KOT print at the counter is only
+  // true once the outlet printer/binding is live, and that round-trip is
+  // UNVERIFIED, so the present-tense overclaim must be rejected.
+  assert.deepEqual(
+    stalePresentationClaims(
+      "Instant KOT printout at kitchen counter + live register display update. Zero staff typing.",
+      { backgroundLocation: false },
+    ),
+    ["unhedged KOT print claim"],
+    "an unhedged instant/live KOT print claim must be rejected",
   );
 });
 
@@ -3521,6 +3606,42 @@ test("the marketing version is one value across native, package and About", () =
     read("src/core/config/env.ts"),
     new RegExp(`readEnv\\("VITE_APP_VERSION", "${marketing.replace(/\./g, "\\.")}"\\)`),
     "env.ts VITE_APP_VERSION fallback must equal the native marketing version",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// W27-R2-P3: android/app/build.gradle used to default vCode=1 / vName="1.0.0"
+// when version.properties was missing, unreadable or incomplete, and
+// scripts/bump-release-version.mjs defaulted a missing VERSION_NAME to
+// "1.0.0". A stripped checkout then built as versionCode 1 -- a value Play
+// Console rejects -- and the marketing mirrors silently resynced to 1.0.0.
+// Both fail closed now; this guard keeps the fallback literals out.
+// ---------------------------------------------------------------------------
+
+test("Android version resolution fails closed: no 1 / 1.0.0 fallback remains", () => {
+  const gradle = codeLines(read("android/app/build.gradle"));
+  assert.match(gradle, /versionPropsFile\.exists\(\)/, "the missing-file branch must be explicit");
+  assert.match(gradle, /GradleException/, "an invalid version file must fail configuration");
+  assert.match(gradle, /VERSION_CODE/, "the error path must name VERSION_CODE");
+  assert.match(gradle, /VERSION_NAME/, "the error path must name VERSION_NAME");
+  assert.match(gradle, /version\.properties/, "the error path must name the file");
+  assert.match(gradle, /2100000000/, "the versionCode ceiling must be enforced");
+  assert.match(gradle, /\\d\+\\\.\\d\+\\\.\\d\+/, "the X.Y.Z name shape must be enforced");
+  // The old fail-open literals, in any of their spellings.
+  for (const pattern of [
+    /\bvCode\s*=\s*1\b/,
+    /\bvName\s*=\s*["']1\.0\.0["']/,
+    /\?\:\s*["']1(?:\.0\.0)?["']/,
+  ]) {
+    assert.doesNotMatch(gradle, pattern, `build.gradle must not fall back to ${pattern}`);
+  }
+
+  const bump = read("scripts/bump-release-version.mjs");
+  assert.match(bump, /has no VERSION_NAME/, "the bump script must refuse a missing VERSION_NAME");
+  assert.doesNotMatch(
+    bump,
+    /VERSION_NAME\s*\?\?\s*["']1\.0\.0["']/,
+    "bump-release-version.mjs must not default VERSION_NAME to 1.0.0",
   );
 });
 

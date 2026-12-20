@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 
 /**
  * Sticky-scrollport regression — real Chromium geometry against a SERVED
- * PRODUCTION `dist`. No clock/DOM mocking, no injected fixtures.
+ * PRODUCTION `dist`. No clock/DOM mocking, no injected geometry fixtures.
  *
  * What is proven (all measured, never hardcoded):
  *   1. `html` contains horizontal overflow; `body` is NOT an intermediate
@@ -103,6 +103,13 @@ test.beforeEach(async ({ page }) => {
     );
   }
   await page.setViewportSize({ width: 320, height: 568 });
+  // The first-visit DPDP consent banner overlays the page and intercepted
+  // elementFromPoint at the search input. This suite measures sticky geometry,
+  // not consent UX, so seed the flag a returning customer has (CONSENT_KEY in
+  // src/shared/components/common/ConsentBanner.tsx).
+  await page.addInitScript(() => {
+    window.localStorage.setItem("burg.dpdp_consent_granted", "true");
+  });
 });
 
 async function waitForRealShell(page: Page, heading: RegExp): Promise<void> {
@@ -325,11 +332,14 @@ test.describe("root overflow guard (body must never be a scrollport)", () => {
     expect(["clip", "hidden"], `html overflow-x computed ${g.htmlOverflowX}`).toContain(
       g.htmlOverflowX,
     );
-    // The defect was `overflow-x` on body; body must never become a scrollport.
+    // The defect was a body that became an intermediate scrollport. `clip`
+    // does not create a scroll container (CSS Overflow 3), and src/styles.css
+    // deliberately sets body { overflow-x: clip; overflow-y: visible };
+    // hidden/auto/scroll are the values that trap sticky descendants.
     expect(
-      g.bodyOverflowX,
-      "body must not carry horizontal overflow (would make it a scrollport)",
-    ).toBe("visible");
+      ["visible", "clip"],
+      `body overflow-x computed ${g.bodyOverflowX}: hidden/auto/scroll make body a scrollport`,
+    ).toContain(g.bodyOverflowX);
     expect(["auto", "scroll"], `body overflow-y computed ${g.bodyOverflowY}`).not.toContain(
       g.bodyOverflowY,
     );
@@ -539,9 +549,10 @@ test.describe("hidden fallback syntax branch (no overflow:clip)", () => {
     expect(initial.htmlOverflowX, "variant must leave only the hidden fallback on the root").toBe(
       "hidden",
     );
-    expect(initial.bodyOverflowX, "body must stay free of overflow-x in the fallback").toBe(
-      "visible",
-    );
+    expect(
+      ["visible", "clip"],
+      `body overflow-x in the fallback is ${initial.bodyOverflowX}: hidden/auto/scroll make body a scrollport`,
+    ).toContain(initial.bodyOverflowX);
     expect(["auto", "scroll"], `body overflow-y ${initial.bodyOverflowY}`).not.toContain(
       initial.bodyOverflowY,
     );

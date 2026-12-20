@@ -53,6 +53,9 @@ const EXPECTED_WEB_RUNS = [
   "npm ci --ignore-scripts --legacy-peer-deps",
   "node --test tests/ci/customer-unit-rules-split.workflow.test.mjs",
   "node --test tests/ci/rules-result-integrity.workflow.test.mjs",
+  // W27-R2-P2: the Playwright job's wiring (it runs the tests/playwright
+  // suites that were documented CI-mandatory but executed nowhere).
+  "node --test tests/ci/customer-playwright-gate.workflow.test.mjs",
   // 2026-11-30: the native/release static guards (scripts/*.test.{cjs,mjs})
   // and the stdlib Python archive/privacy guards (scripts/test_*.py) run as
   // gates; they ran in no CI before.

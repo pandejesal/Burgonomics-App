@@ -244,7 +244,10 @@ export function bumpAndroid(env = process.env, io = {}) {
   if (committed === null) throw new Error("android/version.properties has no VERSION_CODE");
   const opts = envOptions(env);
   const code = resolveCandidate(committed, opts);
-  const name = opts.name ?? validateVersionName(props.VERSION_NAME ?? "1.0.0");
+  // No 1.0.0 default: a properties file without VERSION_NAME is incomplete,
+  // and silently minting a marketing version would desync every mirror.
+  if (!props.VERSION_NAME) throw new Error("android/version.properties has no VERSION_NAME");
+  const name = opts.name ?? validateVersionName(props.VERSION_NAME);
   write(VERSION_PROPERTIES, bumpVersionProperties(text, { code, name }));
   syncMarketingMirrors(io, name);
   return { VERSION_CODE: code, VERSION_NAME: name };

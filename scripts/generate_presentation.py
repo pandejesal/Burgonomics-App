@@ -501,7 +501,7 @@ def create_presentation():
         ("Step 1: Order Placed", "Customer selects outlet (e.g. Navrangpura) & completes checkout on mobile app.", "App → Cloud"),
         ("Step 2: Server Routing", "Firebase Cloud Functions validate price & resolve the store's unique Petpooja ID (petpoojaRestId).", "Secure Validation"),
         ("Step 3: Petpooja Dispatch", "Order is pushed via secure API directly to Petpooja Cloud with exact item modifier codes.", "Cloud Dispatch"),
-        ("Step 4: Kitchen KOT Print", "Instant KOT printout at kitchen counter + live register display update. Zero staff typing.", "Hardware KOT")
+        ("Step 4: Kitchen KOT Print", "Order lands in the Petpooja kitchen queue; the KOT prints at the counter once the outlet printer and Petpooja binding are live. No manual re-entry.", "Hardware KOT")
     ]
 
     for i, (stitle, sdesc, stag) in enumerate(steps_s6):
@@ -557,7 +557,7 @@ def create_presentation():
 
     cp1 = ctf6.add_paragraph()
     cp1.text = "• Pre-Seeded Catalog: 16 Outlets & 63 Products are mapped with high-fidelity demo assets for full evaluation.\n" \
-               "• Zero Staff Retraining: Orders appear on kitchen printers exactly like Swiggy/Zomato orders with 'D2C-APP' source tag.\n" \
+               "• Zero Staff Retraining: once an outlet is bound, orders reach the Petpooja kitchen queue tagged 'D2C-APP', like Swiggy/Zomato orders.\n" \
                "• Live Menu & 86-ing Sync: When an item runs out of stock in Petpooja, it can automatically hide in the app."
     cp1.font.size = Pt(11)
     cp1.font.color.rgb = TEXT_DARK
@@ -764,7 +764,7 @@ def create_presentation():
         
         ("DECISION 2", "Petpooja Live API Credentials",
          "• Provide live Petpooja API Key, App Key, and store restID mapping for each of the 16 outlets.\n"
-         "• Outcome: Connects the live kitchen order pipeline to trigger instant KOT printing at counters."),
+         "• Outcome: Once an outlet's Petpooja binding and counter printer are live, orders trigger KOT printing at that counter."),
         
         ("DECISION 3", "Apple Developer Account Enrollment",
          "• Register or provide access to the Burgonomics Apple Developer Team account.\n"

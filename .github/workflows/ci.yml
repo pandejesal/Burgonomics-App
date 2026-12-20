@@ -1,4 +1,4 @@
-﻿name: CI
+name: CI
 
 on:
   push:
@@ -41,6 +41,10 @@ jobs:
       # executed it: vitest only collects tests/**/*.test.{ts,tsx}. A guard that
       # never runs is not a guard.
       - run: node --test tests/ci/rules-result-integrity.workflow.test.mjs
+      # W27-R2-P2: the Playwright suites were documented as CI-mandatory but
+      # no workflow invoked them. The `playwright` job below runs them; this
+      # contract test pins that wiring.
+      - run: node --test tests/ci/customer-playwright-gate.workflow.test.mjs
       # Static guards for the native/release tooling (2026-11-30): the iOS and
       # Android workflow validators, AASA generator, native-config preflight and
       # dependency guards. They ran in no CI, so a broken pin sat unnoticed on
@@ -82,6 +86,84 @@ jobs:
       - run: npx tsc -p tsconfig.test.json --noEmit
       - run: npm run lint
       - run: npm test
+
+  # The Playwright suites in tests/playwright were documented as CI-mandatory
+  # (README: the sticky gate hard-fails without UI_BASE_URL when CI or
+  # UI_GATE_REQUIRED is set; ui-a11y-gestures throws in CI without it) but no
+  # workflow invoked them. This job is that CI: it builds the staging web
+  # artifact, serves it with `vite preview`, and runs the served sticky gate
+  # plus the three offline configs on Chromium.
+  playwright:
+    name: Playwright browser gates (served + offline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts --legacy-peer-deps
+      - name: Install Chromium (and its OS dependencies)
+        run: npx playwright install --with-deps chromium
+      # The served gate boots the real staging bundle, so the build needs the
+      # VITE_FIREBASE_* presence check to pass. These are publishable, non-secret
+      # placeholders for a project that does not exist: the gate judges rendered
+      # geometry and a11y only, and every backend call fails closed into the
+      # empty state the specs expect. No real project id or key is committed.
+      - name: Build the staging artifact the preview serves
+        run: npm run build -- --mode staging
+        env:
+          VITE_FIREBASE_API_KEY: ci-ui-gate-placeholder
+          VITE_FIREBASE_AUTH_DOMAIN: ci-ui-gate-placeholder.firebaseapp.com
+          VITE_FIREBASE_PROJECT_ID: ci-ui-gate-placeholder
+          VITE_FIREBASE_STORAGE_BUCKET: ci-ui-gate-placeholder.firebasestorage.app
+          VITE_FIREBASE_MESSAGING_SENDER_ID: "000000000000"
+          VITE_FIREBASE_APP_ID: "1:000000000000:web:ci-ui-gate-placeholder"
+      - name: Serve the staging artifact
+        run: |
+          set -euo pipefail
+          npm run preview -- --host 127.0.0.1 --port 5194 --strictPort \
+            > "$RUNNER_TEMP/preview.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/preview.pid"
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:5194/ > /dev/null; then
+              echo "preview server reachable after ${attempt}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::preview server never became reachable on 127.0.0.1:5194"
+          cat "$RUNNER_TEMP/preview.log"
+          exit 1
+      - run: npm run test:sticky:types
+      # Playwright exits 0 when every test is skipped, so the JSON summary is
+      # the gate: at least 7 tests must execute and the only allowed skip is
+      # the spec's documented data-dependent /search 375 leg.
+      - name: Served sticky-scrollport gate (no skipped suite)
+        run: |
+          export PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/sticky-result.json"
+          npm run test:sticky -- --reporter=json
+          node scripts/check-playwright-summary.mjs "$PLAYWRIGHT_JSON_OUTPUT_NAME" \
+            --min-expected=7 \
+            --allow-skip="short empty UI is SKIPPED"
+        env:
+          UI_BASE_URL: http://127.0.0.1:5194
+          UI_GATE_REQUIRED: "1"
+          CI: "1"
+      - name: Directional-scroll fixture (offline)
+        run: ./node_modules/.bin/playwright test -c tests/playwright/playwright.directional-scroll.config.ts
+      # CI is set, so the spec throws unless UI_BASE_URL is present; the served
+      # public-route block therefore runs instead of skipping.
+      - name: Gesture / a11y fixture (offline + served public routes)
+        run: ./node_modules/.bin/playwright test -c tests/playwright/ui-a11y-gestures.config.ts
+        env:
+          UI_BASE_URL: http://127.0.0.1:5194
+          CI: "1"
+      - name: AppButton native submit contract (offline)
+        run: ./node_modules/.bin/playwright test -c tests/playwright/playwright.appbutton.config.ts
 
   rules:
     name: Firestore rules suite (emulator)

@@ -52,6 +52,16 @@ test("bumpAndroid refuses a duplicate explicit code end-to-end (in-memory io)", 
   assert.match(files.get("android/version.properties"), /VERSION_CODE=6/);
 });
 
+test("bumpAndroid refuses a version.properties without VERSION_NAME (no 1.0.0 default)", () => {
+  const files = new Map([["android/version.properties", "VERSION_CODE=5\n"]]);
+  const io = { read: (p) => files.get(p), write: (p, s) => files.set(p, s) };
+  assert.throws(() => bumpAndroid({}, io), /has no VERSION_NAME/);
+  // An explicit RELEASE_VERSION_NAME must not mask the incomplete file either:
+  // the committed marketing version has to exist before it can be raised.
+  assert.throws(() => bumpAndroid({ RELEASE_VERSION_NAME: "1.0.2" }, io), /has no VERSION_NAME/);
+  assert.equal(files.get("android/version.properties"), "VERSION_CODE=5\n");
+});
+
 const pbxFixture = [
   "CURRENT_PROJECT_VERSION = 2;",
   "MARKETING_VERSION = 1.0.0;",

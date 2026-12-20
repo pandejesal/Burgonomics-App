@@ -7,16 +7,27 @@ auto-discovers one by accident: name the config explicitly. Run every command
 
 ## Suite inventory (glob-verified: `tests/playwright/*config.ts`)
 
-| Config                                    | Spec                            | Needs a server?                                     |
-| ----------------------------------------- | ------------------------------- | --------------------------------------------------- |
-| `playwright.sticky-scroll.config.ts`      | `sticky-scrollport.spec.ts`     | **Yes** — a served build via `UI_BASE_URL`           |
-| `playwright.directional-scroll.config.ts` | `ui-directional-scroll.spec.ts` | No — offline `file://` fixture, real Chromium touch  |
-| `ui-a11y-gestures.config.ts`              | `ui-a11y-gestures.spec.ts`      | No — offline `file://` fixture, real Chromium touch  |
-| `playwright.appbutton.config.ts`          | `app-button-submit.spec.ts`     | No — harness is bundled at test time                 |
+| Config                                    | Spec                            | Needs a server?                                                                               |
+| ----------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------- |
+| `playwright.sticky-scroll.config.ts`      | `sticky-scrollport.spec.ts`     | **Yes** — a served build via `UI_BASE_URL`                                                    |
+| `playwright.directional-scroll.config.ts` | `ui-directional-scroll.spec.ts` | No — offline `file://` fixture, real Chromium touch                                           |
+| `ui-a11y-gestures.config.ts`              | `ui-a11y-gestures.spec.ts`      | No for the fixture — offline `file://`; the served route block runs when `UI_BASE_URL` is set |
+| `playwright.appbutton.config.ts`          | `app-button-submit.spec.ts`     | No — harness is bundled at test time                                                          |
 
 The inventory is guarded by `scripts/validate-release-pipeline.test.cjs`: every
 `*config.ts` on disk must appear here with the spec its `testMatch` names, and a
 stale config name in this file fails the guard.
+
+## CI wiring
+
+`.github/workflows/ci.yml` job `playwright` runs every suite in this directory
+on each push/PR: it builds the staging web artifact, serves it with
+`vite preview` on `127.0.0.1:5194`, then runs the sticky gate with `UI_BASE_URL`,
+`UI_GATE_REQUIRED=1` and `CI=1`, and the three offline configs on Chromium. The
+served run is checked against the JSON summary
+(`scripts/check-playwright-summary.mjs`): at least seven tests must execute, and
+the only allowed skip is the documented data-dependent `/search` 375 leg. A
+missing `UI_BASE_URL` fails the suite, it never skips it.
 
 ## Commands
 
