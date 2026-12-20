@@ -78,6 +78,11 @@ function OrderHistoryPage() {
   // they started under (isCurrentRequest), so a late answer for the previous
   // account can never write the new account's list.
   const [scopeUid, setScopeUid] = React.useState(uid);
+  // Ownership token for pagination (same idea as searchStore's loadMoreSeq).
+  // Bumped by every loadMore start and by a committed identity change, so an
+  // abandoned request can neither append rows nor clear `loadingMore` once a
+  // newer request owns the button.
+  const loadMoreSeq = React.useRef(0);
   if (scopeUid !== uid) {
     setScopeUid(uid);
     setOrders([]);
@@ -89,6 +94,13 @@ function OrderHistoryPage() {
     setError(null);
     setRefreshDegraded(false);
   }
+  // The uid reset above invalidates in-flight pagination from the previous
+  // account. Bump after the reset render commits (a ref write does not belong
+  // in render); until this runs, loadMore's own uid checks already fence the
+  // abandoned request, so no stale page can append or clear the flag.
+  React.useEffect(() => {
+    loadMoreSeq.current += 1;
+  }, [uid]);
 
   // Debounce search input
   React.useEffect(() => {
@@ -258,8 +270,15 @@ function OrderHistoryPage() {
     const requestedSearch = search;
     const requestedPage = page + 1;
     const gen = requestGeneration.current;
+    // Ownership token: only the newest loadMore may append or clear the
+    // loading flag. Without it, an abandoned loadMore from a previous
+    // account could settle after a newer one started and re-enable the
+    // button, letting a third click fire an overlapping page request from a
+    // stale closure (duplicate rows under duplicate keys).
+    const seq = ++loadMoreSeq.current;
     const stillRelevant = () =>
       isMounted.current &&
+      seq === loadMoreSeq.current &&
       requestedUid === (useAuthStore.getState().user?.id ?? null) &&
       gen === requestGeneration.current &&
       requestedBucket === filterRef.current.bucket &&
@@ -319,7 +338,17 @@ function OrderHistoryPage() {
       console.error("[orders] load more exception:", err);
       toast.error("Couldn't load older feasts", { description: toUserMessage(err) });
     } finally {
-      if (isMounted.current) setLoadingMore(false);
+      // Only the newest loadMore owns the flag (and only while its account
+      // is still signed in): a stale request settling after a newer start or
+      // after the uid reset must leave the button disabled for the pending
+      // request.
+      if (
+        isMounted.current &&
+        seq === loadMoreSeq.current &&
+        requestedUid === (useAuthStore.getState().user?.id ?? null)
+      ) {
+        setLoadingMore(false);
+      }
     }
   }, [loadingMore, hasMore, uid, bucket, search, page, sort, orders]);
 
