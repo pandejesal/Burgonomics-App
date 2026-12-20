@@ -2654,6 +2654,9 @@ test("AGENTS.md verification gate is PowerShell-safe and package-appropriate", (
     "npm run lint",
     "npm test",
     'node --test "scripts/*.test.cjs" "scripts/*.test.mjs"',
+    'node --test "tests/ci/*.workflow.test.mjs"',
+    'python3 -m unittest discover -s scripts -p "test_*.py"',
+    "npx tsx scripts/render-legal-html.ts --check",
     "npm run build -- --mode staging",
   ]) {
     assert.ok(commands.includes(expected), `the gate must run \`${expected}\``);

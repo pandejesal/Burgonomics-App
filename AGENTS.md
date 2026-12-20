@@ -45,8 +45,14 @@ npx tsc -p tests/emulator/tsconfig.json --noEmit
 npm run lint
 npm test
 
-# Release-tooling and native static guards (the CI web job runs the same globs)
+# Release-tooling, workflow-contract and python static guards (the CI web job
+# runs the same suites; on Windows use `python` if `python3` is not on PATH)
 node --test "scripts/*.test.cjs" "scripts/*.test.mjs"
+node --test "tests/ci/*.workflow.test.mjs"
+python3 -m unittest discover -s scripts -p "test_*.py"
+
+# Committed legal pages must match the legal source; --check writes nothing
+npx tsx scripts/render-legal-html.ts --check
 
 # Staging build: the CI compile gate. A production build is fail-closed and
 # needs live release env (scripts/release-config.ts), so it cannot run here.

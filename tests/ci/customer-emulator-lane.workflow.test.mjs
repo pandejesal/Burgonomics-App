@@ -301,13 +301,24 @@ const PINNED_PREFIX = "$RUNNER_TEMP/ci-tool/node_modules";
 const LINK_STEP = "Link the pinned toolchain into node_modules";
 
 /** Slices one workflow step by its `name:` marker, up to the next step. */
-function stepBlock(name) {
+function stepBlock(name, text = CODE) {
   const marker = `      - name: ${name}\n`;
-  const start = CODE.indexOf(marker);
+  const start = text.indexOf(marker);
   if (start < 0) return null;
-  const rest = CODE.slice(start + marker.length);
+  const rest = text.slice(start + marker.length);
   const next = rest.indexOf("\n      - ");
   return next < 0 ? rest : rest.slice(0, next);
+}
+
+/** Removes one workflow step block by its `name:` marker. */
+function removeStepFrom(text, name) {
+  const marker = `      - name: ${name}\n`;
+  const start = text.indexOf(marker);
+  if (start < 0) return text;
+  const rest = text.slice(start + marker.length);
+  const next = rest.indexOf("\n      - ");
+  const end = next < 0 ? text.length : start + marker.length + next + 1;
+  return text.slice(0, start) + text.slice(end);
 }
 
 /**
@@ -437,6 +448,95 @@ test("static: single-package, unpinned-prefix, ambient or NODE_PATH routing is r
       "an unexpected existing link target is not rejected (fail-closed missing)",
     ),
     "dropping the existing-target guard must be rejected",
+  );
+});
+
+const SCOPED_VITEST_STEP = "Pure emulator helper unit tests (scoped config)";
+const SCOPED_VITEST_RUN =
+  "./node_modules/.bin/vitest run --config tests/emulator/vitest.emulator.config.ts";
+const SCOPED_VITEST_FORBIDDEN_KEYS = ["env", "if", "continue-on-error"];
+
+/**
+ * Pure text-level contract for the scoped emulator-helper Vitest gate:
+ * the exact scoped command, no env/if/continue-on-error keys (opaque), and
+ * ordered before the browser lane invocation.
+ * @param {string} text
+ * @returns {string[]}
+ */
+function scopedVitestGateProblems(text) {
+  const problems = [];
+  const block = stepBlock(SCOPED_VITEST_STEP, text);
+  if (!block) return [`missing step "${SCOPED_VITEST_STEP}"`];
+
+  const runLines = block
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("run:"));
+  if (runLines.length !== 1 || runLines[0] !== `run: ${SCOPED_VITEST_RUN}`) {
+    problems.push(`the scoped Vitest step must run exactly \`${SCOPED_VITEST_RUN}\``);
+  }
+  for (const key of SCOPED_VITEST_FORBIDDEN_KEYS) {
+    if (new RegExp(`^[ \\t]+${key}[ \\t]*:`, "m").test(block)) {
+      problems.push(`the scoped Vitest step must not carry a \`${key}\` key`);
+    }
+  }
+  const stepAt = text.indexOf(`      - name: ${SCOPED_VITEST_STEP}\n`);
+  const laneAt = text.indexOf("run: node tests/emulator/run-lane.mjs");
+  if (laneAt < 0) {
+    problems.push("the emulator lane invocation step is missing");
+  } else if (stepAt >= 0 && laneAt < stepAt) {
+    problems.push("the scoped Vitest step must precede the emulator lane invocation");
+  }
+  return problems;
+}
+
+test("static: the scoped emulator-helper Vitest gate is pinned before the lane", () => {
+  assert.deepEqual(scopedVitestGateProblems(CODE), [], "the scoped Vitest step contract must hold");
+
+  const withoutStep = removeStepFrom(CODE, SCOPED_VITEST_STEP);
+  assert.notEqual(withoutStep, CODE, "fixture must remove the scoped Vitest step");
+  assert.ok(
+    scopedVitestGateProblems(withoutStep).includes(`missing step "${SCOPED_VITEST_STEP}"`),
+    "removing the scoped Vitest step must be reported as missing",
+  );
+
+  const assertRejected = (label, mutated, expected) => {
+    assert.notEqual(mutated, CODE, `fixture ${label} must change the workflow`);
+    const problems = scopedVitestGateProblems(mutated);
+    assert.ok(
+      problems.some((problem) => expected.test(problem)),
+      `${label} must be rejected; got ${JSON.stringify(problems)}`,
+    );
+  };
+
+  const stepMarker = `      - name: ${SCOPED_VITEST_STEP}\n`;
+  assertRejected(
+    "if: false",
+    CODE.replace(stepMarker, `${stepMarker}        if: false\n`),
+    /`if` key/,
+  );
+  assertRejected(
+    "continue-on-error: true",
+    CODE.replace(stepMarker, `${stepMarker}        continue-on-error: true\n`),
+    /`continue-on-error` key/,
+  );
+  assertRejected(
+    "env block",
+    CODE.replace(stepMarker, `${stepMarker}        env:\n          CI: "1"\n`),
+    /`env` key/,
+  );
+  assertRejected(
+    "wrong config",
+    CODE.replace(
+      "tests/emulator/vitest.emulator.config.ts",
+      "tests/emulator/vitest.other.config.ts",
+    ),
+    /must run exactly/,
+  );
+  assertRejected(
+    "moved after lane",
+    `${withoutStep}\n      - name: ${SCOPED_VITEST_STEP}\n        run: ${SCOPED_VITEST_RUN}\n`,
+    /must precede/,
   );
 });
 
