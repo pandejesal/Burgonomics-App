@@ -9,3 +9,7 @@ package-lock.json
 bun.lock
 routeTree.gen.ts
 .agents
+# Generated legal HTML (scripts/render-legal-html.ts): the committed bytes are
+# byte-checked by `npx tsx scripts/render-legal-html.ts --check`, so `prettier
+# --write` must not reformat them.
+public/legal

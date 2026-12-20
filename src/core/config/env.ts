@@ -130,7 +130,7 @@ const BASE_BY_ENV: Record<AppEnvironment, string> = {
 export const appConfig: AppConfig = {
   env: ENV_NAME,
   appName: readEnv("VITE_APP_NAME", "Burgonomics"),
-  appVersion: readEnv("VITE_APP_VERSION", "1.0.0"),
+  appVersion: readEnv("VITE_APP_VERSION", "1.0.1"),
   api: {
     // Accept both VITE_API_BASE_URL (canonical) and VITE_API_URL (mobile/native alias).
     baseUrl: readEnv("VITE_API_BASE_URL", readEnv("VITE_API_URL", BASE_BY_ENV[ENV_NAME])),

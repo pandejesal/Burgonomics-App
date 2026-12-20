@@ -2919,8 +2919,29 @@ test("the Gradle wrapper verifies its distribution with a pinned SHA-256", () =>
 
 const PRESENTATION_SCRIPT = "scripts/generate_presentation.py";
 
-/** Labels of the stale claims still present in `text` (empty means clean). */
-function stalePresentationClaims(text) {
+/**
+ * Native location surfaces the shells declare today. Both are when-in-use
+ * only: AndroidManifest has no ACCESS_BACKGROUND_LOCATION, and Info.plist has
+ * only NSLocationWhenInUseUsageDescription (UIBackgroundModes carries
+ * remote-notification, not location). A background-location claim is false
+ * until both flip, so the guard reads this instead of banning the words
+ * forever.
+ */
+function backgroundLocationDeclared() {
+  const manifest = read("android/app/src/main/AndroidManifest.xml");
+  const plist = read("ios/App/App/Info.plist");
+  return (
+    /android:name="android\.permission\.ACCESS_BACKGROUND_LOCATION"/.test(manifest) &&
+    /<key>NSLocationAlways(?:AndWhenInUse)?UsageDescription<\/key>/.test(plist)
+  );
+}
+
+/**
+ * Labels of the stale claims still present in `text` (empty means clean).
+ * `backgroundLocation` is injectable so fixtures can prove both branches
+ * without depending on the current native declarations.
+ */
+function stalePresentationClaims(text, { backgroundLocation = backgroundLocationDeclared() } = {}) {
   const banned = [
     [/netlify/i, "Netlify"],
     [/#ff6600/i, "#FF6600"],
@@ -2961,6 +2982,29 @@ function stalePresentationClaims(text) {
     // W23-R2-F03: delivery is prepaid online (Razorpay); cash is a counter lane
     // for takeaway/dine-in only (checkoutFeesTypes.ts, DELIVERY_ONLINE_ONLY_REASON).
     [/Cash on Delivery \(COD\) support/i, "unqualified COD support"],
+    // W26-R2-P2-1: the native shells declare when-in-use location only (see
+    // backgroundLocationDeclared). A background GPS claim is false while they
+    // do -- but the guard follows the declarations, so it never becomes a ban
+    // on a feature the app one day ships.
+    ...(backgroundLocation
+      ? []
+      : [
+          [
+            /(?:background|always[- ]on)\s+(?:GPS\s+)?(?:geo)?location|location[^.\n]{0,20}\bin the background\b/i,
+            "background location",
+          ],
+        ]),
+    // W26-R2-P2-2: no WhatsApp sender exists in the backend
+    // (functions/src/modules/notifications/whatsappConsent.ts: "There is no
+    // WhatsApp sender in this repo yet"), and the invoice is a client-side
+    // download/print (InvoiceDownloadButton + invoicePrint.ts), never a
+    // dispatch. Consent surfaces exist, so the opt-in-qualified wording stays
+    // allowed while the unqualified sender/dispatch claim does not.
+    [
+      /WhatsApp[^.\n]*(?:order )?(?:notification|dispatch)/i,
+      "WhatsApp order notification/dispatch",
+    ],
+    [/invoice[^.\n]*(?:dispatch|WhatsApp)/i, "invoice dispatch"],
   ];
   return banned.filter(([pattern]) => pattern.test(text)).map(([, label]) => label);
 }
@@ -3011,6 +3055,21 @@ test("generate_presentation.py makes no stale backend, accent, test-count or ord
     script,
     /cash or counter QR for takeaway & dine-in/i,
     "cash must be scoped to takeaway/dine-in; delivery stays prepaid online",
+  );
+  // W26-R2-P2-1/P2-2: the corrected claims are present, not merely the false
+  // ones deleted -- foreground location, opt-in-scoped WhatsApp, local invoice.
+  assert.match(script, /when-in-use only/, "the location claim must be scoped to when-in-use");
+  assert.match(script, /only after opt-in/, "WhatsApp updates must be scoped to consent");
+  assert.match(
+    script,
+    /Invoice available to download or print in the app/,
+    "the invoice is a client-side download/print, not a dispatch",
+  );
+  assert.equal(
+    backgroundLocationDeclared(),
+    false,
+    "the shells declare when-in-use location only; if background location is ever added, " +
+      "the guard starts allowing the claim -- update this test and the deck deliberately",
   );
 
   // Negative fixture: the checker flags each banned claim it exists to catch.
@@ -3063,6 +3122,39 @@ test("generate_presentation.py makes no stale backend, accent, test-count or ord
     "franchise direct routing",
     "unqualified COD support",
   ]);
+
+  // W26-R2-P2-1/P2-2: positive fixtures (the corrected wording), negative
+  // fixtures (the old overclaims) and the conditional allowance. The native
+  // shells declare when-in-use location only, and no WhatsApp sender exists, so
+  // the deck may not claim background GPS or an unqualified WhatsApp/invoice
+  // dispatch.
+  const correctedClaims = [
+    "foreground GPS geolocation (when-in-use only)",
+    "Optional WhatsApp updates only after opt-in, where available.",
+    "Invoice available to download or print in the app.",
+  ].join("\n");
+  assert.deepEqual(
+    stalePresentationClaims(correctedClaims, { backgroundLocation: false }),
+    [],
+    "the corrected deck wording must pass the guard",
+  );
+  assert.deepEqual(
+    stalePresentationClaims("background GPS geolocation", { backgroundLocation: false }),
+    ["background location"],
+    "a background-location claim must be rejected while the shells are when-in-use only",
+  );
+  assert.deepEqual(
+    stalePresentationClaims("background GPS geolocation", { backgroundLocation: true }),
+    [],
+    "the allowance must follow the native declarations, not be a blanket ban",
+  );
+  assert.deepEqual(
+    stalePresentationClaims("direct WhatsApp order notification & digital invoice dispatch", {
+      backgroundLocation: false,
+    }),
+    ["WhatsApp order notification/dispatch", "invoice dispatch"],
+    "an unqualified WhatsApp sender / invoice dispatch claim must be rejected",
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -3357,4 +3449,114 @@ test("README command fences are PowerShell-safe: no && chaining", () => {
     !/\.\/gradlew(?!\.bat)/.test(body),
     "the PowerShell recipe must not invoke the POSIX ./gradlew wrapper script",
   );
+});
+
+// ===========================================================================
+// WAVE 26 (2026-12-20) -- one marketing version, generated legal pages.
+// ===========================================================================
+
+// ---------------------------------------------------------------------------
+// W26-R2-P3-1: package.json and APP.version (About) said 1.0.0 while the native
+// release files said 1.0.1, so the About footer named a version no store
+// artifact carried. All four declarations are one value now, and
+// bump-release-version.mjs rewrites the mirrors on every bump
+// (scripts/bump-release-version.test.mjs proves the rewrite behaviourally).
+// ---------------------------------------------------------------------------
+
+test("the marketing version is one value across native, package and About", () => {
+  const props = Object.fromEntries(
+    read("android/version.properties")
+      .split(/\r?\n/)
+      .map((line) => /^([A-Z_]+)=(.*)$/.exec(line.trim()))
+      .filter(Boolean)
+      .map((match) => [match[1], match[2].trim()]),
+  );
+  const marketing = props.VERSION_NAME;
+  assert.match(marketing, /^\d+\.\d+\.\d+$/, "android VERSION_NAME must be X.Y.Z");
+
+  const pbxproj = read("ios/App/App.xcodeproj/project.pbxproj");
+  const distinct = (setting) => [
+    ...new Set(
+      [...pbxproj.matchAll(new RegExp(`${setting}\\s*=\\s*([^;]+);`, "g"))].map((m) => m[1].trim()),
+    ),
+  ];
+  assert.deepEqual(
+    distinct("MARKETING_VERSION"),
+    [marketing],
+    "iOS MARKETING_VERSION must equal Android VERSION_NAME",
+  );
+  assert.deepEqual(
+    distinct("CURRENT_PROJECT_VERSION"),
+    [props.VERSION_CODE],
+    "iOS CURRENT_PROJECT_VERSION must equal Android VERSION_CODE",
+  );
+
+  const pkg = JSON.parse(read("package.json"));
+  assert.equal(
+    pkg.version,
+    marketing,
+    "package.json version must equal the native marketing version",
+  );
+  const lock = JSON.parse(read("package-lock.json"));
+  assert.equal(lock.version, marketing, "the lock root version must agree");
+  assert.equal(lock.packages[""].version, marketing, "the lock root package entry must agree");
+
+  const appVersion = /version:\s*"([^"]+)"/.exec(read("src/core/constants/app.ts"))?.[1];
+  assert.equal(
+    appVersion,
+    marketing,
+    "APP.version (About) must equal the native marketing version",
+  );
+  assert.match(
+    read(".env.example"),
+    new RegExp(`^VITE_APP_VERSION=${marketing.replace(/\./g, "\\.")}$`, "m"),
+    ".env.example VITE_APP_VERSION must equal the native marketing version",
+  );
+  assert.match(
+    read("vitest.setup.ts"),
+    new RegExp(`process\\.env\\.VITE_APP_VERSION = "${marketing.replace(/\./g, "\\.")}";`),
+    "vitest.setup.ts VITE_APP_VERSION must equal the native marketing version",
+  );
+  assert.match(
+    read("src/core/config/env.ts"),
+    new RegExp(`readEnv\\("VITE_APP_VERSION", "${marketing.replace(/\./g, "\\.")}"\\)`),
+    "env.ts VITE_APP_VERSION fallback must equal the native marketing version",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// W26-R2-P3-2: public/legal/*.html is generated output (scripts/render-legal-
+// html.ts) and `npm run format` is `prettier --write .`. Prettier disagreed
+// with every committed page, so one format run would silently rewrite them and
+// turn the byte-comparing `--check` gate red. The generated tree is
+// prettier-ignored now; its committed contents stay untouched.
+// ---------------------------------------------------------------------------
+
+test(".prettierignore keeps the generated legal HTML out of `npm run format`", () => {
+  const ignore = read(".prettierignore")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && !line.startsWith("#"));
+  const covered = (file) =>
+    ignore.some((rule) => {
+      const pattern = rule.replace(/\/+$/, "");
+      return file === pattern || file.startsWith(`${pattern}/`);
+    });
+
+  const legalRoot = path.join(ROOT, "public", "legal");
+  const pages = fs
+    .readdirSync(legalRoot, { withFileTypes: true })
+    .filter(
+      (entry) =>
+        entry.isDirectory() && fs.existsSync(path.join(legalRoot, entry.name, "index.html")),
+    )
+    .map((entry) => `public/legal/${entry.name}/index.html`);
+  assert.ok(pages.length >= 5, `only ${pages.length} legal pages found`);
+  for (const page of ["public/legal/index.html", ...pages]) {
+    assert.ok(covered(page), `${page} is generated; prettier --write must not reformat it`);
+  }
+
+  // Negative control: the rule covers the generated tree only.
+  assert.ok(!covered("index.html"), "the hand-written shell stays formattable");
+  assert.ok(!covered("src/core/constants/app.ts"), "hand-written source stays formattable");
 });

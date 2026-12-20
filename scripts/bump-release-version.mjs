@@ -16,11 +16,23 @@
 //        RELEASE_VERSION_OFFSET non-negative int added after the +1 (default 0)
 // Outputs (when GITHUB_OUTPUT is set): VERSION_CODE/VERSION_NAME for
 // android, CURRENT_PROJECT_VERSION/MARKETING_VERSION for ios.
+//
+// The marketing version is not the native files' private property: About
+// renders APP.version (src/core/constants/app.ts) and the package manifest
+// declares the same value. Whenever a bump writes a marketing version, the
+// mirrors below are rewritten with it too, so the four declarations can never
+// disagree (W26-R2-P3-1).
 import { readFileSync, writeFileSync, appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 export const VERSION_PROPERTIES = "android/version.properties";
 export const PBXPROJ = "ios/App/App.xcodeproj/project.pbxproj";
+export const PACKAGE_JSON = "package.json";
+export const PACKAGE_LOCK = "package-lock.json";
+export const APP_CONSTANTS = "src/core/constants/app.ts";
+export const APP_ENV_EXAMPLE = ".env.example";
+export const VITEST_SETUP = "vitest.setup.ts";
+export const ENV_TS = "src/core/config/env.ts";
 
 function parseNonNegativeInt(raw, name) {
   if (raw === undefined || raw === null || String(raw).trim() === "") return null;
@@ -116,6 +128,98 @@ export function bumpPbxproj(text, { build, name }) {
   return result;
 }
 
+/** package.json: the declared app version (one top-level field). */
+export function bumpPackageJson(text, name) {
+  const data = JSON.parse(text);
+  data.version = validateVersionName(name);
+  return JSON.stringify(data, null, 2) + "\n";
+}
+
+/** package-lock.json: the root version and the root package entry. */
+export function bumpPackageLock(text, name) {
+  const data = JSON.parse(text);
+  validateVersionName(name);
+  data.version = name;
+  if (data.packages && data.packages[""]) data.packages[""].version = name;
+  return JSON.stringify(data, null, 2) + "\n";
+}
+
+/** src/core/constants/app.ts: the APP.version literal About renders. */
+export function bumpAppConstants(text, name) {
+  validateVersionName(name);
+  const versionLiteral = /version:\s*"[^"]*"/g;
+  const matches = String(text).match(versionLiteral) ?? [];
+  if (matches.length !== 1)
+    throw new Error(
+      `expected exactly one APP version literal in ${APP_CONSTANTS}, found ${matches.length}`,
+    );
+  return String(text).replace(versionLiteral, `version: "${name}"`);
+}
+
+/** .env.example: the documented VITE_APP_VERSION line. */
+export function bumpEnvExample(text, name) {
+  validateVersionName(name);
+  const versionLine = /^VITE_APP_VERSION=.*$/gm;
+  const matches = String(text).match(versionLine) ?? [];
+  if (matches.length !== 1)
+    throw new Error(
+      `expected exactly one VITE_APP_VERSION line in ${APP_ENV_EXAMPLE}, found ${matches.length}`,
+    );
+  return String(text).replace(versionLine, `VITE_APP_VERSION=${name}`);
+}
+
+/** vitest.setup.ts: the test bootstrap's VITE_APP_VERSION assignment. */
+export function bumpVitestSetup(text, name) {
+  validateVersionName(name);
+  const assignment = /process\.env\.VITE_APP_VERSION = "[^"]*";/g;
+  const matches = String(text).match(assignment) ?? [];
+  if (matches.length !== 1)
+    throw new Error(
+      `expected exactly one VITE_APP_VERSION assignment in ${VITEST_SETUP}, found ${matches.length}`,
+    );
+  return String(text).replace(assignment, `process.env.VITE_APP_VERSION = "${name}";`);
+}
+
+/** src/core/config/env.ts: the appVersion readEnv fallback. */
+export function bumpEnvTs(text, name) {
+  validateVersionName(name);
+  const fallback = /readEnv\("VITE_APP_VERSION", "[^"]*"\)/g;
+  const matches = String(text).match(fallback) ?? [];
+  if (matches.length !== 1)
+    throw new Error(
+      `expected exactly one VITE_APP_VERSION fallback in ${ENV_TS}, found ${matches.length}`,
+    );
+  return String(text).replace(fallback, `readEnv("VITE_APP_VERSION", "${name}")`);
+}
+
+/**
+ * Rewrite every marketing-version mirror with `name`. Files that do not exist
+ * are skipped, so a partial checkout (or an in-memory test io) still bumps the
+ * native file it was asked to.
+ */
+export function syncMarketingMirrors(io, name) {
+  if (!name) return;
+  const read = io.read ?? ((p) => readFileSync(p, "utf8"));
+  const write = io.write ?? ((p, s) => writeFileSync(p, s));
+  for (const [file, bump] of [
+    [PACKAGE_JSON, bumpPackageJson],
+    [PACKAGE_LOCK, bumpPackageLock],
+    [APP_CONSTANTS, bumpAppConstants],
+    [APP_ENV_EXAMPLE, bumpEnvExample],
+    [VITEST_SETUP, bumpVitestSetup],
+    [ENV_TS, bumpEnvTs],
+  ]) {
+    let text;
+    try {
+      text = read(file);
+    } catch {
+      continue;
+    }
+    if (text === undefined || text === null) continue;
+    write(file, bump(text, name));
+  }
+}
+
 function envOptions(env) {
   return {
     explicit: env.RELEASE_VERSION_CODE?.trim() ? env.RELEASE_VERSION_CODE.trim() : undefined,
@@ -142,6 +246,7 @@ export function bumpAndroid(env = process.env, io = {}) {
   const code = resolveCandidate(committed, opts);
   const name = opts.name ?? validateVersionName(props.VERSION_NAME ?? "1.0.0");
   write(VERSION_PROPERTIES, bumpVersionProperties(text, { code, name }));
+  syncMarketingMirrors(io, name);
   return { VERSION_CODE: code, VERSION_NAME: name };
 }
 
@@ -162,6 +267,7 @@ export function bumpIos(env = process.env, io = {}) {
   const name = opts.name ?? (names.length === 1 ? names[0] : undefined);
   if (name) validateVersionName(name);
   write(PBXPROJ, bumpPbxproj(text, { build, name }));
+  syncMarketingMirrors(io, name);
   return { CURRENT_PROJECT_VERSION: build, MARKETING_VERSION: name };
 }
 

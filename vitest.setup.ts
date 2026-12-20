@@ -16,7 +16,7 @@ process.env.VITE_RAZORPAY_KEY_ID = "rzp_test_testkey123";
 // Other optional env vars
 process.env.VITE_APP_ENV = "development";
 process.env.VITE_APP_NAME = "Burgonomics";
-process.env.VITE_APP_VERSION = "1.0.0";
+process.env.VITE_APP_VERSION = "1.0.1";
 process.env.VITE_API_BASE_URL = "http://localhost:3000";
 process.env.VITE_API_URL = "http://localhost:3000";
 process.env.VITE_API_TIMEOUT_MS = "15000";

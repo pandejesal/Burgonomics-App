@@ -448,7 +448,9 @@ def create_presentation():
          "• Visual 4-stage Order Tracker (Confirmed → Preparing → Out → Delivered).\n"
          "• Instant 'Reorder Favorite' button that re-validates stock & prices against the live menu.\n"
          "• Saved favourites for quick access from home and menu.\n"
-         "• Push notifications for order updates & offers; direct WhatsApp order notification & digital invoice dispatch.")
+         "• Push notifications for order updates & offers.\n"
+         "• Optional WhatsApp updates only after opt-in, where available.\n"
+         "• Invoice available to download or print in the app.")
     ]
 
     for i, (tag, title, desc) in enumerate(showcase_cards_s5):
@@ -629,7 +631,7 @@ def create_presentation():
         ("TypeScript & Automated Tests", "Zero Errors in Typechecked Programs", "The app and CI test programs typecheck with zero TypeScript errors; the remaining test tree is transpile-only and a tracked follow-up. The automated unit and parity suites pass via `npm test`."),
         ("Server Pricing Engine", "Zero Cart Tampering", "Discounts, taxes (GST 5%), delivery charges, and packaging fees are calculated strictly on the server to prevent client manipulation."),
         ("Firestore Security Lockdown", "Principle of Least Privilege", "Order documents are server-created: clients can never create or delete an order, and updates are limited to an allowlisted set of operational fields; status, money and dispatch fields stay server-only, written by Cloud Functions through the Admin SDK after server-side validation."),
-        ("Cross-Platform Android & iOS", "Native Hardware Integration", "Native haptic feedback on add-to-cart, background GPS geolocation, and splash screen animations powered by Capacitor 8.")
+        ("Cross-Platform Android & iOS", "Native Hardware Integration", "Native haptic feedback on add-to-cart, foreground GPS geolocation (when-in-use only), and splash screen animations powered by Capacitor 8.")
     ]
 
     for i, (tag, title, desc) in enumerate(tech_cards_s8):
