@@ -255,4 +255,75 @@ describe("order history load-more ownership", () => {
 
     await unmount();
   });
+
+  it("fences an ABA return to the SAME uid: a stale page 2 cannot clear the newer request's flag", async () => {
+    // The uid-switch case above is blocked by the uid comparison alone. Here
+    // the account leaves and comes back to the same uid, so identity matches
+    // again and only the sequence/generation tokens can tell the abandoned
+    // page-2 request (#1) from the one started after the return (#2).
+    const aPage1 = deferred<Res>();
+    const aPage2First = deferred<Res>();
+    const bPage1 = deferred<Res>();
+    const aPage1Again = deferred<Res>();
+    const aPage2Second = deferred<Res>();
+    listOrders
+      .mockReturnValueOnce(aPage1.promise as never)
+      .mockReturnValueOnce(aPage2First.promise as never)
+      .mockReturnValueOnce(bPage1.promise as never)
+      .mockReturnValueOnce(aPage1Again.promise as never)
+      .mockReturnValueOnce(aPage2Second.promise as never);
+
+    const { container, unmount } = await mount();
+
+    aPage1.resolve(ok(["ord_A_1"], true, 1));
+    await settle();
+    expect(cardIds(container)).toEqual(["ord_A_1"]);
+
+    // A starts page 2 (#1); it stays in flight across B and back to A.
+    await click(byText(container, "Load Older Feasts"));
+    expect(byText(container, "Loading more…")).not.toBeNull();
+
+    await act(async () => {
+      useAuthStore.setState({ user: { id: "uid-B", phone: "+910000000002" } });
+    });
+    await settle();
+    await act(async () => {
+      useAuthStore.setState({ user: { id: "uid-A", phone: "+910000000001" } });
+    });
+    await settle();
+
+    // A's fresh page 1 lands, then A starts page 2 (#2).
+    aPage1Again.resolve(ok(["ord_A_1b"], true, 1));
+    await settle();
+    expect(cardIds(container)).toEqual(["ord_A_1b"]);
+
+    await click(byText(container, "Load Older Feasts"));
+    expect(byText(container, "Loading more…")).not.toBeNull();
+
+    // The abandoned same-uid page 2 (#1) settles: it must neither append its
+    // rows nor clear the flag while #2 is pending. Removing the seq check
+    // from the `finally` ownership test re-enables the button here.
+    aPage2First.resolve(ok(["ord_A_2_stale"], false, 2));
+    await settle();
+
+    expect(cardIds(container)).toEqual(["ord_A_1b"]);
+    expect(cardIds(container)).not.toContain("ord_A_2_stale");
+    const pendingButton = byText(container, "Loading more…") as HTMLButtonElement | null;
+    expect(pendingButton).not.toBeNull();
+    expect(pendingButton?.disabled).toBe(true);
+
+    const callsBefore = listOrders.mock.calls.length;
+    await click(pendingButton);
+    expect(listOrders.mock.calls.length).toBe(callsBefore);
+
+    aPage2Second.resolve(ok(["ord_A_2"], false, 2));
+    await settle();
+
+    expect(cardIds(container)).toEqual(["ord_A_1b", "ord_A_2"]);
+    expect(cardIds(container).filter((id) => id === "ord_A_2")).toHaveLength(1);
+    expect(byText(container, "Load Older Feasts")).toBeNull();
+    expect(byText(container, "Loading more…")).toBeNull();
+
+    await unmount();
+  });
 });
