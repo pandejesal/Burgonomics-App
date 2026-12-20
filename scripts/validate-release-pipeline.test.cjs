@@ -2997,6 +2997,27 @@ function backgroundLocationDeclared() {
 }
 
 /**
+ * W28-R2-P3-2: the Petpooja order push sets no vendor source tag, and
+ * "D2C-APP" appears nowhere in the workspace, so the deck may not say orders
+ * arrive in the Petpooja queue tagged like Swiggy/Zomato ones. A line that
+ * states there is no such tag is honest and stays allowed.
+ */
+function inventedSourceTagClaims(text) {
+  const claims = [
+    [/\bD2C-APP\b/i, "invented D2C-APP source tag"],
+    [
+      /\btagged\b[^.\n]*\b(?:Swiggy|Zomato)\b|\blike\s+(?:Swiggy|Zomato)\s+orders?\b/i,
+      "invented Swiggy/Zomato-style order tag",
+    ],
+  ];
+  return text
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .filter((line) => !/\b(?:no|not|never|without)\b[^.\n]*\btag\b/i.test(line))
+    .flatMap((line) => claims.filter(([pattern]) => pattern.test(line)).map(([, label]) => label));
+}
+
+/**
  * Labels of the stale claims still present in `text` (empty means clean).
  * `backgroundLocation` is injectable so fixtures can prove both branches
  * without depending on the current native declarations.
@@ -3072,7 +3093,10 @@ function stalePresentationClaims(text, { backgroundLocation = backgroundLocation
     // at the counter once the printer and binding are live") stays allowed.
     [/\b(?:instant|live)\s+KOT\s+print(?:out|ing|s)?\b/i, "unhedged KOT print claim"],
   ];
-  return banned.filter(([pattern]) => pattern.test(text)).map(([, label]) => label);
+  return [
+    ...banned.filter(([pattern]) => pattern.test(text)).map(([, label]) => label),
+    ...inventedSourceTagClaims(text),
+  ];
 }
 
 /**
@@ -3240,6 +3264,40 @@ test("generate_presentation.py makes no stale backend, accent, test-count or ord
     ["unhedged KOT print claim"],
     "an unhedged instant/live KOT print claim must be rejected",
   );
+
+  // W28-R2-P3-2: the old D2C-APP line invented a Petpooja source tag and an
+  // aggregator-style order flow; neither exists in the order push. The
+  // corrected wording passes, and a line that explicitly denies the tag stays
+  // allowed (the guard bans the claim, not the topic).
+  assert.deepEqual(
+    stalePresentationClaims(
+      "• Zero Staff Retraining: once an outlet is bound, orders reach the Petpooja kitchen queue tagged 'D2C-APP', like Swiggy/Zomato orders.",
+      { backgroundLocation: false },
+    ),
+    ["invented D2C-APP source tag", "invented Swiggy/Zomato-style order tag"],
+    "an invented vendor source tag must be rejected",
+  );
+  assert.deepEqual(
+    stalePresentationClaims(
+      "• Zero Staff Retraining: once an outlet is bound, orders are pushed into its Petpooja queue; staff work in Petpooja as usual instead of re-entering each order.",
+      { backgroundLocation: false },
+    ),
+    [],
+    "the corrected Petpooja queue wording must pass",
+  );
+  assert.deepEqual(
+    stalePresentationClaims("Orders arrive with no D2C-APP style tag.", {
+      backgroundLocation: false,
+    }),
+    [],
+    "an explicit denial of the tag is honest and stays allowed",
+  );
+  // The aggregator market reference on slide 2 is not an integration claim.
+  assert.deepEqual(
+    stalePresentationClaims("AGGREGATORS (SWIGGY / ZOMATO)", { backgroundLocation: false }),
+    [],
+    "naming the aggregators as a market category must not trip the source-tag guard",
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -3349,6 +3407,44 @@ test("generate_presentation.py writes the deck inside the repository root", () =
     /refusing to write the presentation outside the repository/,
     "the generator must fail closed if the target ever leaves the repo root",
   );
+});
+
+// ---------------------------------------------------------------------------
+// W28-R2-P3-3: the title slide hardcoded a month-year in a generator that is
+// run on demand, so every deck built after that month shipped a stale date.
+// The byline now formats the generation date; a month-year literal is refused.
+// ---------------------------------------------------------------------------
+
+/** Month-year literals in `text`, e.g. a hardcoded deck date. */
+function hardcodedMonthLiterals(text) {
+  const pattern =
+    /\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}\b/g;
+  return [...text.matchAll(pattern)].map((match) => match[0]);
+}
+
+test("generate_presentation.py derives the title-slide month instead of hardcoding it", () => {
+  const script = read(PRESENTATION_SCRIPT);
+  assert.deepEqual(
+    hardcodedMonthLiterals(script),
+    [],
+    "a month-year literal goes stale the next month; format the generation date instead",
+  );
+  assert.match(script, /import datetime/, "the generator must import datetime for the date");
+  assert.match(
+    script,
+    /p3\.text = title_meta\(\)/,
+    "the title byline must come from the helper, not a literal",
+  );
+  assert.match(
+    script,
+    /today = today or datetime\.date\.today\(\)/,
+    "the helper must default to today and stay injectable for a deterministic check",
+  );
+  // Positive/negative fixtures for the literal scan.
+  assert.deepEqual(hardcodedMonthLiterals('p3.text = "Executive Pitch • March 2025"'), [
+    "March 2025",
+  ]);
+  assert.deepEqual(hardcodedMonthLiterals('today.strftime("%B %Y")'), []);
 });
 
 // ---------------------------------------------------------------------------

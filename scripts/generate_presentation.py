@@ -1,3 +1,4 @@
+import datetime
 import os
 import sys
 from pptx import Presentation
@@ -5,6 +6,12 @@ from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN
 from pptx.enum.shapes import MSO_SHAPE
+
+def title_meta(today=None):
+    """Title-slide byline. The month is the generation date, never a literal:
+    a hardcoded month goes stale silently (W28-R2-P3-3)."""
+    today = today or datetime.date.today()
+    return "Executive Pitch & Operational Walkthrough for Brand Leadership • " + today.strftime("%B %Y")
 
 def create_presentation():
     prs = Presentation()
@@ -141,7 +148,7 @@ def create_presentation():
     p2.space_after = Pt(20)
 
     p3 = tf1.add_paragraph()
-    p3.text = "Executive Pitch & Operational Walkthrough for Brand Leadership • August 2026"
+    p3.text = title_meta()
     p3.font.size = Pt(13)
     p3.font.color.rgb = RGBColor(140, 165, 150)
 
@@ -557,7 +564,7 @@ def create_presentation():
 
     cp1 = ctf6.add_paragraph()
     cp1.text = "• Pre-Seeded Catalog: 16 Outlets & 63 Products are mapped with high-fidelity demo assets for full evaluation.\n" \
-               "• Zero Staff Retraining: once an outlet is bound, orders reach the Petpooja kitchen queue tagged 'D2C-APP', like Swiggy/Zomato orders.\n" \
+               "• Zero Staff Retraining: once an outlet is bound, orders are pushed into its Petpooja queue; staff work in Petpooja as usual instead of re-entering each order.\n" \
                "• Live Menu & 86-ing Sync: When an item runs out of stock in Petpooja, it can automatically hide in the app."
     cp1.font.size = Pt(11)
     cp1.font.color.rgb = TEXT_DARK

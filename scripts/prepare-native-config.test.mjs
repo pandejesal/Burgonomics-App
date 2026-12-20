@@ -1,6 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { prepareConfig } from "./prepare-native-config.mjs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { assertNoStaleLocalEnv, prepareConfig } from "./prepare-native-config.mjs";
 test("missing CI environment secret fails without printing values", () => {
   assert.throws(() => prepareConfig({}, "android"), /MOBILE_PRODUCTION_ENV/);
 });
@@ -216,3 +221,85 @@ test("dotenv syntax refuses newline, interpolation, invalid keys and non-string 
     );
   }
 });
+
+// ---------------------------------------------------------------------------
+// W28-R2-P3-1: the CLI validated MOBILE_PRODUCTION_ENV and then wrote
+// .env.production and .env without looking at .env.production.local/.env.local,
+// which Vite loads FIRST. A stale local file therefore substituted its old live
+// key/URL after a successful preflight. The CLI now refuses before writing.
+// ---------------------------------------------------------------------------
+
+const CLI = fileURLToPath(new URL("./prepare-native-config.mjs", import.meta.url));
+const OUTPUT_FILES = [".env", ".env.production", join("android", "app", "google-services.json")];
+
+function tempWorkspace(t) {
+  const dir = mkdtempSync(join(tmpdir(), "prepare-native-config-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function runCli(cwd, env) {
+  return spawnSync(process.execPath, [CLI, "android"], {
+    cwd,
+    encoding: "utf8",
+    env: { ...process.env, ...env },
+  });
+}
+
+test("assertNoStaleLocalEnv refuses exactly the Vite higher-priority files", () => {
+  assert.doesNotThrow(() => assertNoStaleLocalEnv((file) => file === ".env.sweep"));
+  for (const poison of [".env.local", ".env.production.local"]) {
+    assert.throws(
+      () => assertNoStaleLocalEnv((file) => file === poison),
+      new RegExp(poison.replace(/\./g, "\\.")),
+      `${poison} must be refused by name`,
+    );
+  }
+  assert.throws(
+    () => assertNoStaleLocalEnv(() => true),
+    /\.env\.production\.local, \.env\.local/,
+    "both files must be named when both exist",
+  );
+});
+
+test("CLI writes the validated config when no higher-priority local env file exists", (t) => {
+  const dir = tempWorkspace(t);
+  mkdirSync(join(dir, "android", "app"), { recursive: true });
+  const env = androidEnv();
+  const result = runCli(dir, env);
+  assert.equal(result.status, 0, result.stderr);
+  const dotenv = readFileSync(join(dir, ".env.production"), "utf8");
+  assert.equal(readFileSync(join(dir, ".env"), "utf8"), dotenv, ".env must mirror the same values");
+  assert.ok(dotenv.includes('VITE_API_BASE_URL="https://api.burgonomics.com"\n'));
+  assert.equal(
+    readFileSync(join(dir, "android", "app", "google-services.json"), "utf8"),
+    Buffer.from(env.GOOGLE_SERVICES_JSON_BASE64, "base64").toString("utf8"),
+  );
+  // Only the fact of validation is printed, never a value.
+  for (const value of ["ci-public-key", "https://api.burgonomics.com"]) {
+    assert.ok(!result.stdout.includes(value), `stdout must not echo ${value}`);
+    assert.ok(!result.stderr.includes(value), `stderr must not echo ${value}`);
+  }
+});
+
+for (const poison of [".env.local", ".env.production.local"]) {
+  test(`CLI refuses to write while ${poison} exists, before touching any file`, (t) => {
+    const dir = tempWorkspace(t);
+    mkdirSync(join(dir, "android", "app"), { recursive: true });
+    const sentinel = `VITE_API_BASE_URL="https://stale.invalid"\nPOISON=${poison}\n`;
+    writeFileSync(join(dir, poison), sentinel);
+    const result = runCli(dir, androidEnv());
+    assert.equal(result.status, 1, "a stale local env file must fail the CLI closed");
+    assert.match(result.stderr, new RegExp(poison.replace(/\./g, "\\.")));
+    assert.match(result.stderr, /\.env\.local/);
+    assert.match(result.stderr, /\.env\.production\.local/);
+    for (const written of OUTPUT_FILES) {
+      assert.equal(
+        existsSync(join(dir, written)),
+        false,
+        `${written} must not be created when ${poison} shadows it`,
+      );
+    }
+    assert.equal(readFileSync(join(dir, poison), "utf8"), sentinel, "the poison stays untouched");
+  });
+}
