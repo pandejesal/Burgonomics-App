@@ -250,6 +250,12 @@ export interface Order {
  * Owner decision 2026-11-25 (#1): the delivery tip is HIDDEN at launch and is
  * never charged, so a legacy `tipAmount` on an old order must NOT inflate what
  * the customer is asked to pay now.
+ *
+ * Redeemed points are a discount, so only a finite non-negative number can
+ * reduce the total. A negative (or non-finite) value is unusable document
+ * data: subtracting it would INCREASE what the customer owes above
+ * `grandTotal` and turn a genuine zero-due order into a positive one. It is
+ * ignored (treated as 0) rather than propagated.
  */
 export function orderPayableAmount(
   order: Pick<Order, "totals" | "loyaltyPointsRedeemed">,
@@ -259,7 +265,9 @@ export function orderPayableAmount(
     return null;
   }
   const points =
-    typeof order.loyaltyPointsRedeemed === "number" && Number.isFinite(order.loyaltyPointsRedeemed)
+    typeof order.loyaltyPointsRedeemed === "number" &&
+    Number.isFinite(order.loyaltyPointsRedeemed) &&
+    order.loyaltyPointsRedeemed >= 0
       ? order.loyaltyPointsRedeemed
       : 0;
   return Math.max(0, grandTotal - points);

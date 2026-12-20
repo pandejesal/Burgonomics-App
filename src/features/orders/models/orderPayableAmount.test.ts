@@ -49,6 +49,29 @@ describe("orderPayableAmount", () => {
   it("ignores non-finite points rather than poisoning a valid total", () => {
     expect(payableOf({ grandTotal: 100 }, Number.NaN)).toBe(100);
     expect(payableOf({ grandTotal: 100 }, Number.POSITIVE_INFINITY)).toBe(100);
+    expect(payableOf({ grandTotal: 100 }, Number.NEGATIVE_INFINITY)).toBe(100);
     expect(payableOf({ grandTotal: 100 }, "10")).toBe(100);
+  });
+
+  it("never lets negative points increase the payable above the grand total", () => {
+    // A discount cannot be negative: subtracting -50 would ask for 150 on a
+    // 100 order.
+    expect(payableOf({ grandTotal: 100 }, -50)).toBe(100);
+    expect(payableOf({ grandTotal: 250 }, -1)).toBe(250);
+  });
+
+  it("keeps a zero total zero-due even with negative points", () => {
+    // The zero-due classification (`=== 0`) must not be broken by junk points.
+    expect(payableOf({ grandTotal: 0 }, -50)).toBe(0);
+    expect(payableOf({ grandTotal: 0 }, Number.NaN)).toBe(0);
+  });
+
+  it("never returns more than the grand total for any points value", () => {
+    for (const points of [-100, -1, 0, 1, 100, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const payable = payableOf({ grandTotal: 100 }, points);
+      expect(payable).not.toBeNull();
+      expect(payable as number).toBeLessThanOrEqual(100);
+      expect(payable as number).toBeGreaterThanOrEqual(0);
+    }
   });
 });

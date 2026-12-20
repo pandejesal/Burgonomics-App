@@ -64,19 +64,34 @@ export function EstimatedDeliveryCountdown({
     setNowMs(Date.now());
   }, [estimatedAtMs]);
 
-  const [relativeRemainingSeconds, setRelativeRemainingSeconds] = React.useState(
-    hasRelativeEstimate ? (estimatedMinutes as number) * 60 : 0,
+  // Relative fallback deadline, anchored once per estimatedMinutes value.
+  // The old state counted down by exactly one second per interval callback,
+  // which assumes the tab runs every interval: a backgrounded/frozen tab is
+  // throttled and catches up with ONE callback, leaving the display minutes
+  // behind the wall clock. Recording the deadline and recomputing from
+  // Date.now() on every tick makes throttling unable to cause drift.
+  // The first paint anchors to the nowMs captured for this render (not a
+  // second Date.now() call that could be a millisecond later), so a fresh
+  // mount always renders exactly `estimatedMinutes:00`; the effect below
+  // re-anchors to the real clock after commit.
+  const [relativeDeadlineMs, setRelativeDeadlineMs] = React.useState<number | null>(() =>
+    hasRelativeEstimate ? nowMs + (estimatedMinutes as number) * 60_000 : null,
   );
 
   React.useEffect(() => {
-    setRelativeRemainingSeconds(hasRelativeEstimate ? (estimatedMinutes as number) * 60 : 0);
+    // Re-anchor from THIS moment when the estimate appears or changes; a
+    // same-value re-render must not restart the countdown. nowMs is reset in
+    // the same commit so a frozen-tab gap cannot be applied to the new
+    // deadline.
+    const now = Date.now();
+    setNowMs(now);
+    setRelativeDeadlineMs(hasRelativeEstimate ? now + (estimatedMinutes as number) * 60_000 : null);
   }, [estimatedMinutes, hasRelativeEstimate]);
 
   React.useEffect(() => {
     if (!hasEstimate || isTerminal) return;
     const timer = setInterval(() => {
       setNowMs(Date.now());
-      setRelativeRemainingSeconds((prev) => Math.max(0, prev - 1));
     }, 1000);
     return () => clearInterval(timer);
   }, [hasEstimate, isTerminal]);
@@ -86,6 +101,11 @@ export function EstimatedDeliveryCountdown({
     ? Math.round((estimatedAtMs - nowMs) / 1000)
     : null;
   const isOverdue = absoluteRemainingSeconds !== null && absoluteRemainingSeconds < 0;
+  // Ceil so a partially elapsed second still reads as remaining; the deadline
+  // is wall-clock based, so one throttled tick after a five-minute freeze
+  // drops the display by ~five minutes instead of one second.
+  const relativeRemainingSeconds =
+    relativeDeadlineMs !== null ? Math.max(0, Math.ceil((relativeDeadlineMs - nowMs) / 1000)) : 0;
   const remainingSeconds =
     absoluteRemainingSeconds !== null
       ? Math.max(0, absoluteRemainingSeconds)
