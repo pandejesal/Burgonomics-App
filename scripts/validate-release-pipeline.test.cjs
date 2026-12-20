@@ -2388,11 +2388,13 @@ test("the boot-budget narrative agrees with the committed baseline shape", () =>
   );
   assert.deepEqual(headroomClaimProblems("under whatever headroom remains", headroomPercent), []);
 
-  // W30/W31: the narrative also quotes the remaining headroom in BYTES for BOTH
-  // artifacts ("leaving 393 B / 379 B of headroom under the 459,000 B
+  // W30-W32: the narrative also quotes the remaining headroom in BYTES for BOTH
+  // artifacts ("leaving 390 B / 391 B of headroom under the 459,000 B
   // ceiling"). The percentage guard above cannot see that pair, so a stale
   // number could survive a baseline refresh unnoticed. Resolve it against the
-  // stated mobile total instead of trusting it.
+  // stated mobile total instead of trusting it. The non-vacuity fixture below
+  // deliberately reuses the PREVIOUS wave's pair (Wave 31: 393 B / 379 B),
+  // which must be rejected against the current baseline/mobile arithmetic.
   const mobileStated = Number(
     /([\d,]+) B gzip in `dist\/mobile`/.exec(prose)?.[1]?.replace(/,/g, ""),
   );
@@ -2417,10 +2419,10 @@ test("the boot-budget narrative agrees with the committed baseline shape", () =>
   // Non-vacuity: the previous wave's stale pair is rejected while a truthful
   // pair passes.
   assert.deepEqual(
-    headroomByteProblems("leaving 406 B / 425 B of headroom", baselineSum, mobileStated, budget),
+    headroomByteProblems("leaving 393 B / 379 B of headroom", baselineSum, mobileStated, budget),
     [
-      `dist headroom: narrative says 406 B, arithmetic ${budget - baselineSum} B`,
-      `mobile headroom: narrative says 425 B, arithmetic ${budget - mobileStated} B`,
+      `dist headroom: narrative says 393 B, arithmetic ${budget - baselineSum} B`,
+      `mobile headroom: narrative says 379 B, arithmetic ${budget - mobileStated} B`,
     ],
   );
   assert.deepEqual(
