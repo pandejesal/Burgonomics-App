@@ -1,4 +1,5 @@
 import type { Plugin } from "vite";
+import { isProductionApiUrl } from "./production-url.mjs";
 
 /**
  * The one Firebase project a production bundle may point at.
@@ -61,18 +62,9 @@ export function assertReleaseConfig(mode: string, env: Record<string, string | u
     throw new Error("Production requires VITE_APP_ENV=production");
   for (const name of ["VITE_API_BASE_URL", "VITE_PAYMENTS_API_BASE_URL"]) {
     const value = env[name] || (name === "VITE_API_BASE_URL" ? env.VITE_API_URL : "");
-    let url: URL;
-    try {
-      url = new URL(value || "");
-    } catch {
-      throw new Error(`Production requires ${name} with a real HTTPS URL`);
-    }
-    if (
-      url.protocol !== "https:" ||
-      url.hostname === "localhost" ||
-      url.hostname.endsWith(".example") ||
-      url.hostname.endsWith(".invalid")
-    )
+    // Same predicate as the native CLI (scripts/production-url.mjs): HTTPS,
+    // no URL credentials, no local/loopback/placeholder host.
+    if (!isProductionApiUrl(value))
       throw new Error(`Production requires ${name} with a real HTTPS URL`);
   }
 }

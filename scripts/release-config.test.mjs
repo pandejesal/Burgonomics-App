@@ -19,6 +19,8 @@ import {
   PRODUCTION_PROJECT_ID,
   assertReleaseConfig,
 } from "./release-config.ts";
+import { prepareConfig } from "./prepare-native-config.mjs";
+import { isProductionApiUrl } from "./production-url.mjs";
 
 /** A fully valid production environment. */
 const validProduction = {
@@ -209,4 +211,129 @@ test(".env.example's Razorpay placeholder is staging-safe, not a live key", () =
       }),
     /VITE_RAZORPAY_KEY_ID/,
   );
+});
+
+// ---------------------------------------------------------------------------
+// W30-R2-P3: the release guard only refused `localhost` plus .example/.invalid
+// and non-HTTPS, so https://localhost., https://127.0.0.1, https://[::1],
+// https://0.0.0.0 and https://user:pass@api.burgonomics.com passed a
+// production build while prepare-native-config.mjs refused the same strings.
+// Both guards now call the one predicate in scripts/production-url.mjs; these
+// fixtures pin the union of refused forms for BOTH API base variables and
+// prove the two guards agree with each other on every form.
+// ---------------------------------------------------------------------------
+
+const PRODUCTION_API_BASE_FIXTURES = {
+  refused: [
+    "http://api.burgonomics.com",
+    "https://localhost",
+    "https://localhost.",
+    "https://localhost..",
+    "https://api.localhost",
+    "https://127.0.0.1",
+    "https://127.0.0.1.",
+    "https://127.1",
+    "https://[::1]",
+    "https://[::]",
+    "https://0.0.0.0",
+    "https://api.example.com",
+    "https://api.example",
+    "https://api.invalid",
+    "https://user:password@api.burgonomics.com",
+    "https://user@api.burgonomics.com",
+    "https://:password@api.burgonomics.com",
+    "",
+  ],
+  accepted: [
+    "https://api.burgonomics.com",
+    "https://api.burgonomics.com/payments",
+    // A trailing dot is the fully qualified DNS form of the same real host.
+    "https://api.burgonomics.com.",
+    // Merely containing "example"/"localhost" is not itself a placeholder.
+    "https://example-api.burgonomics.com/v1",
+    "https://localhost-api.run.app",
+  ],
+};
+
+test("production refuses every local, placeholder or credential-bearing API base for BOTH URL variables", () => {
+  for (const url of PRODUCTION_API_BASE_FIXTURES.refused) {
+    for (const name of ["VITE_API_BASE_URL", "VITE_PAYMENTS_API_BASE_URL"]) {
+      assert.throws(
+        () => assertReleaseConfig("production", { ...validProduction, [name]: url }),
+        /HTTPS/,
+        `${name}=${JSON.stringify(url)} must not pass a production build`,
+      );
+    }
+  }
+});
+
+test("production still accepts real HTTPS API bases", () => {
+  for (const url of PRODUCTION_API_BASE_FIXTURES.accepted) {
+    assert.doesNotThrow(
+      () =>
+        assertReleaseConfig("production", {
+          ...validProduction,
+          VITE_API_BASE_URL: url,
+          VITE_PAYMENTS_API_BASE_URL: url,
+        }),
+      `${url} must pass a production build`,
+    );
+  }
+});
+
+/** The CI-shaped MOBILE_PRODUCTION_ENV values the native preflight requires. */
+const NATIVE_VALUES = {
+  VITE_APP_ENV: "production",
+  VITE_FIREBASE_API_KEY: "ci-public-key",
+  VITE_FIREBASE_AUTH_DOMAIN: "ci.firebaseapp.com",
+  VITE_FIREBASE_PROJECT_ID: "ci-project",
+  VITE_FIREBASE_STORAGE_BUCKET: "ci-project.appspot.com",
+  VITE_FIREBASE_MESSAGING_SENDER_ID: "123",
+  VITE_FIREBASE_APP_ID: "1:123:web:abc",
+  VITE_API_BASE_URL: "https://api.burgonomics.com",
+};
+
+const NATIVE_ANDROID_SECRET = Buffer.from(
+  JSON.stringify({
+    project_info: { project_id: "ci-project" },
+    client: [{ client_info: { android_client_info: { package_name: "com.burgonomics" } } }],
+  }),
+).toString("base64");
+
+function accepted(run) {
+  try {
+    run();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test("the release guard and the native CLI agree on every API base fixture", () => {
+  for (const url of [
+    ...PRODUCTION_API_BASE_FIXTURES.refused,
+    ...PRODUCTION_API_BASE_FIXTURES.accepted,
+  ]) {
+    const expected = isProductionApiUrl(url);
+    assert.equal(
+      accepted(() =>
+        assertReleaseConfig("production", { ...validProduction, VITE_API_BASE_URL: url }),
+      ),
+      expected,
+      `release guard must agree with the shared predicate for ${JSON.stringify(url)}`,
+    );
+    assert.equal(
+      accepted(() =>
+        prepareConfig(
+          {
+            MOBILE_PRODUCTION_ENV: JSON.stringify({ ...NATIVE_VALUES, VITE_API_BASE_URL: url }),
+            GOOGLE_SERVICES_JSON_BASE64: NATIVE_ANDROID_SECRET,
+          },
+          "android",
+        ),
+      ),
+      expected,
+      `native CLI must agree with the shared predicate for ${JSON.stringify(url)}`,
+    );
+  }
 });

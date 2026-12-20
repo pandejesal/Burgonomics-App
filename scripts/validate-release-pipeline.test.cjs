@@ -2387,6 +2387,51 @@ test("the boot-budget narrative agrees with the committed baseline shape", () =>
     [],
   );
   assert.deepEqual(headroomClaimProblems("under whatever headroom remains", headroomPercent), []);
+
+  // W30: the narrative also quotes the remaining headroom in BYTES for BOTH
+  // artifacts ("leaving 406 B / 425 B of headroom under the 459,000 B
+  // ceiling"). The percentage guard above cannot see that pair, so a stale
+  // number could survive a baseline refresh unnoticed. Resolve it against the
+  // stated mobile total instead of trusting it.
+  const mobileStated = Number(
+    /([\d,]+) B gzip in `dist\/mobile`/.exec(prose)?.[1]?.replace(/,/g, ""),
+  );
+  assert.ok(mobileStated > 0, "the narrative must state the measured `dist/mobile` gzip total");
+  const headroomByteProblems = (text, distTotal, mobileTotal, budgetBytes) => {
+    const pair = /([\d,]+) B \/ ([\d,]+) B of headroom/.exec(text);
+    if (!pair) return ["no `dist / dist/mobile` headroom pair"];
+    const [distClaim, mobileClaim] = [pair[1], pair[2]].map((value) =>
+      Number(value.replace(/,/g, "")),
+    );
+    const expected = [budgetBytes - distTotal, budgetBytes - mobileTotal];
+    return [
+      ...(distClaim === expected[0]
+        ? []
+        : [`dist headroom: narrative says ${distClaim} B, arithmetic ${expected[0]} B`]),
+      ...(mobileClaim === expected[1]
+        ? []
+        : [`mobile headroom: narrative says ${mobileClaim} B, arithmetic ${expected[1]} B`]),
+    ];
+  };
+  assert.deepEqual(headroomByteProblems(prose, baselineSum, mobileStated, budget), []);
+  // Non-vacuity: the previous wave's stale pair is rejected while a truthful
+  // pair passes.
+  assert.deepEqual(
+    headroomByteProblems("leaving 404 B / 374 B of headroom", baselineSum, mobileStated, budget),
+    [
+      `dist headroom: narrative says 404 B, arithmetic ${budget - baselineSum} B`,
+      `mobile headroom: narrative says 374 B, arithmetic ${budget - mobileStated} B`,
+    ],
+  );
+  assert.deepEqual(
+    headroomByteProblems(
+      `leaving ${budget - baselineSum} B / ${budget - mobileStated} B of headroom`,
+      baselineSum,
+      mobileStated,
+      budget,
+    ),
+    [],
+  );
 });
 
 // ===========================================================================
@@ -3014,15 +3059,22 @@ function inventedSourceTagClaims(text) {
     ],
   ];
   /**
-   * True when `clause` explicitly denies a tag for `subject` ("no ... <subject>
-   * ... tag"). The denial is claim-scoped: it must sit in the same clause as the
-   * claim, so "tagged D2C-APP; no extra tag needed" still reports the tag.
+   * True when `clause` explicitly denies a tag for `subject`. Honest denials
+   * come in several forms and all are accepted here: active ("no ... <subject>
+   * ... tag"), passive ("not/never tagged (with) <subject>") and "untagged
+   * (as|with) <subject>". The denial is claim-scoped: it must sit in the same
+   * clause as the claim, so "tagged D2C-APP; no extra tag needed" still reports
+   * the tag.
    */
   const denied = (clause, subject) =>
-    new RegExp(
+    [
+      // active: "no D2C-APP tag", "not any Swiggy tag", "without a ... tag"
       `\\b(?:no|not|never|without)\\s+(?:a\\s+|any\\s+)?(?:${subject.source})[^.\\n]*\\btag\\b`,
-      "i",
-    ).test(clause);
+      // passive: "not tagged D2C-APP", "never tagged with 'D2C-APP'"
+      `\\b(?:not|never)\\s+tagged(?:\\s+with)?\\s+['"]?(?:${subject.source})\\b`,
+      // "untagged as D2C-APP", "untagged with D2C-APP", "untagged D2C-APP"
+      `\\buntagged(?:\\s+(?:as|with))?\\s+['"]?(?:${subject.source})\\b`,
+    ].some((source) => new RegExp(source, "i").test(clause));
   return text
     .replace(/\r\n?/g, "\n")
     .split("\n")
@@ -3319,6 +3371,29 @@ test("generate_presentation.py makes no stale backend, accent, test-count or ord
     }),
     ["invented D2C-APP source tag", "invented Swiggy/Zomato-style order tag"],
     "an unrelated denial in the same line must not hide an invented source tag",
+  );
+  // W30-R2-P3: honest PASSIVE denials are denials too. Each form below states
+  // there is no such tag, so none may be reported as an invented one.
+  for (const denial of [
+    "Orders are not tagged D2C-APP.",
+    "Orders are untagged as D2C-APP.",
+    "Orders are never tagged with D2C-APP.",
+    "Orders are not tagged Swiggy or Zomato.",
+  ]) {
+    assert.deepEqual(
+      stalePresentationClaims(denial, { backgroundLocation: false }),
+      [],
+      `a passive/untagged denial must stay allowed: ${denial}`,
+    );
+  }
+  // ...but the denial is scoped to the subject it names: denying the D2C tag
+  // must not excuse an affirmative Swiggy tag in the same clause.
+  assert.deepEqual(
+    stalePresentationClaims("Orders are not tagged D2C-APP but arrive tagged Swiggy.", {
+      backgroundLocation: false,
+    }),
+    ["invented Swiggy/Zomato-style order tag"],
+    "a passive denial of one subject must not excuse an affirmative tag of another",
   );
   // The aggregator market reference on slide 2 is not an integration claim.
   assert.deepEqual(
