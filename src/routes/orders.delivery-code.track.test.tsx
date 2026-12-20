@@ -140,6 +140,27 @@ describe("real tracking route delivery-code integration", () => {
     expect(container.querySelector("[data-sensitive=delivery-code]")?.textContent).toBe("4826");
   });
 
+  it.each([
+    {
+      name: "canonical PLACED",
+      status: { code: "PLACED", label: "Order placed", kind: "upcoming", terminal: false },
+    },
+    {
+      name: "legacy KITCHEN_PREPARING",
+      status: {
+        code: "KITCHEN_PREPARING",
+        label: "Preparing",
+        kind: "in_progress",
+        terminal: false,
+      },
+    },
+  ])("shows the handover code for $name status", async ({ status }) => {
+    fixture.order = { ...makeOrder(), status: status as Order["status"] };
+    await render();
+    expect(fixture.request).toHaveBeenCalledWith("order-a", "owner-a", expect.any(AbortSignal));
+    expect(container.querySelector("[data-sensitive=delivery-code]")?.textContent).toBe("4826");
+  });
+
   it("observes live paid payment changes even when the lifecycle status code is unchanged", async () => {
     fixture.order = {
       ...makeOrder(),
@@ -166,6 +187,9 @@ describe("real tracking route delivery-code integration", () => {
     { reconciliation: { state: "payment_review" } },
     { payment: { status: "refunded", method: "online", label: "Refunded" } },
     { status: { code: "DELIVERED", label: "Delivered", terminal: true, kind: "completed" } },
+    { status: { code: "CANCELLED", label: "Cancelled", terminal: false, kind: "cancelled" } },
+    { status: { code: "REFUNDING", label: "Refunding", terminal: false, kind: "unknown" } },
+    { status: { code: "PICKED_UP", label: "Picked up", terminal: true, kind: "completed" } },
   ])(
     "hides for a live eligibility update without relying on the stale initial order: %j",
     async (update) => {

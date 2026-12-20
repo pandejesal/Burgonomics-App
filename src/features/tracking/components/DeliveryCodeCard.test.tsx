@@ -183,6 +183,123 @@ describe("delivery handover code in component memory only", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it.each([
+    {
+      name: "canonical PLACED",
+      status: { code: "PLACED", label: "Order placed", kind: "upcoming", terminal: false },
+    },
+    {
+      name: "legacy ORDER_PLACED alias",
+      status: { code: "ORDER_PLACED", label: "Order placed", kind: "upcoming", terminal: false },
+    },
+    {
+      name: "CONFIRMED alias",
+      status: { code: "CONFIRMED", label: "Confirmed", kind: "upcoming", terminal: false },
+    },
+    {
+      name: "ACCEPTED alias",
+      status: { code: "ACCEPTED", label: "Accepted", kind: "upcoming", terminal: false },
+    },
+    {
+      name: "legacy KITCHEN_PREPARING",
+      status: {
+        code: "KITCHEN_PREPARING",
+        label: "Preparing",
+        kind: "in_progress",
+        terminal: false,
+      },
+    },
+    {
+      name: "canonical PREPARING",
+      status: { code: "PREPARING", label: "Preparing", kind: "in_progress", terminal: false },
+    },
+    {
+      name: "READY",
+      status: { code: "READY", label: "Ready", kind: "in_progress", terminal: false },
+    },
+    {
+      name: "READY_FOR_PICKUP",
+      status: { code: "READY_FOR_PICKUP", label: "Ready", kind: "in_progress", terminal: false },
+    },
+    {
+      name: "OUT_FOR_DELIVERY",
+      status: {
+        code: "OUT_FOR_DELIVERY",
+        label: "On the way",
+        kind: "in_progress",
+        terminal: false,
+      },
+    },
+    {
+      name: "IN_TRANSIT",
+      status: { code: "IN_TRANSIT", label: "In transit", kind: "in_progress", terminal: false },
+    },
+    {
+      name: "lowercase placed",
+      status: { code: "placed", label: "Placed", kind: "upcoming", terminal: false },
+    },
+  ])("shows the handover code while $name is the live status", async ({ status }) => {
+    await render(order({ status: status as Order["status"] }));
+    expect(request).toHaveBeenCalledWith("order-a", "owner-a", expect.any(AbortSignal));
+    expect(code()).toBe("4826");
+  });
+
+  it.each([
+    {
+      name: "DELIVERED",
+      status: { code: "DELIVERED", label: "Delivered", kind: "completed", terminal: true },
+    },
+    {
+      name: "CANCELLED",
+      status: { code: "CANCELLED", label: "Cancelled", kind: "cancelled", terminal: false },
+    },
+    {
+      name: "CANCELED",
+      status: { code: "CANCELED", label: "Cancelled", kind: "cancelled", terminal: false },
+    },
+    {
+      name: "REFUNDED",
+      status: { code: "REFUNDED", label: "Refunded", kind: "cancelled", terminal: false },
+    },
+    {
+      name: "REFUNDING",
+      status: { code: "REFUNDING", label: "Refunding", kind: "unknown", terminal: false },
+    },
+    {
+      name: "FAILED",
+      status: { code: "FAILED", label: "Failed", kind: "failed", terminal: false },
+    },
+    {
+      name: "COMPLETED",
+      status: { code: "COMPLETED", label: "Completed", kind: "completed", terminal: true },
+    },
+    {
+      name: "PICKED_UP",
+      status: { code: "PICKED_UP", label: "Picked up", kind: "completed", terminal: true },
+    },
+    {
+      name: "READY_TO_SERVE",
+      status: {
+        code: "READY_TO_SERVE",
+        label: "Ready to serve",
+        kind: "in_progress",
+        terminal: false,
+      },
+    },
+    {
+      name: "PENDING",
+      status: { code: "PENDING", label: "Pending", kind: "unknown", terminal: false },
+    },
+    {
+      name: "FUTURE_UNKNOWN",
+      status: { code: "FUTURE_UNKNOWN", label: "Unknown", kind: "unknown", terminal: false },
+    },
+  ])("still hides the code for $name", async ({ status }) => {
+    await render(order({ status: status as Order["status"] }));
+    expect(container.textContent).toBe("");
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("never requests when the loaded order does not match the route order id", async () => {
     await render(order(), "other-order");
     expect(container.textContent).toBe("");

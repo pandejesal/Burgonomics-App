@@ -2,11 +2,18 @@ import * as React from "react";
 import { selectIsAuthenticated, useAuthStore } from "@/features/auth/state/authStore";
 import type { Order } from "@/features/orders/models";
 import { orderPaymentState } from "@/features/orders/utils/paymentState";
+import { normalizeStatusCode } from "@/features/orders/utils/orderStatusEngine";
 import { retrieveDeliveryCode } from "../services/deliveryCodeService";
 
+/**
+ * Canonical active-delivery codes. Every raw code is folded through
+ * `normalizeStatusCode` before the lookup, so CONFIRMED/ACCEPTED/ORDER_PLACED
+ * key as PLACED and KITCHEN_PREPARING as PREPARING instead of each spelling
+ * needing its own entry. Terminal/refund/cancel codes are deliberately absent;
+ * the negative gates below still run for all of them.
+ */
 const ACTIVE_DELIVERY_STATUSES = new Set([
-  "CONFIRMED",
-  "ACCEPTED",
+  "PLACED",
   "PREPARING",
   "READY",
   "READY_FOR_PICKUP",
@@ -71,7 +78,7 @@ export function DeliveryCodeCard({ order, orderId }: { order: Order; orderId: st
       orderPaymentState(order) === "cash" ||
       hasOrderLevelPaidMarker(order)) &&
     order.status?.terminal === false &&
-    ACTIVE_DELIVERY_STATUSES.has(order.status?.code?.toUpperCase() ?? "") &&
+    ACTIVE_DELIVERY_STATUSES.has(normalizeStatusCode(order.status?.code ?? "")) &&
     !["completed", "cancelled", "failed"].includes(order.status?.kind ?? "") &&
     !order.deliveryOtpConsumedAt &&
     !order.refundActiveClaim &&
