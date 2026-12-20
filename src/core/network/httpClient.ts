@@ -225,11 +225,14 @@ export class HttpClient {
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     // If the caller provided a signal, forward its abort to our controller.
+    const onCallerAbort = () => controller.abort();
+    let listeningForCaller = false;
     if (req.signal) {
       if (req.signal.aborted) {
         controller.abort();
       } else {
-        req.signal.addEventListener("abort", () => controller.abort(), { once: true });
+        req.signal.addEventListener("abort", onCallerAbort, { once: true });
+        listeningForCaller = true;
       }
     }
 
@@ -265,7 +268,15 @@ export class HttpClient {
       if (raw.status !== 204 && isJsonBody && typeof raw.json === "function") {
         try {
           data = (await raw.json()) as T;
-        } catch {
+        } catch (err) {
+          // An abort/timeout while reading the body must reject like a
+          // fetch-phase abort instead of resolving `{ ok: true, data: null }`.
+          if (err instanceof Error && err.name === "AbortError") throw err;
+          if (controller.signal.aborted || req.signal?.aborted) {
+            const abortError = new Error("The operation was aborted.");
+            abortError.name = "AbortError";
+            throw abortError;
+          }
           data = null as T;
         }
       }
@@ -289,6 +300,7 @@ export class HttpClient {
       return response;
     } finally {
       clearTimeout(timeoutId);
+      if (listeningForCaller) req.signal?.removeEventListener("abort", onCallerAbort);
     }
   }
 

@@ -23,5 +23,3 @@ export const mapPaginated = <TDto, TModel>(
   pageSize: dto.page_size,
   total: dto.total,
 });
-
-export const mapIsoDate = (raw: string): string => new Date(raw).toISOString();

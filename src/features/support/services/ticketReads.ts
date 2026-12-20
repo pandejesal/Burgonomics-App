@@ -63,7 +63,8 @@ function toIso(value: unknown): string | null {
     return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
   }
   if (typeof value === "number" && Number.isFinite(value)) {
-    return new Date(value).toISOString();
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) ? date.toISOString() : null;
   }
   // Firestore Timestamp (Admin SDK writes a serverTimestamp; the client SDK
   // surfaces it with toDate()).

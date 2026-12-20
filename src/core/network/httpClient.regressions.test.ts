@@ -118,6 +118,75 @@ describe("HttpClient caller cancellation vs timeout", () => {
     expect(err).toBeInstanceOf(TimeoutError);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it("rejects with AbortError when the caller aborts mid-body instead of resolving null data", async () => {
+    let started!: () => void;
+    const bodyStarted = new Promise<void>((resolve) => (started = resolve));
+    const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ "content-type": "application/json" }),
+      json: () =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(abortError()), { once: true });
+          started();
+        }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const controller = new AbortController();
+    const pending = client(3).get("/orders", { signal: controller.signal });
+    await bodyStarted;
+    controller.abort();
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("maps a timeout during the response-body read to a retryable TimeoutError", async () => {
+    const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ "content-type": "application/json" }),
+      json: () =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(abortError()), { once: true });
+        }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const err = await client(2, 5)
+      .get("/orders")
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TimeoutError);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("removes the caller abort listener after the request settles", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonResponse(200, { ok: true })),
+    );
+    const listeners = new Set<unknown>();
+    const add = vi.fn((type: string, fn: unknown) => {
+      if (type === "abort") listeners.add(fn);
+    });
+    const remove = vi.fn((type: string, fn: unknown) => {
+      if (type === "abort") listeners.delete(fn);
+    });
+    const signal = {
+      aborted: false,
+      addEventListener: add,
+      removeEventListener: remove,
+    } as unknown as AbortSignal;
+
+    await client(1).get("/orders", { signal });
+
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(remove.mock.calls[0]?.[1]).toBe(add.mock.calls[0]?.[1]);
+    expect(listeners.size).toBe(0);
+  });
 });
 
 describe("mapTransportError precedence", () => {

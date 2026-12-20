@@ -74,3 +74,32 @@ describe("offersService.list truncation flag (W12-R6-F3)", () => {
     expect(explicitFalse.data.truncated).toBe(false);
   });
 });
+
+describe("offersService.list expiry mapping (R1-P3-2)", () => {
+  it("keeps valid epoch-ms expiry and omits malformed, seconds-shaped and absurd values without failing the list", async () => {
+    const futureMs = Date.UTC(2030, 0, 1);
+    fetchMock.mockResolvedValueOnce(
+      makeResponse(200, {
+        coupons: [
+          { ...coupon, code: "VALID", validToMs: futureMs },
+          { ...coupon, code: "GARBAGE", validToMs: "garbage" },
+          { ...coupon, code: "SECONDS", validToMs: 1700000000 },
+          { ...coupon, code: "ABSURD", validToMs: 1e300 },
+        ],
+      }),
+    );
+
+    const res = await offersService.list();
+
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.data.offers.map((o) => o.code)).toEqual(["VALID", "GARBAGE", "SECONDS", "ABSURD"]);
+    const byCode = new Map(res.data.offers.map((o) => [o.code, o]));
+    expect(byCode.get("VALID")?.expiresAt).toBe(new Date(futureMs).toISOString());
+    for (const code of ["GARBAGE", "SECONDS", "ABSURD"]) {
+      expect(byCode.get(code)).toBeDefined();
+      expect(byCode.get(code)?.expiresAt).toBeUndefined();
+      expect("expiresAt" in (byCode.get(code) ?? {})).toBe(false);
+    }
+  });
+});

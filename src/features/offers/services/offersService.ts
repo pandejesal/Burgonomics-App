@@ -181,7 +181,17 @@ function authRefusal(): ApiFailure {
 /** True for the HTTP statuses that mean "authenticate", not "outage". */
 const isAuthStatus = (status: number): boolean => status === 401 || status === 403;
 
+/** Plausible epoch-ms timestamp, or undefined when invalid/seconds-shaped/out of range. */
+function expiryIso(value: unknown): string | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 1e11 || value > 8.64e15) {
+    return undefined;
+  }
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : undefined;
+}
+
 function mapCoupon(dto: AvailableCouponDto): Offer {
+  const expiresAt = expiryIso(dto.validToMs);
   const label =
     dto.discountType === "percent"
       ? `${dto.value}% off${dto.maxDiscount ? ` up to ₹${dto.maxDiscount}` : ""}`
@@ -205,7 +215,7 @@ function mapCoupon(dto: AvailableCouponDto): Offer {
     eligibility: {
       ...(dto.minOrder > 0 ? { minOrderValue: dto.minOrder } : {}),
     },
-    ...(dto.validToMs ? { expiresAt: new Date(dto.validToMs).toISOString() } : {}),
+    ...(expiresAt ? { expiresAt } : {}),
     status: "active",
     priority: 50,
   };

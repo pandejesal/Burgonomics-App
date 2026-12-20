@@ -606,6 +606,14 @@ export function useCustomerTickets() {
         }
 
         const server = res.data;
+        const serverCreatedAt =
+          typeof server.createdAt === "number" ? new Date(server.createdAt) : null;
+        const createdAt =
+          serverCreatedAt && Number.isFinite(serverCreatedAt.getTime())
+            ? serverCreatedAt.toISOString()
+            : typeof server.createdAt === "string"
+              ? server.createdAt
+              : new Date().toISOString();
         const newTicket: CustomerTicket = {
           id: server.id,
           ticketNumber: server.ticketNumber ?? server.id.toUpperCase(),
@@ -623,12 +631,7 @@ export function useCustomerTickets() {
           escalationLevel: 1,
           branchId: resolvedBranchId || undefined,
           messages: [],
-          createdAt:
-            typeof server.createdAt === "number"
-              ? new Date(server.createdAt).toISOString()
-              : typeof server.createdAt === "string"
-                ? server.createdAt
-                : new Date().toISOString(),
+          createdAt,
           slaMinutes: null,
         };
 
