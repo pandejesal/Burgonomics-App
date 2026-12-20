@@ -19,8 +19,9 @@
  *
  * Non-public hosts are refused by address, not by name alone: loopback,
  * unspecified, private (RFC 1918), carrier-grade NAT (100.64/10), link-local
- * (169.254/16, fe80::/10), unique-local (fc00::/7) and the reserved `.test` /
- * `.local` DNS suffixes can never be a production API endpoint.
+ * (169.254/16, fe80::/10), unique-local (fc00::/7) and the reserved `.test`,
+ * `.local`, `.internal`, `.home.arpa` and `.onion` DNS suffixes can never be a
+ * production API endpoint.
  */
 
 /**
@@ -114,8 +115,10 @@ export function isProductionApiUrl(value) {
   const ipv4 = ipv4Octets(host);
   const placeholderHost =
     /(^|\.)(?:localhost|example(?:\.(?:com|org|net))?)$/.test(host) ||
-    // Reserved DNS suffixes: .test (RFC 6761) and .local (RFC 6762 mDNS).
-    /(^|\.)(?:test|local)$/.test(host) ||
+    // Reserved DNS suffixes: .test (RFC 6761), .local (RFC 6762 mDNS),
+    // .internal (ICANN private-use reservation), .home.arpa (RFC 8375) and
+    // .onion (RFC 7686).
+    /(^|\.)(?:test|local|internal|home\.arpa|onion)$/.test(host) ||
     (ipv4 !== null && isNonPublicIpv4(ipv4)) ||
     isNonPublicIpv6Host(host) ||
     host === "invalid" ||

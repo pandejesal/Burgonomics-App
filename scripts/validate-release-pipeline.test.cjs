@@ -2631,6 +2631,41 @@ test("customer firebase config is emulator-only and binds no default project", (
 // fails closed without release env. One command per line, package-appropriate.
 // ---------------------------------------------------------------------------
 
+/**
+ * Ordering problems in the AGENTS.md verification-gate command list.
+ * CI runs the web `dist/` boot budget (`npm run test:budget`) immediately after
+ * the staging web build, and the mobile lane pairs the mobile staging build
+ * with its own budget check. Removal or reordering of any step must fail the
+ * guard. Returns an array of human-readable problems (empty means valid).
+ */
+function gateOrderProblems(commands) {
+  const order = [
+    "npm run build -- --mode staging",
+    "npm run test:budget",
+    "npm run build:mobile:staging",
+    "npm run test:budget:mobile",
+  ];
+  const problems = [];
+  const positions = order.map((command) => commands.indexOf(command));
+  for (let index = 0; index < order.length; index += 1) {
+    if (positions[index] === -1) problems.push(`missing \`${order[index]}\``);
+  }
+  for (let index = 1; index < order.length; index += 1) {
+    if (positions[index - 1] === -1 || positions[index] === -1) continue;
+    if (!(positions[index - 1] < positions[index])) {
+      problems.push(`\`${order[index]}\` must follow \`${order[index - 1]}\``);
+    }
+  }
+  if (
+    positions[0] !== -1 &&
+    positions[1] !== -1 &&
+    commands[positions[0] + 1] !== "npm run test:budget"
+  ) {
+    problems.push("`npm run test:budget` must directly follow the staging build");
+  }
+  return problems;
+}
+
 test("AGENTS.md verification gate is PowerShell-safe and package-appropriate", () => {
   const agents = read("AGENTS.md").replace(/\r\n?/g, "\n");
   const heading = agents.indexOf("Mandatory Verification Gate");
@@ -2658,9 +2693,65 @@ test("AGENTS.md verification gate is PowerShell-safe and package-appropriate", (
     'python3 -m unittest discover -s scripts -p "test_*.py"',
     "npx tsx scripts/render-legal-html.ts --check",
     "npm run build -- --mode staging",
+    "npm run test:budget",
+    "npm run build:mobile:staging",
+    "npm run test:budget:mobile",
   ]) {
     assert.ok(commands.includes(expected), `the gate must run \`${expected}\``);
   }
+
+  const build = commands.indexOf("npm run build -- --mode staging");
+  const budget = commands.indexOf("npm run test:budget");
+  const mobileBuild = commands.indexOf("npm run build:mobile:staging");
+  const mobileBudget = commands.indexOf("npm run test:budget:mobile");
+  assert.ok(
+    build < budget && budget < mobileBuild && mobileBuild < mobileBudget,
+    "the gate must run the staging build, web boot budget, mobile staging build, " +
+      "and mobile boot budget in that order",
+  );
+  assert.equal(
+    commands[build + 1],
+    "npm run test:budget",
+    "the web dist/ boot budget must directly follow the staging build",
+  );
+  assert.deepStrictEqual(
+    gateOrderProblems(commands),
+    [],
+    "AGENTS.md gate step order must match CI",
+  );
+});
+
+test("AGENTS.md gate order guard rejects reordered or missing budget steps", () => {
+  const valid = [
+    "npm run build -- --mode staging",
+    "npm run test:budget",
+    "npm run build:mobile:staging",
+    "npm run test:budget:mobile",
+  ];
+  assert.deepStrictEqual(gateOrderProblems(valid), []);
+  assert.ok(
+    gateOrderProblems([
+      "npm run build -- --mode staging",
+      "npm run build:mobile:staging",
+      "npm run test:budget:mobile",
+      "npm run test:budget",
+    ]).length >= 2,
+    "moving the web budget below the mobile block must be rejected",
+  );
+  assert.ok(
+    gateOrderProblems([
+      "npm run build -- --mode staging",
+      "npm test",
+      "npm run test:budget",
+      "npm run build:mobile:staging",
+      "npm run test:budget:mobile",
+    ]).length >= 1,
+    "a command interposed before the web budget must be rejected",
+  );
+  assert.ok(
+    gateOrderProblems(valid.filter((command) => command !== "npm run test:budget")).length >= 1,
+    "removing the web budget step must be rejected",
+  );
 });
 
 // ===========================================================================

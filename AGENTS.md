@@ -56,7 +56,10 @@ npx tsx scripts/render-legal-html.ts --check
 
 # Staging build: the CI compile gate. A production build is fail-closed and
 # needs live release env (scripts/release-config.ts), so it cannot run here.
+# CI runs the web dist/ boot budget (node scripts/check-boot-budget.mjs) right
+# after this staging build.
 npm run build -- --mode staging
+npm run test:budget
 
 # Mobile artifact the Android CI job packages: staging compile + boot budget
 # (ci.yml runs the same two steps before cap sync android).

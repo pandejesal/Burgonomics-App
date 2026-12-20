@@ -256,6 +256,13 @@ const PRODUCTION_API_BASE_FIXTURES = {
     // Wave 34: reserved DNS suffixes can never be a public API host.
     "https://api.foo.test",
     "https://foo.local",
+    // Wave 36: private-use and special-use suffixes (RFC 6761/6762/8375/7686,
+    // ICANN private-use reservation).
+    "https://api.foo.internal",
+    "https://foo.internal",
+    "https://api.home.arpa",
+    "https://home.arpa",
+    "https://x.onion",
     // Wave 34: private, CGNAT and link-local IPv4 (WHATWG normalizes the quad).
     "https://10.0.0.5",
     "https://172.16.0.5",
@@ -286,6 +293,11 @@ const PRODUCTION_API_BASE_FIXTURES = {
     "https://100.63.0.1",
     "https://100.128.0.1",
     "https://[2001:4860:4860::8888]",
+    // Wave 36 boundaries: words that only look reserved inside a public host,
+    // and a public host beneath a reserved-looking label.
+    "https://internal-api.burgonomics.com",
+    "https://onion-api.burgonomics.com",
+    "https://api.home.arpa.burgonomics.com",
   ],
 };
 
