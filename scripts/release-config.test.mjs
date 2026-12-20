@@ -263,6 +263,12 @@ const PRODUCTION_API_BASE_FIXTURES = {
     "https://api.home.arpa",
     "https://home.arpa",
     "https://x.onion",
+    // Wave 37: bare .arpa, .alt (RFC 9476) and single-label hosts (no dot,
+    // not an IP literal) can never be a public API endpoint.
+    "https://x.alt",
+    "https://api.foo.alt",
+    "https://api.foo.arpa",
+    "https://api",
     // Wave 34: private, CGNAT and link-local IPv4 (WHATWG normalizes the quad).
     "https://10.0.0.5",
     "https://172.16.0.5",
@@ -298,6 +304,7 @@ const PRODUCTION_API_BASE_FIXTURES = {
     "https://internal-api.burgonomics.com",
     "https://onion-api.burgonomics.com",
     "https://api.home.arpa.burgonomics.com",
+    "https://alt-api.burgonomics.com",
   ],
 };
 

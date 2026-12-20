@@ -19,9 +19,12 @@
  *
  * Non-public hosts are refused by address, not by name alone: loopback,
  * unspecified, private (RFC 1918), carrier-grade NAT (100.64/10), link-local
- * (169.254/16, fe80::/10), unique-local (fc00::/7) and the reserved `.test`,
- * `.local`, `.internal`, `.home.arpa` and `.onion` DNS suffixes can never be a
- * production API endpoint.
+ * (169.254/16, fe80::/10), unique-local (fc00::/7) and the reserved `.test`
+ * (RFC 6761), `.local` (RFC 6762 mDNS), `.internal` (ICANN private-use
+ * reservation), `.arpa` (RFC 3172, including `.home.arpa` RFC 8375), `.onion`
+ * (RFC 7686) and `.alt` (RFC 9476) DNS suffixes can never be a production API
+ * endpoint. A single-label host such as `api` is refused too: with no dot it
+ * can only resolve through local search domains, unless it is an IP literal.
  */
 
 /**
@@ -113,12 +116,17 @@ export function isProductionApiUrl(value) {
   // IPv4 is normalized by WHATWG (https://127.1 becomes 127.0.0.1), so parsing
   // the dotted quad covers every spelling of a private/loopback range.
   const ipv4 = ipv4Octets(host);
+  // A single-label hostname cannot be a public API endpoint: it only resolves
+  // through local search domains. Parsed IPv4 literals are dotted quads, and
+  // URL.hostname brackets IPv6 literals like `[2606:...]`, so both pass.
+  const bracketedIpv6 = host.startsWith("[") && host.endsWith("]");
+  if (!host.includes(".") && ipv4 === null && !bracketedIpv6) return false;
   const placeholderHost =
     /(^|\.)(?:localhost|example(?:\.(?:com|org|net))?)$/.test(host) ||
     // Reserved DNS suffixes: .test (RFC 6761), .local (RFC 6762 mDNS),
-    // .internal (ICANN private-use reservation), .home.arpa (RFC 8375) and
-    // .onion (RFC 7686).
-    /(^|\.)(?:test|local|internal|home\.arpa|onion)$/.test(host) ||
+    // .internal (ICANN private-use reservation), .arpa (RFC 3172; covers
+    // .home.arpa RFC 8375), .onion (RFC 7686) and .alt (RFC 9476).
+    /(^|\.)(?:test|local|internal|arpa|onion|alt)$/.test(host) ||
     (ipv4 !== null && isNonPublicIpv4(ipv4)) ||
     isNonPublicIpv6Host(host) ||
     host === "invalid" ||
