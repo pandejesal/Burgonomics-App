@@ -125,6 +125,18 @@ test("workflow existence check fails closed when the file is absent", () => {
   }
 });
 
+test("the lane keeps its own static self-check step", () => {
+  // ci.yml's web job now runs this contract test too (W29-R2-P3-1), so this
+  // step is belt-and-braces rather than the only invoker. Dropping it is still
+  // a contract change: a PR selected by the lane's path filter must check the
+  // lane it is about to run.
+  assert.match(
+    CODE,
+    /- name: Static contract self-check of this workflow[^\n]*\n\s+run: node --test tests\/ci\/customer-emulator-lane\.workflow\.test\.mjs\n/,
+    "the lane must keep running this contract test in its own workflow",
+  );
+});
+
 test("triggers: pull_request (gating) + optional workflow_dispatch", () => {
   assert.match(WORKFLOW, /^on:\n/m);
   assert.match(WORKFLOW, /  pull_request:\n/m);

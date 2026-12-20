@@ -53,6 +53,10 @@ const EXPECTED_WEB_RUNS = [
   "npm ci --ignore-scripts --legacy-peer-deps",
   "node --test tests/ci/customer-unit-rules-split.workflow.test.mjs",
   "node --test tests/ci/rules-result-integrity.workflow.test.mjs",
+  // W29-R2-P3-1: the emulator lane's contract test used to run only from the
+  // lane's own self-check step. ci.yml runs it with its three siblings, so
+  // deleting that step cannot silently disable the guard.
+  "node --test tests/ci/customer-emulator-lane.workflow.test.mjs",
   // W27-R2-P2: the Playwright job's wiring (it runs the tests/playwright
   // suites that were documented CI-mandatory but executed nowhere).
   "node --test tests/ci/customer-playwright-gate.workflow.test.mjs",
@@ -77,6 +81,23 @@ const EXPECTED_WEB_RUNS = [
 
 /** Tokens that must never appear in the web job: they mean rules leaked back in. */
 const WEB_FORBIDDEN = ["vitest", "firebase", "emulator", "tests/rules", "--exclude"];
+
+/**
+ * A static workflow-contract test under tests/ci/ only READS workflow files:
+ * it boots no emulator and runs no rules suite. One of its file names contains
+ * "emulator" by construction (customer-emulator-lane.workflow.test.mjs), so
+ * those steps are exempt from the token scan below. The exemption is narrow on
+ * purpose: exactly `node --test tests/ci/<name>.workflow.test.mjs`, and the
+ * step may carry nothing beyond `run`/`name` (no env/if/continue-on-error that
+ * could smuggle a real emulator or rules invocation past the scan).
+ */
+const STATIC_CONTRACT_RUN = /^node --test tests\/ci\/[\w.-]+\.workflow\.test\.mjs$/;
+function isStaticContractStep(step) {
+  return (
+    STATIC_CONTRACT_RUN.test(stepRun(step)) &&
+    Object.keys(step).every((key) => key === "run" || key === "name")
+  );
+}
 
 function loadYamlParser() {
   // Same policy as the sibling workflow guard: use an installed parser, never
@@ -195,7 +216,12 @@ test("web job measures the boot budget on the bundle it just built, with no cred
 });
 
 test("web job runs no rules test and boots no emulator", () => {
-  const serialized = JSON.stringify(webSteps);
+  const scanned = webSteps.filter((step) => !isStaticContractStep(step));
+  assert.ok(
+    scanned.length < webSteps.length,
+    "a static workflow-contract step must be recognized, or the exemption is dead code",
+  );
+  const serialized = JSON.stringify(scanned);
   for (const token of WEB_FORBIDDEN) {
     assert.equal(
       serialized.toLowerCase().includes(token.toLowerCase()),

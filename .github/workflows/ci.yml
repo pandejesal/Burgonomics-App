@@ -41,6 +41,11 @@ jobs:
       # executed it: vitest only collects tests/**/*.test.{ts,tsx}. A guard that
       # never runs is not a guard.
       - run: node --test tests/ci/rules-result-integrity.workflow.test.mjs
+      # W29-R2-P3-1: the emulator lane's static contract test was invoked only
+      # by that lane's own self-check step, so deleting the step silently
+      # disabled the guard. Run it here with its three siblings: ci.yml runs on
+      # every push/PR, independent of the lane's path filter.
+      - run: node --test tests/ci/customer-emulator-lane.workflow.test.mjs
       # W27-R2-P2: the Playwright suites were documented as CI-mandatory but
       # no workflow invoked them. The `playwright` job below runs them; this
       # contract test pins that wiring.

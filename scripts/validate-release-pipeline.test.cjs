@@ -3003,18 +3003,37 @@ function backgroundLocationDeclared() {
  * states there is no such tag is honest and stays allowed.
  */
 function inventedSourceTagClaims(text) {
+  // `subject` is the vendor the claim is about: a denial excuses only the claim
+  // it names ("no D2C-APP style tag" does not excuse a Swiggy tag).
   const claims = [
-    [/\bD2C-APP\b/i, "invented D2C-APP source tag"],
+    [/\bD2C-APP\b/i, "invented D2C-APP source tag", /D2C-APP/i],
     [
       /\btagged\b[^.\n]*\b(?:Swiggy|Zomato)\b|\blike\s+(?:Swiggy|Zomato)\s+orders?\b/i,
       "invented Swiggy/Zomato-style order tag",
+      /Swiggy|Zomato/i,
     ],
   ];
+  /**
+   * True when `clause` explicitly denies a tag for `subject` ("no ... <subject>
+   * ... tag"). The denial is claim-scoped: it must sit in the same clause as the
+   * claim, so "tagged D2C-APP; no extra tag needed" still reports the tag.
+   */
+  const denied = (clause, subject) =>
+    new RegExp(
+      `\\b(?:no|not|never|without)\\s+(?:a\\s+|any\\s+)?(?:${subject.source})[^.\\n]*\\btag\\b`,
+      "i",
+    ).test(clause);
   return text
     .replace(/\r\n?/g, "\n")
     .split("\n")
-    .filter((line) => !/\b(?:no|not|never|without)\b[^.\n]*\btag\b/i.test(line))
-    .flatMap((line) => claims.filter(([pattern]) => pattern.test(line)).map(([, label]) => label));
+    .flatMap((line) =>
+      line.split(/[.;]/).flatMap((clause) =>
+        claims
+          .filter(([pattern]) => pattern.test(clause))
+          .filter(([, , subject]) => !denied(clause, subject))
+          .map(([, label]) => label),
+      ),
+    );
 }
 
 /**
@@ -3292,6 +3311,15 @@ test("generate_presentation.py makes no stale backend, accent, test-count or ord
     [],
     "an explicit denial of the tag is honest and stays allowed",
   );
+  // W29-R2-P3-2: a trailing "no extra tag needed" must not excuse the tags the
+  // same line just invented. Only a denial that names the tag does.
+  assert.deepEqual(
+    stalePresentationClaims("Orders arrive tagged 'D2C-APP' like Swiggy; no extra tag needed.", {
+      backgroundLocation: false,
+    }),
+    ["invented D2C-APP source tag", "invented Swiggy/Zomato-style order tag"],
+    "an unrelated denial in the same line must not hide an invented source tag",
+  );
   // The aggregator market reference on slide 2 is not an integration claim.
   assert.deepEqual(
     stalePresentationClaims("AGGREGATORS (SWIGGY / ZOMATO)", { backgroundLocation: false }),
@@ -3417,9 +3445,16 @@ test("generate_presentation.py writes the deck inside the repository root", () =
 
 /** Month-year literals in `text`, e.g. a hardcoded deck date. */
 function hardcodedMonthLiterals(text) {
-  const pattern =
-    /\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}\b/g;
-  return [...text.matchAll(pattern)].map((match) => match[0]);
+  const patterns = [
+    // Full or abbreviated month name (optional period) plus a 4-digit year:
+    // "March 2025", "Mar. 2025", "Dec 2026".
+    /\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+\d{4}\b/gi,
+    // ISO calendar fragment: "2026-12".
+    /\b20\d{2}-\d{2}\b/g,
+    // Date-constructor literal: datetime.date(2026, 12[, 1]) or datetime(...).
+    /\b(?:datetime\.)?(?:date|datetime)\(\s*\d{4},\s*\d{1,2}\b/g,
+  ];
+  return patterns.flatMap((pattern) => [...text.matchAll(pattern)].map((match) => match[0]));
 }
 
 test("generate_presentation.py derives the title-slide month instead of hardcoding it", () => {
@@ -3440,9 +3475,16 @@ test("generate_presentation.py derives the title-slide month instead of hardcodi
     /today = today or datetime\.date\.today\(\)/,
     "the helper must default to today and stay injectable for a deterministic check",
   );
-  // Positive/negative fixtures for the literal scan.
+  // Positive/negative fixtures for the literal scan. W29-R2-P3-3: the scan
+  // used to see only full month names, so "Dec 2026", "2026-12" and a
+  // date-constructor literal all slipped past while the title helper passed.
   assert.deepEqual(hardcodedMonthLiterals('p3.text = "Executive Pitch • March 2025"'), [
     "March 2025",
+  ]);
+  assert.deepEqual(hardcodedMonthLiterals('p3.text = "Executive Pitch • Dec 2026"'), ["Dec 2026"]);
+  assert.deepEqual(hardcodedMonthLiterals('stamp = "2026-12"'), ["2026-12"]);
+  assert.deepEqual(hardcodedMonthLiterals("stamp = datetime.date(2026, 12, 1)"), [
+    "datetime.date(2026, 12",
   ]);
   assert.deepEqual(hardcodedMonthLiterals('today.strftime("%B %Y")'), []);
 });
