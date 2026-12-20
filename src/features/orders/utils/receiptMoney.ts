@@ -195,27 +195,57 @@ function isCancelled(order: Order): boolean {
 /** Neutral fallback: a display total is not proof of payment. */
 function legacyReceiptMoney(order: Order): ReceiptMoney {
   const raw = order as unknown as Record<string, any>;
-  const grandTotal = order.totals?.grandTotal || 0;
-  const itemDiscount = order.totals?.itemDiscount || 0;
-  const promoDiscount = order.totals?.promoDiscount || order.promo?.discount || 0;
+  // A total may be printed ONLY from a real non-negative rupee number. A
+  // missing / null / NaN / Infinity / string / negative grandTotal used to
+  // coerce to 0 and reconcile into a fabricated "Order Total ₹0.00", which
+  // contradicted every other surface's "Total unavailable". The server's own
+  // `pricing` stamp is the only other honest source (the server reprices at
+  // intent time and never overwrites `totals`); with neither, withhold it.
+  const rawGrandTotal = order.totals?.grandTotal;
+  const grandTotal =
+    typeof rawGrandTotal === "number" && Number.isFinite(rawGrandTotal) && rawGrandTotal >= 0
+      ? rawGrandTotal
+      : serverBreakdown(order)?.total;
+  if (grandTotal === undefined) {
+    return {
+      source: "legacy",
+      totalLabel: "Total unavailable",
+      total: null,
+      rows: [],
+      itemPrices: [],
+    };
+  }
+  // Same class of corruption one level down: a string/NaN fee or discount must
+  // not poison the arithmetic (absence still means zero for discounts/fees).
+  const finiteRupees = (value: unknown): number =>
+    typeof value === "number" && Number.isFinite(value) ? value : 0;
+  const itemDiscount = finiteRupees(order.totals?.itemDiscount);
+  const promoDiscount =
+    finiteRupees(order.totals?.promoDiscount) || finiteRupees(order.promo?.discount);
   const couponCode =
     (typeof raw.couponCode === "string" ? raw.couponCode : "") || order.promo?.code || "";
-  const packing = order.totals?.packingFee || 0;
-  const delivery = order.totals?.deliveryFee || 0;
+  const packing = finiteRupees(order.totals?.packingFee);
+  const delivery = finiteRupees(order.totals?.deliveryFee);
   // Exclusive orders (GST added on top) are identified by the stamp the
   // engine/server wrote; anything without it is a legacy inclusive order.
   const rawPricing = (raw?.pricing ?? {}) as Record<string, any>;
   const exclusive = orderTaxModel(order) === "exclusive";
+  const rawSubtotal = order.totals?.subtotal;
+  const rawTaxes = order.totals?.taxes;
   const subtotal =
-    typeof order.totals?.subtotal === "number"
-      ? order.totals.subtotal
+    typeof rawSubtotal === "number" && Number.isFinite(rawSubtotal) && rawSubtotal >= 0
+      ? rawSubtotal
       : round2(
           grandTotal +
             itemDiscount +
             promoDiscount -
             packing -
             delivery -
-            (exclusive ? (order.totals?.taxes ?? 0) : 0),
+            (exclusive
+              ? typeof rawTaxes === "number" && Number.isFinite(rawTaxes)
+                ? rawTaxes
+                : 0
+              : 0),
         );
   // Owner decision 2026-11-25 (#1): the delivery tip is hidden at launch and is
   // part of NO billed figure. A legacy order that stored one still prints only
@@ -223,8 +253,11 @@ function legacyReceiptMoney(order: Order): ReceiptMoney {
   // tip added on top.
   const netFood = round2(Math.max(0, subtotal - itemDiscount - promoDiscount));
   const taxes =
-    order.totals?.taxes ??
-    (exclusive ? round2(addedGst(netFood) + addedGst(packing)) : includedGst(netFood));
+    typeof rawTaxes === "number" && Number.isFinite(rawTaxes)
+      ? rawTaxes
+      : exclusive
+        ? round2(addedGst(netFood) + addedGst(packing))
+        : includedGst(netFood);
 
   const rows: ReceiptRow[] = [{ label: "Subtotal", amount: subtotal }];
   if (itemDiscount > 0) rows.push({ label: "Item discount", amount: -itemDiscount });

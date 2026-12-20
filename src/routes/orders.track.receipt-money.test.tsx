@@ -206,6 +206,22 @@ describe("track receipt renders the invoice's receiptMoney shape", () => {
     await unmount();
   });
 
+  it("missing totals: header and bottom line say unavailable, never ₹0.00", async () => {
+    // W27-R1: totals-less legacy orders fabricated a reconciling ₹0.00.
+    fixture.order = buildOrder({ totals: undefined });
+
+    const { container, unmount } = await mount();
+    const text = container.textContent ?? "";
+
+    expect(text).toContain("Total unavailable");
+    expect(text).not.toMatch(/₹\s?0\.00/);
+    const totalAmount = container.querySelector('[data-testid="receipt-total-amount"]');
+    expect(totalAmount?.textContent).toBe("—");
+    expect(totalAmount?.className).not.toContain("text-success");
+
+    await unmount();
+  });
+
   it("cancelled order: no fees, no stale total, no paid claim", async () => {
     fixture.order = buildOrder({
       status: { code: "CANCELLED", label: "Cancelled", kind: "cancelled", terminal: true },

@@ -335,6 +335,23 @@ describe("M8 — receipt money is authoritative, not the stale tipped cart", () 
     expect(html).not.toContain("Paid at counter");
   });
 
+  it("missing totals: total is unavailable and ₹0.00 is never printed", async () => {
+    // W27-R1: a totals-less legacy order used to print a fabricated
+    // "Order Total ₹0.00". The figure must be withheld instead.
+    const html = await captureReceipt({
+      ...common,
+      items: [{ name: "Hero Burger", quantity: 1, unitPrice: 199 }],
+      payment: { method: "online", label: "Paid Online", status: "paid" },
+    } as unknown as Order);
+
+    expect(html).toContain("Total unavailable");
+    expect(html).not.toContain("Order Total");
+    expect(html).not.toMatch(/₹\s?0\.00/);
+    // No trusted line prices either: the Rate/Amount columns stay hidden.
+    expect(html).not.toContain(">Rate<");
+    expect(html).not.toContain(">Amount<");
+  });
+
   it("legacy paid flag with no capture proof: no verified amount is claimed as paid", async () => {
     const html = await captureReceipt(legacyPaidTippedOrder());
     const rows = parseRows(html);
