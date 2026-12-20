@@ -221,6 +221,11 @@ test(".env.example's Razorpay placeholder is staging-safe, not a live key", () =
 // Both guards now call the one predicate in scripts/production-url.mjs; these
 // fixtures pin the union of refused forms for BOTH API base variables and
 // prove the two guards agree with each other on every form.
+//
+// W31-R2-P3: WHATWG serializes IPv4-mapped IPv6 as hex groups
+// (https://[::ffff:127.0.0.1] => [::ffff:7f00:1]), so the 127.* check never saw
+// it; the mapped/unspecified/compatible loopbacks are refused fixtures now.
+// This list is mirrored by the URL loop in prepare-native-config.test.mjs.
 // ---------------------------------------------------------------------------
 
 const PRODUCTION_API_BASE_FIXTURES = {
@@ -236,6 +241,15 @@ const PRODUCTION_API_BASE_FIXTURES = {
     "https://[::1]",
     "https://[::]",
     "https://0.0.0.0",
+    // IPv4-mapped loopback/unspecified: serialized as [::ffff:7f00:1] etc.
+    "https://[::ffff:127.0.0.1]",
+    "https://[::ffff:0.0.0.0]",
+    "https://[::ffff:127.0.0.1]:5001",
+    "https://[::ffff:127.0.0.2]",
+    // The same mapped address spelled with all eight groups.
+    "https://[0:0:0:0:0:ffff:127.0.0.1]",
+    // Deprecated IPv4-compatible form, preserved as [::7f00:1].
+    "https://[::127.0.0.1]",
     "https://api.example.com",
     "https://api.example",
     "https://api.invalid",

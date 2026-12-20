@@ -167,6 +167,9 @@ test("missing or malformed Android native JSON fails closed", () => {
   );
 });
 
+// These refused forms mirror PRODUCTION_API_BASE_FIXTURES.refused in
+// release-config.test.mjs (W31-R2-P3: WHATWG serializes IPv4-mapped IPv6 as hex
+// groups, so [::ffff:127.0.0.1] must be refused as the loopback it is).
 for (const url of [
   "http://api.burgonomics.com",
   "https://localhost",
@@ -177,6 +180,12 @@ for (const url of [
   "https://[::1]",
   "https://[::]",
   "https://0.0.0.0",
+  "https://[::ffff:127.0.0.1]",
+  "https://[::ffff:0.0.0.0]",
+  "https://[::ffff:127.0.0.1]:5001",
+  "https://[::ffff:127.0.0.2]",
+  "https://[0:0:0:0:0:ffff:127.0.0.1]",
+  "https://[::127.0.0.1]",
   "https://api.example.com",
   "https://api.invalid",
   "https://user:password@api.burgonomics.com",
