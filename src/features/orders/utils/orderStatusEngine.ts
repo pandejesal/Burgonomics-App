@@ -103,6 +103,37 @@ export function normalizeStatusCode(code: OrderStatusCode): OrderStatusCode {
   return STATUS_CODE_ALIASES[upper] ?? upper;
 }
 
+/**
+ * Fold a wire status code onto the TIMELINE RECIPE step it renders as: the
+ * canonical alias map first (CONFIRMED/ACCEPTED/ORDER_PLACED → PLACED,
+ * KITCHEN_PREPARING → PREPARING), then the fulfillment-specific remaps (a
+ * dine-in ticket that arrives as DELIVERED is the COMPLETED recipe step, a
+ * delivery ticket marked COMPLETED is DELIVERED, …).
+ *
+ * ONE implementation shared by the tracking timeline, the progression
+ * timestamps and any other consumer: the old private copies in
+ * ordersService drifted from the engine builder (W29-R1).
+ */
+export function normalizeCodeForFulfillment(
+  fulfillment: FulfillmentType,
+  code: OrderStatusCode,
+): OrderStatusCode {
+  const upper = normalizeStatusCode(code);
+  if (fulfillment === "dinein") {
+    if (upper === "READY_FOR_PICKUP") return "READY_TO_SERVE";
+    if (upper === "DELIVERED" || upper === "PICKED_UP") return "COMPLETED";
+  }
+  if (fulfillment === "takeaway") {
+    if (upper === "READY_TO_SERVE") return "READY_FOR_PICKUP";
+    if (upper === "DELIVERED" || upper === "COMPLETED") return "PICKED_UP";
+  }
+  if (fulfillment === "delivery") {
+    if (upper === "READY_TO_SERVE") return "READY_FOR_PICKUP";
+    if (upper === "PICKED_UP" || upper === "COMPLETED") return "DELIVERED";
+  }
+  return upper;
+}
+
 export const TIMELINE_RECIPES: Record<
   FulfillmentType,
   Array<{ code: OrderStatusCode; title: string; description?: string }>
@@ -165,7 +196,11 @@ export function buildTimeline(
   timestamps: Partial<Record<OrderStatusCode, string>>,
 ): OrderTimelineStep[] {
   const recipe = TIMELINE_RECIPES[fulfillment] || [];
-  const currentIdx = recipe.findIndex((s) => s.code === currentCode);
+  // Wire codes are aliases and fulfillment-specific spellings of the same
+  // recipe step (CONFIRMED → PLACED, dine-in DELIVERED → COMPLETED). Fold
+  // before matching or the raw code misses and every step renders future.
+  const normalizedCode = normalizeCodeForFulfillment(fulfillment, currentCode);
+  const currentIdx = recipe.findIndex((s) => s.code === normalizedCode);
   return recipe.map((step, idx) => {
     const isCurrent = idx === currentIdx;
     const isCompleted = currentIdx >= 0 ? idx < currentIdx : false;

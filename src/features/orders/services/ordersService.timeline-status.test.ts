@@ -36,7 +36,9 @@ vi.mock("firebase/firestore", () => ({
 
 import { ordersService } from "./ordersService";
 import {
+  buildTimeline as engineBuildTimeline,
   nextStatusCode as engineNextStatusCode,
+  normalizeCodeForFulfillment as engineNormalizeCodeForFulfillment,
   resolveStatus as engineResolveStatus,
   STATUS_CATALOG as ENGINE_STATUS_CATALOG,
   TIMELINE_RECIPES as ENGINE_TIMELINE_RECIPES,
@@ -245,5 +247,17 @@ describe("timeline recipes have one source of truth (W25-R1 F03)", () => {
   it("uses the engine's TIMELINE_RECIPES and nextStatusCode instead of private copies", () => {
     expect(ordersService._debug.timelineRecipes).toBe(ENGINE_TIMELINE_RECIPES);
     expect(ordersService._debug.nextStatusCode).toBe(engineNextStatusCode);
+  });
+});
+
+describe("timeline builder has one source of truth (W29-R1)", () => {
+  // ordersService kept a private buildTimeline that folded the current code
+  // before matching while the engine's exported copy did not, so a dine-in
+  // DELIVERED ticket rendered differently depending on which builder ran.
+  it("uses the engine's buildTimeline and normalizeCodeForFulfillment", () => {
+    expect(ordersService._debug.buildTimeline).toBe(engineBuildTimeline);
+    expect(ordersService._debug.normalizeCodeForFulfillment).toBe(
+      engineNormalizeCodeForFulfillment,
+    );
   });
 });

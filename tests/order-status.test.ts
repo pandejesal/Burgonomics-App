@@ -1,9 +1,12 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, it, expect } from "vitest";
 import {
   advanceOrder,
   resolveStatus,
   nextStatusCode,
   buildTimeline,
+  normalizeCodeForFulfillment,
   TIMELINE_RECIPES,
   type OrderState,
   type FulfillmentType,
@@ -118,6 +121,75 @@ describe("order-status pure logic", () => {
     expect(timeline[1].state).toBe("current");
     expect(timeline[2].code).toBe("READY_FOR_PICKUP");
     expect(timeline[2].state).toBe("future");
+  });
+
+  describe("buildTimeline folds wire codes onto their recipe step (W29-R1)", () => {
+    const currentCode = (fulfillment: FulfillmentType, code: string) =>
+      buildTimeline(fulfillment, code, {}).find((step) => step.state === "current")?.code;
+
+    it.each(["ORDER_PLACED", "ACCEPTED", "CONFIRMED", "confirmed"])(
+      "%s lands on the first PLACED step as current",
+      (code) => {
+        const timeline = buildTimeline("delivery", code, {});
+        expect(timeline[0]).toMatchObject({ code: "PLACED", state: "current" });
+        expect(timeline.slice(1).every((step) => step.state === "future")).toBe(true);
+      },
+    );
+
+    it.each(["KITCHEN_PREPARING", "PREPARING"])(
+      "%s lands on the PREPARING step as current",
+      (code) => {
+        expect(currentCode("delivery", code)).toBe("PREPARING");
+      },
+    );
+
+    it("dine-in DELIVERED lands on the last COMPLETED step as current", () => {
+      const timeline = buildTimeline("dinein", "DELIVERED", {});
+      expect(timeline.at(-1)).toMatchObject({ code: "COMPLETED", state: "current" });
+      expect(timeline.slice(0, -1).every((step) => step.state === "completed")).toBe(true);
+    });
+
+    it("completed statuses land on their recipe's terminal step as current", () => {
+      expect(buildTimeline("delivery", "DELIVERED", {}).at(-1)).toMatchObject({
+        code: "DELIVERED",
+        state: "current",
+      });
+      expect(buildTimeline("takeaway", "PICKED_UP", {}).at(-1)).toMatchObject({
+        code: "PICKED_UP",
+        state: "current",
+      });
+      expect(buildTimeline("dinein", "COMPLETED", {}).at(-1)).toMatchObject({
+        code: "COMPLETED",
+        state: "current",
+      });
+    });
+
+    it("remaps terminal and ready codes across fulfillments onto the recipe step", () => {
+      expect(normalizeCodeForFulfillment("dinein", "READY_FOR_PICKUP")).toBe("READY_TO_SERVE");
+      expect(normalizeCodeForFulfillment("dinein", "PICKED_UP")).toBe("COMPLETED");
+      expect(normalizeCodeForFulfillment("takeaway", "READY_TO_SERVE")).toBe("READY_FOR_PICKUP");
+      expect(normalizeCodeForFulfillment("takeaway", "DELIVERED")).toBe("PICKED_UP");
+      expect(normalizeCodeForFulfillment("delivery", "READY_TO_SERVE")).toBe("READY_FOR_PICKUP");
+      expect(normalizeCodeForFulfillment("delivery", "COMPLETED")).toBe("DELIVERED");
+      expect(currentCode("delivery", "COMPLETED")).toBe("DELIVERED");
+      expect(currentCode("takeaway", "DELIVERED")).toBe("PICKED_UP");
+    });
+
+    it("leaves an unknown code unmatched so every step stays future", () => {
+      const timeline = buildTimeline("delivery", "SOMETHING_NEW", {});
+      expect(timeline.every((step) => step.state === "future")).toBe(true);
+    });
+
+    it("has exactly ONE buildTimeline definition across the orders status modules", () => {
+      const countDefinitions = (relativePath: string) =>
+        (
+          readFileSync(resolve(process.cwd(), relativePath), "utf8").match(
+            /function\s+buildTimeline\s*\(/g,
+          ) ?? []
+        ).length;
+      expect(countDefinitions("src/features/orders/utils/orderStatusEngine.ts")).toBe(1);
+      expect(countDefinitions("src/features/orders/services/ordersService.ts")).toBe(0);
+    });
   });
 
   it("nextStatusCode returns the immediate next recipe code or null if terminal", () => {

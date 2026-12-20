@@ -48,14 +48,14 @@ import type {
   OrderListResult,
   OrderStatusCode,
   OrderStatusMeta,
-  OrderTimelineStep,
   OrderTrackingSnapshot,
 } from "@/features/orders/models";
-import type { Fulfillment } from "@/features/stores/models/Store";
 import { sanitizeOrderSecrets } from "@/features/orders/utils/orderSecrets";
 import {
   advanceOrder,
+  buildTimeline,
   nextStatusCode,
+  normalizeCodeForFulfillment,
   normalizeStatusCode,
   resolveStatus,
   STATUS_CATALOG,
@@ -79,56 +79,14 @@ export { resolveStatus };
 // there used to hold identical private copies that could drift apart
 // (W25-R1 F03).
 
-function normalizeCodeForFulfillment(
-  fulfillment: Fulfillment,
-  code: OrderStatusCode,
-): OrderStatusCode {
-  // Wire codes arrive upper-cased from the server writers; normalize anyway so
-  // a legacy lower-case code still lands on its recipe step, and fold the
-  // canonical aliases (CONFIRMED/ACCEPTED/ORDER_PLACED → PLACED,
-  // KITCHEN_PREPARING → PREPARING) through the engine's ONE alias map so the
-  // timeline and the countdown resolve them identically. The fulfillment
-  // remaps below are recipe-specific and stay here.
-  const upper = normalizeStatusCode(code);
-  if (fulfillment === "dinein") {
-    if (upper === "READY_FOR_PICKUP") return "READY_TO_SERVE";
-    if (upper === "DELIVERED" || upper === "PICKED_UP") return "COMPLETED";
-  }
-  if (fulfillment === "takeaway") {
-    if (upper === "READY_TO_SERVE") return "READY_FOR_PICKUP";
-    if (upper === "DELIVERED" || upper === "COMPLETED") return "PICKED_UP";
-  }
-  if (fulfillment === "delivery") {
-    if (upper === "READY_TO_SERVE") return "READY_FOR_PICKUP";
-    if (upper === "PICKED_UP" || upper === "COMPLETED") return "DELIVERED";
-  }
-  return upper;
-}
-
-function buildTimeline(
-  fulfillment: Fulfillment,
-  currentCode: OrderStatusCode,
-  timestamps: Partial<Record<OrderStatusCode, string>>,
-): OrderTimelineStep[] {
-  // A malformed/legacy document can carry a fulfillment this build does not
-  // model (the raw doc is cast to Order without validation). `recipe` would be
-  // undefined and the tracking screen would throw instead of rendering an
-  // honest summary.
-  const recipe = TIMELINE_RECIPES[fulfillment] ?? [];
-  const normalizedCode = normalizeCodeForFulfillment(fulfillment, currentCode);
-  const currentIdx = recipe.findIndex((s) => s.code === normalizedCode);
-  return recipe.map((step, idx) => {
-    const isCurrent = idx === currentIdx;
-    const isCompleted = currentIdx >= 0 ? idx < currentIdx : false;
-    return {
-      code: step.code,
-      title: step.title,
-      description: step.description,
-      timestamp: timestamps[step.code],
-      state: isCompleted ? "completed" : isCurrent ? "current" : "future",
-    };
-  });
-}
+// -- Timeline ---------------------------------------------------------
+//
+// ONE builder lives in `orderStatusEngine` (the pure status module) and is
+// imported above: this service used to keep a private copy that normalized
+// the current code before matching while the engine's exported copy matched
+// raw codes, so the two could drift apart (W29-R1). `buildTimeline` and
+// `normalizeCodeForFulfillment` are the engine's implementations; nothing
+// here redefines them.
 
 // -- In-memory store --------------------------------------------------
 //
@@ -1831,7 +1789,9 @@ export const ordersService = {
   _debug: {
     resolveStatus,
     normalizeStatusCode,
+    normalizeCodeForFulfillment,
     nextStatusCode,
+    buildTimeline,
     timelineRecipes: TIMELINE_RECIPES,
     catalog: STATUS_CATALOG,
   },
