@@ -223,6 +223,25 @@ describe("OrderDetailsPage — hook order (P1-1)", () => {
     await unmount();
   });
 
+  it("never reads a negative total as no payment due", async () => {
+    // An unusable total must not be clamped into a PROVEN zero: the customer
+    // would be told nothing is due for an order that cannot be settled.
+    vi.mocked(orderRepository.getOrder).mockResolvedValue({
+      success: true,
+      data: buildOrder({
+        payment: { method: "online", label: "UPI", status: "pending" },
+        totals: { subtotal: 150, taxes: 0, deliveryFee: 0, grandTotal: -50 },
+        tipAmount: 0,
+        loyaltyPointsRedeemed: 0,
+      }),
+    } as any);
+    const { container, unmount } = await mount();
+    expect(container.textContent).not.toContain("No payment due");
+    expect(container.textContent).toContain("Awaiting Payment");
+    expect(container.querySelector('[data-testid="zero-payable-order-notice"]')).toBeNull();
+    await unmount();
+  });
+
   it("keeps rendering when a legacy order carries no payment block", async () => {
     // F2 regression: the route read `order.payment.status` unguarded. A doc
     // hydrated without a payment block crashed the whole details page.

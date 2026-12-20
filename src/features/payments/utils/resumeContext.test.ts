@@ -131,6 +131,36 @@ describe("totalsFromOrder — the GST stamp survives the read", () => {
     // 100 + 15 + 5.00 + 0.75 = 120.75
     expect(totals.grandTotal).toBe(120.75);
   });
+
+  it("treats a NEGATIVE stored grandTotal as unusable instead of passing it through", () => {
+    // `orderPayableAmount` rejects a negative total and classifyResumableOrder
+    // blocks the order (W30-R1 P3), so the resumed bill must never carry it.
+    const totals = totalsFromOrder(
+      order({
+        totals: {
+          subtotal: 100,
+          itemDiscount: 0,
+          promoDiscount: 0,
+          taxes: 0,
+          deliveryFee: 0,
+          packingFee: 0,
+          grandTotal: -50,
+        },
+      }),
+    );
+    expect(totals.grandTotal).toBe(100);
+  });
+
+  it("treats a negative stored grandTotal exactly like an absent one", () => {
+    const base = { subtotal: 100, taxes: 0, deliveryFee: 0, packingFee: 0 };
+    expect(totalsFromOrder(order({ totals: { ...base, grandTotal: -50 } })).grandTotal).toBe(
+      totalsFromOrder(order({ totals: base })).grandTotal,
+    );
+    // ...and never emits a negative total even when no component is readable.
+    expect(
+      totalsFromOrder(order({ totals: { grandTotal: -50 } })).grandTotal,
+    ).toBeGreaterThanOrEqual(0);
+  });
 });
 
 describe("resumeContextFromOrder — a resumed bill carries the tax model", () => {

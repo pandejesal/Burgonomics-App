@@ -129,6 +129,18 @@ describe("confirming, failed, awaiting and zero-payable", () => {
     expect(orderPaymentState(order, NOW)).toBe("unpaid");
     expect(paymentStatusLabel(order, {}, NOW)).toBe("No payment due");
   });
+
+  it.each([
+    ["negative", { grandTotal: -50 }],
+    ["NaN", { grandTotal: Number.NaN }],
+    ["absent totals", undefined],
+  ])("never reads No payment due for an unusable total (%s)", (_name, totals) => {
+    // A negative/unreadable total is not PROVEN zero: clamping it to 0 used to
+    // print "No payment due" for a document that cannot be paid.
+    const order = makeOrder({ totals });
+    expect(orderPaymentState(order, NOW)).toBe("unpaid");
+    expect(paymentStatusLabel(order, {}, NOW)).toBe("Awaiting Payment");
+  });
 });
 
 describe("not_payable terminal orders", () => {

@@ -154,6 +154,11 @@ export function totalsFromOrder(order: Order): CartTotals {
         ? round2((foodGst ?? 0) + (packagingGst ?? 0))
         : 0;
   const stored = num(t.grandTotal, Number.NaN);
+  // A stored total that is present but NEGATIVE is unusable, not a payable
+  // amount: `orderPayableAmount` rejects it and `classifyResumableOrder`
+  // blocks the order (W30-R1 P3). Treat it exactly like an absent/non-finite
+  // one and re-derive from the components instead of passing the negative
+  // through or clamping it to a fabricated zero.
   // Exclusive totals ADD the GST on top; legacy inclusive totals already carry
   // it inside the pre-GST menu amount, so nothing is added there.
   const taxable = Math.max(0, subtotal - itemDiscount - promoDiscount);
@@ -175,8 +180,9 @@ export function totalsFromOrder(order: Order): CartTotals {
     deliveryFee,
     packingFee,
     // R2: the shape of the total, so a document missing `grandTotal` still
-    // produces the same arithmetic instead of a silent zero.
-    grandTotal: Number.isFinite(stored) ? stored : Math.max(0, round2(derivedGrand)),
+    // produces the same arithmetic instead of a silent zero. A negative stored
+    // value takes this same derivation (never a negative payable bill).
+    grandTotal: Number.isFinite(stored) && stored >= 0 ? stored : Math.max(0, round2(derivedGrand)),
     currency: "INR",
     // Pass-through aliases some documents carry instead of the canonical keys.
     ...(optNum(t.deliveryCharge) !== undefined ? { deliveryCharge: optNum(t.deliveryCharge) } : {}),

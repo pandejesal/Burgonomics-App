@@ -198,4 +198,39 @@ describe("order-status pure logic", () => {
     expect(nextStatusCode("takeaway", "READY_FOR_PICKUP")).toBe("PICKED_UP");
     expect(nextStatusCode("takeaway", "PICKED_UP")).toBeNull();
   });
+
+  describe("aliases are folded before recipe lookup (W30-R1)", () => {
+    const placedAt = new Date("2026-08-17T12:00:00.000Z");
+    const orderWith = (code: string): OrderState => ({
+      id: `ord_alias_${code}`,
+      fulfillment: "delivery",
+      status: resolveStatus(code),
+      placedAt: placedAt.toISOString(),
+    });
+
+    it("KITCHEN_PREPARING does not regress to PLACED on an advance tick", () => {
+      // 5s < one 30s step. The raw code missed the recipe (index -1), so the
+      // target was step 0 and the in-progress order REGRESSED to PLACED.
+      const res = advanceOrder(
+        orderWith("KITCHEN_PREPARING"),
+        new Date(placedAt.getTime() + 5_000),
+      );
+      expect(res.advanced).toBe(false);
+      expect(res.order.status.code).toBe("KITCHEN_PREPARING");
+    });
+
+    it("CONFIRMED is read as the first recipe step, not as an unknown code", () => {
+      const res = advanceOrder(orderWith("CONFIRMED"), new Date(placedAt.getTime() + 5_000));
+      expect(res.advanced).toBe(false);
+      expect(res.order.status.code).toBe("CONFIRMED");
+    });
+
+    it("nextStatusCode resolves aliases through the same map", () => {
+      expect(nextStatusCode("delivery", "CONFIRMED")).toBe("PREPARING");
+      expect(nextStatusCode("delivery", "KITCHEN_PREPARING")).toBe("READY_FOR_PICKUP");
+      // Takeaway DELIVERED is the PICKED_UP recipe step (terminal) via the
+      // fulfillment remap, never an unknown "no next step".
+      expect(nextStatusCode("takeaway", "DELIVERED")).toBeNull();
+    });
+  });
 });

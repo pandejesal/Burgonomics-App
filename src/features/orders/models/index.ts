@@ -239,7 +239,13 @@ export interface Order {
 
 /**
  * Amount the customer still owes on this order, or null when the document
- * does not carry a readable grand total.
+ * does not carry a usable grand total.
+ *
+ * A negative grand total is NOT a payable amount: `Math.max(0, …)` used to
+ * turn it into a PROVEN zero, which every caller reads as "nothing to pay"
+ * ("No payment due", `zero_due`). It is the same unusable-document class as
+ * an absent or non-finite total (the receipt path rejects it identically), so
+ * it fails closed to null and no zero-due classification is derived from it.
  *
  * Owner decision 2026-11-25 (#1): the delivery tip is HIDDEN at launch and is
  * never charged, so a legacy `tipAmount` on an old order must NOT inflate what
@@ -249,7 +255,9 @@ export function orderPayableAmount(
   order: Pick<Order, "totals" | "loyaltyPointsRedeemed">,
 ): number | null {
   const grandTotal = order.totals?.grandTotal;
-  if (typeof grandTotal !== "number" || !Number.isFinite(grandTotal)) return null;
+  if (typeof grandTotal !== "number" || !Number.isFinite(grandTotal) || grandTotal < 0) {
+    return null;
+  }
   const points =
     typeof order.loyaltyPointsRedeemed === "number" && Number.isFinite(order.loyaltyPointsRedeemed)
       ? order.loyaltyPointsRedeemed

@@ -99,4 +99,23 @@ describe("classifyResumableOrder (P2)", () => {
       ),
     ).toEqual({ kind: "zero_due" });
   });
+
+  it("an unreadable total is blocked failed, never payable or zero due (W30-R1 P3)", () => {
+    // `orderPayableAmount` returns null for these documents. Falling through to
+    // "payable" asked the gateway for a fabricated amount, and reading null as
+    // zero would have said "nothing to pay" for a document we cannot read.
+    for (const totals of [
+      { subtotal: 150, grandTotal: -50 },
+      { subtotal: 150, grandTotal: Number.NaN },
+      { subtotal: 150, grandTotal: Number.POSITIVE_INFINITY },
+      { subtotal: 150 },
+      {},
+      undefined,
+    ]) {
+      expect(classifyResumableOrder(makeOrder({ totals }))).toEqual({
+        kind: "blocked",
+        reason: "failed",
+      });
+    }
+  });
 });

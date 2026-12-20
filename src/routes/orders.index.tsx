@@ -4,6 +4,7 @@ import { Search, WifiOff, RefreshCw, ShoppingBag, ArrowRight, UtensilsCrossed } 
 import { toast } from "sonner";
 
 import { ProtectedRoute } from "@/features/auth/components/ProtectedRoute";
+import { useAuthStore } from "@/features/auth/state/authStore";
 import { AppShell } from "@/shared/layouts/AppShell";
 import { Skeleton } from "@/shared/components/feedback/Skeleton";
 import { EmptyState } from "@/shared/components/feedback/EmptyState";
@@ -44,6 +45,9 @@ function OrderHistoryPage() {
   // native cold start, which must not claim "You're offline".
   const observedOffline = useAppConfig(selectObservedOffline);
   const reconnectEpoch = useAppConfig((s) => s.reconnectEpoch);
+  // The list belongs to one account: read the identity the same way the
+  // sibling order routes do, and reset/fence on a uid switch.
+  const uid = useAuthStore((s) => s.user?.id ?? null);
 
   const [bucket, setBucket] = React.useState<OrderHistoryBucket>("ongoing");
   // L1: no sort control is rendered, so the list order is fixed. Keep the key
@@ -65,6 +69,26 @@ function OrderHistoryPage() {
   // A6-c11 item 4: the server read failed but cached rows are shown. This is a
   // NOTICE, not the error state — the list above it is still usable.
   const [refreshDegraded, setRefreshDegraded] = React.useState(false);
+
+  // Local list state is stamped with the identity that produced it. An
+  // in-place account switch on a shared device drops the previous account's
+  // rows, pagination, error and notices in the SAME render that observes it,
+  // before any effect can run; the load effect below then repopulates
+  // everything for the new identity. Requests additionally capture the uid
+  // they started under (isCurrentRequest), so a late answer for the previous
+  // account can never write the new account's list.
+  const [scopeUid, setScopeUid] = React.useState(uid);
+  if (scopeUid !== uid) {
+    setScopeUid(uid);
+    setOrders([]);
+    setPage(1);
+    setHasMore(false);
+    setLoading(true);
+    setLoadingMore(false);
+    setLoadMoreAnnouncement("");
+    setError(null);
+    setRefreshDegraded(false);
+  }
 
   // Debounce search input
   React.useEffect(() => {
@@ -109,9 +133,19 @@ function OrderHistoryPage() {
   // started request (or a committed filter change the snapshot no longer
   // matches) still supersedes it, and superseded responses never touch rows.
   const isCurrentRequest = React.useCallback(
-    (gen: number, requestedBucket: OrderHistoryBucket, requestedSearch: string) => {
+    (
+      gen: number,
+      requestedUid: string | null,
+      requestedBucket: OrderHistoryBucket,
+      requestedSearch: string,
+    ) => {
       return (
         isMounted.current &&
+        // Identity is read from the store at RESOLUTION time: a promise
+        // continuation can run after the switch render but before its
+        // effects, so the uid captured when the request started is compared
+        // against the CURRENT account, not the closure's render.
+        requestedUid === (useAuthStore.getState().user?.id ?? null) &&
         !awaitingBucketRequest.current &&
         gen === latestStartedGeneration.current &&
         requestedBucket === filterRef.current.bucket &&
@@ -126,9 +160,15 @@ function OrderHistoryPage() {
   // drop the skeleton onto the previous bucket's rows mid-load, or onto
   // empty rows when no replacement will ever start (type-then-revert).
   const clearLoadingForFinishedRequest = React.useCallback(
-    (gen: number, requestedBucket: OrderHistoryBucket, requestedSearch: string) => {
+    (
+      gen: number,
+      requestedUid: string | null,
+      requestedBucket: OrderHistoryBucket,
+      requestedSearch: string,
+    ) => {
       if (!isMounted.current) return;
       if (
+        requestedUid === (useAuthStore.getState().user?.id ?? null) &&
         !awaitingBucketRequest.current &&
         gen === latestStartedGeneration.current &&
         requestedBucket === filterRef.current.bucket &&
@@ -166,6 +206,9 @@ function OrderHistoryPage() {
   React.useEffect(() => {
     if (!hydrated) return;
     let cancelled = false;
+    // The identity this request is issued under; a response may only write
+    // while it is still the signed-in account (see isCurrentRequest).
+    const requestedUid = uid;
     const gen = ++requestGeneration.current;
     latestStartedGeneration.current = gen;
     awaitingBucketRequest.current = false;
@@ -174,24 +217,25 @@ function OrderHistoryPage() {
     void orderRepository
       .listOrders({ bucket, sort, search, page: 1, pageSize: PAGE_SIZE })
       .then((res) => {
-        if (cancelled || !isCurrentRequest(gen, bucket, search)) return;
+        if (cancelled || !isCurrentRequest(gen, requestedUid, bucket, search)) return;
         applyListResult(res, "list");
       })
       .catch((err) => {
         // A thrown rejection must end the skeleton and offer a retry (P1-8:
         // raw text is dropped to the generic copy), never spin forever.
-        if (cancelled || !isCurrentRequest(gen, bucket, search)) return;
+        if (cancelled || !isCurrentRequest(gen, requestedUid, bucket, search)) return;
         console.error("[orders] list exception:", err);
         setError(toUserMessage(err));
       })
       .finally(() => {
-        clearLoadingForFinishedRequest(gen, bucket, search);
+        clearLoadingForFinishedRequest(gen, requestedUid, bucket, search);
       });
     return () => {
       cancelled = true;
     };
   }, [
     hydrated,
+    uid,
     bucket,
     sort,
     search,
@@ -209,12 +253,14 @@ function OrderHistoryPage() {
     // (load more -> switch tab -> switch back: the first visit's page 2 must
     // never land on the second visit's fresh page 1) and refresh-during-
     // loadMore; the filter snapshot refuses cross-bucket/search appends.
+    const requestedUid = uid;
     const requestedBucket = bucket;
     const requestedSearch = search;
     const requestedPage = page + 1;
     const gen = requestGeneration.current;
     const stillRelevant = () =>
       isMounted.current &&
+      requestedUid === (useAuthStore.getState().user?.id ?? null) &&
       gen === requestGeneration.current &&
       requestedBucket === filterRef.current.bucket &&
       requestedSearch === filterRef.current.search;
@@ -275,9 +321,10 @@ function OrderHistoryPage() {
     } finally {
       if (isMounted.current) setLoadingMore(false);
     }
-  }, [loadingMore, hasMore, bucket, search, page, sort, orders]);
+  }, [loadingMore, hasMore, uid, bucket, search, page, sort, orders]);
 
   const handleRefresh = React.useCallback(() => {
+    const requestedUid = uid;
     const gen = ++requestGeneration.current;
     latestStartedGeneration.current = gen;
     awaitingBucketRequest.current = false;
@@ -288,18 +335,26 @@ function OrderHistoryPage() {
       // cached answer was re-rendered.
       .listOrders({ bucket, sort, search, page: 1, pageSize: PAGE_SIZE, forceRefresh: true })
       .then((res) => {
-        if (!isCurrentRequest(gen, bucket, search)) return;
+        if (!isCurrentRequest(gen, requestedUid, bucket, search)) return;
         applyListResult(res, "refresh");
       })
       .catch((err) => {
-        if (!isCurrentRequest(gen, bucket, search)) return;
+        if (!isCurrentRequest(gen, requestedUid, bucket, search)) return;
         console.error("[orders] refresh exception:", err);
         setError(toUserMessage(err));
       })
       .finally(() => {
-        clearLoadingForFinishedRequest(gen, bucket, search);
+        clearLoadingForFinishedRequest(gen, requestedUid, bucket, search);
       });
-  }, [bucket, sort, search, applyListResult, isCurrentRequest, clearLoadingForFinishedRequest]);
+  }, [
+    uid,
+    bucket,
+    sort,
+    search,
+    applyListResult,
+    isCurrentRequest,
+    clearLoadingForFinishedRequest,
+  ]);
 
   return (
     <ProtectedRoute>

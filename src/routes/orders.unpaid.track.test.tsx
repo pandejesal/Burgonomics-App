@@ -233,6 +233,17 @@ describe("CUS-16 — tracking derives status from the real payment state", () =>
     expect(container.querySelector('[data-testid="cancel-unpaid-order"]')).not.toBeNull();
   });
 
+  it("a negative total never reads as no payment due", async () => {
+    // Unusable totals are not proven zero: clamping them to 0 hid the pay path
+    // behind "No payment due" for an order that cannot be settled.
+    fixture.order = serverOrder({ grandTotal: -50 });
+    await mount();
+
+    const text = container.textContent ?? "";
+    expect(text).not.toContain("No payment due");
+    expect(text).toContain("Payment not completed");
+  });
+
   it("the progress stepper never reads as confirmed on an unpaid order", async () => {
     // Live (3515da9): the stepper still showed a "Confirmed" sub-label on an
     // unpaid order, and step 1 rendered as the current (highlighted) stage.

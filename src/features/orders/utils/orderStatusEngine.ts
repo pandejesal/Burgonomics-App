@@ -185,7 +185,11 @@ export function nextStatusCode(
 ): OrderStatusCode | null {
   const recipe = TIMELINE_RECIPES[fulfillment];
   if (!recipe) return null;
-  const idx = recipe.findIndex((s) => s.code === current);
+  // Fold aliases/fulfillment spellings exactly like buildTimeline does: a raw
+  // CONFIRMED or KITCHEN_PREPARING misses the recipe and used to read as
+  // "no next step" (or step 0), bypassing the one alias map.
+  const normalized = normalizeCodeForFulfillment(fulfillment, current);
+  const idx = recipe.findIndex((s) => s.code === normalized);
   if (idx < 0 || idx >= recipe.length - 1) return null;
   return recipe[idx + 1].code;
 }
@@ -259,8 +263,16 @@ export function advanceOrder<T extends OrderState>(
   const stepsForward = Math.floor(elapsedSec / stepDurationSec);
 
   // A malformed/legacy order can reach here without a usable status meta;
-  // read it defensively (no match → progress starts from the first recipe step).
-  const currentIdx = recipe.findIndex((s) => s.code === order.status?.code);
+  // read it defensively (no match → progress starts from the first recipe
+  // step) BUT fold aliases first: KITCHEN_PREPARING is PREPARING and
+  // CONFIRMED is PLACED, so a raw-code miss used to read index -1 and regress
+  // an in-progress order to PLACED on the next tick.
+  const currentCode = order.status?.code;
+  const currentIdx = currentCode
+    ? recipe.findIndex(
+        (s) => s.code === normalizeCodeForFulfillment(order.fulfillment, currentCode),
+      )
+    : -1;
   const targetIdx = Math.min(
     recipe.length - 1,
     Math.max(currentIdx >= 0 ? currentIdx : 0, stepsForward),

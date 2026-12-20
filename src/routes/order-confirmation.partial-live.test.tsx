@@ -334,4 +334,20 @@ describe("W20-R1 F01: zero-payable unpaid order", () => {
     // The cancel path is still offered.
     expect(text).toContain("Cancel order");
   });
+
+  it("never reads a negative total as zero-payable", async () => {
+    // Unusable totals are not proven zero: the zero-due copy would claim
+    // nothing is owed for an order that cannot be settled.
+    fixture.orderPaymentState = realOrderPaymentState;
+    fixture.order = baseOrder({
+      payment: { method: "online", label: "UPI", status: "pending" },
+      totals: { subtotal: 150, taxes: 0, deliveryFee: 0, grandTotal: -50 },
+    });
+    fixture.getOrder.mockResolvedValue({ success: true, data: fixture.order });
+    await mount();
+
+    const text = container.textContent ?? "";
+    expect(text).not.toContain("No payment due");
+    expect(text).toContain("Payment not completed");
+  });
 });

@@ -98,16 +98,17 @@ export function classifyResumableOrder(order: Order | null): ResumableOrderState
   // still capture later, so this screen must not mint a second payment for it.
   // Treat it like a payment under review: "do not pay again".
   if (state === "confirming") return { kind: "blocked", reason: "review" };
-  // A document with no readable totals cannot be billed. Never present it as
-  // payable: the payment screen would display a fabricated ₹0 bill and ask the
-  // gateway for a zero-amount order.
-  if (!order.totals || typeof order.totals !== "object") {
-    return { kind: "blocked", reason: "failed" };
-  }
+  // A document with no readable total cannot be billed: `orderPayableAmount`
+  // returns null for an absent totals object, an absent grandTotal, and a
+  // non-finite or negative one. Never present any of those as payable (the
+  // payment screen would display a fabricated ₹0 bill and ask the gateway for
+  // a zero-amount order) and never as zero-due either (W20-R1 F01, W30-R1 P3).
+  const payable = orderPayableAmount(order);
+  if (payable === null) return { kind: "blocked", reason: "failed" };
   // A zero-payable order has nothing to charge: the gateway refuses amount
   // <= 0, and the payment repository treats that refusal as proven pre-gateway
-  // and marks the order payment-failed. Never resume it as payable (W20-R1 F01).
-  if (orderPayableAmount(order) === 0) return { kind: "zero_due" };
+  // and marks the order payment-failed. Never resume it as payable.
+  if (payable === 0) return { kind: "zero_due" };
   // "unpaid" is the only state that may be paid from this screen.
   return { kind: "payable" };
 }
