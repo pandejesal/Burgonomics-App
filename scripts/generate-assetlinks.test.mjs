@@ -20,6 +20,7 @@ import {
   CUSTOMER_PACKAGE,
   PINNED_FINGERPRINTS,
   PLAY_APP_SIGNING_CERT_ENV_VAR,
+  PLAY_APP_SIGNING_NOT_ENROLLED_ENV_VAR,
   RELEASE_CERT_ENV_VAR,
   buildAssetLinks,
   crossCheckReleaseCert,
@@ -45,6 +46,7 @@ const run = (cwd, args, env = {}) =>
       ...process.env,
       [RELEASE_CERT_ENV_VAR]: "",
       [PLAY_APP_SIGNING_CERT_ENV_VAR]: "",
+      [PLAY_APP_SIGNING_NOT_ENROLLED_ENV_VAR]: "",
       ...env,
     },
   });
@@ -196,13 +198,41 @@ test("the Play app-signing pin takes precedence over the upload pin for assetlin
   );
 });
 
-test("CLI --require-release-cert fails closed on absent, malformed and mismatched pins", () => {
+test("CLI --require-release-cert fails closed on absent, malformed, mismatched or unconfirmed pins", () => {
   const published = PINNED_FINGERPRINTS[CUSTOMER_PACKAGE][0];
+  // Without a Play pin the release lane must carry explicit not-enrolled
+  // confirmation; silence is refused instead of assumed.
+  const unconfirmed = run(CUSTOMER_ROOT, ["--check", "--require-release-cert"], {
+    [RELEASE_CERT_ENV_VAR]: published,
+  });
+  assert.notEqual(unconfirmed.status, 0, "the release lane must not assume Play App Signing state");
+  assert.match(unconfirmed.stderr, /PLAY_APP_SIGNING_CERT_SHA256 is not set/);
+  assert.match(unconfirmed.stderr, /PLAY_APP_SIGNING_NOT_ENROLLED/);
+
+  const wrongCase = run(CUSTOMER_ROOT, ["--check", "--require-release-cert"], {
+    [RELEASE_CERT_ENV_VAR]: published,
+    [PLAY_APP_SIGNING_NOT_ENROLLED_ENV_VAR]: "TRUE",
+  });
+  assert.notEqual(wrongCase.status, 0, "only exact lowercase true confirms not-enrolled");
+
   const matched = run(CUSTOMER_ROOT, ["--check", "--require-release-cert"], {
     [RELEASE_CERT_ENV_VAR]: published,
+    [PLAY_APP_SIGNING_NOT_ENROLLED_ENV_VAR]: "true",
   });
   assert.equal(matched.status, 0, `matching pin failed:\n${matched.stdout}\n${matched.stderr}`);
   assert.match(matched.stdout, /matches RELEASE_CERT_SHA256/);
+
+  // A configured Play pin decides the check without needing the not-enrolled flag.
+  const matchedPlay = run(CUSTOMER_ROOT, ["--check", "--require-release-cert"], {
+    [RELEASE_CERT_ENV_VAR]: published,
+    [PLAY_APP_SIGNING_CERT_ENV_VAR]: published,
+  });
+  assert.equal(
+    matchedPlay.status,
+    0,
+    `matching Play pin failed:\n${matchedPlay.stdout}\n${matchedPlay.stderr}`,
+  );
+  assert.match(matchedPlay.stdout, /matches PLAY_APP_SIGNING_CERT_SHA256/);
 
   // Staging/dev: --check without --require-release-cert still passes with no pin.
   const laneWithoutPin = run(CUSTOMER_ROOT, ["--check"]);

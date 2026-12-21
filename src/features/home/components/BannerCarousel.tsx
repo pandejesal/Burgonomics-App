@@ -5,6 +5,7 @@ import type { Banner } from "@/features/home/models";
 import { SafeImage } from "@/shared/components/common/SafeImage";
 import { MENU_CARD_VARIANT_WIDTHS, menuImageSrcSet } from "@/features/menu/services/menuImageMap";
 import { HapticService } from "@/core/services/haptics";
+import { safeBannerCtaHref } from "./bannerCta";
 
 const AUTOPLAY_MS = 5000;
 
@@ -307,77 +308,80 @@ export function BannerCarousel({ banners, className }: Props) {
         onLostPointerCapture={endMouseDrag}
         onClickCapture={suppressDragClick}
       >
-        {banners.map((b, i) => (
-          <a
-            key={b.id}
-            href={b.ctaHref}
-            // A native link is draggable; without this the desktop pointer-drag
-            // swipe would start a link drag instead of scrubbing the carousel.
-            draggable={false}
-            onDragStart={(e) => e.preventDefault()}
-            onClick={(e) => {
-              // Client-side routing, but the href keeps the slide focusable,
-              // Enter-activatable and openable in a new tab.
-              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-              // Belt-and-braces behind the container capture handler: a drag
-              // that ended outside the capture path must still not navigate.
-              if (suppressDragClickRef.current && e.detail !== 0) {
-                suppressDragClickRef.current = false;
-                return;
-              }
-              e.preventDefault();
-              void HapticService.selection();
-              void navigate({ to: b.ctaHref });
-            }}
-            className="block w-full min-w-0 shrink-0 px-4 snap-start cursor-pointer"
-          >
-            <div
-              role="group"
-              aria-roledescription="slide"
-              aria-label={`${b.title}. ${b.subtitle}. ${b.ctaLabel}`}
-              // Larger image-led promo (2:1, 180px floor). Height is a minimum
-              // and the ratio is preferred, so 200% text grows the slide instead
-              // of clipping it; the photo layer clips, the text never does.
-              className={cn(
-                "relative flex w-full min-h-[180px] aspect-[2/1] items-end rounded-xl text-left transition-transform duration-200 active:scale-[0.99]",
-                "text-white",
-              )}
+        {banners.map((b, i) => {
+          const ctaHref = safeBannerCtaHref(b.ctaHref);
+          return (
+            <a
+              key={b.id}
+              href={ctaHref}
+              // A native link is draggable; without this the desktop pointer-drag
+              // swipe would start a link drag instead of scrubbing the carousel.
+              draggable={false}
+              onDragStart={(e) => e.preventDefault()}
+              onClick={(e) => {
+                // Client-side routing, but the href keeps the slide focusable,
+                // Enter-activatable and openable in a new tab.
+                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                // Belt-and-braces behind the container capture handler: a drag
+                // that ended outside the capture path must still not navigate.
+                if (suppressDragClickRef.current && e.detail !== 0) {
+                  suppressDragClickRef.current = false;
+                  return;
+                }
+                e.preventDefault();
+                void HapticService.selection();
+                void navigate({ to: ctaHref });
+              }}
+              className="block w-full min-w-0 shrink-0 px-4 snap-start cursor-pointer"
             >
-              <div aria-hidden="true" className="absolute inset-0 overflow-hidden rounded-xl">
-                {b.imageUrl ? (
-                  <BannerPoster banner={b} eager={i === 0} />
-                ) : (
-                  <div
-                    className="h-full w-full"
-                    style={{
-                      background: b.gradient
-                        ? parseTailwindGradient(b.gradient)
-                        : BRAND_FALLBACK_GRADIENT,
-                    }}
-                  />
-                )}
-              </div>
-
-              {/* Readable scrim under the text only; the poster stays visible above it. */}
               <div
-                aria-hidden="true"
-                className="absolute inset-0 rounded-xl bg-gradient-to-t from-black/80 via-black/35 to-black/5"
-              />
+                role="group"
+                aria-roledescription="slide"
+                aria-label={`${b.title}. ${b.subtitle}. ${b.ctaLabel}`}
+                // Larger image-led promo (2:1, 180px floor). Height is a minimum
+                // and the ratio is preferred, so 200% text grows the slide instead
+                // of clipping it; the photo layer clips, the text never does.
+                className={cn(
+                  "relative flex w-full min-h-[180px] aspect-[2/1] items-end rounded-xl text-left transition-transform duration-200 active:scale-[0.99]",
+                  "text-white",
+                )}
+              >
+                <div aria-hidden="true" className="absolute inset-0 overflow-hidden rounded-xl">
+                  {b.imageUrl ? (
+                    <BannerPoster banner={b} eager={i === 0} />
+                  ) : (
+                    <div
+                      className="h-full w-full"
+                      style={{
+                        background: b.gradient
+                          ? parseTailwindGradient(b.gradient)
+                          : BRAND_FALLBACK_GRADIENT,
+                      }}
+                    />
+                  )}
+                </div>
 
-              <div className="relative z-10 w-full px-4 pb-3.5 pt-8">
-                <h2 className="type-subheading break-words text-lg leading-snug text-white sm:text-xl">
-                  {b.title}
-                </h2>
-                <p className="mt-0.5 break-words text-sm font-normal leading-snug text-white/90">
-                  {b.subtitle}
-                </p>
-                <span className="mt-2 inline-flex min-h-8 items-center rounded-full bg-white/95 px-3 py-1 text-xs font-semibold leading-snug text-text-primary dark:text-text-inverse">
-                  {b.ctaLabel || "Order now"}
-                </span>
+                {/* Readable scrim under the text only; the poster stays visible above it. */}
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 rounded-xl bg-gradient-to-t from-black/80 via-black/35 to-black/5"
+                />
+
+                <div className="relative z-10 w-full px-4 pb-3.5 pt-8">
+                  <h2 className="type-subheading break-words text-lg leading-snug text-white sm:text-xl">
+                    {b.title}
+                  </h2>
+                  <p className="mt-0.5 break-words text-sm font-normal leading-snug text-white/90">
+                    {b.subtitle}
+                  </p>
+                  <span className="mt-2 inline-flex min-h-8 items-center rounded-full bg-white/95 px-3 py-1 text-xs font-semibold leading-snug text-text-primary dark:text-text-inverse">
+                    {b.ctaLabel || "Order now"}
+                  </span>
+                </div>
               </div>
-            </div>
-          </a>
-        ))}
+            </a>
+          );
+        })}
       </div>
 
       {banners.length > 1 && (

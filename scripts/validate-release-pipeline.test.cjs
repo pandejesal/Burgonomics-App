@@ -357,22 +357,122 @@ test("AndroidManifest excludes backup/transfer and segments App Link paths to th
   assert.deepEqual(prefixes, ["/menu/", "/orders/", "/profile/"]);
 });
 
-test("capacitor.config.json (when generated) does not drift from capacitor.config.ts", () => {
+test("generated capacitor.config.json files (when generated) do not drift from capacitor.config.ts", () => {
   const ts = read("capacitor.config.ts");
   const appId = /appId:\s*"([^"]+)"/.exec(ts)[1];
   const webDir = /webDir:\s*"([^"]+)"/.exec(ts)[1];
-  const jsonPath = path.join(ROOT, "capacitor.config.json");
-  if (fs.existsSync(jsonPath)) {
+  const tsExpectations = [
+    [/ios:\s*\{[\s\S]*?contentInset:\s*"always"/, "ios.contentInset always"],
+    [/ios:\s*\{[\s\S]*?limitsNavigationsToAppBoundDomains:\s*true/, "iOS App Bound Domains"],
+    [/ios:\s*\{[\s\S]*?webContentsDebuggingEnabled:\s*false/, "iOS Web Inspector disabled"],
+    [/android:\s*\{[\s\S]*?allowMixedContent:\s*false/, "Android mixed content disabled"],
+    [
+      /android:\s*\{[\s\S]*?webContentsDebuggingEnabled:\s*false/,
+      "Android WebView debugging disabled",
+    ],
+    [/splashFullScreen:\s*false/, "splashFullScreen false"],
+    [/splashImmersive:\s*false/, "splashImmersive false"],
+    [/SystemBars:\s*\{[\s\S]*?style:\s*"DEFAULT"/, "SystemBars DEFAULT"],
+    [/StatusBar:\s*\{[\s\S]*?backgroundColor:\s*"#FFFFFF"/, "StatusBar white background"],
+  ];
+  for (const [pattern, label] of tsExpectations) {
+    assert.match(ts, pattern, `capacitor.config.ts must keep ${label}`);
+  }
+
+  for (const relative of [
+    "capacitor.config.json",
+    "ios/App/App/capacitor.config.json",
+    "android/app/src/main/assets/capacitor.config.json",
+  ]) {
+    const jsonPath = path.join(ROOT, relative);
+    if (!fs.existsSync(jsonPath)) continue;
     const json = JSON.parse(fs.readFileSync(jsonPath, "utf8"));
+    assert.strictEqual(json.appId, appId, `${relative}: appId drifted from capacitor.config.ts`);
+    assert.strictEqual(json.webDir, webDir, `${relative}: webDir drifted from capacitor.config.ts`);
+    assert.ok(
+      !Object.prototype.hasOwnProperty.call(json, "bundledWebRuntime"),
+      `${relative}: removed schema key bundledWebRuntime must not be regenerated`,
+    );
+    assert.strictEqual(json.ios?.contentInset, "always", `${relative}: ios.contentInset drifted`);
     assert.strictEqual(
-      json.appId,
-      appId,
-      "generated capacitor.config.json appId drifted from the .ts source",
+      json.ios?.limitsNavigationsToAppBoundDomains,
+      true,
+      `${relative}: limitsNavigationsToAppBoundDomains drifted`,
     );
     assert.strictEqual(
-      json.webDir,
-      webDir,
-      "generated capacitor.config.json webDir drifted from the .ts source",
+      json.ios?.webContentsDebuggingEnabled,
+      false,
+      `${relative}: iOS Web Inspector debugging must stay disabled`,
+    );
+    assert.strictEqual(
+      json.android?.allowMixedContent,
+      false,
+      `${relative}: allowMixedContent drifted`,
+    );
+    assert.strictEqual(
+      json.android?.webContentsDebuggingEnabled,
+      false,
+      `${relative}: Android WebView debugging must stay disabled`,
+    );
+    assert.strictEqual(
+      json.plugins?.SplashScreen?.launchAutoHide,
+      false,
+      `${relative}: launchAutoHide drifted`,
+    );
+    assert.strictEqual(
+      json.plugins?.SplashScreen?.splashFullScreen,
+      false,
+      `${relative}: splashFullScreen drifted`,
+    );
+    assert.strictEqual(
+      json.plugins?.SplashScreen?.splashImmersive,
+      false,
+      `${relative}: splashImmersive drifted`,
+    );
+    assert.strictEqual(
+      json.plugins?.SystemBars?.style,
+      "DEFAULT",
+      `${relative}: SystemBars.style drifted`,
+    );
+    assert.strictEqual(
+      json.plugins?.SystemBars?.hidden,
+      false,
+      `${relative}: SystemBars.hidden drifted`,
+    );
+    assert.strictEqual(
+      json.plugins?.SystemBars?.insetsHandling,
+      "css",
+      `${relative}: SystemBars.insetsHandling drifted`,
+    );
+    assert.strictEqual(
+      json.plugins?.StatusBar?.style,
+      "DEFAULT",
+      `${relative}: StatusBar.style drifted`,
+    );
+    assert.strictEqual(
+      json.plugins?.StatusBar?.backgroundColor,
+      "#FFFFFF",
+      `${relative}: StatusBar.backgroundColor drifted`,
+    );
+    assert.strictEqual(
+      json.plugins?.StatusBar?.overlaysWebView,
+      false,
+      `${relative}: StatusBar.overlaysWebView drifted`,
+    );
+    assert.strictEqual(
+      json.plugins?.Keyboard?.resize,
+      "body",
+      `${relative}: Keyboard.resize drifted`,
+    );
+    assert.strictEqual(
+      json.plugins?.Keyboard?.style,
+      "DARK",
+      `${relative}: Keyboard.style drifted`,
+    );
+    assert.strictEqual(
+      json.plugins?.Keyboard?.resizeOnFullScreen,
+      true,
+      `${relative}: Keyboard.resizeOnFullScreen drifted`,
     );
   }
 });
@@ -2590,6 +2690,11 @@ test("android release lane fails closed when assetlinks disagrees with RELEASE_C
     (step.env || {}).RELEASE_CERT_SHA256,
     "${{ secrets.RELEASE_CERT_SHA256 }}",
     "the pin must reach the cross-check through env:, never interpolated into run:",
+  );
+  assert.equal(
+    (step.env || {}).PLAY_APP_SIGNING_NOT_ENROLLED,
+    "${{ vars.PLAY_APP_SIGNING_NOT_ENROLLED }}",
+    "the release lane must receive the explicit Play App Signing not-enrolled confirmation",
   );
   assert.ok(!stepRunText(step).includes("${{"), "no GitHub expression may reach the shell");
 

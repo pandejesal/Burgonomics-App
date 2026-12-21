@@ -41,6 +41,95 @@ def flatten(argv):
     return tuple(argv)
 
 
+def split_security_line(line):
+    """Mirror SecurityTool split_line for the subset the archive script emits."""
+    args = []
+    current = []
+    in_arg = False
+    escaped = False
+    quote = None
+    for char in line.rstrip('\n'):
+        if escaped:
+            current.append(char)
+            escaped = False
+            in_arg = True
+        elif char == '\\':
+            escaped = True
+            in_arg = True
+        elif quote is not None:
+            if char == quote:
+                args.append(''.join(current))
+                current = []
+                in_arg = False
+                quote = None
+            else:
+                current.append(char)
+        elif char in ('"', "'"):
+            quote = char
+            in_arg = True
+        elif char in (' ', '\t'):
+            if in_arg:
+                args.append(''.join(current))
+                current = []
+                in_arg = False
+        else:
+            current.append(char)
+            in_arg = True
+    if escaped:
+        raise AssertionError('dangling escape in security interactive line')
+    if quote is not None:
+        raise AssertionError('unterminated quote in security interactive line')
+    if in_arg:
+        args.append(''.join(current))
+    return args
+
+
+class SecurityInputTest(unittest.TestCase):
+    """Secrets ride stdin for `security -i`; argv stays free of credentials."""
+
+    def test_child_env_strips_signing_and_step_secrets(self):
+        parent = {key: 'synthetic' for key in archive_ios.CHILD_ENV_STRIPPED}
+        parent['PATH'] = '/usr/bin:/bin'
+        self.assertEqual(archive_ios.child_env(parent), {'PATH': '/usr/bin:/bin'})
+
+    def test_interactive_line_round_trips_quotes_and_backslashes(self):
+        line = archive_ios.security_interactive_line(
+            ('import', 'a "quoted" value', 'back\\slash', 'plain'))
+        self.assertTrue(line.endswith('\n'))
+        self.assertEqual(
+            split_security_line(line),
+            ['import', 'a "quoted" value', 'back\\slash', 'plain'],
+        )
+
+    def test_interactive_line_refuses_control_characters_and_oversize(self):
+        for bad in ('line1\nline2', 'line1\rline2', 'line1\x00line2', 'tab\there'):
+            with self.subTest(bad=bad):
+                with self.assertRaisesRegex(ValueError, 'control characters'):
+                    archive_ios.security_interactive_line(('import', bad))
+        with self.assertRaisesRegex(ValueError, 'exceeds input limit'):
+            archive_ios.security_interactive_line(('import', 'A' * 4096))
+
+
+class Base64SecretTest(unittest.TestCase):
+    """Wrapped base64 secrets must decode; corrupt ones must not."""
+
+    def test_wrapped_secret_decodes(self):
+        payload = b'-----BEGIN PRIVATE KEY-----\n0123456789abcdef\n-----END PRIVATE KEY-----\n'
+        encoded = base64.encodebytes(payload).decode('ascii')
+        self.assertIn('\n', encoded)
+        self.assertEqual(archive_ios.decode_base64_secret('SECRET', {'SECRET': encoded}), payload)
+
+    def test_corrupt_secret_still_fails_closed(self):
+        for bad in ('not base64!!!', 'ab', '%%%'):
+            with self.subTest(bad=bad):
+                with self.assertRaises(Exception):
+                    archive_ios.decode_base64_secret('SECRET', {'SECRET': bad})
+
+    def test_empty_secret_names_the_variable(self):
+        with self.assertRaisesRegex(ValueError, 'SECRET'):
+            archive_ios.decode_base64_secret('SECRET', {'SECRET': ' \n '})
+
+
 class FakeProcess:
     """Hermetic stand-in for the module's ``subprocess``; runs no native command."""
 
@@ -53,6 +142,7 @@ class FakeProcess:
         self.search_list = search_list
         self.profile = profile
         self.run_calls = []
+        self.raw_run_calls = []
         self.check_output_calls = []
         self.labels = []
         self._failures = []
@@ -100,8 +190,19 @@ class FakeProcess:
                 raise error
         return label, self._exits.get((label, occurrence), 0)
 
+    @staticmethod
+    def interactive_logical(argv, kwargs):
+        if tuple(argv[:3]) != ('security', '-q', '-i'):
+            return tuple(argv)
+        line = kwargs.get('input')
+        if not isinstance(line, str) or line.count('\n') != 1 or not line.endswith('\n'):
+            raise AssertionError('interactive security input must be exactly one line')
+        return ('security',) + tuple(split_security_line(line))
+
     def run(self, *argv, **kwargs):
-        argv = flatten(argv)
+        raw = flatten(argv)
+        self.raw_run_calls.append((raw, kwargs))
+        argv = self.interactive_logical(raw, kwargs)
         self.run_calls.append((argv, kwargs))
         _, code = self._dispatch(argv)
         return subprocess.CompletedProcess(argv, code)
@@ -245,6 +346,53 @@ class ArchiveMainCleanupTest(unittest.TestCase):
         self.assertTrue(keychains[-1].startswith(str(self.runner_temp)))
         self.assertEqual(len(self.calls('delete-keychain')), 1)
         self.assertEqual(len(self.calls('write-search-list')), 2)
+
+    def test_signed_archive_keeps_secrets_out_of_argv_and_child_env(self):
+        env = dict(self.env,
+                   MOBILE_PRODUCTION_ENV='synthetic-mobile-env',
+                   GOOGLE_SERVICE_INFO_PLIST_BASE64='c3ludGhldGljLXBsaXN0',
+                   KEEP_ME='visible')
+        self.main(env)
+        credential_keys = ('ASC_API_KEY_BASE64', 'IOS_CERTIFICATE_BASE64',
+                           'IOS_CERTIFICATE_PASSWORD', 'IOS_PROFILE_BASE64',
+                           'MOBILE_PRODUCTION_ENV', 'GOOGLE_SERVICE_INFO_PLIST_BASE64')
+        secret_values = {env[key] for key in credential_keys if env.get(key)} | {KEYCHAIN_PASSWORD}
+        self.assertTrue(self.process.raw_run_calls)
+        interactive = 0
+        for raw, kwargs in self.process.raw_run_calls:
+            for argument in raw:
+                for secret in secret_values:
+                    self.assertNotIn(secret, str(argument))
+            child = kwargs.get('env')
+            self.assertIsInstance(child, dict, 'native run must pass an explicit child env')
+            for key in archive_ios.CHILD_ENV_STRIPPED:
+                self.assertNotIn(key, child)
+            self.assertEqual(child.get('KEEP_ME'), 'visible')
+            if tuple(raw) == ('security', '-q', '-i'):
+                interactive += 1
+                self.assertEqual(kwargs.get('text'), True)
+        self.assertEqual(interactive, 4, 'create/unlock/import/set-key-partition must use stdin')
+        for raw, kwargs in self.process.check_output_calls:
+            child = kwargs.get('env')
+            self.assertIsInstance(child, dict, 'native check_output must pass an explicit child env')
+            for key in archive_ios.CHILD_ENV_STRIPPED:
+                self.assertNotIn(key, child)
+            self.assertEqual(child.get('KEEP_ME'), 'visible')
+        imported = self.calls('import')
+        self.assertEqual(len(imported), 1)
+        self.assertIn(env['IOS_CERTIFICATE_PASSWORD'], imported[0])
+        self.assertIn(KEYCHAIN_PASSWORD, self.calls('create-keychain')[0])
+        self.assertIn(KEYCHAIN_PASSWORD, self.calls('unlock-keychain')[0])
+        self.assertIn(KEYCHAIN_PASSWORD, self.calls('set-key-partition-list')[0])
+        self.assertEqual(self.output_text(), 'signed=true\n')
+
+    def test_certificate_password_control_character_rejected_before_native_work(self):
+        env = dict(self.env, IOS_CERTIFICATE_PASSWORD='line1\nline2')
+        with self.assertRaisesRegex(ValueError, 'control characters'):
+            self.main(env)
+        self.assertEqual(self.process.raw_run_calls, [])
+        self.assertEqual(self.process.check_output_calls, [])
+        self.assertEqual(self.process.labels, [])
 
     def test_signed_archive_args_and_export_options_match_customer_contract(self):
         seen = {}

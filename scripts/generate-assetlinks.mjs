@@ -44,6 +44,10 @@
  *   be published. RELEASE_CERT_SHA256 stays the artifact-signing pin
  *   (verify-release-cert.sh) and is still shape-checked. A malformed Play pin
  *   never falls back to the upload pin: that would prove the wrong certificate.
+ *   The release lane (--require-release-cert) therefore requires EITHER the Play
+ *   pin OR the explicit repo variable PLAY_APP_SIGNING_NOT_ENROLLED=true (owner
+ *   confirmation that Play App Signing is not enabled); silence is not allowed
+ *   to assume the wrong certificate.
  *
  * USAGE
  *   node scripts/generate-assetlinks.mjs            # verify the committed file
@@ -59,6 +63,9 @@
  *   RELEASE_CERT_SHA256='15:3F:..'          # upload cert; compared, never logged
  *   PLAY_APP_SIGNING_CERT_SHA256='AB:..'    # Play app-signing cert; takes
  *                                          # precedence for the assetlinks check
+ *   PLAY_APP_SIGNING_NOT_ENROLLED=true     # release lane confirmation that Play
+ *                                          # App Signing is not enabled (used
+ *                                          # only when no Play pin is set)
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -91,6 +98,13 @@ export const RELEASE_CERT_ENV_VAR = "RELEASE_CERT_SHA256";
  * enrolled is installed with the upload certificate itself.
  */
 export const PLAY_APP_SIGNING_CERT_ENV_VAR = "PLAY_APP_SIGNING_CERT_SHA256";
+
+/**
+ * Explicit owner/operator confirmation for the release lane that the app is
+ * NOT enrolled in Play App Signing (the upload certificate is the installed
+ * app certificate). Exact string 'true' only; required when no Play pin is set.
+ */
+export const PLAY_APP_SIGNING_NOT_ENROLLED_ENV_VAR = "PLAY_APP_SIGNING_NOT_ENROLLED";
 
 /** Normalise one fingerprint to the upper-case, colon-separated form. */
 export function normalizeFingerprint(value) {
@@ -277,7 +291,7 @@ function parsePin(rawValue, name, problems) {
  *   installed app is not signed with.
  * @param {Record<string, string[]>} pins resolved package -> fingerprint map
  * @param {string | undefined} rawValue RELEASE_CERT_SHA256 as configured
- * @param {{ required?: boolean, playAppSigningCert?: string | undefined }} [options]
+ * @param {{ required?: boolean, playAppSigningCert?: string | undefined, playAppSigningNotEnrolled?: boolean | string | undefined }} [options]
  * @returns {string[]}
  */
 export function crossCheckReleaseCert(pins, rawValue, options = {}) {
@@ -287,7 +301,7 @@ export function crossCheckReleaseCert(pins, rawValue, options = {}) {
   const release = parsePin(rawValue, RELEASE_CERT_ENV_VAR, problems);
   if (release === undefined && String(rawValue ?? "").trim() === "" && required) {
     problems.push(
-      `${RELEASE_CERT_ENV_VAR} is not set — the release lane must configure the upload ` +
+      `${RELEASE_CERT_ENV_VAR} is not set - the release lane must configure the upload ` +
         `certificate it signs with, or the published assetlinks.json cannot be verified`,
     );
   }
@@ -295,6 +309,20 @@ export function crossCheckReleaseCert(pins, rawValue, options = {}) {
   const playRaw = String(options.playAppSigningCert ?? "").trim();
   const play = parsePin(playRaw, PLAY_APP_SIGNING_CERT_ENV_VAR, problems);
   if (playRaw !== "" && play === undefined) return problems;
+
+  // Fail closed on an unconfirmed enrollment state: the release lane must know
+  // whether Play re-signs the installed app, rather than guessing the upload
+  // certificate is the installed-app certificate.
+  const notEnrolled =
+    options.playAppSigningNotEnrolled === true || options.playAppSigningNotEnrolled === "true";
+  if (required && playRaw === "" && !notEnrolled) {
+    problems.push(
+      `${PLAY_APP_SIGNING_CERT_ENV_VAR} is not set and ${PLAY_APP_SIGNING_NOT_ENROLLED_ENV_VAR} ` +
+        `is not 'true' - confirm in Play Console whether the app is enrolled in Play App Signing ` +
+        `and set the Play app-signing certificate pin, or set ${PLAY_APP_SIGNING_NOT_ENROLLED_ENV_VAR}=true ` +
+        `when it is not enrolled`,
+    );
+  }
 
   const expected = play ?? release;
   const expectedName = play !== undefined ? PLAY_APP_SIGNING_CERT_ENV_VAR : RELEASE_CERT_ENV_VAR;
@@ -336,6 +364,7 @@ function main(argv, env = process.env) {
   const pins = resolvePins(env);
   const target = path.resolve(ASSETLINKS_PATH);
   const playAppSigningCert = env[PLAY_APP_SIGNING_CERT_ENV_VAR];
+  const playAppSigningNotEnrolled = env[PLAY_APP_SIGNING_NOT_ENROLLED_ENV_VAR] === "true";
   if (write) {
     // A regeneration must not publish a fingerprint that contradicts the pin the
     // signing lane is configured with. An absent pin is still allowed: the write
@@ -343,6 +372,7 @@ function main(argv, env = process.env) {
     const certProblems = crossCheckReleaseCert(pins, env[RELEASE_CERT_ENV_VAR], {
       required: requireReleaseCert,
       playAppSigningCert,
+      playAppSigningNotEnrolled,
     });
     if (certProblems.length > 0) {
       for (const problem of certProblems) console.error(`::error::${problem}`);
@@ -360,6 +390,7 @@ function main(argv, env = process.env) {
     ...crossCheckReleaseCert(pins, env[RELEASE_CERT_ENV_VAR], {
       required: requireReleaseCert,
       playAppSigningCert,
+      playAppSigningNotEnrolled,
     }),
   ];
   if (problems.length > 0) {
