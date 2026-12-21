@@ -1278,7 +1278,7 @@ function CheckoutPage() {
       const docRadiusKm = activeStore.deliveryRadiusKm;
       if (dist > (docRadiusKm ?? DEFAULT_DELIVERY_RADIUS_KM)) {
         setValidationError(
-          `This address is ${dist} km away, which exceeds ${docRadiusKm != null ? `our ${docRadiusKm} km delivery zone` : "our delivery zone"}. Please switch to Takeaway.`,
+          `This address is ${dist.toFixed(1)} km away, which exceeds ${docRadiusKm != null ? `our ${docRadiusKm} km delivery zone` : "our delivery zone"}. Please switch to Takeaway.`,
         );
         toast.error("Address is outside delivery range.");
         return;
