@@ -153,19 +153,29 @@ describe("P3-3 — a ready quote only prices the store/branch it was minted for"
     expect(view.showDeliveryFee).toBe(false);
   });
 
-  it("refuses an unbound quote once the caller knows its store (fail closed)", () => {
-    // A pre-binding quote carries no storeId: it cannot be attributed to this
-    // outlet, so it must not unlock PAY nor hand over a deliveryQuoteId.
-    const view = deliveryQuoteView({
+  it("keeps a pre-binding quote without storeId usable but refuses a recorded foreign store", () => {
+    // A pre-binding quote carries no storeId: it records no conflict and the
+    // in-memory state is not persisted across app versions. A quote that DID
+    // record a different store is always refused.
+    const legacy = deliveryQuoteView({
       state: deliveryReady(),
       fulfillment: "delivery",
       hasAddress: true,
       storeId: "store_a",
       now: NOW,
     });
+    expect(legacy.payEnabled).toBe(true);
+    expect(legacy.deliveryQuoteId).toBeTruthy();
 
-    expect(view.payEnabled).toBe(false);
-    expect(view.deliveryQuoteId).toBeNull();
+    const foreign = deliveryQuoteView({
+      state: deliveryReady({ storeId: "store_other" }),
+      fulfillment: "delivery",
+      hasAddress: true,
+      storeId: "store_a",
+      now: NOW,
+    });
+    expect(foreign.payEnabled).toBe(false);
+    expect(foreign.deliveryQuoteId).toBeNull();
   });
 
   it("does not enable PAY for another branch of the same store", () => {

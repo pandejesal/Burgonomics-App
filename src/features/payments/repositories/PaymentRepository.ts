@@ -336,7 +336,7 @@ export class PaymentRepository {
     // the resumed total from it below).
     const heldFees = checkout.checkoutFees;
     const heldQuoteIsForThisStore =
-      heldFees.status === "ready" && (heldFees.storeId ?? null) === sel.activeStore.id;
+      heldFees.status === "ready" && (!heldFees.storeId || heldFees.storeId === sel.activeStore.id);
     const readyQuote =
       heldQuoteIsForThisStore &&
       heldFees.orderType === sel.fulfillment &&

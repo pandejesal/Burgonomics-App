@@ -76,15 +76,15 @@ export function isClosedStoreView(view: DeliveryQuoteView): boolean {
 
 /**
  * True when a READY quote was priced for the store/branch the caller is about
- * to pay for. The quote coordinator stamps `storeId`/`branchId` on every ready
- * answer, so a mismatch means the answer belongs to another context (a store
- * switch, or a resume that narrowed the screen to the order's outlet) and must
- * not unlock PAY nor hand its `deliveryQuoteId` to the payment create.
+ * to pay for. New quotes record storeId/branchId; a recorded mismatch is
+ * another context (store switch / resumed order narrowing) and must not unlock
+ * PAY or hand its deliveryQuoteId to payment. A pre-binding quote with no
+ * recorded storeId has no conflict to prove and remains usable; a quote that
+ * recorded a foreign store is refused.
  *
- * Store: strict once the caller states one; an unbound legacy quote is refused
- * rather than assumed. Branch: compared only when BOTH sides state one --
- * a branchless quote is priced by the server from the store, and order creation
- * reuses the quote's branch (branchIdForQuotedFees), so it stays consistent.
+ * Branch: compared only when BOTH sides state one -- a branchless quote is
+ * priced by the server from the store, and order creation reuses the quote's
+ * branch (branchIdForQuotedFees), so it stays consistent.
  */
 function quoteMatchesContext(
   state: CheckoutFeesState,
@@ -92,7 +92,7 @@ function quoteMatchesContext(
   branchId: string | null | undefined,
 ): boolean {
   if (state.status !== "ready") return false;
-  if (storeId != null && (state.storeId ?? null) !== storeId) return false;
+  if (storeId != null && state.storeId != null && state.storeId !== storeId) return false;
   if (branchId != null && state.branchId != null && state.branchId !== branchId) {
     return false;
   }
@@ -104,12 +104,11 @@ export function deliveryQuoteView(input: {
   fulfillment: PricingFulfillment | string | null | undefined;
   hasAddress: boolean;
   /**
-   * The exact store the order is being paid for, when known. A ready quote
-   * records the store it was priced for (checkoutQuote binds it), so a quote
-   * from a DIFFERENT outlet is never this order's price: using it would bind
-   * another store's courier fare and `deliveryQuoteId` to this payment. A
-   * legacy quote with no recorded store cannot be attributed and is treated
-   * as not matching once the caller knows its store (fail closed).
+   * The exact store the order is being paid for, when known. New quotes record
+   * the store they were priced for (checkoutQuote binds it), so a quote from a
+   * DIFFERENT outlet is never this order's price: using it would bind another
+   * store's courier fare and `deliveryQuoteId` to this payment. A pre-binding
+   * quote with no recorded store has no conflict to prove and stays usable.
    */
   storeId?: string | null;
   /**
