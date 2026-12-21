@@ -376,6 +376,7 @@ The release facts that must hold regardless of which guide you follow:
   ```powershell
   npm run build:mobile
   npx cap sync android
+  node scripts/apply-android-origin.mjs
   cd android
   .\gradlew.bat bundleRelease
   ```

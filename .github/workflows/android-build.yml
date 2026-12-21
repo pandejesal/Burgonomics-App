@@ -106,6 +106,14 @@ jobs:
           node scripts/check-boot-budget.mjs --dist=dist/mobile
           npx cap sync android
 
+      # Production WebView origin: Firebase Phone Auth/reCAPTCHA authorizes
+      # burgonomics.web.app, not Capacitor's default https://localhost. The
+      # script rewrites only the cap-sync output (bundled assets stay local) and
+      # fails closed on remote-URL mode. Staging lanes, including ci.yml, keep
+      # the default origin and never run this.
+      - name: Set Android WebView origin to the production host
+        run: node scripts/apply-android-origin.mjs
+
       - name: "🛡️ Preflight: Validate release secrets non-empty"
         # CI gate: ensure all required release signing secrets are present before
         # attempting decode or Gradle release task. The values arrive through

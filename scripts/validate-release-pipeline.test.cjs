@@ -1530,7 +1530,10 @@ test("credential key material and service-account files stay gitignored", () => 
     "*service[-_]account*.json",
     "*[Ss]ervice[Aa]ccount*.json",
   ]) {
-    assert.ok(patterns.includes(required), `.gitignore must ignore ${required} (credential material, never source)`);
+    assert.ok(
+      patterns.includes(required),
+      `.gitignore must ignore ${required} (credential material, never source)`,
+    );
     assert.ok(!patterns.includes(`!${required}`), `.gitignore must not re-include ${required}`);
   }
   assert.ok(patterns.includes("!.env.example"), ".gitignore must keep .env.example committable");
@@ -4051,4 +4054,53 @@ test("release lanes enforce the mobile boot budget on the shipped artifact befor
     assert.ok(buildAt < budgetAt, `${lane.workflow}: the budget must follow the build`);
     assert.ok(budgetAt < syncAt, `${lane.workflow}: the budget must run before cap sync`);
   }
+});
+
+// ---------------------------------------------------------------------------
+// 2026-12-21: production Android WebView origin. Firebase Phone Auth rejects
+// Capacitor's default https://localhost origin; Capacitor 8's
+// server.hostname/androidScheme lets the packaged app run on the authorized
+// burgonomics.web.app origin while the assets stay bundled and served
+// locally. The patch is applied ONLY on the production Android release lane,
+// after cap sync and before the signed Gradle build; staging keeps the
+// default origin.
+// ---------------------------------------------------------------------------
+
+const ORIGIN_PATCH = "node scripts/apply-android-origin.mjs";
+
+test("android release lane applies the production WebView origin after cap sync, before Gradle", () => {
+  const workflow = parseWorkflow(".github/workflows/android-build.yml");
+  const steps = workflow.jobs?.["build-android"]?.steps;
+  assert.ok(Array.isArray(steps), "android-build.yml must keep the build-android job steps");
+  const runText = steps.map(stepRunText).join("\n");
+  const syncAt = runText.indexOf("npx cap sync android");
+  const applyAt = runText.indexOf(ORIGIN_PATCH);
+  const gradleAt = runText.indexOf("./gradlew assembleRelease bundleRelease");
+  assert.ok(syncAt !== -1, "the release lane must sync Capacitor");
+  assert.ok(applyAt !== -1, "the release lane must apply the production WebView origin");
+  assert.ok(gradleAt !== -1, "the release lane must build the signed artifacts");
+  assert.ok(syncAt < applyAt, "the patch rewrites cap-sync output: it must run after the sync");
+  assert.ok(applyAt < gradleAt, "the patch must run before the signed Gradle build");
+  assert.ok(
+    !runText.includes(`${ORIGIN_PATCH} --host`),
+    "the lane must not override the script's host allowlist",
+  );
+});
+
+test("staging lanes keep the default WebView origin (no origin patch)", () => {
+  assert.ok(
+    !read(".github/workflows/ci.yml").includes("apply-android-origin"),
+    "ci.yml's staging Android compile lane must not patch the origin",
+  );
+  const scripts = JSON.parse(read("package.json")).scripts;
+  assert.equal(
+    scripts["cap:sync:android"],
+    "npm run build:mobile && npx cap sync android",
+    "the staging sync script must stay untouched",
+  );
+  assert.match(
+    scripts["cap:sync:android:prod"],
+    /npx cap sync android && node scripts\/apply-android-origin\.mjs$/,
+    "the production sync script must patch the origin after cap sync",
+  );
 });
