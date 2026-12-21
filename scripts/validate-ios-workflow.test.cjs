@@ -1992,6 +1992,15 @@ test("customer distribution: key material only on archive step, hard fail, bound
   const archive = archiveSteps.find((s) => /archive_ios\.py/.test(stepRun(s)));
   assert.ok(archive, "the archive step must carry the signing keys");
   assert.strictEqual((archive.env || {}).IOS_DISTRIBUTION_OPT_IN, "true");
+  // Public production config was consumed by the build step before archive;
+  // it does not belong on the signing/archive step at all.
+  for (const key of PRODUCTION_CONFIG_SECRET_NAMES) {
+    assert.strictEqual(
+      (archive.env || {})[key],
+      undefined,
+      `archive step must not receive ${key} after the production build finished`,
+    );
+  }
   for (const step of archiveSteps) {
     assert.match(
       String(step.name || ""),

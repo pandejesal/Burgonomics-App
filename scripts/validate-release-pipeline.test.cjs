@@ -868,6 +868,8 @@ test("verify-release-cert.sh picks the newest apksigner and never keytools an AP
     .split(/\r?\n/)
     .filter((line) => !/^\s*#/.test(line))
     .join("\n");
+  assert.match(code, /case "\$artifact" in\s+-?\*?\)/, "dash-prefixed artifact paths must be refused");
+  assert.match(code, /must not start with '-/, "dash-prefixed artifact refusal message missing");
   assert.match(code, /sort -V \| tail -n 1/, "apksigner must be chosen by version, newest last");
   const apkCase = code.slice(code.indexOf("*.apk)"), code.indexOf("*.aab)"));
   assert.ok(apkCase.includes("find_apksigner"), "APK branch must use the version-sorted lookup");

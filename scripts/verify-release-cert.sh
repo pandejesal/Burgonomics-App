@@ -11,6 +11,9 @@
 set -euo pipefail
 
 artifact="${1:-}"
+case "$artifact" in
+  -*) echo "::error::release artifact path must not start with '-' -- refusing to pass an option-style path to the verifier"; exit 1 ;;
+esac
 if [ -z "$artifact" ] || [ ! -s "$artifact" ]; then
   echo "::error::release artifact missing or empty: ${artifact:-<none given>}"
   exit 1
