@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type { TicketCategory, CreateTicketResult } from "../hooks/useCustomerTickets";
-import { createSupportIdempotencyKey } from "../services/supportService";
+import { createSupportIdempotencyKey, isSvgEvidenceFile } from "../services/supportService";
 import type { Order } from "@/features/orders";
 import { resolveOrderStatus } from "@/features/orders/utils/orderStatusMeta";
 
@@ -162,8 +162,8 @@ export function CreateTicketForm({
         toast.error(`File ${file.name} exceeds 5MB limit`);
         continue;
       }
-      if (!file.type.startsWith("image/")) {
-        toast.error(`File ${file.name} is not an image`);
+      if (!file.type.startsWith("image/") || isSvgEvidenceFile(file)) {
+        toast.error(`File ${file.name} is not a supported image`);
         continue;
       }
       accepted.push(file);

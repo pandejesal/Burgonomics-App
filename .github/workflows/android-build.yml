@@ -103,7 +103,7 @@ jobs:
           # P3-1: the signed artifact is the shipped bundle -- measure it against
           # the boot budget before it is copied into the APK/AAB, exactly like
           # ci.yml's mobile lane does for the staging build.
-          node scripts/check-boot-budget.mjs --dist=dist/mobile
+          node scripts/check-boot-budget.mjs --dist=dist/mobile --profile=production
           npx cap sync android
 
       # Production WebView origin: Firebase Phone Auth/reCAPTCHA authorizes

@@ -53,14 +53,18 @@ public class MainActivity extends BridgeActivity {
             new BridgeWebChromeClient(getBridge()) {
                 @Override
                 public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
-                    return openPopup(view, resultMsg);
+                    // Only a window opened by the app's own bridge WebView may
+                    // ever carry the print bridge. A network popup that opens a
+                    // nested window must not mint the JS interface for it.
+                    return openPopup(view, resultMsg, view == getBridge().getWebView());
                 }
             }
         );
     }
 
     /** Shows a popup full screen, keeping window.opener so it can report back to checkout. */
-    private boolean openPopup(WebView parent, Message resultMsg) {
+    private boolean openPopup(WebView parent, Message resultMsg, boolean allowPrintBridge) {
+        final boolean mayExposePrintBridge = allowPrintBridge;
         final WebView popup = new WebView(this);
         WebSettings settings = popup.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -158,10 +162,10 @@ public class MainActivity extends BridgeActivity {
                     // detaches (a no-op — it was never attached) and they never
                     // carry the bridge at all.
                     String scheme = url == null ? null : Uri.parse(url).getScheme();
-                    if (printBridgeDetached || shouldDetachPrintBridge(scheme)) {
+                    if (!mayExposePrintBridge || printBridgeDetached || shouldDetachPrintBridge(scheme)) {
                         printBridgeDetached = true;
                         view.removeJavascriptInterface(PRINT_BRIDGE_NAME);
-                    } else if (shouldAttachPrintBridge(scheme)) {
+                    } else if (mayAttachPrintBridge(mayExposePrintBridge, scheme)) {
                         view.addJavascriptInterface(new ReceiptPrinter(view), PRINT_BRIDGE_NAME);
                     }
                 }
@@ -179,7 +183,9 @@ public class MainActivity extends BridgeActivity {
                 // onCloseWindow/back handling.
                 @Override
                 public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
-                    return openPopup(view, resultMsg);
+                    // Nested popups are never opened by the app's bridge
+                    // WebView, so they never get the print bridge.
+                    return openPopup(view, resultMsg, false);
                 }
 
                 @Override
@@ -306,6 +312,15 @@ public class MainActivity extends BridgeActivity {
             default:
                 return false;
         }
+    }
+
+    /**
+     * Whether this popup may expose the print bridge for a local document.
+     * Only popups opened by the app's own bridge WebView qualify; a nested
+     * window opened by network checkout content never does.
+     */
+    static boolean mayAttachPrintBridge(boolean allowPrintBridge, String scheme) {
+        return allowPrintBridge && shouldAttachPrintBridge(scheme);
     }
 
     /** Opens a URL outside this app. Returns false when nothing can handle it. */

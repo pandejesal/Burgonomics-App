@@ -100,6 +100,15 @@ describe("CreateTicketForm photo handling", () => {
     expect(container.querySelectorAll("img")).toHaveLength(1);
   });
 
+  it("rejects SVG files even when declared as a raster image", async () => {
+    await renderForm(vi.fn(async () => ({ success: true })));
+    await pickFiles(fileInput(), [
+      new File(["<svg onload=alert(1)>"], "evil.svg", { type: "image/jpeg" }),
+    ]);
+    expect(mocks.toastError).toHaveBeenCalledWith("File evil.svg is not a supported image");
+    expect(container.querySelectorAll("img")).toHaveLength(0);
+  });
+
   it("keeps description and photos on PHOTO_UPLOAD_FAILED, then submits without photos on explicit confirmation", async () => {
     const onSubmit = vi
       .fn()

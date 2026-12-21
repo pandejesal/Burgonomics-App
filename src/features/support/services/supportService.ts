@@ -345,8 +345,18 @@ function intentSignature(parts: unknown[]): string {
   return JSON.stringify(parts);
 }
 
-const isSvgEvidence = (type: string, name?: string): boolean =>
-  /^image\/svg/i.test(type) || /\.svg$/i.test(typeof name === "string" ? name.trim() : "");
+/**
+ * Storage rules exclude SVG (an executable document rendered in the partner
+ * console). Reject it locally by declared MIME OR filename, so a `.svg`
+ * disguised as `image/png` cannot pass the pre-upload gate.
+ */
+export function isSvgEvidenceFile(
+  file: { type?: unknown; name?: unknown } | null | undefined,
+): boolean {
+  const type = typeof file?.type === "string" ? file.type : "";
+  const name = typeof file?.name === "string" ? file.name : "";
+  return /^image\/svg/i.test(type) || /\.svg$/i.test(name.trim());
+}
 
 const supportServiceImpl = {
   /**
@@ -401,7 +411,7 @@ const supportServiceImpl = {
           // Storage rules deliberately exclude SVG (executable document
           // rendered in the partner console); reject it locally with the same
           // honest photo-upload error instead of a denied Storage upload.
-          isSvgEvidence(f.type, f.name) ||
+          isSvgEvidenceFile(f) ||
           f.size > 5 * 1024 * 1024,
       )
     ) {

@@ -98,4 +98,81 @@ describe("legacy flat-string status normalization in getTrackingStateFromOrder",
     expect(state.isCancelled).toBe(false);
     expect(state.isDelivered).toBe(false);
   });
+
+  it("keeps a genuine rider-cancel rebook state as arranging another rider, not cancelled", () => {
+    const state = getTrackingStateFromOrder(
+      order({
+        status: {
+          code: "RIDER_CANCELLED",
+          label: "Rider cancelled - rebook required",
+          kind: "in_progress",
+          terminal: false,
+        },
+        needsRebook: true,
+        deliveryStatus: "rider_cancelled",
+      }),
+    );
+    expect(state.isCancelled).toBe(false);
+    expect(state.isRiderRebooking).toBe(true);
+    expect(state.currentStage).toBe(3);
+    expect(state.stageName).toBe("Courier cancelled - arranging another rider");
+  });
+
+  it("shows the rebooked rider instead of choosing the stale RIDER_CANCELLED status", () => {
+    const state = getTrackingStateFromOrder(
+      order({
+        status: {
+          code: "RIDER_CANCELLED",
+          label: "Rider cancelled - rebook required",
+          kind: "in_progress",
+          terminal: false,
+        },
+        needsRebook: false,
+        deliveryStatus: "dispatched",
+        riderName: "Replacement Rider",
+        riderPhone: "+919800000001",
+      }),
+    );
+    expect(state.isCancelled).toBe(false);
+    expect(state.isRiderRebooking).toBeUndefined();
+    expect(state.currentStage).toBe(3);
+    expect(state.riderName).toBe("Replacement Rider");
+    expect(state.stageName).not.toBe("Courier cancelled - arranging another rider");
+  });
+
+  it("does not render an inconsistent cancelled kind over a rider-cancel rebook", () => {
+    const state = getTrackingStateFromOrder(
+      order({
+        status: {
+          code: "RIDER_CANCELLED",
+          label: "Cancelled",
+          kind: "cancelled",
+          terminal: false,
+        },
+        needsRebook: true,
+        deliveryStatus: "rider_cancelled",
+      }),
+    );
+    expect(state.isCancelled).toBe(false);
+    expect(state.stageName).toBe("Courier cancelled - arranging another rider");
+  });
+
+  it("lets the server refunded payment truth win over the rider-cancel rebook copy", () => {
+    const state = getTrackingStateFromOrder(
+      order({
+        status: {
+          code: "RIDER_CANCELLED",
+          label: "Rider cancelled - rebook required",
+          kind: "in_progress",
+          terminal: false,
+        },
+        needsRebook: true,
+        deliveryStatus: "rider_cancelled",
+        payment: { method: "online", status: "refunded", label: "Refunded" },
+      }),
+    );
+    expect(state.isCancelled).toBe(true);
+    expect(state.stageName).toBe("Order Cancelled");
+    expect(state.stageDescription).toContain("refund");
+  });
 });

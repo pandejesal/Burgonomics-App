@@ -58,7 +58,7 @@ function httpBranchBody(src: string): string {
 function bridgeWiringHolds(body: string): boolean {
   const detachCheck = body.indexOf("shouldDetachPrintBridge(");
   const removal = body.indexOf("removeJavascriptInterface(PRINT_BRIDGE_NAME)");
-  const attachCheck = body.indexOf("shouldAttachPrintBridge(");
+  const attachCheck = body.indexOf("mayAttachPrintBridge(");
   const attach = body.indexOf("addJavascriptInterface(new ReceiptPrinter(");
   return (
     detachCheck !== -1 &&
@@ -106,6 +106,13 @@ describe("popup WebView navigation + bridge pins", () => {
     expect(httpBranchHolds(decoy)).toBe(false);
   });
 
+  it("gates the print bridge on the app-opened popup as well as the scheme", () => {
+    const src = read(MAIN_ACTIVITY);
+    const body = onPageStartedBody(src);
+    expect(body).toContain("!mayExposePrintBridge");
+    expect(body).toContain("mayAttachPrintBridge(mayExposePrintBridge, scheme)");
+  });
+
   it("wires the print bridge inside onPageStarted: detach-then-lazy-attach, in order", () => {
     const src = read(MAIN_ACTIVITY);
     const body = onPageStartedBody(src);
@@ -116,11 +123,11 @@ describe("popup WebView navigation + bridge pins", () => {
     // All four tokens present, but as a comment plus a wrong-name removal —
     // no guarded wiring at all.
     const decoy = `// shouldDetachPrintBridge considered here
-      view.removeJavascriptInterface("OtherBridge"); // shouldAttachPrintBridge
+      view.removeJavascriptInterface("OtherBridge"); // mayAttachPrintBridge
       // addJavascriptInterface(new ReceiptPrinter(`;
     expect(decoy).toContain("shouldDetachPrintBridge");
     expect(decoy).toContain("removeJavascriptInterface");
-    expect(decoy).toContain("shouldAttachPrintBridge");
+    expect(decoy).toContain("mayAttachPrintBridge");
     expect(decoy).toContain("addJavascriptInterface(new ReceiptPrinter(");
     expect(bridgeWiringHolds(decoy)).toBe(false);
   });

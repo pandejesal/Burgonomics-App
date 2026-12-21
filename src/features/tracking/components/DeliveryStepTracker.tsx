@@ -68,11 +68,16 @@ export function DeliveryStepTracker({ tracking, onAdvanceDevStatus }: DeliverySt
   // The status itself says "ready for pickup", not "out for delivery" — this
   // stays true even if the order already carries an assigned rider's details.
   const readyAwaitingCourier = awaitingCourier === true;
-  const earlyDescription = readyAwaitingCourier
-    ? "Ready at outlet; courier not dispatched."
-    : courierUnconfirmed
-      ? "Out for delivery — courier details appear after dispatch"
-      : stageDescription;
+  // Rider-cancel rebooking shares stage 3 but is not "ready at outlet": keep
+  // its honest "arranging another rider" description instead of overwriting it.
+  const earlyDescription =
+    tracking.isRiderRebooking === true
+      ? stageDescription
+      : readyAwaitingCourier
+        ? "Ready at outlet; courier not dispatched."
+        : courierUnconfirmed
+          ? "Out for delivery - courier details appear after dispatch"
+          : stageDescription;
   const stageAnnouncement = useStageAnnouncement(
     stageName,
     isCancelled ? stageDescription : earlyDescription,

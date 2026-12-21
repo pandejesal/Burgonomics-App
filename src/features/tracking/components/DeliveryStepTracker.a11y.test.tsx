@@ -91,6 +91,25 @@ describe("DeliveryStepTracker stage announcements (a11y)", () => {
     );
   });
 
+  it("keeps the rider-cancel rebooking description instead of overwriting it at the ready stage", async () => {
+    await mount(
+      <DeliveryStepTracker
+        tracking={tracking({
+          currentStage: 3,
+          stageName: "Courier cancelled - arranging another rider",
+          stageDescription:
+            "The assigned courier cancelled this delivery. We're arranging another rider for your order.",
+          awaitingCourier: true,
+          isRiderRebooking: true,
+        })}
+      />,
+    );
+    const text = host!.textContent ?? "";
+    expect(text).toContain("Courier cancelled - arranging another rider");
+    expect(text).toContain("We're arranging another rider for your order.");
+    expect(text).not.toContain("Ready at outlet; courier not dispatched.");
+  });
+
   it("shows packed-and-awaiting copy instead of out-for-delivery at the ready stage", async () => {
     await mount(
       <DeliveryStepTracker

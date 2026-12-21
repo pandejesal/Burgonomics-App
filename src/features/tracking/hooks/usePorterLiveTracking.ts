@@ -48,6 +48,8 @@ export interface PorterTrackingState {
    * collected it. UI must not turn this into an "out for delivery" claim.
    */
   awaitingCourier: boolean;
+  /** True while a carrier-cancelled booking is waiting for a replacement rider. */
+  isRiderRebooking?: boolean;
 }
 
 /**
@@ -116,8 +118,35 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
   // with no .code/.kind, and a cached CANCELLED/DELIVERED/REFUNDED row must
   // render its real terminal stage before the server read arrives.
   const status = resolveOrderStatus(order);
-  const statusCode = (status.code || "ORDER_PLACED").toUpperCase();
+  const rawStatusCode = (status.code || "ORDER_PLACED").toUpperCase();
   const statusKind = status.kind;
+  // A completed rebook writes needsRebook:false + an active deliveryStatus and
+  // rider identity, but leaves the old RIDER_CANCELLED status code until the
+  // next kitchen/delivery event. Do not keep telling the customer a cancelled
+  // courier is being replaced once a replacement rider is actually bound.
+  const deliveryStatusLower = String(
+    (order as any)?.deliveryStatus || (order as any)?.delivery?.status || "",
+  ).toLowerCase();
+  const liveRiderIdentity = Boolean(
+    (typeof order?.riderName === "string" && order.riderName.trim()) ||
+    (typeof order?.riderPhone === "string" && order.riderPhone.trim()) ||
+    (typeof (order as any)?.delivery?.riderName === "string" &&
+      (order as any).delivery.riderName.trim()) ||
+    (typeof (order as any)?.delivery?.name === "string" && (order as any).delivery.name.trim()),
+  );
+  const rawIsRiderCancelled =
+    rawStatusCode === "RIDER_CANCELLED" || rawStatusCode === "NO_RIDERS_FOUND";
+  const hasLiveRebookedRider =
+    rawIsRiderCancelled &&
+    (order as any)?.needsRebook !== true &&
+    ["dispatched", "in_transit", "driver_allocated"].includes(deliveryStatusLower) &&
+    liveRiderIdentity;
+  const statusCode = hasLiveRebookedRider
+    ? deliveryStatusLower === "in_transit"
+      ? "OUT_FOR_DELIVERY"
+      : "READY_FOR_PICKUP"
+    : rawStatusCode;
+  const effectiveStatusKind = hasLiveRebookedRider ? "in_progress" : statusKind;
   // The counter reference is whatever the outlet actually identifies orders
   // by — a backend order number or the short code already shown in the
   // header. There is no PIN/OTP field anywhere in the order model; copy must
@@ -162,8 +191,10 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
   // A carrier RIDER_CANCELLED is non-terminal (the server parks the booking
   // for rebooking) and its code contains "CANCEL". It must NOT fall into the
   // terminal "Order Cancelled" branch below; tell the customer the truth
-  // while a replacement rider is arranged.
-  const isRiderCancelled = statusCode === "RIDER_CANCELLED" || statusCode === "NO_RIDERS_FOUND";
+  // while a replacement rider is arranged. Once a replacement rider is bound
+  // (or the payment marker is fully refunded), that rebook copy must not
+  // shadow the live stage / money truth.
+  const isRebookingRiderCancel = rawIsRiderCancelled && !hasLiveRebookedRider;
 
   // REFUNDED/REFUNDING are terminal for tracking: neither kitchen nor courier
   // is still progressing. The status catalog normalizes REFUNDED to the
@@ -174,9 +205,10 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
   const refundCode = statusCode === "REFUNDED" || statusCode === "REFUNDING" ? statusCode : null;
 
   if (
-    statusKind === "cancelled" ||
-    (statusCode.includes("CANCEL") && !isRiderCancelled) ||
-    refundCode
+    (effectiveStatusKind === "cancelled" && !isRebookingRiderCancel) ||
+    (statusCode.includes("CANCEL") && !isRebookingRiderCancel) ||
+    refundCode ||
+    (isRebookingRiderCancel && serverRefunded)
   ) {
     return {
       currentStage: 1,
@@ -215,7 +247,7 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
     };
   }
 
-  if (statusKind === "failed" || statusCode.includes("FAIL")) {
+  if (effectiveStatusKind === "failed" || statusCode.includes("FAIL")) {
     // A FAILED order is terminal and non-progressing — it previously fell
     // through to the stage-1 "Order placed — awaiting kitchen confirmation"
     // state with a bouncing active step, promising preparation that ended.
@@ -281,13 +313,14 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
   // rebooked: keep the customer's order alive, hide the cancelled rider's
   // contact details, and state that another rider is being arranged. Placed
   // after the payment-truth branch so an unpaid order still shows payment.
-  if (isRiderCancelled) {
+  if (isRebookingRiderCancel) {
     return {
       currentStage: 3,
       stageName: "Courier cancelled - arranging another rider",
       stageDescription:
         "The assigned courier cancelled this delivery. We're arranging another rider for your order.",
       awaitingCourier: true,
+      isRiderRebooking: true,
       etaMinutes: minutesUntilEstimate(order?.estimatedAt),
       storeLocation,
       dropLocation,
@@ -308,7 +341,7 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
   // and the server kind is the authority the order model promises. Checking
   // DELIVER/COMPLETE last used to park such orders at stage 3 forever.
   const isCompletedStatus =
-    statusKind === "completed" ||
+    effectiveStatusKind === "completed" ||
     statusCode === "DELIVERED" ||
     statusCode === "PICKED_UP" ||
     statusCode === "COMPLETED" ||

@@ -123,6 +123,21 @@ import { fileURLToPath } from "node:url";
  */
 export const BOOT_GZIP_BUDGET_BYTES = 459_000;
 
+/**
+ * Production-mode ceiling for the SAME boot closure.
+ *
+ * Release and hosting lanes gate a PRODUCTION-mode bundle (the live env
+ * literals are inlined instead of staging fallbacks). Measured 2026-12-22 on a
+ * production-shaped `npm run build:mobile` (documented production API URL and
+ * realistic VITE_* values): 43 chunks, 459,277 B gzip - 408 B above the
+ * staging-mode measurement in the same run. Exact owner secret values are not
+ * available here, so this ceiling keeps deliberate headroom over the measured
+ * shape (470,000 B) while the staging baseline above stays calibrated for CI's
+ * staging-mode artifacts. Use `--profile=production` (release lanes) to select
+ * it; the default stays the staging budget.
+ */
+export const BOOT_GZIP_BUDGET_BYTES_PRODUCTION = 470_000;
+
 /** Default output directory, relative to the repository root (`npm run build`). */
 export const BOOT_DEFAULT_DIST_RELATIVE_PATH = "dist";
 
@@ -594,7 +609,8 @@ export function normalizeDistOption(value) {
  * @returns {{ budget: number, writeBaseline: boolean, dist: string }}
  */
 export function parseCliArgs(argv, defaultBudget = BOOT_GZIP_BUDGET_BYTES) {
-  let budget = defaultBudget;
+  let explicitBudget = null;
+  let profile = "staging";
   let writeBaseline = false;
   let dist = BOOT_DEFAULT_DIST_RELATIVE_PATH;
   for (const arg of argv) {
@@ -602,9 +618,14 @@ export function parseCliArgs(argv, defaultBudget = BOOT_GZIP_BUDGET_BYTES) {
       writeBaseline = true;
       continue;
     }
+    const profileMatch = /^--profile=(staging|production)$/.exec(arg);
+    if (profileMatch) {
+      profile = profileMatch[1];
+      continue;
+    }
     const budgetMatch = /^--budget=(\d+)$/.exec(arg);
     if (budgetMatch) {
-      budget = Number(budgetMatch[1]);
+      explicitBudget = Number(budgetMatch[1]);
       continue;
     }
     const distMatch = /^--dist=(.*)$/.exec(arg);
@@ -613,9 +634,16 @@ export function parseCliArgs(argv, defaultBudget = BOOT_GZIP_BUDGET_BYTES) {
       continue;
     }
     assert.fail(
-      `unknown argument ${arg}; expected --budget=<bytes>, --dist=<dir> or --write-baseline`,
+      `unknown argument ${arg}; expected --budget=<bytes>, --dist=<dir>, --profile=staging|production or --write-baseline`,
     );
   }
+  assert.ok(
+    !(writeBaseline && profile === "production"),
+    "--write-baseline regenerates the staging-mode per-chunk baseline; profile=production cannot write it",
+  );
+  const budget =
+    explicitBudget ??
+    (profile === "production" ? BOOT_GZIP_BUDGET_BYTES_PRODUCTION : defaultBudget);
   return { budget, writeBaseline, dist };
 }
 

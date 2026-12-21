@@ -2,7 +2,7 @@ import { useState, useCallback, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { toUserMessage } from "@/core/errors/userMessages";
 import { fail, ok, type ApiResult } from "@/core/network/http";
-import { supportService } from "@/features/support/services/supportService";
+import { isSvgEvidenceFile, supportService } from "@/features/support/services/supportService";
 import { outletConfigService } from "@/features/stores/services/outletConfigService";
 import { useAuthStore } from "@/features/auth/state/authStore";
 import type { TicketMessage, TicketReadRow } from "@/features/support/services/ticketReads";
@@ -294,7 +294,11 @@ export async function resolveTicketPhotoUrls(args: {
   const gateFailed =
     files.length > 3 - existing.length ||
     files.some(
-      (f) => typeof f.type !== "string" || !f.type.startsWith("image/") || f.size > 5 * 1024 * 1024,
+      (f) =>
+        typeof f.type !== "string" ||
+        !f.type.startsWith("image/") ||
+        isSvgEvidenceFile(f) ||
+        f.size > 5 * 1024 * 1024,
     );
   const uploadedUrls = gateFailed
     ? null

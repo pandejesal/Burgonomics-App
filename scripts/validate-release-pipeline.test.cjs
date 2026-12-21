@@ -2031,7 +2031,16 @@ test("gesture-less popup windows stay enabled only with a stated reason and limi
     /public boolean onCreateWindow\(/,
     "popups must be routed through onCreateWindow",
   );
-  assert.match(java, /return openPopup\(view, resultMsg\);/, "onCreateWindow must use openPopup");
+  assert.match(
+    java,
+    /return openPopup\(view, resultMsg, view == getBridge\(\)\.getWebView\(\)\);/,
+    "onCreateWindow must use openPopup and only the app bridge may expose the print bridge"
+  );
+  assert.match(
+    java,
+    /return openPopup\(view, resultMsg, false\);/,
+    "nested popups must not expose the print bridge"
+  );
   assert.match(
     java,
     /if \("http"\.equals\(scheme\)\)[\s\S]{0,2000}?return true;/,
@@ -2888,7 +2897,17 @@ test("nested popups are routed through the same openPopup policy", () => {
     "both the bridge document and the popup it opens must handle onCreateWindow",
   );
   assert.equal(
-    (java.match(/return openPopup\(view, resultMsg\);/g) ?? []).length,
+    (java.match(/return openPopup\(view, resultMsg, view == getBridge\(\)\.getWebView\(\)\);/g) ?? []).length,
+    1,
+    "the bridge WebView's onCreateWindow must route through openPopup as the bridge owner",
+  );
+  assert.equal(
+    (java.match(/return openPopup\(view, resultMsg, false\);/g) ?? []).length,
+    1,
+    "the popup's nested onCreateWindow must route through openPopup without the print bridge",
+  );
+  assert.equal(
+    (java.match(/return openPopup\(view, resultMsg[^;]*\);/g) ?? []).length,
     2,
     "every onCreateWindow must route through openPopup, never create an unguarded window",
   );

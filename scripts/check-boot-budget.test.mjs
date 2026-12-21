@@ -16,6 +16,7 @@ import {
   BOOT_BASELINE_GROWTH_TOLERANCE_BYTES,
   BOOT_DEFAULT_DIST_RELATIVE_PATH,
   BOOT_GZIP_BUDGET_BYTES,
+  BOOT_GZIP_BUDGET_BYTES_PRODUCTION,
   collectBootClosure,
   effectiveToleranceBytes,
   evaluateBootBudget,
@@ -389,8 +390,20 @@ test("parseCliArgs --dist selects the measured artifact and refuses to leave the
   assert.throws(() => parseCliArgs(["--dist="]), /--dist/);
   assert.throws(
     () => parseCliArgs(["--dist=dist/mobile", "--nope"]),
-    /unknown argument --nope; expected --budget=<bytes>, --dist=<dir> or --write-baseline/,
+    /unknown argument --nope; expected --budget=<bytes>, --dist=<dir>, --profile=staging\|production or --write-baseline/,
   );
+});
+
+test("parseCliArgs --profile=production selects the calibrated release ceiling", () => {
+  assert.equal(
+    parseCliArgs(["--dist=dist/mobile", "--profile=production"]).budget,
+    BOOT_GZIP_BUDGET_BYTES_PRODUCTION,
+  );
+  assert.equal(parseCliArgs(["--profile=staging"]).budget, BOOT_GZIP_BUDGET_BYTES);
+  // An explicit --budget still wins for verification overrides.
+  assert.equal(parseCliArgs(["--profile=production", "--budget=1"]).budget, 1);
+  assert.throws(() => parseCliArgs(["--profile=qa"]), /unknown argument/);
+  assert.throws(() => parseCliArgs(["--profile=production", "--write-baseline"]), /staging-mode/);
 });
 
 /** Write a minimal dist/ + scripts/ tree so `main` can run without a real build. */

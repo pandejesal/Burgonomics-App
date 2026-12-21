@@ -76,6 +76,22 @@ public class MainActivityPopupHardeningTest {
     }
 
     @Test
+    public void onlyPopupsOpenedByTheAppBridgeMayExposeThePrintBridge() {
+        // The receipt popup is opened by the app's bridge document and gets
+        // the bridge for local documents only.
+        assertTrue(MainActivity.mayAttachPrintBridge(true, "about"));
+        assertTrue(MainActivity.mayAttachPrintBridge(true, "data"));
+        assertTrue(MainActivity.mayAttachPrintBridge(true, "blob"));
+        assertFalse(MainActivity.mayAttachPrintBridge(true, "https"));
+        // A nested window opened by network checkout content (e.g. a bank page
+        // calling window.open('about:blank')) must never receive the bridge.
+        assertFalse(MainActivity.mayAttachPrintBridge(false, "about"));
+        assertFalse(MainActivity.mayAttachPrintBridge(false, null));
+        assertFalse(MainActivity.mayAttachPrintBridge(false, "data"));
+        assertFalse(MainActivity.mayAttachPrintBridge(false, "https"));
+    }
+
+    @Test
     public void receiptJobNameFallsBackWhenBlank() {
         assertEquals("Burgonomics receipt", MainActivity.ReceiptPrinter.jobName(null));
         assertEquals("Burgonomics receipt", MainActivity.ReceiptPrinter.jobName(""));
