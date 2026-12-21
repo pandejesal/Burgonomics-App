@@ -11,6 +11,7 @@ import {
   type OrderState,
   type FulfillmentType,
 } from "../src/features/orders/utils/orderStatusEngine";
+import { getTrackingStateFromOrder } from "../src/features/tracking/hooks/usePorterLiveTracking";
 
 describe("order-status pure logic", () => {
   const baseOrder = (fulfillment: FulfillmentType, placedAtIso: string): OrderState => ({
@@ -60,6 +61,28 @@ describe("order-status pure logic", () => {
     expect(meta.terminal).toBe(false);
     expect(meta.label).toMatch(/courier cancelled/i);
     expect(meta.label).not.toBe("Update in progress");
+  });
+
+  it("tracks RIDER_CANCELLED as a live rebooking state, never terminal Order Cancelled", () => {
+    const state = getTrackingStateFromOrder({
+      id: "ord_rider_cancel_track",
+      fulfillment: "delivery",
+      paymentStatus: "completed",
+      status: {
+        code: "RIDER_CANCELLED",
+        label: "Rider cancelled - rebook required",
+        kind: "in_progress",
+        terminal: false,
+      },
+      riderName: "Old Rider",
+      riderPhone: "+91 90000 00000",
+    } as any);
+    expect(state.isCancelled).toBe(false);
+    expect(state.isDelivered).toBe(false);
+    expect(state.stageName).toMatch(/courier cancelled/i);
+    expect(state.stageName).not.toContain("Order Cancelled");
+    expect(state.awaitingCourier).toBe(true);
+    expect(state.riderName).toBeUndefined();
   });
 
   it("advances takeaway order: PLACED -> PREPARING -> READY_FOR_PICKUP -> PICKED_UP", () => {
@@ -181,6 +204,15 @@ describe("order-status pure logic", () => {
       expect(normalizeCodeForFulfillment("delivery", "COMPLETED")).toBe("DELIVERED");
       expect(currentCode("delivery", "COMPLETED")).toBe("DELIVERED");
       expect(currentCode("takeaway", "DELIVERED")).toBe("PICKED_UP");
+    });
+
+    it("RIDER_CANCELLED maps the delivery timeline to the current ready-for-courier step", () => {
+      const timeline = buildTimeline("delivery", "RIDER_CANCELLED", {});
+      expect(timeline.find((step) => step.state === "current")).toMatchObject({
+        code: "READY_FOR_PICKUP",
+      });
+      expect(timeline[0].state).toBe("completed");
+      expect(timeline.at(-1)?.state).toBe("future");
     });
 
     it("leaves an unknown code unmatched so every step stays future", () => {

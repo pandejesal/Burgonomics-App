@@ -159,15 +159,25 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
   // a courier actually being on the way.
   let awaitingCourier = false;
 
+  // A carrier RIDER_CANCELLED is non-terminal (the server parks the booking
+  // for rebooking) and its code contains "CANCEL". It must NOT fall into the
+  // terminal "Order Cancelled" branch below; tell the customer the truth
+  // while a replacement rider is arranged.
+  const isRiderCancelled = statusCode === "RIDER_CANCELLED" || statusCode === "NO_RIDERS_FOUND";
+
   // REFUNDED/REFUNDING are terminal for tracking: neither kitchen nor courier
   // is still progressing. The status catalog normalizes REFUNDED to the
   // cancelled kind (terminal), so this is decided BEFORE the generic cancelled
-  // branch below — otherwise a normalized refund order reads "Order Cancelled"
+  // branch below - otherwise a normalized refund order reads "Order Cancelled"
   // and the refund copy is unreachable. Exact codes only: a partial refund can
   // coexist with a live order and must keep progressing.
   const refundCode = statusCode === "REFUNDED" || statusCode === "REFUNDING" ? statusCode : null;
 
-  if (statusKind === "cancelled" || statusCode.includes("CANCEL") || refundCode) {
+  if (
+    statusKind === "cancelled" ||
+    (statusCode.includes("CANCEL") && !isRiderCancelled) ||
+    refundCode
+  ) {
     return {
       currentStage: 1,
       stageName:
@@ -253,6 +263,32 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
           : "We're confirming your payment with the bank. This usually takes a few seconds — please don't pay again.",
       awaitingCourier: false,
       etaMinutes: null,
+      storeLocation,
+      dropLocation,
+      riderLocation: null,
+      partnerName,
+      isDineIn,
+      tableNumber,
+      isTakeawayOrDineIn: isTakeaway,
+      isDelivered: false,
+      isCancelled: false,
+      isReconnecting: false,
+      paymentState,
+    };
+  }
+
+  // Courier cancelled by the carrier while the order is still active and being
+  // rebooked: keep the customer's order alive, hide the cancelled rider's
+  // contact details, and state that another rider is being arranged. Placed
+  // after the payment-truth branch so an unpaid order still shows payment.
+  if (isRiderCancelled) {
+    return {
+      currentStage: 3,
+      stageName: "Courier cancelled - arranging another rider",
+      stageDescription:
+        "The assigned courier cancelled this delivery. We're arranging another rider for your order.",
+      awaitingCourier: true,
+      etaMinutes: minutesUntilEstimate(order?.estimatedAt),
       storeLocation,
       dropLocation,
       riderLocation: null,
