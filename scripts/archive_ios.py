@@ -94,12 +94,14 @@ class OwnedSigningDirectory:
     def __exit__(self, error_type, error, traceback):
         try:
             remove_signing_directory(self._temporary)
-        except Exception as cleanup_error:
+        except BaseException as cleanup_error:
             failure = ('remove-signing-temporary-directory', type(cleanup_error).__name__)
             if isinstance(error, CleanupError):
                 error.add_failure(failure)
             elif error is not None:
                 attach_cleanup_failures(error, (failure,))
+            elif not isinstance(cleanup_error, Exception):
+                raise
             else:
                 raise CleanupError((failure,)) from None
         return False
@@ -179,8 +181,8 @@ def validate_signing_identifiers(env):
     }
 
 
-BUILD_NUMBER_RE = re.compile(r'^\d+$')
-MARKETING_VERSION_RE = re.compile(r'^\d+\.\d+\.\d+$')
+BUILD_NUMBER_RE = re.compile(r'^[0-9]+$')
+MARKETING_VERSION_RE = re.compile(r'^[0-9]+\.[0-9]+\.[0-9]+$')
 
 
 def version_overrides(env):
@@ -315,16 +317,16 @@ def claim_profile_path(profile):
         raise ValueError('Refusing to overwrite existing provisioning profile') from None
 
 def write_claimed_profile(descriptor, data):
-    """Write through the descriptor returned by ``claim_profile_path``."""
+    """Write every byte through the claimed descriptor; never ignore short writes."""
+    remaining = memoryview(data)
     try:
-        handle = os.fdopen(descriptor, 'wb')
-    except BaseException:
+        while remaining:
+            written = os.write(descriptor, remaining)
+            if written <= 0:
+                raise OSError('short write while installing owned profile')
+            remaining = remaining[written:]
+    finally:
         os.close(descriptor)
-        raise
-    with handle:
-        handle.write(data)
-        handle.flush()
-        os.fsync(handle.fileno())
 
 def restore_search_list(previous):
     """Restore the exact previous search list; an empty list is restored as-is."""
@@ -352,10 +354,12 @@ def remove_owned_profile(profile):
     profile.unlink(missing_ok=True)
 
 def release_signing_state(restore, keychain, root, profile):
-    """Attempt every owned cleanup, even when an earlier one fails.
+    """Attempt every owned cleanup, even when an earlier one fails or is cancelled.
 
-    Returns stable ``(operation, error type)`` labels for the failures so the
-    caller can report them without leaking argv, paths or passwords.
+    Returns ``(failures, cancellation)`` where failures are stable
+    ``(operation, error type)`` labels (never argv, paths or passwords) and a
+    non-Exception BaseException is returned separately so callers can preserve
+    a primary error or re-raise the cancellation after all cleanup ran.
     """
     operations = []
     if restore is not None:
@@ -365,12 +369,15 @@ def release_signing_state(restore, keychain, root, profile):
     if profile is not None:
         operations.append(('remove-provisioning-profile', lambda: remove_owned_profile(profile)))
     failures = []
+    cancellation = None
     for operation, action in operations:
         try:
             action()
-        except Exception as error:
+        except BaseException as error:
             failures.append((operation, type(error).__name__))
-    return tuple(failures)
+            if not isinstance(error, Exception) and cancellation is None:
+                cancellation = error
+    return tuple(failures), cancellation
 
 STAGE_LABELS = {
     'opt-in': 'ios-signing-consent',
@@ -391,6 +398,15 @@ def failure_label(error):
             return STAGE_LABELS['opt-in'], name
         return STAGE_LABELS['signing'], name
     if isinstance(error, subprocess.CalledProcessError):
+        cmd = getattr(error, 'cmd', None)
+        executable = ''
+        if isinstance(cmd, (list, tuple)) and cmd:
+            executable = str(cmd[0])
+        elif isinstance(cmd, str):
+            parts = cmd.split()
+            executable = parts[0] if parts else ''
+        if os.path.basename(executable) == 'xcodebuild':
+            return STAGE_LABELS['archive'], name
         return STAGE_LABELS['signing'], name
     return STAGE_LABELS['archive'], name
 
@@ -495,12 +511,16 @@ def main():
                 export.write_bytes(plistlib.dumps({'method': 'app-store-connect', 'destination': 'export', 'teamID': team, 'signingStyle': 'manual', 'signingCertificate': 'Apple Distribution', 'provisioningProfiles': {bundle: profile_uuid}}))
                 run('xcodebuild', '-exportArchive', '-archivePath', 'build/App.xcarchive', '-exportPath', 'build/ipa', '-exportOptionsPlist', str(export), *auth)
             except BaseException as error:
-                failures = release_signing_state(restore, owned_keychain, root, owned_profile)
+                failures, _cancellation = release_signing_state(
+                    restore, owned_keychain, root, owned_profile)
                 if failures:
                     attach_cleanup_failures(error, failures)
                 raise
             else:
-                failures = release_signing_state(restore, owned_keychain, root, owned_profile)
+                failures, cancellation = release_signing_state(
+                    restore, owned_keychain, root, owned_profile)
+                if cancellation is not None:
+                    raise cancellation
                 if failures:
                     raise CleanupError(failures)
     if os.environ.get('GITHUB_OUTPUT'):

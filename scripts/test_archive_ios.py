@@ -514,6 +514,72 @@ class ArchiveMainCleanupTest(unittest.TestCase):
         self.assertEqual(caught.exception.failures,
                          (('remove-provisioning-profile', 'OSError'),))
 
+    def test_cleanup_cancellation_continues_remaining_steps_and_returns_it(self):
+        class Cancelled(BaseException):
+            pass
+
+        profile = self.root / 'owned-profile'
+        profile.write_bytes(b'profile')
+        calls = []
+
+        def restore():
+            calls.append('restore')
+            raise Cancelled('stop')
+
+        failures, cancellation = archive_ios.release_signing_state(
+            restore, None, self.runner_temp, profile)
+        self.assertEqual(calls, ['restore'])
+        self.assertEqual(failures, (('restore-keychain-search-list', 'Cancelled'),))
+        self.assertIsInstance(cancellation, Cancelled)
+        self.assertFalse(profile.exists())
+
+    def test_cleanup_cancellation_does_not_replace_primary_or_skip_later(self):
+        class Cancelled(BaseException):
+            pass
+
+        primary = subprocess.CalledProcessError(65, ['xcodebuild', 'archive'])
+        self.process.fail('build-archive', primary)
+
+        def cancel_delete(*args, **kwargs):
+            raise Cancelled('stop')
+
+        with mock.patch.object(archive_ios, 'delete_owned_keychain', cancel_delete):
+            with self.assertRaises(subprocess.CalledProcessError) as caught:
+                self.main()
+        self.assertIs(caught.exception, primary)
+        self.assertIn(('delete-keychain', 'Cancelled'), caught.exception.cleanup_failures)
+        self.assertFalse(self.installed.exists())
+
+    def test_cleanup_cancellation_after_success_is_reraised(self):
+        class Cancelled(BaseException):
+            pass
+
+        with mock.patch.object(archive_ios, 'remove_owned_profile',
+                               side_effect=Cancelled('stop')):
+            with self.assertRaises(Cancelled):
+                self.main()
+
+    def test_write_claimed_profile_loops_until_all_bytes_written(self):
+        path = self.root / 'short-write.bin'
+        descriptor = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        real_write = os.write
+
+        def short_write(fd, data):
+            return real_write(fd, bytes(data)[:2])
+
+        with mock.patch.object(archive_ios.os, 'write', side_effect=short_write):
+            archive_ios.write_claimed_profile(descriptor, b'abcdefgh')
+        self.assertEqual(path.read_bytes(), b'abcdefgh')
+
+    def test_write_claimed_profile_zero_write_raises_and_closes(self):
+        path = self.root / 'zero-write.bin'
+        descriptor = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with mock.patch.object(archive_ios.os, 'write', return_value=0):
+            with self.assertRaisesRegex(OSError, 'short write'):
+                archive_ios.write_claimed_profile(descriptor, b'abcdef')
+        with self.assertRaises(OSError):
+            os.fstat(descriptor)
+
     def test_all_cleanups_attempted_when_each_fails(self):
         primary = OSError('synthetic')
         self.process.fail('write-search-list', primary, occurrence=1)
@@ -683,9 +749,10 @@ class ArchiveMainCleanupTest(unittest.TestCase):
     def test_keychain_deletion_refuses_paths_outside_owned_directory(self):
         outside = self.root / 'preexisting.keychain-db'
         outside.write_bytes(b'preexisting-keychain')
-        failures = archive_ios.release_signing_state(
+        failures, cancellation = archive_ios.release_signing_state(
             None, str(outside), self.runner_temp, None)
         self.assertEqual(failures, (('delete-keychain', 'ValueError'),))
+        self.assertIsNone(cancellation)
         self.assertEqual(outside.read_bytes(), b'preexisting-keychain')
         self.assertEqual(self.process.labels, [])
 
@@ -911,6 +978,28 @@ class VersionOverrideTest(unittest.TestCase):
     def test_malformed_marketing_version_is_refused(self):
         with self.assertRaises(ValueError):
             archive_ios.version_overrides({'MARKETING_VERSION': '1.2'})
+
+    def test_non_ascii_unicode_digits_are_refused(self):
+        for bad in ('١٢', '１２'):
+            with self.subTest(build=bad):
+                with self.assertRaises(ValueError):
+                    archive_ios.version_overrides({'CURRENT_PROJECT_VERSION': bad})
+        for bad in ('١.٢.٣', '１.２.３'):
+            with self.subTest(marketing=bad):
+                with self.assertRaises(ValueError):
+                    archive_ios.version_overrides({'MARKETING_VERSION': bad})
+
+    def test_called_process_error_labels_xcodebuild_as_archive_and_security_as_signing(self):
+        self.assertEqual(
+            archive_ios.failure_label(
+                subprocess.CalledProcessError(65, ['xcodebuild', 'archive'])),
+            ('ios-archive', 'CalledProcessError'),
+        )
+        self.assertEqual(
+            archive_ios.failure_label(
+                subprocess.CalledProcessError(65, ['security', 'import', '-P', 'x'])),
+            ('ios-signing', 'CalledProcessError'),
+        )
 
     def test_cli_args_translate_to_env(self):
         env = archive_ios.apply_version_cli_args(

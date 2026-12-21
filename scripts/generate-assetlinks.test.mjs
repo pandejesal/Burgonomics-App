@@ -47,6 +47,7 @@ const run = (cwd, args, env = {}) =>
       [RELEASE_CERT_ENV_VAR]: "",
       [PLAY_APP_SIGNING_CERT_ENV_VAR]: "",
       [PLAY_APP_SIGNING_NOT_ENROLLED_ENV_VAR]: "",
+      ANDROID_ASSETLINKS_PINS: "",
       ...env,
     },
   });
@@ -265,6 +266,41 @@ test("CLI --require-release-cert fails closed on absent, malformed, mismatched o
   });
   assert.notEqual(malformedPlay.status, 0, "a malformed Play pin must fail closed");
   assert.match(malformedPlay.stderr, /PLAY_APP_SIGNING_CERT_SHA256 is not a usable fingerprint/);
+});
+
+test("malformed certificate pins never echo the raw secret value into output", () => {
+  const sentinel = "SENTINEL-CERT-PIN-RAW-VALUE";
+  const upload = run(CUSTOMER_ROOT, ["--check", "--require-release-cert"], {
+    [RELEASE_CERT_ENV_VAR]: sentinel,
+    [PLAY_APP_SIGNING_NOT_ENROLLED_ENV_VAR]: "true",
+  });
+  assert.notEqual(upload.status, 0);
+  assert.ok(!upload.stderr.includes(sentinel), upload.stderr);
+  assert.ok(!upload.stdout.includes(sentinel), upload.stdout);
+
+  const play = run(CUSTOMER_ROOT, ["--check", "--require-release-cert"], {
+    [PLAY_APP_SIGNING_CERT_ENV_VAR]: sentinel,
+  });
+  assert.notEqual(play.status, 0);
+  assert.ok(!play.stderr.includes(sentinel), play.stderr);
+  assert.ok(!play.stdout.includes(sentinel), play.stdout);
+
+  const direct = crossCheckReleaseCert(PINNED_FINGERPRINTS, sentinel, {
+    playAppSigningCert: sentinel,
+  }).join("\n");
+  assert.ok(!direct.includes(sentinel), direct);
+});
+
+test("hermetic child env ignores an exported ANDROID_ASSETLINKS_PINS override", () => {
+  const previous = process.env.ANDROID_ASSETLINKS_PINS;
+  process.env.ANDROID_ASSETLINKS_PINS = "this is not valid JSON";
+  try {
+    const result = run(CUSTOMER_ROOT, ["--check"]);
+    assert.equal(result.status, 0, `--check failed:\n${result.stdout}\n${result.stderr}`);
+  } finally {
+    if (previous === undefined) delete process.env.ANDROID_ASSETLINKS_PINS;
+    else process.env.ANDROID_ASSETLINKS_PINS = previous;
+  }
 });
 
 test("no fingerprint source fails closed: no empty or placeholder file is produced", () => {

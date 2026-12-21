@@ -361,22 +361,42 @@ test("generated capacitor.config.json files (when generated) do not drift from c
   const ts = read("capacitor.config.ts");
   const appId = /appId:\s*"([^"]+)"/.exec(ts)[1];
   const webDir = /webDir:\s*"([^"]+)"/.exec(ts)[1];
+  const section = (start, end) => {
+    const from = ts.indexOf(start);
+    const to = ts.indexOf(end, from + start.length);
+    assert.ok(
+      from !== -1 && to > from,
+      `capacitor.config.ts section ${start.trim()} missing/out of order`,
+    );
+    return ts.slice(from, to);
+  };
+  const sections = {
+    ios: section("  ios: {", "  android: {"),
+    android: section("  android: {", "  plugins: {"),
+    splash: section("    SplashScreen: {", "    // Core SystemBars"),
+    systemBars: section("    SystemBars: {", "    StatusBar: {"),
+    statusBar: section("    StatusBar: {", "    Keyboard: {"),
+  };
   const tsExpectations = [
-    [/ios:\s*\{[\s\S]*?contentInset:\s*"always"/, "ios.contentInset always"],
-    [/ios:\s*\{[\s\S]*?limitsNavigationsToAppBoundDomains:\s*true/, "iOS App Bound Domains"],
-    [/ios:\s*\{[\s\S]*?webContentsDebuggingEnabled:\s*false/, "iOS Web Inspector disabled"],
-    [/android:\s*\{[\s\S]*?allowMixedContent:\s*false/, "Android mixed content disabled"],
+    [sections.ios, /contentInset:\s*"always"/, "ios.contentInset always"],
+    [sections.ios, /limitsNavigationsToAppBoundDomains:\s*true/, "iOS App Bound Domains"],
+    [sections.ios, /webContentsDebuggingEnabled:\s*false/, "iOS Web Inspector disabled"],
+    [sections.android, /allowMixedContent:\s*false/, "Android mixed content disabled"],
     [
-      /android:\s*\{[\s\S]*?webContentsDebuggingEnabled:\s*false/,
+      sections.android,
+      /webContentsDebuggingEnabled:\s*false/,
       "Android WebView debugging disabled",
     ],
-    [/splashFullScreen:\s*false/, "splashFullScreen false"],
-    [/splashImmersive:\s*false/, "splashImmersive false"],
-    [/SystemBars:\s*\{[\s\S]*?style:\s*"DEFAULT"/, "SystemBars DEFAULT"],
-    [/StatusBar:\s*\{[\s\S]*?backgroundColor:\s*"#FFFFFF"/, "StatusBar white background"],
+    [sections.splash, /backgroundColor:\s*"#0E4825"/, "SplashScreen backgroundColor #0E4825"],
+    [sections.splash, /launchAutoHide:\s*false/, "launchAutoHide false"],
+    [sections.splash, /splashFullScreen:\s*false/, "splashFullScreen false"],
+    [sections.splash, /splashImmersive:\s*false/, "splashImmersive false"],
+    [sections.systemBars, /style:\s*"DEFAULT"/, "SystemBars DEFAULT"],
+    [sections.statusBar, /style:\s*"DEFAULT"/, "StatusBar DEFAULT"],
+    [sections.statusBar, /backgroundColor:\s*"#FFFFFF"/, "StatusBar white background"],
   ];
-  for (const [pattern, label] of tsExpectations) {
-    assert.match(ts, pattern, `capacitor.config.ts must keep ${label}`);
+  for (const [text, pattern, label] of tsExpectations) {
+    assert.match(text, pattern, `capacitor.config.ts must keep ${label}`);
   }
 
   for (const relative of [
@@ -418,6 +438,31 @@ test("generated capacitor.config.json files (when generated) do not drift from c
       json.plugins?.SplashScreen?.launchAutoHide,
       false,
       `${relative}: launchAutoHide drifted`,
+    );
+    assert.strictEqual(
+      json.plugins?.SplashScreen?.backgroundColor,
+      "#0E4825",
+      `${relative}: SplashScreen.backgroundColor drifted`,
+    );
+    assert.strictEqual(
+      json.plugins?.SplashScreen?.launchShowDuration,
+      1200,
+      `${relative}: launchShowDuration drifted`,
+    );
+    assert.strictEqual(
+      json.plugins?.SplashScreen?.androidSplashResourceName,
+      "splash",
+      `${relative}: androidSplashResourceName drifted`,
+    );
+    assert.strictEqual(
+      json.plugins?.SplashScreen?.androidScaleType,
+      "CENTER_CROP",
+      `${relative}: androidScaleType drifted`,
+    );
+    assert.strictEqual(
+      json.plugins?.SplashScreen?.showSpinner,
+      false,
+      `${relative}: showSpinner drifted`,
     );
     assert.strictEqual(
       json.plugins?.SplashScreen?.splashFullScreen,

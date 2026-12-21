@@ -342,6 +342,21 @@ test("android-build.yml parses and keeps runner, Java/Gradle and artifact steps"
   const job = doc.jobs[JOB];
   assert.ok(job, `${JOB} job missing`);
   assert.strictEqual(job["runs-on"], "ubuntu-latest");
+  assert.strictEqual(
+    job.environment,
+    "android-release",
+    "signed lane must use the android-release environment",
+  );
+  assert.match(
+    String(job.if || ""),
+    /vars\.ANDROID_RELEASE_ENABLED == 'true'/,
+    "signed lane must be gated on the default-off release variable",
+  );
+  assert.match(
+    String(job.if || ""),
+    /github\.ref == format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\)/,
+    "signed lane must require the default branch",
+  );
   assert.ok(
     !unsafeFlag(job["continue-on-error"]),
     "job-level continue-on-error would hide a failed job",
@@ -349,6 +364,14 @@ test("android-build.yml parses and keeps runner, Java/Gradle and artifact steps"
 
   const raw = fs.readFileSync(WORKFLOW, "utf8");
   assert.ok(raw.includes("workflow_dispatch:"), "workflow_dispatch trigger removed");
+  const firstStep = jobSteps(doc, JOB)[0];
+  assert.match(
+    String(firstStep?.name || ""),
+    /Verify release enablement and default branch/,
+    "exact-value enablement preflight must be the first step",
+  );
+  assert.match(String(firstStep?.run || ""), /"\$\{ENABLED_VAR:-\}" != "true"/);
+  assert.match(String(firstStep?.run || ""), /"\$\{ACTUAL_REF\}" != "\$\{EXPECTED_REF:-\}"/);
 
   const steps = jobSteps(doc, JOB);
   const serialized = JSON.stringify(steps);

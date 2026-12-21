@@ -111,8 +111,8 @@ export function normalizeFingerprint(value) {
   const compact = String(value ?? "").replace(/[^0-9a-fA-F]/g, "");
   if (compact.length !== 64) {
     throw new Error(
-      `assetlinks fingerprint must be 32 hex bytes (64 hex chars), got ${JSON.stringify(value)}. ` +
-        `Read it from the upload keystore: keytool -list -v -keystore <file> (SHA256).`,
+      "assetlinks fingerprint must be 32 hex bytes (64 hex chars). " +
+        "Read it from the upload keystore: keytool -list -v -keystore <file> (SHA256).",
     );
   }
   return compact.toUpperCase().match(/.{2}/g).join(":");
@@ -339,9 +339,9 @@ export function crossCheckReleaseCert(pins, rawValue, options = {}) {
   if (!published.includes(expected)) {
     problems.push(
       `${CUSTOMER_PACKAGE} assetlinks fingerprints (${published.join(", ")}) do not include ` +
-        `${expectedName} (${expected}) — App Links would verify against a certificate ` +
-        `the installed app is not signed with. Rotate the pin deliberately: update ` +
-        `PINNED_FINGERPRINTS and the signing secret in the same review, then run ` +
+        `${expectedName} - App Links would verify against a certificate the installed app is ` +
+        `not signed with. Rotate the pin deliberately: update PINNED_FINGERPRINTS and the signing ` +
+        `secret in the same review, then run ` +
         `\`ANDROID_ASSETLINKS_PINS=... node scripts/generate-assetlinks.mjs --write\`.`,
     );
   }
