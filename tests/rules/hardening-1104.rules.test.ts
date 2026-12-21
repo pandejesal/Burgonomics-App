@@ -186,6 +186,10 @@ describe("F17 admin_stores is discovery-only, admin_stores_private is brand-only
     await env.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), "admin_stores", id), {
         title: "Legacy outlet",
+        // Real directory rows carry the branch links; branch ownership is
+        // scoped by these fields, never by the storefront document id.
+        branchId: BRANCH,
+        partnerBranchId: BRANCH,
         name: "Burgonomics Adajan",
         address: "Adajan Gam, Surat",
         city: "Surat",
