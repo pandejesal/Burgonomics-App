@@ -345,6 +345,8 @@ function intentSignature(parts: unknown[]): string {
   return JSON.stringify(parts);
 }
 
+const isSvgEvidence = (type: string): boolean => /^image\/svg/i.test(type);
+
 const supportServiceImpl = {
   /**
    * ROUTE AUDIT: no HTTP route lists a customer's tickets either.
@@ -393,7 +395,13 @@ const supportServiceImpl = {
       files.length > 3 ||
       files.some(
         (f) =>
-          typeof f.type !== "string" || !f.type.startsWith("image/") || f.size > 5 * 1024 * 1024,
+          typeof f.type !== "string" ||
+          !f.type.startsWith("image/") ||
+          // Storage rules deliberately exclude SVG (executable document
+          // rendered in the partner console); reject it locally with the same
+          // honest photo-upload error instead of a denied Storage upload.
+          isSvgEvidence(f.type) ||
+          f.size > 5 * 1024 * 1024,
       )
     ) {
       return fail("EVIDENCE_UPLOAD_FAILED", "Photo upload failed. Please try again.", false);

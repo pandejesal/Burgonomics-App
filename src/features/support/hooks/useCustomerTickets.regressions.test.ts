@@ -193,11 +193,16 @@ describe("photo upload gate", () => {
     signedIn("uid_a");
     for (const bad of [
       photo("evil.pdf", 10, "application/pdf"),
+      photo("evil.svg", 10, "image/svg+xml"),
+      photo("evil-upper.SVG", 10, "IMAGE/SVG+XML"),
       photo("big.jpg", 6 * 1024 * 1024),
     ]) {
       const res = await resolveTicketPhotoUrls({ photoFiles: [bad] });
       expect(res.ok).toBe(false);
       if (!res.ok) expect(res.error.code).toBe("PHOTO_UPLOAD_FAILED");
+      // Direct service callers get the same local refusal, never a Storage call.
+      const direct = await supportService.uploadEvidence([bad], "ref_svg");
+      expect(direct.success).toBe(false);
     }
     expect(mocks.uploadBytes).not.toHaveBeenCalled();
   });
