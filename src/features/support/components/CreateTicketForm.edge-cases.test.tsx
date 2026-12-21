@@ -78,7 +78,7 @@ describe("CreateTicketForm edge cases", () => {
     ]);
 
     expect(container.querySelectorAll("img")).toHaveLength(3);
-    expect(mocks.toastError).toHaveBeenCalledWith("File notes.txt is not an image");
+    expect(mocks.toastError).toHaveBeenCalledWith("File notes.txt is not a supported image");
     expect(mocks.toastError).not.toHaveBeenCalledWith("You can upload a maximum of 3 photos");
     expect(objectUrlCount).toBe(3);
   });

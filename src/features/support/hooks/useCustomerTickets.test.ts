@@ -17,13 +17,18 @@ const mocks = vi.hoisted(() => ({
   listTickets: vi.fn(),
 }));
 
-vi.mock("@/features/support/services/supportService", () => ({
-  supportService: {
-    uploadEvidence: mocks.uploadEvidence,
-    submitTicketToLiveBackend: mocks.submitTicketToLiveBackend,
-    listTickets: mocks.listTickets,
-  },
-}));
+vi.mock("@/features/support/services/supportService", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/features/support/services/supportService")>();
+  return {
+    ...actual,
+    supportService: {
+      uploadEvidence: mocks.uploadEvidence,
+      submitTicketToLiveBackend: mocks.submitTicketToLiveBackend,
+      listTickets: mocks.listTickets,
+    },
+  };
+});
 
 import { resolveTicketPhotoUrls } from "./useCustomerTickets";
 

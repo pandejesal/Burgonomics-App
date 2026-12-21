@@ -76,7 +76,7 @@ export function DeliveryStepTracker({ tracking, onAdvanceDevStatus }: DeliverySt
       : readyAwaitingCourier
         ? "Ready at outlet; courier not dispatched."
         : courierUnconfirmed
-          ? "Out for delivery - courier details appear after dispatch"
+          ? "Out for delivery — courier details appear after dispatch"
           : stageDescription;
   const stageAnnouncement = useStageAnnouncement(
     stageName,
