@@ -215,6 +215,15 @@ describe("order-status pure logic", () => {
       expect(timeline.at(-1)?.state).toBe("future");
     });
 
+    it("NO_RIDERS_FOUND maps the delivery timeline to the current ready-for-courier step", () => {
+      const timeline = buildTimeline("delivery", "NO_RIDERS_FOUND", {});
+      expect(timeline.find((step) => step.state === "current")).toMatchObject({
+        code: "READY_FOR_PICKUP",
+      });
+      expect(timeline[0].state).toBe("completed");
+      expect(timeline.at(-1)?.state).toBe("future");
+    });
+
     it("leaves an unknown code unmatched so every step stays future", () => {
       const timeline = buildTimeline("delivery", "SOMETHING_NEW", {});
       expect(timeline.every((step) => step.state === "future")).toBe(true);

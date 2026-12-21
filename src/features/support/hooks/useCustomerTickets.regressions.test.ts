@@ -195,6 +195,8 @@ describe("photo upload gate", () => {
       photo("evil.pdf", 10, "application/pdf"),
       photo("evil.svg", 10, "image/svg+xml"),
       photo("evil-upper.SVG", 10, "IMAGE/SVG+XML"),
+      photo("disguised.svg", 10, "image/png"),
+      photo("disguised-upper.SVG", 10, "image/jpeg"),
       photo("big.jpg", 6 * 1024 * 1024),
     ]) {
       const res = await resolveTicketPhotoUrls({ photoFiles: [bad] });
