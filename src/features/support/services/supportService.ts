@@ -346,8 +346,7 @@ function intentSignature(parts: unknown[]): string {
 }
 
 const isSvgEvidence = (type: string, name?: string): boolean =>
-  /^image\/svg/i.test(type) ||
-  /\.svg$/i.test(typeof name === "string" ? name.trim() : "");
+  /^image\/svg/i.test(type) || /\.svg$/i.test(typeof name === "string" ? name.trim() : "");
 
 const supportServiceImpl = {
   /**

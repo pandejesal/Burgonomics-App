@@ -132,10 +132,7 @@ export function normalizeCodeForFulfillment(
   // A carrier cancel is a non-terminal rebook park: for a delivery timeline it
   // maps back to the "ready / waiting for delivery partner" step instead of
   // missing every recipe step (currentIdx -1 rendered all steps future).
-  if (
-    fulfillment === "delivery" &&
-    (upper === "RIDER_CANCELLED" || upper === "NO_RIDERS_FOUND")
-  ) {
+  if (fulfillment === "delivery" && (upper === "RIDER_CANCELLED" || upper === "NO_RIDERS_FOUND")) {
     return "READY_FOR_PICKUP";
   }
   if (fulfillment === "dinein") {
