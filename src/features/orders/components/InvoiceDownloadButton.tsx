@@ -5,7 +5,7 @@ import { APP, isUnsetRegistrationValue } from "@/core/constants/app";
 import { GST_ADDED_AT_CHECKOUT_NOTE } from "@/shared/pricing/gstDisclosure";
 import { orderTaxModel, resolveReceiptMoney } from "../utils/receiptMoney";
 import { formatOrderTimestamp } from "../utils/orderDate";
-import { invoicePrintButtonOnClick, invoicePrintScript } from "../utils/invoicePrint";
+import { RECEIPT_PRINT_BUTTON_ID, wireReceiptPrint } from "../utils/invoicePrint";
 import type { Order } from "../models";
 
 interface InvoiceDownloadButtonProps {
@@ -148,7 +148,7 @@ export function InvoiceDownloadButton({
       </head>
       <body>
         <div class="no-print" style="margin-bottom: 16px; text-align: right;">
-          <button onclick="${invoicePrintButtonOnClick()}" style="background: #0E4825; color: white; border: none; padding: 8px 16px; border-radius: 8px; font-weight: bold; cursor: pointer;">
+          <button id="${RECEIPT_PRINT_BUTTON_ID}" type="button" style="background: #0E4825; color: white; border: none; padding: 8px 16px; border-radius: 8px; font-weight: bold; cursor: pointer;">
             Print / Save as PDF
           </button>
         </div>
@@ -210,13 +210,6 @@ export function InvoiceDownloadButton({
           Thank you for choosing Burgonomics! • For feedback &amp; support: ${esc(APP.supportEmail)}<br>
           This is a computer-generated order receipt. No physical signature required.
         </div>
-
-        <script>
-          ${invoicePrintScript()}
-          setTimeout(() => {
-            if (window.__bgnPrint) window.__bgnPrint();
-          }, 400);
-        </script>
       </body>
       </html>
     `;
@@ -224,6 +217,14 @@ export function InvoiceDownloadButton({
       invoiceWindow.document.open();
       invoiceWindow.document.write(invoiceContent);
       invoiceWindow.document.close();
+      try {
+        // P2-2: no inline script/onclick (CSP blocks them); the opener wires
+        // the print button and the automatic print here instead.
+        wireReceiptPrint(invoiceWindow);
+      } catch {
+        // The receipt is already written. A popup without a scriptable DOM
+        // must still display it rather than trip the error path below.
+      }
     } catch {
       // Never leave a blank tab or a permanently disabled button behind.
       try {

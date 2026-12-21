@@ -137,6 +137,80 @@ describe("D3 — a non-delivery quote never unlocks delivery", () => {
   });
 });
 
+describe("P3-3 — a ready quote only prices the store/branch it was minted for", () => {
+  it("does not enable PAY when the quote belongs to another store", () => {
+    const view = deliveryQuoteView({
+      state: deliveryReady({ storeId: "store_other", branchId: "branch_other" }),
+      fulfillment: "delivery",
+      hasAddress: true,
+      storeId: "store_a",
+      branchId: "branch_a",
+      now: NOW,
+    });
+
+    expect(view.payEnabled).toBe(false);
+    expect(view.deliveryQuoteId).toBeNull();
+    expect(view.showDeliveryFee).toBe(false);
+  });
+
+  it("refuses an unbound quote once the caller knows its store (fail closed)", () => {
+    // A pre-binding quote carries no storeId: it cannot be attributed to this
+    // outlet, so it must not unlock PAY nor hand over a deliveryQuoteId.
+    const view = deliveryQuoteView({
+      state: deliveryReady(),
+      fulfillment: "delivery",
+      hasAddress: true,
+      storeId: "store_a",
+      now: NOW,
+    });
+
+    expect(view.payEnabled).toBe(false);
+    expect(view.deliveryQuoteId).toBeNull();
+  });
+
+  it("does not enable PAY for another branch of the same store", () => {
+    const view = deliveryQuoteView({
+      state: deliveryReady({ storeId: "store_a", branchId: "branch_other" }),
+      fulfillment: "delivery",
+      hasAddress: true,
+      storeId: "store_a",
+      branchId: "branch_a",
+      now: NOW,
+    });
+
+    expect(view.payEnabled).toBe(false);
+    expect(view.deliveryQuoteId).toBeNull();
+  });
+
+  it("keeps the normal matching path ready: same store and branch", () => {
+    const view = deliveryQuoteView({
+      state: deliveryReady({ storeId: "store_a", branchId: "branch_a" }),
+      fulfillment: "delivery",
+      hasAddress: true,
+      storeId: "store_a",
+      branchId: "branch_a",
+      now: NOW,
+    });
+
+    expect(view.status).toBe("ready");
+    expect(view.payEnabled).toBe(true);
+    expect(view.deliveryQuoteId).toBe("q_del");
+  });
+
+  it("still prices a branchless quote when the caller has no branch yet", () => {
+    const view = deliveryQuoteView({
+      state: deliveryReady({ storeId: "store_a", branchId: null }),
+      fulfillment: "delivery",
+      hasAddress: true,
+      storeId: "store_a",
+      branchId: null,
+      now: NOW,
+    });
+
+    expect(view.payEnabled).toBe(true);
+  });
+});
+
 describe("D3 — matching quotes keep their ready positives", () => {
   it("enables PAY on a matching delivery quote and exposes the courier price", () => {
     const view = deliveryQuoteView({

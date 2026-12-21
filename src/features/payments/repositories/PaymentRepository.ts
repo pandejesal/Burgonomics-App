@@ -329,21 +329,35 @@ export class PaymentRepository {
     // ready AND for this order type AND usable (non-expired). Previously a
     // `status === "ready"` check alone bound an expired delivery quote id to the
     // payment create, unlike the cart's bill.
+    // P3-3: AND priced for THIS store. The fees state is global to the checkout
+    // store while a resume narrows `sel` to the ORDER's outlet, so a quote left
+    // over from the store being browsed before the resume would otherwise bind
+    // its courier fare/quote id to a different outlet's payment (and re-price
+    // the resumed total from it below).
+    const heldFees = checkout.checkoutFees;
+    const heldQuoteIsForThisStore =
+      heldFees.status === "ready" && (heldFees.storeId ?? null) === sel.activeStore.id;
     const readyQuote =
-      checkout.checkoutFees.status === "ready" &&
-      checkout.checkoutFees.orderType === sel.fulfillment &&
-      isCheckoutFeesUsable(checkout.checkoutFees)
-        ? checkout.checkoutFees
+      heldQuoteIsForThisStore &&
+      heldFees.orderType === sel.fulfillment &&
+      isCheckoutFeesUsable(heldFees)
+        ? heldFees
         : null;
     const readyQuoteId = readyQuote ? (readyQuote.deliveryQuoteId ?? undefined) : undefined;
+    // The caller's captured id may be exactly the quote rejected above; trusting
+    // it would undo the store check. Fall back to it only when the held fees are
+    // not a ready quote for another store.
+    const callerQuoteId =
+      heldFees.status === "ready" && !heldQuoteIsForThisStore ? undefined : opts?.deliveryQuoteId;
     const deliveryQuoteId =
-      sel.fulfillment === "delivery" ? (readyQuoteId ?? opts?.deliveryQuoteId) : undefined;
+      sel.fulfillment === "delivery" ? (readyQuoteId ?? callerQuoteId) : undefined;
     // Amount source: a resumed attempt is priced from its order document, but
     // the screen displays (and the server will charge) the LIVE ready-quote
     // fees — `resumeDisplayTotals` applies exactly that substitution. Sending
-    // the stored totals instead bound the old fare to the new quote.
+    // the stored totals instead bound the old fare to the new quote. Only a
+    // store-matching quote may move the bill.
     const effectiveTotals = resume
-      ? resumeDisplayTotals(resume.totals, checkout.checkoutFees, sel.fulfillment)
+      ? resumeDisplayTotals(resume.totals, readyQuote ?? { status: "idle" }, sel.fulfillment)
       : totalsRes.data;
     // D31–D33: loyalty redemption is not offered to customers any more. The
     // transport pins 0 unconditionally — an explicit caller argument, a legacy
@@ -441,10 +455,8 @@ export class PaymentRepository {
     const resumedQuoteKey = isResumeAttempt
       ? [
           deliveryQuoteId ?? null,
-          sel.fulfillment === "delivery" &&
-          checkout.checkoutFees.status === "ready" &&
-          typeof checkout.checkoutFees.deliveryFee === "number"
-            ? checkout.checkoutFees.deliveryFee
+          sel.fulfillment === "delivery" && readyQuote
+            ? readyQuote.deliveryFee
             : effectiveTotals.deliveryFee,
           effectiveTotals.grandTotal,
         ]

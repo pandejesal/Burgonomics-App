@@ -220,6 +220,9 @@ jobs:
           # during prebuild; the release lane declared APPLE_TEAM_ID for signing
           # but never passed it to the generator.
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      # P3-1: same shipped-artifact boot budget the Android lane and ci.yml run --
+      # the IPA must not package a bundle that exceeds it.
+      - run: node scripts/check-boot-budget.mjs --dist=dist/mobile
       - run: npx cap sync ios
       - run: node scripts/configure-ios-firebase.mjs
       # Order is load-bearing: cap sync regenerates CapApp-SPM/Package.swift with

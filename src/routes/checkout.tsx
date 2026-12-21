@@ -1292,6 +1292,8 @@ function CheckoutPage() {
       state: useCheckoutStore.getState().checkoutFees,
       fulfillment,
       hasAddress: Number.isFinite(selectedAddress?.lat) && Number.isFinite(selectedAddress?.lng),
+      // P3-3: never pay against a quote minted for another store.
+      storeId: activeStore?.id ?? null,
     });
     if (!quoteNow.payEnabled) {
       // Idle/loading is the expected pre-quote state, not a failure. Ask for a
@@ -1607,6 +1609,7 @@ function CheckoutPage() {
           fulfillment,
           hasAddress:
             Number.isFinite(selectedAddress?.lat) && Number.isFinite(selectedAddress?.lng),
+          storeId: activeStore?.id ?? null,
         }).payEnabled
       ) {
         setPaymentStatus("idle");

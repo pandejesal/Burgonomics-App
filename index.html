@@ -17,13 +17,16 @@
          W17: App Check's reCAPTCHA v3 provider (web, when
          VITE_RECAPTCHA_SITE_KEY is set) loads its api.js from www.google.com and
          sends token XHRs to www.google.com and *.gstatic.com, so connect-src
-         names both like the hosting header. W8-R2-F4: connect-src names `wss://*.firebaseio.com` exactly as the
+         names both like the hosting header. reCAPTCHA can also serve parts of
+         the challenge from recaptcha.google.com: Google's reCAPTCHA CSP FAQ
+         lists it under frame-src, and it is named on script-src too so the
+         verifier loader is not blocked if that host serves it. W8-R2-F4: connect-src names `wss://*.firebaseio.com` exactly as the
          hosting header does. The bare `wss:` it used to carry sponsored every
          secure WebSocket origin, and Firestore's channel is the only wss origin
          the app needs — no other socket endpoint is allowed by name. -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self' capacitor://localhost; script-src 'self' https://checkout.razorpay.com https://*.razorpay.com https://apis.google.com https://www.google.com https://www.gstatic.com; frame-src 'self' https://checkout.razorpay.com https://*.razorpay.com https://*.firebaseapp.com https://www.google.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self' capacitor://localhost https://*.razorpay.com https://api.razorpay.com https://lumberjack.razorpay.com https://*.firebaseio.com https://*.googleapis.com https://*.cloudfunctions.net https://www.google.com https://*.gstatic.com https://nominatim.openstreetmap.org wss://*.firebaseio.com; worker-src 'self'; object-src 'none'; base-uri 'self'"
+      content="default-src 'self' capacitor://localhost; script-src 'self' https://checkout.razorpay.com https://*.razorpay.com https://apis.google.com https://www.google.com https://recaptcha.google.com https://www.gstatic.com; frame-src 'self' https://checkout.razorpay.com https://*.razorpay.com https://*.firebaseapp.com https://www.google.com https://recaptcha.google.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self' capacitor://localhost https://*.razorpay.com https://api.razorpay.com https://lumberjack.razorpay.com https://*.firebaseio.com https://*.googleapis.com https://*.cloudfunctions.net https://www.google.com https://*.gstatic.com https://nominatim.openstreetmap.org wss://*.firebaseio.com; worker-src 'self'; object-src 'none'; base-uri 'self'"
     />
     <link
       rel="preload"

@@ -1344,6 +1344,7 @@ test("index.html meta CSP falls back to 'self', not to whole schemes", () => {
     "https://*.razorpay.com",
     "https://apis.google.com",
     "https://www.google.com",
+    "https://recaptcha.google.com",
     "https://www.gstatic.com",
   ]);
   const scriptSrc = sources("script-src");
@@ -1360,6 +1361,7 @@ test("index.html meta CSP falls back to 'self', not to whole schemes", () => {
     "https://*.razorpay.com",
     "https://*.firebaseapp.com",
     "https://www.google.com",
+    "https://recaptcha.google.com",
   ]);
   const frameSrc = sources("frame-src");
   assert.ok(frameSrc.length >= 4, `only ${frameSrc.length} frame-src sources — vacuous`);
@@ -1507,6 +1509,31 @@ test("the scaffold ignore entries are anchored to the repo root", () => {
       assert.strictEqual(result.status, 0, `${root} must stay ignored at the repo root`);
     }
   }
+});
+
+// ---------------------------------------------------------------------------
+// 2026-12-21 security audit: common credential filenames had no ignore rules,
+// so a downloaded .pem/.pfx key, an .npmrc registry token, or a Firebase admin
+// SDK / service-account JSON appeared as a commit candidate. The root .npmrc is
+// intentionally tracked; an ignore rule cannot untrack a committed file.
+// ---------------------------------------------------------------------------
+
+test("credential key material and service-account files stay gitignored", () => {
+  const patterns = read(".gitignore")
+    .split(/\r?\n/)
+    .map((line) => line.trim());
+  for (const required of [
+    "*.pem",
+    "*.pfx",
+    ".npmrc",
+    "*firebase-adminsdk*.json",
+    "*service[-_]account*.json",
+    "*[Ss]ervice[Aa]ccount*.json",
+  ]) {
+    assert.ok(patterns.includes(required), `.gitignore must ignore ${required} (credential material, never source)`);
+    assert.ok(!patterns.includes(`!${required}`), `.gitignore must not re-include ${required}`);
+  }
+  assert.ok(patterns.includes("!.env.example"), ".gitignore must keep .env.example committable");
 });
 
 // ---------------------------------------------------------------------------
@@ -3989,4 +4016,39 @@ test(".prettierignore keeps the generated legal HTML out of `npm run format`", (
   // Negative control: the rule covers the generated tree only.
   assert.ok(!covered("index.html"), "the hand-written shell stays formattable");
   assert.ok(!covered("src/core/constants/app.ts"), "hand-written source stays formattable");
+});
+
+// ---------------------------------------------------------------------------
+// P3-1 (2026-12-21 customer audit): both signed release lanes built the web
+// bundle and synced it straight into the native project. The boot budget was
+// only enforced on ci.yml's staging build, so a release could package a bundle
+// over budget. Each lane must measure the shipped artifact (dist/mobile) after
+// `npm run build:mobile` and before `cap sync`.
+// ---------------------------------------------------------------------------
+
+test("release lanes enforce the mobile boot budget on the shipped artifact before cap sync", () => {
+  const lanes = [
+    { workflow: "android-build.yml", job: "build-android", sync: "npx cap sync android" },
+    { workflow: "ios-distribution.yml", job: "distribute-ios", sync: "npx cap sync ios" },
+  ];
+  for (const lane of lanes) {
+    const workflow = parseWorkflow(`.github/workflows/${lane.workflow}`);
+    const steps = workflow.jobs?.[lane.job]?.steps;
+    assert.ok(Array.isArray(steps), `${lane.workflow} must keep the ${lane.job} job steps`);
+    // The build/sync commands live in run: text; concatenate the lane's runs in
+    // order so a budget step in a separate step counts exactly like one inside
+    // the build step.
+    const runText = steps.map(stepRunText).join("\n");
+    const buildAt = runText.indexOf("npm run build:mobile");
+    const budgetAt = runText.indexOf("node scripts/check-boot-budget.mjs --dist=dist/mobile");
+    const syncAt = runText.indexOf(lane.sync);
+    assert.ok(buildAt !== -1, `${lane.workflow} must build the mobile bundle`);
+    assert.ok(
+      budgetAt !== -1,
+      `${lane.workflow} must run the boot budget on the shipped artifact (--dist=dist/mobile)`,
+    );
+    assert.ok(syncAt !== -1, `${lane.workflow} must sync Capacitor (${lane.sync})`);
+    assert.ok(buildAt < budgetAt, `${lane.workflow}: the budget must follow the build`);
+    assert.ok(budgetAt < syncAt, `${lane.workflow}: the budget must run before cap sync`);
+  }
 });

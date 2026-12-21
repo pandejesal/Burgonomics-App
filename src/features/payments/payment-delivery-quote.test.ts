@@ -119,6 +119,7 @@ beforeEach(() => {
       deliveryFee: 57,
       deliveryQuoteId: "q_del_1",
       provider: "borzo",
+      storeId: STORE.id,
       expiresAt: Date.now() + 60_000,
     },
     feesRequestSeq: 1,
@@ -169,6 +170,7 @@ describe("R8 payment create is bound to the live delivery quote", () => {
         deliveryFee: 63,
         deliveryQuoteId: "q_new",
         provider: "borzo",
+        storeId: STORE.id,
         expiresAt: Date.now() + 60_000,
       },
     });
@@ -221,6 +223,7 @@ describe("R8 payment create is bound to the live delivery quote", () => {
         deliveryFee: 63,
         deliveryQuoteId: "q_del_2",
         provider: "borzo",
+        storeId: STORE.id,
         expiresAt: Date.now() + 60_000,
       },
     });
@@ -287,6 +290,7 @@ describe("R8 payment create is bound to the live delivery quote", () => {
         deliveryFee: 63,
         deliveryQuoteId: "q_del_2",
         provider: "borzo",
+        storeId: STORE.id,
         expiresAt: Date.now() + 60_000,
       },
     });
@@ -421,6 +425,7 @@ describe("R8 payment create is bound to the live delivery quote", () => {
         deliveryFee: 63,
         deliveryQuoteId: "q_del_2",
         provider: "borzo",
+        storeId: STORE.id,
         expiresAt: Date.now() + 60_000,
       },
     });
@@ -478,6 +483,7 @@ describe("R8 payment create is bound to the live delivery quote", () => {
         deliveryFee: 63,
         deliveryQuoteId: "q_del_2",
         provider: "borzo",
+        storeId: STORE.id,
         expiresAt: Date.now() + 60_000,
       },
     });

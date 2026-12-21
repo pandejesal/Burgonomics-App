@@ -342,7 +342,9 @@ function PaymentPage() {
   // amount together, so `needsRepriceAcceptance` stayed false and the gateway
   // could open on an amount the customer never saw.
   const lastAcceptedQuoteId = React.useRef<string | null>(null);
-  const acceptedQuoteId = feesState.status === "ready" ? (feesState.deliveryQuoteId ?? null) : null;
+  // P3-3: read the quote through the store-checked view, so a ready quote left
+  // over from another outlet can never keep a previously accepted amount alive.
+  const acceptedQuoteId = quoteView.status === "ready" ? (quoteView.deliveryQuoteId ?? null) : null;
   React.useEffect(() => {
     if (!acceptedQuoteId) return;
     if (lastAcceptedQuoteId.current !== null && lastAcceptedQuoteId.current !== acceptedQuoteId) {
@@ -1581,6 +1583,9 @@ function PaymentPage() {
       state: useCheckoutStore.getState().checkoutFees,
       fulfillment: billingFulfillment,
       hasAddress: Number.isFinite(billingAddress?.lat) && Number.isFinite(billingAddress?.lng),
+      // P3-3: on a resume this is the ORDER's outlet, never the store the
+      // customer happened to browse before returning to the unpaid order.
+      storeId: billingStore?.id ?? null,
     });
     if (!quoteNow.payEnabled) {
       payInFlight.current = false;
@@ -1749,6 +1754,15 @@ function PaymentPage() {
       // Creates the internal payment-pending order FIRST (contract §3) and
       // binds the gateway order to it — the id lives in the payment store.
       const quoteForPayment = useCheckoutStore.getState().checkoutFees;
+      // P3-3: the held quote may belong to another store (payment keeps the
+      // global fees state while a resume narrows the bill to the order's
+      // outlet). Only pass its id when it is this bill's quote -- the
+      // repository repeats the check, but a mismatched id must never even
+      // reach it as a caller fallback.
+      const quoteForThisBill =
+        quoteForPayment.status === "ready" &&
+        billingStore != null &&
+        quoteForPayment.storeId === billingStore.id;
       // R5-B2: capture the submission identity before the await and hand the
       // same value to every follow-on effect of this attempt.
       submission = {
@@ -1759,7 +1773,7 @@ function PaymentPage() {
       const orderRes = await paymentRepository.createPaymentOrder({
         // R8/R6: the server binds the charge to this courier quote.
         deliveryQuoteId:
-          billingFulfillment === "delivery" && quoteForPayment.status === "ready"
+          billingFulfillment === "delivery" && quoteForThisBill
             ? (quoteForPayment.deliveryQuoteId ?? undefined)
             : undefined,
         // CUS-16: pay the EXISTING unpaid order; never create another one,

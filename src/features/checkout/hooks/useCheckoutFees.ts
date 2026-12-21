@@ -162,6 +162,11 @@ export function useCheckoutFees(override?: CheckoutFeesContextOverride): UseChec
     state,
     fulfillment: orderType,
     hasAddress: dropLat !== null && dropLng !== null,
+    // P3-3: the quote is only this screen's when it was priced for the same
+    // store/branch. A resume override is the ORDER's outlet; the live path is
+    // the selected one.
+    storeId,
+    branchId,
   });
 
   return {

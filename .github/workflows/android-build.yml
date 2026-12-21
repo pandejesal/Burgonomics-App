@@ -100,6 +100,10 @@ jobs:
       - name: ⚡ Build Web Bundle & Sync Capacitor Android
         run: |
           npm run build:mobile
+          # P3-1: the signed artifact is the shipped bundle -- measure it against
+          # the boot budget before it is copied into the APK/AAB, exactly like
+          # ci.yml's mobile lane does for the staging build.
+          node scripts/check-boot-budget.mjs --dist=dist/mobile
           npx cap sync android
 
       - name: "🛡️ Preflight: Validate release secrets non-empty"

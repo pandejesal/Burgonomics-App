@@ -74,10 +74,50 @@ export function isClosedStoreView(view: DeliveryQuoteView): boolean {
   return view.storeClosed === true;
 }
 
+/**
+ * True when a READY quote was priced for the store/branch the caller is about
+ * to pay for. The quote coordinator stamps `storeId`/`branchId` on every ready
+ * answer, so a mismatch means the answer belongs to another context (a store
+ * switch, or a resume that narrowed the screen to the order's outlet) and must
+ * not unlock PAY nor hand its `deliveryQuoteId` to the payment create.
+ *
+ * Store: strict once the caller states one; an unbound legacy quote is refused
+ * rather than assumed. Branch: compared only when BOTH sides state one --
+ * a branchless quote is priced by the server from the store, and order creation
+ * reuses the quote's branch (branchIdForQuotedFees), so it stays consistent.
+ */
+function quoteMatchesContext(
+  state: CheckoutFeesState,
+  storeId: string | null | undefined,
+  branchId: string | null | undefined,
+): boolean {
+  if (state.status !== "ready") return false;
+  if (storeId != null && (state.storeId ?? null) !== storeId) return false;
+  if (branchId != null && state.branchId != null && state.branchId !== branchId) {
+    return false;
+  }
+  return true;
+}
+
 export function deliveryQuoteView(input: {
   state: CheckoutFeesState;
   fulfillment: PricingFulfillment | string | null | undefined;
   hasAddress: boolean;
+  /**
+   * The exact store the order is being paid for, when known. A ready quote
+   * records the store it was priced for (checkoutQuote binds it), so a quote
+   * from a DIFFERENT outlet is never this order's price: using it would bind
+   * another store's courier fare and `deliveryQuoteId` to this payment. A
+   * legacy quote with no recorded store cannot be attributed and is treated
+   * as not matching once the caller knows its store (fail closed).
+   */
+  storeId?: string | null;
+  /**
+   * The exact branch for that store, when known. A quote priced for another
+   * branch of the same store is stale too; both sides must state a branch for
+   * the comparison to run (a branchless quote is resolved by the server).
+   */
+  branchId?: string | null;
   now?: number;
 }): DeliveryQuoteView {
   const now = input.now ?? Date.now();
@@ -100,7 +140,10 @@ export function deliveryQuoteView(input: {
     // quote still in the store after the customer switched to takeaway/dine-in
     // is not this order's price — its courier fare and packaging belong to a
     // different order type, so it must not unlock PAY nor be displayed.
-    const quoteIsForThisMode = state.status === "ready" && state.orderType === input.fulfillment;
+    const quoteIsForThisMode =
+      state.status === "ready" &&
+      state.orderType === input.fulfillment &&
+      quoteMatchesContext(state, input.storeId, input.branchId);
     const packagingPending = !quoteIsForThisMode;
     const quoteFailed = state.status === "error";
     return {
@@ -208,7 +251,10 @@ export function deliveryQuoteView(input: {
   // off the back of a takeaway/dine-in `ready` state would charge a courier
   // fare the server never quoted for this drop, so an off-mode quote is treated
   // exactly like "not priced yet" — loading, non-payable, takeaway reachable.
-  const quoteIsForDelivery = state.status === "ready" && state.orderType === "delivery";
+  const quoteIsForDelivery =
+    state.status === "ready" &&
+    state.orderType === "delivery" &&
+    quoteMatchesContext(state, input.storeId, input.branchId);
   if (!quoteIsForDelivery || !isCheckoutFeesUsable(state, now)) {
     return {
       status: "loading",

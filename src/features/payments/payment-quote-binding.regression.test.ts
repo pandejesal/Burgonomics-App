@@ -70,6 +70,8 @@ function readyFees(deliveryQuoteId: string, deliveryFee: number) {
     deliveryQuoteId,
     provider: "borzo",
     expiresAt: Date.now() + 60_000,
+    // The store this quote was priced for; production quotes always carry it.
+    storeId: "demo",
   };
 }
 
@@ -208,6 +210,34 @@ describe("quote binding / amount source regression", () => {
     expect(sent.checkoutSnapshot.totals).toMatchObject({ grandTotal: 378, deliveryFee: 63 });
   });
 
+  it("ignores a ready quote minted for a DIFFERENT store on resume", async () => {
+    // The customer browsed store B, then returned to an unpaid order at store A.
+    // The global fees state still holds B's quote; it must not bind its quote id
+    // to A's payment nor re-price A's bill with B's courier fare.
+    useCheckoutStore.setState({
+      checkoutFees: { ...readyFees("q_other_store", 99), storeId: "another_store" },
+    });
+    const repo = new PaymentRepository();
+
+    const res = await repo.createPaymentOrder({
+      resumeOrderId: "ord_resume_1",
+      resumeOrder,
+      // The caller captured the same foreign quote; it is not a valid fallback.
+      deliveryQuoteId: "q_other_store",
+    });
+
+    expect(res.success).toBe(true);
+    const sent = mocks.createOrder.mock.calls[0][0] as {
+      deliveryQuoteId?: string;
+      amount: number;
+      checkoutSnapshot: { totals: { grandTotal: number; deliveryFee: number } };
+    };
+    expect(sent.deliveryQuoteId).toBeUndefined();
+    // The document's own bill (₹372 at ₹57 delivery), never B's ₹99 fee.
+    expect(sent.amount).toBe(372);
+    expect(sent.checkoutSnapshot.totals).toMatchObject({ grandTotal: 372, deliveryFee: 57 });
+  });
+
   it("omits an expired ready delivery quote instead of binding it to the create", async () => {
     // F4 regression: a `status: "ready"` quote that has expired was still used
     // as the deliveryQuoteId here, while cartBillView already treated it as
@@ -281,6 +311,7 @@ describe("quote binding / amount source regression", () => {
       deliveryQuoteId: null,
       provider: null,
       expiresAt: null,
+      storeId: "demo",
     });
 
     useCheckoutStore.setState({ checkoutFees: takeawayFees(15) });

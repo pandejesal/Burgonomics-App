@@ -174,6 +174,13 @@ export function QuickAuthSheet({ isOpen, onClose, onSuccess }: QuickAuthSheetPro
               </button>
             </div>
 
+            {/* One invisible reCAPTCHA host for the whole sheet lifetime. It
+                must NOT live inside the phone form: switching to the OTP step
+                unmounted it, so "Resend code" ran with no bound verifier and
+                failed with RECAPTCHA_UNAVAILABLE. Kept here, both the first
+                send and the resend acquire the same verifier. */}
+            <RecaptchaHost flow="checkout" />
+
             {step === "phone" ? (
               <form onSubmit={handleSendOtp} className="mt-4 space-y-4">
                 <div>
@@ -209,7 +216,6 @@ export function QuickAuthSheet({ isOpen, onClose, onSuccess }: QuickAuthSheetPro
                 >
                   <span>{busy ? "Sending OTP..." : "Get Verification Code"}</span>
                 </button>
-                <RecaptchaHost flow="checkout" />
               </form>
             ) : (
               <form onSubmit={handleVerifyOtp} className="mt-4 space-y-4">

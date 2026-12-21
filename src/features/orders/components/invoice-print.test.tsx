@@ -1,17 +1,17 @@
 /** @vitest-environment jsdom */
 /**
- * A6-c11 item 5 (Medium): "Download Invoice" produced a receipt page whose
- * "Print / Save as PDF" button did nothing inside the Android app.
+ * A6-c11 item 5 + P2-2 (2026-12-21 customer audit).
  *
- * On Android `window.print()` is a documented NO-OP in a plain WebView, and the
- * shell had no PrintManager bridge at all — the popup opened, the receipt HTML
- * was written, `window.print()` fired into the void and the button reset itself
- * after 600 ms. The customer could not print or save the one artifact needed for
- * expense claims and refunds.
- *
- * The fix exposes `window.BurgonomicsPrint.print()` from MainActivity (Android
- * PrintManager) and makes the popup prefer it, keeping `window.print()` only as
+ * A6-c11 item 5: on Android `window.print()` is a documented NO-OP in a plain
+ * WebView, so the receipt popup prefers the `BurgonomicsPrint` JavascriptInterface
+ * the shell injects (Android PrintManager) and keeps `window.print()` only as
  * the web fallback.
+ *
+ * P2-2: the popup's inline `<script>` and `onclick=` were blocked by the app CSP
+ * (`script-src` without `'unsafe-inline'`), so the print button did nothing on the
+ * hosted web build. The opener now wires the button with `addEventListener` and
+ * the automatic print with a timer after `document.write`; the receipt ships no
+ * inline script or handler at all.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import * as React from "react";
@@ -22,8 +22,9 @@ import { createRoot } from "react-dom/client";
 
 import {
   NATIVE_PRINT_BRIDGE,
-  invoicePrintButtonOnClick,
-  invoicePrintScript,
+  RECEIPT_PRINT_BUTTON_ID,
+  printReceiptWindow,
+  wireReceiptPrint,
 } from "@/features/orders/utils/invoicePrint";
 import { InvoiceDownloadButton } from "@/features/orders/components/InvoiceDownloadButton";
 import type { Order } from "@/features/orders/models";
@@ -44,41 +45,48 @@ const ORDER = {
   placedAt: "2026-11-22T10:00:00Z",
 } as unknown as Order;
 
-async function captureReceiptText(): Promise<string> {
-  let written = "";
-  vi.spyOn(window, "open").mockReturnValue({
-    document: {
-      open: vi.fn(),
-      write: (html: string) => {
-        written += html;
-      },
-      close: vi.fn(),
-    },
-  } as unknown as Window);
-  vi.spyOn(window, "print").mockImplementation(() => {});
+type Popup = Window & {
+  BurgonomicsPrint?: { print?: () => void };
+  print: ReturnType<typeof vi.fn>;
+};
 
+/** A popup whose document really parses what the receipt writes into it. */
+function installPopup(): Popup {
+  const popupDoc = document.implementation.createHTMLDocument("receipt");
+  const popup = {
+    document: popupDoc,
+    print: vi.fn(),
+  } as unknown as Popup;
+  vi.spyOn(window, "open").mockReturnValue(popup as unknown as Window);
+  return popup;
+}
+
+async function renderAndDownload(): Promise<Popup> {
+  const popup = installPopup();
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
   await act(async () => {
     root.render(<InvoiceDownloadButton order={ORDER} />);
   });
-  const button = container.querySelector("button");
   await act(async () => {
-    button!.click();
+    container.querySelector("button")!.click();
   });
-  await act(async () => {});
-  await act(async () => root.unmount());
+  await act(async () => {
+    root.unmount();
+  });
   container.remove();
-  return written;
+  return popup;
 }
 
-describe("invoice print bridge (A6-c11 item 5)", () => {
+describe("invoice print bridge (A6-c11 item 5, P2-2)", () => {
   beforeEach(() => {
-    vi.restoreAllMocks();
+    vi.useFakeTimers();
   });
 
   afterEach(() => {
+    vi.runOnlyPendingTimers();
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -87,57 +95,74 @@ describe("invoice print bridge (A6-c11 item 5)", () => {
   });
 
   it("prefers the native bridge over the no-op window.print()", () => {
-    const script = invoicePrintScript();
-    expect(script).toContain("BurgonomicsPrint");
-    expect(script).toContain("__bgnPrint");
-    // The bridge must be tried BEFORE the web fallback.
-    expect(script.indexOf("BurgonomicsPrint")).toBeLessThan(script.indexOf("window.print()"));
-  });
+    const bridgePrint = vi.fn();
+    const webPrint = vi.fn();
+    const popup = {
+      BurgonomicsPrint: { print: bridgePrint },
+      print: webPrint,
+    } as unknown as Popup;
 
-  it("routes the receipt's own button through the same routine", () => {
-    const onClick = invoicePrintButtonOnClick();
-    expect(onClick).toContain("__bgnPrint");
-  });
-
-  it("ships the bridge script and the routed button inside the receipt HTML", async () => {
-    const html = await captureReceiptText();
-
-    expect(html).toContain("BurgonomicsPrint");
-    expect(html).toContain("__bgnPrint");
-    // The old inline `onclick="window.print()"` (a no-op on Android) is gone.
-    expect(html).not.toContain('onclick="window.print()"');
-  });
-
-  it("actually calls the injected bridge when the popup runs it", async () => {
-    const html = await captureReceiptText();
-    const print = vi.fn();
-    const windowPrint = vi.spyOn(window, "print").mockImplementation(() => {});
-    (window as any).BurgonomicsPrint = { print };
-
-    try {
-      // The script is written into the popup; run exactly the shipped routine.
-      const run = new Function("window", `${invoicePrintScript()}; return window.__bgnPrint();`);
-      const result = run(window);
-
-      expect(result).toBe(true);
-      expect(print).toHaveBeenCalledTimes(1);
-      // The no-op web path is NOT taken when the native bridge exists.
-      expect(windowPrint).not.toHaveBeenCalled();
-      expect(html.length).toBeGreaterThan(0);
-    } finally {
-      delete (window as any).BurgonomicsPrint;
-      windowPrint.mockRestore();
-    }
+    expect(printReceiptWindow(popup)).toBe(true);
+    expect(bridgePrint).toHaveBeenCalledTimes(1);
+    expect(webPrint).not.toHaveBeenCalled();
   });
 
   it("falls back to window.print() only when no bridge is present (web)", () => {
-    const windowPrint = vi.spyOn(window, "print").mockImplementation(() => {});
-    try {
-      const run = new Function("window", `${invoicePrintScript()}; return window.__bgnPrint();`);
-      expect(run(window)).toBe(true);
-      expect(windowPrint).toHaveBeenCalledTimes(1);
-    } finally {
-      windowPrint.mockRestore();
-    }
+    const webPrint = vi.fn();
+    const popup = { print: webPrint } as unknown as Popup;
+
+    expect(printReceiptWindow(popup)).toBe(true);
+    expect(webPrint).toHaveBeenCalledTimes(1);
+  });
+
+  it("ships no inline script or onclick in the receipt (CSP blocks both)", async () => {
+    const popup = await renderAndDownload();
+    const html = popup.document.documentElement.outerHTML;
+
+    expect(html).toContain(`id="${RECEIPT_PRINT_BUTTON_ID}"`);
+    expect(html).not.toContain("<script");
+    expect(html).not.toMatch(/\sonclick=/);
+  });
+
+  it("wires the popup print button with a DOM listener after document.write", async () => {
+    const popup = await renderAndDownload();
+    const bridgePrint = vi.fn();
+    popup.BurgonomicsPrint = { print: bridgePrint };
+
+    const button = popup.document.getElementById(RECEIPT_PRINT_BUTTON_ID);
+    expect(button).toBeTruthy();
+    button!.dispatchEvent(new Event("click"));
+
+    expect(bridgePrint).toHaveBeenCalledTimes(1);
+  });
+
+  it("auto-prints the receipt through the bridge shortly after writing it", async () => {
+    const popup = await renderAndDownload();
+    const bridgePrint = vi.fn();
+    popup.BurgonomicsPrint = { print: bridgePrint };
+
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+
+    expect(bridgePrint).toHaveBeenCalledTimes(1);
+  });
+
+  it("can wire only the button without the automatic print", () => {
+    const popupDoc = document.implementation.createHTMLDocument("receipt");
+    popupDoc.body.innerHTML = `<button id="${RECEIPT_PRINT_BUTTON_ID}">Print</button>`;
+    const bridgePrint = vi.fn();
+    const popup = {
+      document: popupDoc,
+      print: vi.fn(),
+      BurgonomicsPrint: { print: bridgePrint },
+    } as unknown as Popup;
+
+    wireReceiptPrint(popup, { autoPrintDelayMs: null });
+    vi.runOnlyPendingTimers();
+    expect(bridgePrint).not.toHaveBeenCalled();
+
+    popupDoc.getElementById(RECEIPT_PRINT_BUTTON_ID)!.dispatchEvent(new Event("click"));
+    expect(bridgePrint).toHaveBeenCalledTimes(1);
   });
 });
