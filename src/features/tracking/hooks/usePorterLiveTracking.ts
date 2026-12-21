@@ -128,8 +128,8 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
     (order as any)?.deliveryStatus || (order as any)?.delivery?.status || "",
   ).toLowerCase();
   const liveRiderIdentity = Boolean(
-    (typeof order?.riderName === "string" && order.riderName.trim()) ||
-    (typeof order?.riderPhone === "string" && order.riderPhone.trim()) ||
+    (typeof (order as any)?.riderName === "string" && (order as any).riderName.trim()) ||
+    (typeof (order as any)?.riderPhone === "string" && (order as any).riderPhone.trim()) ||
     (typeof (order as any)?.delivery?.riderName === "string" &&
       (order as any).delivery.riderName.trim()) ||
     (typeof (order as any)?.delivery?.name === "string" && (order as any).delivery.name.trim()),
