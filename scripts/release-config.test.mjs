@@ -142,6 +142,56 @@ test("staging is untouched: it still accepts the staging project and test keys",
   );
 });
 
+test("staging refuses the production Firebase project id", () => {
+  // Test keys alone do not make a staging build safe: pointing it at the
+  // production project would read/write production Firestore and Auth.
+  assert.throws(
+    () =>
+      assertReleaseConfig("staging", {
+        VITE_FIREBASE_PROJECT_ID: PRODUCTION_PROJECT_ID,
+        VITE_RAZORPAY_KEY_ID: "rzp_test_abcdef123456",
+      }),
+    /Staging[\s\S]*production/i,
+  );
+  // Surrounding whitespace must not slip past the exact comparison.
+  assert.throws(
+    () =>
+      assertReleaseConfig("staging", {
+        VITE_FIREBASE_PROJECT_ID: `  ${PRODUCTION_PROJECT_ID}  `,
+        VITE_RAZORPAY_KEY_ID: "rzp_test_abcdef123456",
+      }),
+    /Staging[\s\S]*production/i,
+  );
+  // An empty/unset project id keeps its existing staging behaviour.
+  for (const projectId of [undefined, "", STAGING_PROJECT_ID]) {
+    assert.doesNotThrow(
+      () =>
+        assertReleaseConfig("staging", {
+          VITE_FIREBASE_PROJECT_ID: projectId,
+          VITE_RAZORPAY_KEY_ID: "rzp_test_abcdef123456",
+        }),
+      `${JSON.stringify(projectId)} must still pass a staging build`,
+    );
+  }
+  // Development is not gated, so it may still point anywhere.
+  assert.doesNotThrow(() =>
+    assertReleaseConfig("development", { VITE_FIREBASE_PROJECT_ID: PRODUCTION_PROJECT_ID }),
+  );
+});
+
+test("production still refuses non-production project ids after the staging change", () => {
+  // The staging guard is additive: the production allowlist is unchanged.
+  assert.throws(
+    () =>
+      assertReleaseConfig("production", {
+        ...validProduction,
+        VITE_FIREBASE_PROJECT_ID: STAGING_PROJECT_ID,
+      }),
+    /VITE_FIREBASE_PROJECT_ID/,
+  );
+  assert.doesNotThrow(() => assertReleaseConfig("production", validProduction));
+});
+
 test("development is never gated", () => {
   assert.doesNotThrow(() => assertReleaseConfig("development", {}));
 });

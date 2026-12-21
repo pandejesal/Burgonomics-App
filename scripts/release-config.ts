@@ -48,6 +48,15 @@ export function assertReleaseConfig(mode: string, env: Record<string, string | u
   if (mode === "development") return;
   if (mode === "staging") {
     if (key.startsWith("rzp_live_")) throw new Error("Staging cannot use a Razorpay LIVE key");
+    // A staging build may only use test keys, but test keys do not make the
+    // backend safe: with VITE_FIREBASE_PROJECT_ID=burgonomics-prod it would
+    // still read and write PRODUCTION Firestore/Auth. The staging project id
+    // (or an unset id) stays allowed; only the production project is refused.
+    const projectId = (env.VITE_FIREBASE_PROJECT_ID ?? "").trim();
+    if (projectId === PRODUCTION_PROJECT_ID)
+      throw new Error(
+        `Staging cannot point at the production Firebase project (${PRODUCTION_PROJECT_ID})`,
+      );
     return;
   }
   // Backend identity is checked first: a production build aimed at a

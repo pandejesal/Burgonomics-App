@@ -37,6 +37,24 @@ describe("release configuration", () => {
     ).not.toThrow());
   it("staging rejects live keys", () =>
     expect(() => assertReleaseConfig("staging", valid)).toThrow(/LIVE/));
+  it("staging refuses the production Firebase project id", () => {
+    expect(() =>
+      assertReleaseConfig("staging", {
+        VITE_FIREBASE_PROJECT_ID: "burgonomics-prod",
+        VITE_RAZORPAY_KEY_ID: "rzp_test_abcdef123456",
+      }),
+    ).toThrow(/Staging[\s\S]*production/);
+  });
+  it("staging still accepts the staging or an unset project id", () => {
+    for (const projectId of [undefined, "", "burgonomics-7faa8"]) {
+      expect(() =>
+        assertReleaseConfig("staging", {
+          VITE_FIREBASE_PROJECT_ID: projectId,
+          VITE_RAZORPAY_KEY_ID: "rzp_test_abcdef123456",
+        }),
+      ).not.toThrow();
+    }
+  });
   it("production refuses fixture API", () =>
     expect(() =>
       assertReleaseConfig("production", {
