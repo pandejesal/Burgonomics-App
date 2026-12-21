@@ -54,6 +54,14 @@ describe("order-status pure logic", () => {
     expect(res5.order.completedAt).toBeDefined();
   });
 
+  it("shows RIDER_CANCELLED as an honest in-progress status, not unknown", () => {
+    const meta = resolveStatus("RIDER_CANCELLED");
+    expect(meta.kind).toBe("in_progress");
+    expect(meta.terminal).toBe(false);
+    expect(meta.label).toMatch(/courier cancelled/i);
+    expect(meta.label).not.toBe("Update in progress");
+  });
+
   it("advances takeaway order: PLACED -> PREPARING -> READY_FOR_PICKUP -> PICKED_UP", () => {
     const placedAt = new Date("2026-08-17T12:00:00.000Z");
     const order = baseOrder("takeaway", placedAt.toISOString());

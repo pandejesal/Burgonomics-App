@@ -16,6 +16,7 @@ export type KnownOrderStatusCode =
   | "READY_TO_SERVE"
   | "COMPLETED"
   | "CANCELLED"
+  | "RIDER_CANCELLED"
   | "FAILED";
 
 export type OrderStatusCode = KnownOrderStatusCode | (string & {});
@@ -65,6 +66,15 @@ export const STATUS_CATALOG: Record<string, Omit<OrderStatusMeta, "code">> = {
   // through to "Update in progress" and stayed in no bucket / kept polling.
   CANCELED: { label: "Cancelled", kind: "cancelled", terminal: true },
   REFUNDED: { label: "Refunded", kind: "cancelled", terminal: true },
+  // Server dispatch webhook/worker sets this when a carrier cancels and the
+  // order is parked for rebooking. Without a catalogue entry the tracker
+  // showed a generic "Update in progress" with kind unknown; tell the truth
+  // without claiming the order is cancelled or a rider is still coming.
+  RIDER_CANCELLED: {
+    label: "Courier cancelled - arranging another rider",
+    kind: "in_progress",
+    terminal: false,
+  },
   // Timeline/code aliases used by the tracking surface.
   ORDER_PLACED: { label: "Order placed", kind: "upcoming", terminal: false },
   ACCEPTED: { label: "Order confirmed", kind: "upcoming", terminal: false },
