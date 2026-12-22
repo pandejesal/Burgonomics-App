@@ -715,22 +715,31 @@ function sanitizePersistedCart(
       ? persisted
       : ({} as Record<string, unknown>);
   const rawStoreId = record.storeId;
-  const cartStoreId = typeof rawStoreId === "string" && rawStoreId.trim() ? rawStoreId : null;
-  const lines: CartLine[] = [];
-  const seenLineIds = new Set<string>();
+  let cartStoreId = typeof rawStoreId === "string" && rawStoreId.trim() ? rawStoreId : null;
+  const parsed: CartLine[] = [];
   if (Array.isArray(record.lines)) {
     for (const rawLine of record.lines) {
       const line = sanitizeCartLine(rawLine);
-      if (!line) continue;
-      // Rehydrate must preserve the same single-outlet invariant addLine
-      // enforces at runtime, and duplicate line ids would make quantity/remove
-      // act on several rows at once.
-      if (seenLineIds.has(line.lineId)) continue;
-      if (cartStoreId && line.storeId && line.storeId !== cartStoreId) continue;
-      if (cartStoreId && !line.storeId) line.storeId = cartStoreId;
-      seenLineIds.add(line.lineId);
-      lines.push(line);
+      if (line) parsed.push(line);
     }
+  }
+  // Legacy/corrupt payloads may omit the cart-level store id. Derive it from
+  // the first stored line so the single-outlet invariant still applies instead
+  // of silently keeping a mix of outlets with `storeId: null`.
+  if (!cartStoreId) {
+    cartStoreId = parsed.find((line) => line.storeId.trim())?.storeId ?? null;
+  }
+  const lines: CartLine[] = [];
+  const seenLineIds = new Set<string>();
+  for (const line of parsed) {
+    // Rehydrate must preserve the same single-outlet invariant addLine
+    // enforces at runtime, and duplicate line ids would make quantity/remove
+    // act on several rows at once.
+    if (seenLineIds.has(line.lineId)) continue;
+    if (cartStoreId && line.storeId && line.storeId !== cartStoreId) continue;
+    if (cartStoreId && !line.storeId) line.storeId = cartStoreId;
+    seenLineIds.add(line.lineId);
+    lines.push(line);
   }
   const storeId = lines.length > 0 ? cartStoreId : null;
   const lock = record.priceLockExpiresAt;

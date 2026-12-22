@@ -138,6 +138,23 @@ describe("burg.cart same-version (v6) rehydrate sanitization", () => {
     expect(state.lines[0].quantity).toBe(2);
   });
 
+  it("derives one outlet when a corrupt payload omitted the cart storeId", async () => {
+    await rehydrateCart({
+      storeId: null,
+      lines: [
+        { ...validLine, lineId: "l1", storeId: "s1" },
+        { ...validLine, lineId: "l2", storeId: "s2" },
+        { ...validLine, lineId: "l3", storeId: "" },
+      ],
+      authoringUid: "u1",
+    });
+
+    const state = useCartStore.getState();
+    expect(state.storeId).toBe("s1");
+    expect(state.lines.map((l) => l.lineId)).toEqual(["l1", "l3"]);
+    expect(state.lines.every((l) => l.storeId === "s1")).toBe(true);
+  });
+
   it("accepts omitted modifier priceDelta as 0 and CartModifier[] customizations", async () => {
     await rehydrateCart({
       storeId: "s1",

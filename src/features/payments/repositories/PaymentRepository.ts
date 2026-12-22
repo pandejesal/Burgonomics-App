@@ -437,7 +437,9 @@ export class PaymentRepository {
     // it would undo the store check. Fall back to it only when the held fees are
     // not a ready quote for another store.
     const callerQuoteId =
-      heldFees.status === "ready" && !heldQuoteIsForThisStore ? undefined : opts?.deliveryQuoteId;
+      heldFees.status === "ready" && (!heldQuoteIsForThisStore || !isCheckoutFeesUsable(heldFees))
+        ? undefined
+        : opts?.deliveryQuoteId;
     const deliveryQuoteId =
       sel.fulfillment === "delivery" ? (readyQuoteId ?? callerQuoteId) : undefined;
     // Amount source: a resumed attempt is priced from its order document, but

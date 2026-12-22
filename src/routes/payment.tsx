@@ -57,7 +57,10 @@ import {
   isDeliveryQuoteRefusal,
 } from "@/features/checkout";
 import type { CartTotals } from "@/features/cart/models";
-import { cashOnDeliveryAvailability } from "@/features/checkout/state/checkoutFeesTypes";
+import {
+  cashOnDeliveryAvailability,
+  isCheckoutFeesUsable,
+} from "@/features/checkout/state/checkoutFeesTypes";
 import { retirePriceChangedCashAttemptAtomic } from "@/features/payments/services/pendingCashOrder";
 import { useStoreSelection, storeSupportsFulfillment } from "@/features/stores/state/storeStore";
 import * as authStoreModule from "@/features/auth/state/authStore";
@@ -433,6 +436,7 @@ function PaymentPage() {
     gatewayTabLockRef.current = null;
     lock?.release();
   }, []);
+  React.useEffect(() => () => releaseGatewayTabLock(), [releaseGatewayTabLock]);
   // R5-B2: identity of the in-flight gateway submission. Captured before each
   // money await and handed to callbacks, so a late result from an obsolete
   // attempt cannot publish into a newer basket or account lifetime.
@@ -518,6 +522,8 @@ function PaymentPage() {
     setTotals(null);
     setPricesVerified(false);
     setRepriceFailed(false);
+    setTotalsFailed(false);
+    setPreflightIssue(null);
     setAbandonmentOpen(false);
     setAbandonmentUncapturedProven(false);
     resetPayment();
@@ -1876,6 +1882,7 @@ function PaymentPage() {
       // reach it as a caller fallback.
       const quoteForThisBill =
         quoteForPayment.status === "ready" &&
+        isCheckoutFeesUsable(quoteForPayment) &&
         billingStore != null &&
         quoteForPayment.storeId === billingStore.id;
       // R5-B2: capture the submission identity before the await and hand the

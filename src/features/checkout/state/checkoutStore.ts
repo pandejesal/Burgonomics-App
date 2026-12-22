@@ -407,6 +407,7 @@ interface ScopedCheckout {
   tableNumber: string;
   tipAmount: number;
   loyaltyPointsToRedeem: number;
+  notesScope: NotesScope | null;
 }
 
 const CHECKOUT_EMPTY: ScopedCheckout = {
@@ -418,6 +419,7 @@ const CHECKOUT_EMPTY: ScopedCheckout = {
   tableNumber: "",
   tipAmount: 0,
   loyaltyPointsToRedeem: 0,
+  notesScope: null,
 };
 
 const str = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
@@ -438,6 +440,21 @@ function readCheckoutScope(uid: string | null): ScopedCheckout {
         // A legacy tip is never restored (owner decision 2026-11-25 #1).
         tipAmount: 0,
         loyaltyPointsToRedeem: 0,
+        notesScope:
+          state.notesScope &&
+          typeof state.notesScope === "object" &&
+          typeof (state.notesScope as NotesScope).storeId !== "undefined"
+            ? {
+                uid:
+                  typeof (state.notesScope as NotesScope).uid === "string"
+                    ? (state.notesScope as NotesScope).uid
+                    : null,
+                storeId:
+                  typeof (state.notesScope as NotesScope).storeId === "string"
+                    ? (state.notesScope as NotesScope).storeId
+                    : null,
+              }
+            : null,
       };
     },
     CHECKOUT_EMPTY,
@@ -482,10 +499,19 @@ onAuthUidChange((uid) => {
     const keepGuestDraft = liveGuestDraft && uid !== null;
     lastNotesAuthorUid = uid !== null ? uid : undefined;
     const incoming = initialObservation && uid === null ? CHECKOUT_EMPTY : readCheckoutScope(uid);
+    // Preserve the outlet that authored the fields so the later
+    // bindNotesScope(uid, storeId) can detect an outlet change and clear
+    // table/instructions. The previous account's persisted outlet is used on
+    // an account switch; the live guest outlet wins on a guest handoff.
+    const priorStoreId = keepGuestDraft
+      ? (current.notesScope?.storeId ?? null)
+      : (incoming.notesScope?.storeId ?? null);
+    const nextNotesScope: NotesScope | null =
+      uid === null ? incoming.notesScope : priorStoreId ? { uid, storeId: priorStoreId } : null;
     return {
       ...incoming,
       ...(keepGuestDraft ? nonEmptyGuestDraft(current) : {}),
-      notesScope: null,
+      notesScope: nextNotesScope,
       // A new identity is a new quote generation: the previous account's
       // ready quote (its deliveryQuoteId is bound to that uid server-side)
       // must never be shown or paid under this one, and a pre-switch

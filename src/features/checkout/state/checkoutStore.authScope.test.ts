@@ -256,6 +256,34 @@ describe("checkout cold-start and live guest draft handoff regressions", () => {
     expect(state.notesScope).toEqual({ uid: null, storeId: "outlet-b" });
   });
 
+  it("clears outlet-bound data on sign-in when the guest drafted at another outlet", () => {
+    signInAs(null);
+    useCheckoutStore.setState({
+      notesScope: { uid: null, storeId: "outlet-a" },
+      notesRevision: 5,
+      orderNotes: "",
+      legacyOrderNotes: "",
+      tableNumber: "",
+      deliveryInstructions: "",
+    });
+    useCheckoutStore.getState().setTableNumber("12");
+    useCheckoutStore.getState().setDeliveryInstructions("Call on arrival");
+    expect(useCheckoutStore.getState().setOrderNotes("no onions")).toBe(true);
+
+    signInAs("uid_outlet_switch");
+    // The route binds the account to the outlet it is actually checking out at.
+    useCheckoutStore.getState().bindNotesScope("uid_outlet_switch", "outlet-b");
+
+    const state = useCheckoutStore.getState();
+    expect(state.orderNotes).toBe("");
+    expect(state.tableNumber).toBe("");
+    expect(state.deliveryInstructions).toBe("");
+    expect(state.notesScope).toEqual({
+      uid: "uid_outlet_switch",
+      storeId: "outlet-b",
+    });
+  });
+
   it("merges the guest handoff without erasing the account's saved fields", () => {
     signInAs(null);
     window.localStorage.setItem(
