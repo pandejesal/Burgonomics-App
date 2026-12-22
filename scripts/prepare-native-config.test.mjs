@@ -263,7 +263,7 @@ test("dotenv syntax refuses newline, interpolation, invalid keys and non-string 
 // ---------------------------------------------------------------------------
 
 const CLI = fileURLToPath(new URL("./prepare-native-config.mjs", import.meta.url));
-const OUTPUT_FILES = [".env", ".env.production", join("android", "app", "google-services.json")];
+const OUTPUT_FILES = [".env.production", join("android", "app", "google-services.json")];
 
 function tempWorkspace(t) {
   const dir = mkdtempSync(join(tmpdir(), "prepare-native-config-"));
@@ -298,11 +298,17 @@ test("assertNoStaleLocalEnv refuses exactly the Vite higher-priority files", () 
 test("CLI writes the validated config when no higher-priority local env file exists", (t) => {
   const dir = tempWorkspace(t);
   mkdirSync(join(dir, "android", "app"), { recursive: true });
+  const developerEnv = "MINE=kept\n";
+  writeFileSync(join(dir, ".env"), developerEnv);
   const env = androidEnv();
   const result = runCli(dir, env);
   assert.equal(result.status, 0, result.stderr);
   const dotenv = readFileSync(join(dir, ".env.production"), "utf8");
-  assert.equal(readFileSync(join(dir, ".env"), "utf8"), dotenv, ".env must mirror the same values");
+  assert.equal(
+    readFileSync(join(dir, ".env"), "utf8"),
+    developerEnv,
+    "the developer's .env must not be overwritten",
+  );
   assert.ok(dotenv.includes('VITE_API_BASE_URL="https://api.burgonomics.com"\n'));
   assert.equal(
     readFileSync(join(dir, "android", "app", "google-services.json"), "utf8"),

@@ -47,6 +47,7 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
+const { requirePythonInterpreter } = require("./python-runner.cjs");
 
 const CUSTOMER_ROOT = path.resolve(__dirname, "..");
 const REPO_ROOT = path.resolve(CUSTOMER_ROOT, "..");
@@ -2159,7 +2160,11 @@ function extractStepPython(file, stepName) {
 }
 
 function runPython(body, env) {
-  const result = spawnSync("python", ["-"], {
+  // python3 first (what the workflows run), then python for hosts that only
+  // ship that alias. Missing both throws: this executes the real approval
+  // block that gates distribution, so a skip would hide a broken gate.
+  const interpreter = requirePythonInterpreter();
+  const result = spawnSync(interpreter, ["-"], {
     input: body,
     encoding: "utf8",
     env: { PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, ...env },

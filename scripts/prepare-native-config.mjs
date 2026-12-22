@@ -113,8 +113,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     assertNoStaleLocalEnv();
     const result = prepareConfig(process.env, process.argv[2]);
+    // `.env` belongs to the developer and is loaded in every Vite mode; only
+    // the production file is ours to write (mirrors the partner app).
     writeFileSync(".env.production", result.dotenv, { mode: 0o600 });
-    writeFileSync(".env", result.dotenv, { mode: 0o600 });
     writeFileSync(result.nativePath, result.native, { mode: 0o600 });
     console.log("Native production configuration validated (no values logged).");
   } catch (error) {
