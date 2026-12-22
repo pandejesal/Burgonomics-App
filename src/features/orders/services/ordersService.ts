@@ -1623,7 +1623,17 @@ export const ordersService = {
       typeof existing.status === "string"
         ? resolveStatus((existing.status as unknown as string).trim().toUpperCase())
         : existing.status;
-    if (existingStatus?.terminal) return ok(existing);
+    if (existingStatus?.terminal) {
+      // Already cancelled is the idempotent success case. A delivered/failed
+      // order must not be reported as "cancelled with a refund" without any
+      // server call.
+      if (existingStatus.kind === "cancelled") return ok(existing);
+      return fail(
+        "ORDER_ALREADY_TERMINAL",
+        `This order is already ${existingStatus.label || existingStatus.code}; it can no longer be cancelled. Check the latest status.`,
+        false,
+      );
+    }
     if (!startedUid) {
       return fail("UNAUTHORIZED", "Please sign in again to cancel this order.");
     }

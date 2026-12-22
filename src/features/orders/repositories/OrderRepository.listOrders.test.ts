@@ -70,6 +70,17 @@ describe("OrderRepository.listOrders — empty server page", () => {
     expect(result.data.degraded).toBeUndefined();
   });
 
+  it("returns a real empty page when the selected bucket has no matches in cached history", async () => {
+    const repository = repositoryReturning(emptyPage());
+    const result = await repository.listOrders({ bucket: "cancelled" });
+
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data.items).toEqual([]);
+    expect(result.data.total).toBe(0);
+    expect(result.data.degraded).toBeUndefined();
+  });
+
   it("applies bucket, sort and pagination to the fallback and flags it degraded", async () => {
     const repository = repositoryReturning(emptyPage());
     const result = await repository.listOrders({

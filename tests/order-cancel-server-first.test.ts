@@ -175,7 +175,7 @@ describe("F24 ordersService.cancelOrder is server-first", () => {
     expect(h.setDoc).not.toHaveBeenCalled();
   });
 
-  it("keeps the unknown-id no-op and the terminal no-op without a server call", async () => {
+  it("keeps the unknown-id no-op without a server call", async () => {
     const unknown = await ordersService.cancelOrder("ord_unknown");
     expect(unknown.success).toBe(true);
     if (!unknown.success) return;
@@ -217,7 +217,7 @@ describe("F24 ordersService.cancelOrder is server-first", () => {
     expect(h.calls[0].url).toBe("https://fn.test/api/orders/customerCancel");
   });
 
-  it("treats a cached legacy flat-string terminal status as terminal (no server call)", async () => {
+  it("refuses to claim cancellation for a delivered order without a server call", async () => {
     const { getDocs } = await import("firebase/firestore");
     h.authState.currentUser = null;
     (getDocs as any).mockImplementation(async () => snapshotOf([]));
@@ -230,8 +230,30 @@ describe("F24 ordersService.cancelOrder is server-first", () => {
 
     const res = await ordersService.cancelOrder("ord_done");
 
+    expect(res.success).toBe(false);
+    if (!res.success) {
+      expect(res.error.code).toBe("ORDER_ALREADY_TERMINAL");
+      expect(res.error.message).toMatch(/already delivered/i);
+      expect(res.error.retryable).toBe(false);
+    }
+    expect(h.calls).toHaveLength(0);
+  });
+
+  it("keeps an already-cancelled terminal order as the idempotent success case", async () => {
+    const { getDocs } = await import("firebase/firestore");
+    h.authState.currentUser = null;
+    (getDocs as any).mockImplementation(async () => snapshotOf([]));
+    await ordersService.listOrders();
+    h.authState.currentUser = { uid: "cust_a" };
+    (getDocs as any).mockImplementation(async () =>
+      snapshotOf([fsOrder("ord_cancelled", "cust_a", { status: "CANCELLED" })]),
+    );
+    await ordersService.listOrders();
+
+    const res = await ordersService.cancelOrder("ord_cancelled");
+
     expect(res.success).toBe(true);
-    if (res.success) expect(res.data?.id).toBe("ord_done");
+    if (res.success) expect(res.data?.id).toBe("ord_cancelled");
     expect(h.calls).toHaveLength(0);
   });
 });

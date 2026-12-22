@@ -433,7 +433,12 @@ function TrackOrderPage() {
               <RiderContactCard
                 tracking={trackingState}
                 storePhone={storePhone}
-                onOpenSupport={() => void navigate({ to: "/support" })}
+                onOpenSupport={() =>
+                  void navigate({
+                    to: "/support",
+                    search: order ? { orderId: order.id } : {},
+                  })
+                }
               />
             )}
 

@@ -168,6 +168,10 @@ export class OrderRepository {
             return kind === "completed";
           });
         }
+        // The server read SUCCEEDED and returned an empty page; the selected
+        // bucket simply has no matches. Resurrecting cached rows would make
+        // the screen claim a refresh failed when it did not.
+        if (filtered.length === 0) return res;
         const sort = query.sort ?? "recent";
         filtered = [...filtered].sort((a, b) => {
           if (sort === "recent") return +new Date(b.placedAt) - +new Date(a.placedAt);

@@ -22,7 +22,7 @@ interface EstimatedDeliveryCountdownProps {
 
 const STAGES = [
   { key: "placed", label: "Order Placed", icon: CheckCircle2 },
-  { key: "accepted", label: "Kitchen Accepted", icon: ChefHat },
+  { key: "accepted", label: "Order Confirmed", icon: ChefHat },
   { key: "preparing", label: "On The Grill", icon: Flame },
   { key: "dispatched", label: "On The Way / Ready", icon: Bike },
 ];

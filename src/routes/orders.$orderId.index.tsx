@@ -576,7 +576,7 @@ function OrderDetailsPage() {
             <AppButton
               variant="outlined"
               iconLeft={<LifeBuoy className="h-4 w-4" aria-hidden />}
-              onClick={() => navigate({ to: "/support" })}
+              onClick={() => navigate({ to: "/support", search: { orderId: order.id } })}
             >
               Support
             </AppButton>

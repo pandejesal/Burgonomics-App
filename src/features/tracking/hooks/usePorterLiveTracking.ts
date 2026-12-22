@@ -224,7 +224,7 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
           : counterUpiReturn === "pending"
             ? COUNTER_UPI_CANCEL_PENDING_COPY
             : refundCode === "REFUNDED"
-              ? "This order was refunded. The money has been returned to you."
+              ? "This order was refunded. Your refund has been released; banks usually credit it within 5–7 business days."
               : refundCode === "REFUNDING"
                 ? "Your refund is being processed. This order is no longer in progress."
                 : serverRefunded

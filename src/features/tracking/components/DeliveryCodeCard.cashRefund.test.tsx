@@ -149,7 +149,7 @@ describe("REFUNDED / REFUNDING through the catalog-normalized meta (W20-R1 F02)"
     const state = getTrackingStateFromOrder(normalized("REFUNDED"));
     expect(state.stageName).toBe("Order Refunded");
     expect(state.stageDescription).toBe(
-      "This order was refunded. The money has been returned to you.",
+      "This order was refunded. Your refund has been released; banks usually credit it within 5–7 business days.",
     );
     expect(state.isCancelled).toBe(true);
   });
