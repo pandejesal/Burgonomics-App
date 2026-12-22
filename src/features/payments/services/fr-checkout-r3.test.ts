@@ -71,12 +71,14 @@ describe("r3 privacy and account isolation", () => {
     const other = savePendingCashOrder("a1", base.orderId, base);
     expect(other.attemptId).toBe("a1");
   });
-  it("isolates on account switch", () => {
+  it("keeps the old account's uid-scoped intent on switch (deletion purges it)", () => {
     savePendingCashOrder("a1", base.orderId, base);
     const key = scopedStorageKey(PENDING_CASH_ORDER_BASE_KEY, "u1");
     expect(localStorage.getItem(key)).not.toBeNull();
     setUid("u2");
-    expect(localStorage.getItem(key)).toBeNull();
+    // The new account cannot read u1's row; keeping it preserves the only
+    // proof of an ambiguous cash POST for u1's next sign-in.
+    expect(localStorage.getItem(key)).not.toBeNull();
   });
   it("keeps dine-in table id for a pre-write retry", () => {
     const dine = { ...base, orderType: "dinein", tableNumber: "T4" } as CashOrderRequest;

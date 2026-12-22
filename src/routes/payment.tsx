@@ -437,12 +437,11 @@ function PaymentPage() {
   // money await and handed to callbacks, so a late result from an obsolete
   // attempt cannot publish into a newer basket or account lifetime.
   const boundSubmission = React.useRef<BoundSubmission | null>(null);
-  // Route-local identity tracker: a uid change OR a same-uid re-login must
-  // drop resume/gateway/reprice state that could belong to another session.
-  const observedIdentity = React.useRef<{
-    uid: string | null;
-    epoch: number | undefined;
-  } | null>(null);
+  // Route-local identity tracker: an ACCOUNT change must drop resume/gateway/
+  // reprice state that could belong to another person. Same-uid re-login is
+  // fenced by the completion-scope epoch instead, so a just-received cash
+  // receipt stays visible for its owner.
+  const observedIdentity = React.useRef<string | null | undefined>(undefined);
   // R5-B4: a callback owns the shared re-entry guard only while it is still the
   // bound submission. A late callback from a superseded attempt may neither
   // clear a newer attempt's guard nor publish into its state.
@@ -483,19 +482,19 @@ function PaymentPage() {
     };
   }, [resetPayment]);
 
-  // Account/session switch while this route stays mounted (another tab signs
-  // in, a same-uid OTP re-login, or an auth-state clear) must not leave the
-  // previous session's resume order, gateway order, reprice prompt, accepted
-  // totals or submission binding on screen or payable.
+  // Account switch while this route stays mounted (another tab signs in as a
+  // different uid, or an auth-state clear) must not leave the previous
+  // account's resume order, gateway order, reprice prompt, accepted totals or
+  // submission binding on screen or payable. A same-uid re-login is fenced by
+  // the completion-scope epoch, so its own receipt/recovery state is retained.
   React.useEffect(() => {
-    const live = { uid: authUid, epoch: identityEpoch };
     const previous = observedIdentity.current;
-    if (!previous) {
-      observedIdentity.current = live;
+    if (previous === undefined) {
+      observedIdentity.current = authUid;
       return;
     }
-    if (previous.uid === live.uid && previous.epoch === live.epoch) return;
-    observedIdentity.current = live;
+    if (previous === authUid) return;
+    observedIdentity.current = authUid;
 
     payInFlight.current = false;
     releaseGatewayTabLock();
@@ -525,7 +524,6 @@ function PaymentPage() {
     hydratePaymentReconciliation(authUid);
   }, [
     authUid,
-    identityEpoch,
     resetPayment,
     setAbandonmentOpen,
     setAbandonmentUncapturedProven,

@@ -258,7 +258,7 @@ describe("M4 privacy — minimal replay payload and scoped purge", () => {
     }
   });
 
-  it("purges the old account's key on account switch and on deletion", () => {
+  it("keeps the old account's key on switch but purges it on deletion", () => {
     setUid("cust_r2");
     savePendingCashOrder("attempt_r2", "ord_r2", {
       orderId: "ord_r2",
@@ -269,7 +269,9 @@ describe("M4 privacy — minimal replay payload and scoped purge", () => {
     const oldKey = scopedStorageKey(PENDING_CASH_ORDER_BASE_KEY, "cust_r2");
     expect(localStorage.getItem(oldKey)).not.toBeNull();
     setUid("cust_other");
-    expect(localStorage.getItem(oldKey)).toBeNull();
+    // Uid-scoped: the new account cannot read it, and the departing account's
+    // own ambiguous-POST evidence must survive for its next sign-in.
+    expect(localStorage.getItem(oldKey)).not.toBeNull();
 
     setUid("cust_r2");
     savePendingCashOrder("attempt_r2", "ord_r2", {
