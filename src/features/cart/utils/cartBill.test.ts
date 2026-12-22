@@ -105,6 +105,37 @@ describe("cartBillView — hidden fees never carry their GST", () => {
     expect(view.toPay).toBe(472.5); // 450 + 22.50
   });
 
+  it("ignores a ready quote priced for a different store", () => {
+    const view = cartBillView({
+      ...base,
+      storeId: "store_b",
+      checkoutFees: ready({ storeId: "store_a" }),
+      fulfillment: "delivery",
+    });
+
+    expect(view.packagingKnown).toBe(false);
+    expect(view.packagingFee).toBe(0);
+    expect(view.deliveryFeeKnown).toBe(false);
+    expect(view.deliveryFee).toBe(0);
+    expect(view.gstAmount).toBe(22.5);
+    expect(view.toPay).toBe(472.5);
+  });
+
+  it("accepts a ready quote when its store matches the current cart store", () => {
+    const view = cartBillView({
+      ...base,
+      storeId: "store_a",
+      checkoutFees: ready({ storeId: "store_a" }),
+      fulfillment: "delivery",
+    });
+
+    expect(view.packagingKnown).toBe(true);
+    expect(view.packagingFee).toBe(15);
+    expect(view.deliveryFeeKnown).toBe(true);
+    expect(view.deliveryFee).toBe(40);
+    expect(view.toPay).toBe(TOTALS.grandTotal);
+  });
+
   it("treats a quote for ANOTHER order type as hidden fees", () => {
     const view = cartBillView({
       ...base,

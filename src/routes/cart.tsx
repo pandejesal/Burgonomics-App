@@ -53,6 +53,7 @@ function CartPage() {
   const hydrated = useHydrated();
 
   const lines = useCartStore((s) => s.lines);
+  const cartStoreId = useCartStore((s) => s.storeId);
   const syncPending = useCartStore((s) => s.syncPending);
   const promo = useCartStore((s) => s.promo);
   const status = useCartStore((s) => s.status);
@@ -535,6 +536,7 @@ function CartPage() {
     // F5 — item-level discounts are subtracted by the engine from the taxable
     // amount; To Pay must subtract them too or it overstates the payable.
     itemDiscount: Math.max(0, totals?.itemDiscount ?? 0),
+    storeId: cartStoreId ?? activeStoreId,
   });
   const { packagingFee, packagingKnown, deliveryFee, deliveryFeeKnown, gstAmount: gst } = bill;
   // D31–D33: loyalty redemption withdrew from the customer app, so the cart

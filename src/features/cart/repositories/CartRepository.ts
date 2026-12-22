@@ -238,12 +238,14 @@ export class CartRepository {
     // checkout refuses to take payment until the quote is ready.
     const deliveryQuoteFee =
       quote && asPricingFulfillment(fulfillment) === "delivery" ? quote.deliveryFee : null;
-    // Packaging: the matching ready quote's figure, or the unserviceable
-    // response's figure (that state carries no context to match against),
-    // else 0 ("Calculated at checkout").
+    // Packaging: the matching ready quote's figure, or the delivery
+    // unserviceable response's figure (that state carries no context to match
+    // against, and only delivery can be unserviceable). Off delivery the fee
+    // must stay 0: a stale unserviceable delivery quote must never charge
+    // packaging on a dine-in/takeaway basket the server prices at fee 0.
     const packagingFee = quote
       ? quote.packagingFee
-      : fees.status === "unserviceable"
+      : asPricingFulfillment(fulfillment) === "delivery" && fees.status === "unserviceable"
         ? fees.packagingFee
         : null;
     return resolvePricingConfig({

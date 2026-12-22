@@ -267,6 +267,41 @@ describe("stale totals — another context's fee quote must not price this baske
     }
   });
 
+  it("uses an unserviceable delivery packaging figure only for delivery, never dine-in/takeaway", async () => {
+    seed([line("l1", 1, 350)]);
+    useCheckoutStore.setState({
+      checkoutFees: {
+        status: "unserviceable",
+        packagingFee: 20,
+        reason: "out_of_zone",
+        message: "Delivery is not serviceable at this address.",
+      },
+    });
+    useStoreSelection.setState({ fulfillment: "dinein" });
+    const dineIn = await cartRepository.calculateTotals();
+    expect(dineIn.success).toBe(true);
+    if (dineIn.success) {
+      expect(dineIn.data.packingFee).toBe(0);
+      expect(dineIn.data.grandTotal).toBe(367.5);
+    }
+
+    useStoreSelection.setState({ fulfillment: "takeaway" });
+    const takeaway = await cartRepository.calculateTotals();
+    expect(takeaway.success).toBe(true);
+    if (takeaway.success) {
+      expect(takeaway.data.packingFee).toBe(0);
+      expect(takeaway.data.grandTotal).toBe(367.5);
+    }
+
+    useStoreSelection.setState({ fulfillment: "delivery" });
+    const delivery = await cartRepository.calculateTotals();
+    expect(delivery.success).toBe(true);
+    if (delivery.success) {
+      expect(delivery.data.packingFee).toBe(20);
+      expect(delivery.data.grandTotal).toBe(388.5);
+    }
+  });
+
   it("prices delivery from the quote's outlet threshold, so the delivery row and To Pay agree", async () => {
     seed([line("l1", 1, 350)]);
     useCheckoutStore.setState({

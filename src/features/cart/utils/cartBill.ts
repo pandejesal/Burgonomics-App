@@ -39,18 +39,23 @@ export function cartBillView(input: {
   discountAmount: number;
   /** Item-level discount the pricing engine subtracts from the taxable food. */
   itemDiscount?: number;
+  /** The current cart/store id; when present a quote from another store is ignored. */
+  storeId?: string | null;
   now?: number;
 }): CartBillView {
   const { totals, checkoutFees, fulfillment, subtotal, discountAmount } = input;
   const itemDiscount = Math.max(0, Number(input.itemDiscount) || 0);
   const now = input.now ?? Date.now();
   const orderType = fulfillment ? asPricingFulfillment(fulfillment) : null;
+  const currentStoreId =
+    typeof input.storeId === "string" && input.storeId.trim() ? input.storeId.trim() : null;
   const quoted =
     totals !== null &&
     orderType !== null &&
     !!checkoutFees &&
     checkoutFees.status === "ready" &&
     checkoutFees.orderType === orderType &&
+    (!checkoutFees.storeId || currentStoreId === null || checkoutFees.storeId === currentStoreId) &&
     isCheckoutFeesUsable(checkoutFees, now);
 
   if (quoted && totals !== null && orderType !== null) {
