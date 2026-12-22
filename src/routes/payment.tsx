@@ -502,7 +502,9 @@ function PaymentPage() {
 
     payInFlight.current = false;
     releaseGatewayTabLock();
-    boundSubmission.current = null;
+    // Keep `boundSubmission` for an already-open modal: its later success must
+    // still persist the uid-scoped gateway proof BEFORE the identity fence.
+    // The old scope cannot publish/finalize under the new account.
     pendingGatewayOrder.current = null;
     quoteRepricePrompt.current = false;
     acceptedServerAmount.current = null;

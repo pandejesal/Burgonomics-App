@@ -506,10 +506,30 @@ onAuthUidChange((uid) => {
     const priorStoreId = keepGuestDraft
       ? (current.notesScope?.storeId ?? null)
       : (incoming.notesScope?.storeId ?? null);
+    const incomingStoreId = incoming.notesScope?.storeId ?? null;
+    // The account's saved outlet-bound fields belong to its saved outlet. If a
+    // guest is signing in at a different outlet, do not merge the account's
+    // table/instructions/notes into this outlet's draft.
+    const crossOutletGuestHandoff =
+      keepGuestDraft &&
+      incomingStoreId !== null &&
+      priorStoreId !== null &&
+      incomingStoreId !== priorStoreId;
+    const handoffBase = crossOutletGuestHandoff
+      ? {
+          ...incoming,
+          orderNotes: "",
+          legacyOrderNotes: "",
+          deliveryInstructions: "",
+          pickupInstructions: "",
+          diningNotes: "",
+          tableNumber: "",
+        }
+      : incoming;
     const nextNotesScope: NotesScope | null =
       uid === null ? incoming.notesScope : priorStoreId ? { uid, storeId: priorStoreId } : null;
     return {
-      ...incoming,
+      ...handoffBase,
       ...(keepGuestDraft ? nonEmptyGuestDraft(current) : {}),
       notesScope: nextNotesScope,
       // A new identity is a new quote generation: the previous account's

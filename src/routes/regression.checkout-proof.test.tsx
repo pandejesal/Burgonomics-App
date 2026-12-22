@@ -479,7 +479,7 @@ describe("checkout — pre-verify reconciliation proof", () => {
     expect(fixture.navigate).not.toHaveBeenCalled();
   });
 
-  it("removes the pre-verify proof when the account changes before verification settles", async () => {
+  it("persists the submitting uid's pre-verify proof when the account changes before verification settles", async () => {
     const started = signal();
     const reply = deferred();
     armOnline(async () => {

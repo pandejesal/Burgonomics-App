@@ -284,6 +284,39 @@ describe("checkout cold-start and live guest draft handoff regressions", () => {
     });
   });
 
+  it("does not merge an account's saved table from a different outlet on guest sign-in", () => {
+    signInAs(null);
+    window.localStorage.setItem(
+      "burg.checkout::uid_cross_outlet",
+      JSON.stringify({
+        state: {
+          orderNotes: "account note",
+          deliveryInstructions: "Account instructions",
+          tableNumber: "5",
+          notesScope: { uid: "uid_cross_outlet", storeId: "outlet-b" },
+        },
+        version: 4,
+      }),
+    );
+    useCheckoutStore.setState({
+      notesScope: { uid: null, storeId: "outlet-a" },
+      notesRevision: 4,
+      orderNotes: "",
+      legacyOrderNotes: "",
+      tableNumber: "",
+      deliveryInstructions: "",
+    });
+    expect(useCheckoutStore.getState().setOrderNotes("guest note")).toBe(true);
+
+    signInAs("uid_cross_outlet");
+    useCheckoutStore.getState().bindNotesScope("uid_cross_outlet", "outlet-a");
+
+    const state = useCheckoutStore.getState();
+    expect(state.orderNotes).toBe("guest note");
+    expect(state.tableNumber).toBe("");
+    expect(state.deliveryInstructions).toBe("");
+  });
+
   it("merges the guest handoff without erasing the account's saved fields", () => {
     signInAs(null);
     window.localStorage.setItem(

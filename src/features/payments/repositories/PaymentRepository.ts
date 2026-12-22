@@ -433,13 +433,11 @@ export class PaymentRepository {
         ? heldFees
         : null;
     const readyQuoteId = readyQuote ? (readyQuote.deliveryQuoteId ?? undefined) : undefined;
-    // The caller's captured id may be exactly the quote rejected above; trusting
-    // it would undo the store check. Fall back to it only when the held fees are
-    // not a ready quote for another store.
-    const callerQuoteId =
-      heldFees.status === "ready" && (!heldQuoteIsForThisStore || !isCheckoutFeesUsable(heldFees))
-        ? undefined
-        : opts?.deliveryQuoteId;
+    // The caller's captured id is never a fallback. It can be a quote the
+    // repository just rejected (other store/expired) or one that expired while
+    // totals were being re-read; the only trusted source is the live ready
+    // quote for THIS store and order type.
+    const callerQuoteId = undefined;
     const deliveryQuoteId =
       sel.fulfillment === "delivery" ? (readyQuoteId ?? callerQuoteId) : undefined;
     // Amount source: a resumed attempt is priced from its order document, but
