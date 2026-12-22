@@ -247,7 +247,7 @@ describe("quote binding / amount source regression", () => {
     });
     const repo = new PaymentRepository();
 
-    const res = await repo.createPaymentOrder();
+    const res = await repo.createPaymentOrder({ deliveryQuoteId: "q_expired" });
 
     expect(res.success).toBe(true);
     const sent = mocks.createOrder.mock.calls[0][0] as { deliveryQuoteId?: string };
