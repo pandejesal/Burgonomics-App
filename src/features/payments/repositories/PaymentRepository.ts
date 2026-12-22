@@ -60,7 +60,11 @@ import {
   getDeliveryDistanceKm,
   isStoreInDeliveryArea,
 } from "@/features/stores/utils/serviceArea";
-import { useAuthStore, selectIsAuthenticated } from "@/features/auth/state/authStore";
+import {
+  useAuthStore,
+  selectIsAuthenticated,
+  currentIdentityEpoch,
+} from "@/features/auth/state/authStore";
 import { useAddressStore, selectSelectedAddress } from "@/features/addresses";
 
 import { useCheckoutStore } from "@/features/checkout/state/checkoutStore";
@@ -136,12 +140,14 @@ export class PaymentRepository {
   /** Identity generation that authored `createdCheckout`. */
   private createdCheckoutUid: string | null = null;
   private createdCheckoutEpoch = -1;
+  private createdCheckoutIdentityEpoch = -1;
 
   /** Drops the cached internal-order/gateway binding (called on auth change). */
   resetAuthScope(): void {
     this.createdCheckout = null;
     this.createdCheckoutUid = null;
     this.createdCheckoutEpoch = -1;
+    this.createdCheckoutIdentityEpoch = -1;
   }
 
   private readCreatedCheckout(uid: string | null) {
@@ -149,6 +155,7 @@ export class PaymentRepository {
     if (
       this.createdCheckoutUid !== uid ||
       this.createdCheckoutEpoch !== paymentAuthEpoch ||
+      this.createdCheckoutIdentityEpoch !== currentIdentityEpoch() ||
       currentAuthUid() !== uid
     ) {
       this.resetAuthScope();
@@ -164,6 +171,7 @@ export class PaymentRepository {
     this.createdCheckout = record;
     this.createdCheckoutUid = uid;
     this.createdCheckoutEpoch = paymentAuthEpoch;
+    this.createdCheckoutIdentityEpoch = currentIdentityEpoch();
   }
 
   /**
@@ -320,8 +328,15 @@ export class PaymentRepository {
   }): Promise<ApiResult<PaymentOrder>> {
     const uid = currentAuthUid();
     const startedEpoch = paymentAuthEpoch;
+    const startedIdentityEpoch = currentIdentityEpoch();
     const authChanged = () => {
-      if (currentAuthUid() === uid && paymentAuthEpoch === startedEpoch) return null;
+      if (
+        currentAuthUid() === uid &&
+        paymentAuthEpoch === startedEpoch &&
+        currentIdentityEpoch() === startedIdentityEpoch
+      ) {
+        return null;
+      }
       return fail("AUTH_CHANGED", AUTH_CHANGED_MESSAGE, false);
     };
     const createdCheckout = this.readCreatedCheckout(uid);
@@ -900,6 +915,20 @@ onAuthUidChange((uid) => {
   lastPaymentAuthUid = uid;
   paymentAuthEpoch += 1;
   for (const repo of activePaymentRepositories) repo.resetAuthScope();
+});
+
+// Same-uid re-login does not emit an onAuthUidChange event, but authStore's
+// verifyOtp/logout/expiry paths advance `currentIdentityEpoch()`. React to that
+// epoch on every auth-store update so ephemeral payment ids (internal/gateway)
+// and cached checkout bindings from the pre-relogin session are cleared.
+let lastPaymentIdentityEpoch = currentIdentityEpoch();
+useAuthStore.subscribe(() => {
+  const epoch = currentIdentityEpoch();
+  if (epoch === lastPaymentIdentityEpoch) return;
+  lastPaymentIdentityEpoch = epoch;
+  paymentAuthEpoch += 1;
+  for (const repo of activePaymentRepositories) repo.resetAuthScope();
+  usePaymentStore.getState().reset();
 });
 
 /** A gateway callback result persisted across a reload until verified. */

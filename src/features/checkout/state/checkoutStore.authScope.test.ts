@@ -183,4 +183,23 @@ describe("checkout cold-start and live guest draft handoff regressions", () => {
 
     expect(useCheckoutStore.getState().orderNotes).toBe("Extra spicy, no onions");
   });
+
+  it("carries a guest table number / instructions entered without order notes across sign-in", () => {
+    signInAs(null);
+    useCheckoutStore.setState({
+      notesScope: null,
+      notesRevision: 0,
+      orderNotes: "",
+      tableNumber: "",
+      deliveryInstructions: "",
+    });
+    useCheckoutStore.getState().setTableNumber("12");
+    useCheckoutStore.getState().setDeliveryInstructions("Call on arrival");
+
+    signInAs("uid_qa");
+
+    const state = useCheckoutStore.getState();
+    expect(state.tableNumber).toBe("12");
+    expect(state.deliveryInstructions).toBe("Call on arrival");
+  });
 });

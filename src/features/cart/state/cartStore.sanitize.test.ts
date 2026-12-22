@@ -119,6 +119,44 @@ describe("burg.cart same-version (v6) rehydrate sanitization", () => {
       expect(useCartStore.getState().promo).toBeNull();
     }
   });
+
+  it("accepts omitted modifier priceDelta as 0 and CartModifier[] customizations", async () => {
+    await rehydrateCart({
+      storeId: "s1",
+      lines: [
+        {
+          ...validLine,
+          lineId: "legacy_delta",
+          // Legacy/undefined modifier delta is valid no-surcharge in the live cart.
+          modifiers: [{ groupId: "size", groupName: "Size", optionId: "large", name: "Large" }],
+          // The models union allows CartModifier[] customizations (no price key).
+          customizations: [
+            {
+              groupId: "addon",
+              groupName: "Add-ons",
+              optionId: "cheese",
+              name: "Cheese",
+              priceDelta: 20,
+            },
+          ],
+        },
+      ],
+      authoringUid: "u1",
+    });
+
+    const state = useCartStore.getState();
+    expect(state.lines).toHaveLength(1);
+    expect(state.lines[0].modifiers[0].priceDelta).toBe(0);
+    expect(state.lines[0].customizations).toEqual([
+      {
+        groupId: "addon",
+        groupName: "Add-ons",
+        optionId: "cheese",
+        name: "Cheese",
+        priceDelta: 20,
+      },
+    ]);
+  });
 });
 
 describe("burg.cart migrate path uses the same sanitizer", () => {

@@ -28,6 +28,11 @@ vi.mock("@/features/orders/repositories/OrderRepository", () => ({
 vi.mock("@/features/payments/services/paymentsService", () => ({
   paymentsService: { createOrder: mocks.createOrder },
 }));
+const authEpochFixture = vi.hoisted(() => ({ value: 0 }));
+vi.mock("@/features/auth/state/authStore", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/features/auth/state/authStore")>();
+  return { ...actual, currentIdentityEpoch: () => authEpochFixture.value };
+});
 vi.mock("@/features/cart/repositories/CartRepository", () => ({
   cartRepository: {
     calculateTotals: mocks.calculateTotals,
@@ -63,6 +68,7 @@ const gatewayOrder = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  authEpochFixture.value = 0;
   mocks.calculateTotals.mockResolvedValue({
     success: true,
     data: {
@@ -400,6 +406,53 @@ describe("account fence — auth changes mid-flight return AUTH_CHANGED and writ
 
     const second = await repo.createPaymentOrder({ internalOrderId: "ord_created_1" });
 
+    expect(second.success).toBe(true);
+    expect(mocks.createOnlineDraft).toHaveBeenCalledTimes(2);
+    expect(mocks.createOrder).toHaveBeenCalledTimes(2);
+  });
+
+  it("fences same-uid re-login via identity epoch while a gateway call is in flight", async () => {
+    const gateway = deferred<{ success: true; data: typeof gatewayOrder }>();
+    mocks.createOrder.mockReturnValueOnce(gateway.promise);
+    const repo = new PaymentRepository();
+    const pending = repo.createPaymentOrder();
+    await vi.waitFor(() => expect(mocks.createOrder).toHaveBeenCalledTimes(1));
+
+    // Same uid: no onAuthUidChange emission, but verifyOtp advances identityEpoch.
+    authEpochFixture.value += 1;
+    useAuthStore.setState({
+      status: "authenticated",
+      user: { id: "usr_cus09", phone: "+919106515036", name: "Test" },
+      accessToken: "access_relogin",
+      refreshToken: "refresh_relogin",
+    });
+    gateway.resolve({ success: true, data: gatewayOrder });
+    const res = await pending;
+
+    expect(res.success).toBe(false);
+    if (!res.success) expect(res.error.code).toBe("AUTH_CHANGED");
+    expect(usePaymentStore.getState().internalOrderId).toBeNull();
+    expect(usePaymentStore.getState().gatewayOrderId).toBeNull();
+  });
+
+  it("drops cached checkout on same-uid re-login epoch advance even without a uid change", async () => {
+    const repo = new PaymentRepository();
+    const originalLines = structuredClone(useCartStore.getState().lines);
+    const first = await repo.createPaymentOrder();
+    expect(first.success).toBe(true);
+    expect(mocks.createOnlineDraft).toHaveBeenCalledTimes(1);
+    expect(mocks.createOrder).toHaveBeenCalledTimes(1);
+
+    authEpochFixture.value += 1;
+    useCartStore.setState({
+      lines: originalLines,
+      storeId: STORE.id,
+      status: "ready",
+      promo: null,
+    });
+    useCheckoutStore.setState({ orderNotes: "qa_e2e3" });
+
+    const second = await repo.createPaymentOrder({ internalOrderId: "ord_created_1" });
     expect(second.success).toBe(true);
     expect(mocks.createOnlineDraft).toHaveBeenCalledTimes(2);
     expect(mocks.createOrder).toHaveBeenCalledTimes(2);

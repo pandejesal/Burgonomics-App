@@ -191,10 +191,22 @@ export const useCheckoutStore = create<CheckoutState>()(
         set({ orderNotes: result.value, notesRevision: current.notesRevision + 1 });
         return true;
       },
-      setDeliveryInstructions: (v) => set({ deliveryInstructions: v.slice(0, 160) }),
-      setPickupInstructions: (v) => set({ pickupInstructions: v.slice(0, 160) }),
-      setDiningNotes: (v) => set({ diningNotes: v.slice(0, 160) }),
-      setTableNumber: (v) => set({ tableNumber: v.slice(0, 20) }),
+      setDeliveryInstructions: (v) => {
+        lastNotesAuthorUid = currentScopedUid();
+        set({ deliveryInstructions: v.slice(0, 160) });
+      },
+      setPickupInstructions: (v) => {
+        lastNotesAuthorUid = currentScopedUid();
+        set({ pickupInstructions: v.slice(0, 160) });
+      },
+      setDiningNotes: (v) => {
+        lastNotesAuthorUid = currentScopedUid();
+        set({ diningNotes: v.slice(0, 160) });
+      },
+      setTableNumber: (v) => {
+        lastNotesAuthorUid = currentScopedUid();
+        set({ tableNumber: v.slice(0, 20) });
+      },
       setTipAmount: (v) =>
         set({ tipAmount: Number.isFinite(v) ? Math.min(10000, Math.max(0, Math.floor(v))) : 0 }),
       setWhatsappOptIn: (optIn) =>

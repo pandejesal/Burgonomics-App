@@ -559,14 +559,18 @@ function sanitizeCartModifier(raw: unknown): CartModifier | null {
   const m = raw as Record<string, unknown>;
   if (typeof m.groupId !== "string" || !m.groupId.trim()) return null;
   if (typeof m.optionId !== "string" || !m.optionId.trim()) return null;
-  const priceDelta = m.priceDelta;
-  if (
-    typeof priceDelta !== "number" ||
-    !Number.isFinite(priceDelta) ||
-    Math.abs(priceDelta) > MAX_MODIFIER_DELTA
-  ) {
-    return null;
-  }
+  const rawDelta = m.priceDelta;
+  // Matches live cart/reorder contracts: omitted (undefined) delta means no
+  // surcharge; present-but-corrupt (null/string/NaN/overflow) rejects.
+  const priceDelta =
+    rawDelta === undefined
+      ? 0
+      : typeof rawDelta === "number" &&
+          Number.isFinite(rawDelta) &&
+          Math.abs(rawDelta) <= MAX_MODIFIER_DELTA
+        ? rawDelta
+        : null;
+  if (priceDelta === null) return null;
   return {
     groupId: m.groupId,
     groupName: typeof m.groupName === "string" ? m.groupName : "",
@@ -614,19 +618,27 @@ function sanitizeCartLine(raw: unknown): CartLine | null {
     }
   }
 
-  let customizations:
-    Array<{ groupName?: string; optionName?: string; name?: string; price: number }> | undefined;
+  type CartCustomization = NonNullable<CartLine["customizations"]>[number];
+  let customizations: CartLine["customizations"] | undefined;
   if (l.customizations !== undefined) {
     if (!Array.isArray(l.customizations)) return null;
-    const cleaned: Array<{
-      groupName?: string;
-      optionName?: string;
-      name?: string;
-      price: number;
-    }> = [];
+    const cleaned: CartCustomization[] = [];
+    let customizationKind: "modifier" | "display" | null = null;
     for (const rawCustom of l.customizations) {
       if (!rawCustom || typeof rawCustom !== "object" || Array.isArray(rawCustom)) return null;
       const c = rawCustom as Record<string, unknown>;
+      // customizations is a union: legacy display/price entries or the
+      // CartModifier[] variant (no `price`, carries groupId/optionId/priceDelta).
+      // A persisted array must stay one coherent variant.
+      const kind = "groupId" in c || "optionId" in c ? "modifier" : "display";
+      if (customizationKind !== null && customizationKind !== kind) return null;
+      customizationKind = kind;
+      if (kind === "modifier") {
+        const modifier = sanitizeCartModifier(c);
+        if (!modifier) return null;
+        cleaned.push(modifier);
+        continue;
+      }
       const price = c.price;
       if (typeof price !== "number" || !Number.isFinite(price) || Math.abs(price) > 100000) {
         return null;
@@ -638,7 +650,7 @@ function sanitizeCartLine(raw: unknown): CartLine | null {
         price,
       });
     }
-    customizations = cleaned;
+    customizations = cleaned as unknown as NonNullable<CartLine["customizations"]>;
   }
 
   const line: CartLine = {
