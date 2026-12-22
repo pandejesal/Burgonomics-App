@@ -137,10 +137,13 @@ export function coordsStorageKey(uid?: string | null): string {
  * fix in memory — so a failed write must never break a watch callback or turn
  * a granted permission request into a rejection.
  */
-export function cacheCoords(coords: Coords): void {
+export function cacheCoords(coords: Coords, uid: string | null | undefined = undefined): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(coordsStorageKey(), JSON.stringify(coords));
+    window.localStorage.setItem(
+      uid === undefined ? coordsStorageKey() : coordsStorageKey(uid),
+      JSON.stringify(coords),
+    );
   } catch {
     // Storage blocked or full: keep the in-memory coordinates.
   }
@@ -182,18 +185,23 @@ interface InitialLocationState {
   error: string | null;
 }
 
+interface ScopedLocationState extends InitialLocationState {
+  /** Auth uid whose scope produced this state. */
+  uid: string | null;
+}
+
 /**
- * Read the cached coordinates once at mount.
+ * Read the cached coordinates once at mount for ONE identity scope.
  *
  * A cached value is NEVER permission: it only hydrates coordinates while
  * the status stays "idle" until a real OS/browser grant resolves.
  * A corrupt (unparseable or wrong-shaped) payload is purged and reported
  * as "denied" with null coords so it can never poison the hook.
  */
-function readInitialLocationState(): InitialLocationState {
+function readInitialLocationState(uid: string | null = currentScopedUid()): InitialLocationState {
   const idle: InitialLocationState = { status: "idle", coords: null, error: null };
   if (typeof window === "undefined") return idle;
-  const resolvedKey = coordsStorageKey();
+  const resolvedKey = coordsStorageKey(uid);
   let saved: string | null;
   try {
     saved = window.localStorage.getItem(resolvedKey);
@@ -258,12 +266,13 @@ function readInitialLocationState(): InitialLocationState {
  * state. Lets non-React consumers (Zustand guards) apply the same
  * device/cached-geolocation tier the UI uses. `null` when absent/corrupt.
  */
-export function readCachedCoords(): Coords | null {
+export function readCachedCoords(uid: string | null = currentScopedUid()): Coords | null {
   if (typeof window === "undefined") return null;
+  const resolvedKey = coordsStorageKey(uid);
   // eslint-disable-next-line no-useless-assignment -- initial value is a fallback only
   let saved: string | null = null;
   try {
-    saved = window.localStorage.getItem(coordsStorageKey());
+    saved = window.localStorage.getItem(resolvedKey);
   } catch {
     return null;
   }
@@ -283,7 +292,7 @@ export function readCachedCoords(): Coords | null {
         Date.now() - savedAt > COORDS_CACHE_TTL_MS
       ) {
         try {
-          window.localStorage.removeItem(coordsStorageKey());
+          window.localStorage.removeItem(resolvedKey);
         } catch {
           // ignore storage errors
         }
@@ -301,15 +310,26 @@ export function readCachedCoords(): Coords | null {
   return null;
 }
 
-export function useLocationPermission() {
-  // One-shot initial read: cached coords hydrate position but never imply
-  // permission; a corrupt payload surfaces denied + null.
-  const [initial] = useState<InitialLocationState>(readInitialLocationState);
-  const [status, setStatus] = useState<PermissionStatus>(initial.status);
-  const [coords, setCoords] = useState<Coords | null>(initial.coords);
+function initialLocationFor(uid: string | null): ScopedLocationState {
+  return { uid, ...readInitialLocationState(uid) };
+}
 
-  const [error, setError] = useState<string | null>(initial.error);
+export function useLocationPermission() {
+  // One-shot initial read for the CURRENT identity scope: cached coords
+  // hydrate position but never imply permission; a corrupt payload surfaces
+  // denied + null. State is stamped with the uid/scope that produced it so a
+  // previous account's/guest's coords can never be returned after a switch.
+  const [state, setState] = useState<ScopedLocationState>(() =>
+    initialLocationFor(currentScopedUid()),
+  );
+  const stateUidRef = useRef<string | null>(state.uid);
   const [isLoading, setIsLoading] = useState(false);
+
+  const activeUid = currentScopedUid();
+  const matched = state.uid === activeUid;
+  const status: PermissionStatus = matched ? state.status : "idle";
+  const coords: Coords | null = matched ? state.coords : null;
+  const error: string | null = matched ? state.error : null;
 
   // Background continuous watching when permission is granted.
   // Watch errors are sampled (max 1/min): an active denial/timeout loop
@@ -322,11 +342,29 @@ export function useLocationPermission() {
     logger.warn("location.watch_error", { code, message });
   };
 
+  // Identity changes reset status/coords/error and re-read ONLY the new
+  // scope's cache. The effect below also restarts/clears the watcher because
+  // its uid dependency changes. The synchronous `matched` guard above closes
+  // the one-render window where state still belongs to the old identity.
+  useEffect(() => {
+    return onAuthUidChange((nextUid) => {
+      const normalized = nextUid ?? null;
+      if (stateUidRef.current === normalized) return;
+      stateUidRef.current = normalized;
+      lastWatchWarnAt.current = 0;
+      setIsLoading(false);
+      setState(initialLocationFor(normalized));
+    });
+  }, []);
+
   useEffect(() => {
     let watchId: string | number | null = null;
     let isCancelled = false;
+    const watchUid = state.uid;
 
-    if (status === "granted" && coords) {
+    if (status === "granted" && coords && matched) {
+      const stillSameIdentity = () =>
+        !isCancelled && stateUidRef.current === watchUid && currentScopedUid() === watchUid;
       const startWatching = async () => {
         try {
           if (isNative()) {
@@ -338,13 +376,13 @@ export function useLocationPermission() {
                 maximumAge: 5000,
               },
               (position, err) => {
-                if (isCancelled) return;
+                if (!stillSameIdentity()) return;
                 if (err) {
                   // Native watch errors were previously swallowed: surface
                   // them (sampled) instead of silently keeping stale coords.
                   const message =
                     (err as { message?: string })?.message || "Location watch failed.";
-                  setError(message);
+                  setState((prev) => (prev.uid === watchUid ? { ...prev, error: message } : prev));
                   noteWatchError((err as { code?: unknown })?.code, message);
                   return;
                 }
@@ -354,14 +392,17 @@ export function useLocationPermission() {
                     lng: position.coords.longitude,
                     savedAt: Date.now(),
                   };
-                  setCoords(newCoords);
-                  cacheCoords(newCoords);
+                  setState((prev) =>
+                    prev.uid === watchUid ? { ...prev, coords: newCoords } : prev,
+                  );
+                  cacheCoords(newCoords, watchUid);
                 }
               },
             );
-            // The effect may have unmounted while the import/watch promise was
-            // in flight; cleanup could not clear an id it had not seen yet.
-            if (isCancelled) {
+            // The effect may have unmounted (or identity changed) while the
+            // import/watch promise was in flight; cleanup could not clear an
+            // id it had not seen yet.
+            if (isCancelled || currentScopedUid() !== watchUid) {
               void Geolocation.clearWatch({ id: String(createdId) });
               return;
             }
@@ -369,17 +410,22 @@ export function useLocationPermission() {
           } else if (navigator.geolocation) {
             const createdId = navigator.geolocation.watchPosition(
               (position) => {
-                if (isCancelled) return;
+                if (!stillSameIdentity()) return;
                 const newCoords = {
                   lat: position.coords.latitude,
                   lng: position.coords.longitude,
                   savedAt: Date.now(),
                 };
-                setCoords(newCoords);
-                cacheCoords(newCoords);
+                setState((prev) => (prev.uid === watchUid ? { ...prev, coords: newCoords } : prev));
+                cacheCoords(newCoords, watchUid);
               },
               (err) => {
-                setError(err?.message || "Location watch failed.");
+                if (!stillSameIdentity()) return;
+                setState((prev) =>
+                  prev.uid === watchUid
+                    ? { ...prev, error: err?.message || "Location watch failed." }
+                    : prev,
+                );
                 noteWatchError(err?.code, err?.message);
               },
               {
@@ -388,7 +434,7 @@ export function useLocationPermission() {
                 maximumAge: 5000,
               },
             );
-            if (isCancelled) {
+            if (isCancelled || currentScopedUid() !== watchUid) {
               navigator.geolocation.clearWatch(createdId);
               return;
             }
@@ -416,30 +462,42 @@ export function useLocationPermission() {
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status]);
+  }, [state.uid, status, matched]);
 
   const request = useCallback(async (): Promise<{
     status: PermissionStatus;
     coords?: Coords;
     error?: string;
   }> => {
-    setStatus("prompting");
+    const requestUid = currentScopedUid();
+    setState((prev) =>
+      prev.uid === requestUid ? { ...prev, status: "prompting", error: null } : prev,
+    );
     setIsLoading(true);
-    setError(null);
 
     // Try real GPS first
     const result = isNative() ? await requestNative() : await requestBrowser();
 
-    setIsLoading(false);
-    setStatus(result.status);
+    // Identity switched while the OS/browser prompt was open: discard every
+    // state/cache write so old coords never land in the new account's scope.
+    if (currentScopedUid() !== requestUid || stateUidRef.current !== requestUid) {
+      return result;
+    }
 
+    setIsLoading(false);
     if (result.status === "granted" && result.coords) {
       const stamped = { ...result.coords, savedAt: Date.now() };
-      setCoords(stamped);
-      cacheCoords(stamped);
-      setError(null);
+      setState((prev) =>
+        prev.uid === requestUid
+          ? { ...prev, status: result.status, coords: stamped, error: null }
+          : prev,
+      );
+      cacheCoords(stamped, requestUid);
     } else {
-      setError(result.error || "Unable to acquire location.");
+      const message = result.error || "Unable to acquire location.";
+      setState((prev) =>
+        prev.uid === requestUid ? { ...prev, status: result.status, error: message } : prev,
+      );
     }
 
     return result;

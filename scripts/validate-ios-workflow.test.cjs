@@ -1957,6 +1957,27 @@ test("customer ios-distribution.yml encodes the full gate", () => {
   assert.strictEqual((doc.permissions || {}).contents, "read");
 });
 
+test("customer distribution: signed releases queue with cancel-in-progress: false and queue: max", () => {
+  const doc = loadYaml(DISTRIBUTION_WORKFLOW);
+  const concurrency = doc.concurrency;
+  assert.ok(concurrency, "ios-distribution.yml must declare a concurrency group");
+  assert.strictEqual(
+    concurrency.group,
+    "ios-distribution",
+    "concurrency group must match the lane",
+  );
+  assert.strictEqual(
+    concurrency["cancel-in-progress"],
+    false,
+    "a second signed release must queue, never cancel an in-progress archive/upload",
+  );
+  assert.strictEqual(
+    concurrency.queue,
+    "max",
+    "concurrency must keep queue: max so dispatches are queued rather than dropped",
+  );
+});
+
 test("customer distribution: key material only on archive step, hard fail, bounded artifact", () => {
   const doc = loadYaml(DISTRIBUTION_WORKFLOW);
   const text = fs.readFileSync(DISTRIBUTION_WORKFLOW, "utf8");
@@ -1983,11 +2004,24 @@ test("customer distribution: key material only on archive step, hard fail, bound
     const env = step.env || {};
     if (Object.keys(env).some((key) => SIGNING_SECRET_NAMES.includes(key))) archiveSteps.push(step);
   }
-  // Key material may appear on the completeness preflight AND the archive step,
-  // both step-scoped. It must never reach the approval preflight or job scope.
+  // Key material may appear on the completeness preflight, the exported-IPA
+  // verification (APPLE_TEAM_ID only) and the archive step, all step-scoped.
+  // It must never reach the approval preflight or job scope.
+  const verifyStep = (job.steps || []).find((s) => /verify_ios_ipa\.py/.test(stepRun(s)));
+  assert.ok(verifyStep, "the exported IPA verification step must exist");
+  assert.deepStrictEqual(
+    Object.keys(verifyStep.env || {}),
+    ["APPLE_TEAM_ID"],
+    "the IPA verify step may hold only APPLE_TEAM_ID",
+  );
+  assert.strictEqual(
+    (verifyStep.env || {}).APPLE_TEAM_ID,
+    "${{ secrets.APPLE_TEAM_ID }}",
+    "APPLE_TEAM_ID must reach the verifier through env:, never run:",
+  );
   assert.ok(
-    archiveSteps.length >= 1 && archiveSteps.length <= 2,
-    `expected 1-2 step-scoped signing locations, found ${archiveSteps.length}`,
+    archiveSteps.length >= 2 && archiveSteps.length <= 3,
+    `expected 2-3 step-scoped signing locations, found ${archiveSteps.length}`,
   );
   const archive = archiveSteps.find((s) => /archive_ios\.py/.test(stepRun(s)));
   assert.ok(archive, "the archive step must carry the signing keys");
@@ -2004,7 +2038,7 @@ test("customer distribution: key material only on archive step, hard fail, bound
   for (const step of archiveSteps) {
     assert.match(
       String(step.name || ""),
-      /Require signing material|Archive and export signed IPA/,
+      /Require signing material|Verify exported IPA|Archive and export signed IPA/,
       `signing keys must not be on an unexpected step: ${step.name}`,
     );
   }
@@ -2020,12 +2054,49 @@ test("customer distribution: key material only on archive step, hard fail, bound
   for (const upload of uploads) {
     const withBlock = upload.with || {};
     assert.ok(withBlock["retention-days"], "bounded retention required");
-    assert.match(String(withBlock.path || ""), /ipa/, "only the IPA may be uploaded");
+    assert.strictEqual(
+      String(withBlock.path || ""),
+      "build/ipa/App.ipa",
+      "upload-artifact must reference the exact verified IPA path, not a glob",
+    );
     assert.ok(
       !/store|publish|submit/i.test(String(withBlock.name || "")),
       "artifact name must not imply store submission",
     );
   }
+  // Verification must run after archive and before both artifact upload and the
+  // optional TestFlight upload.
+  const stepsWithIndex = (job.steps || []).map((step, index) => ({ step, index }));
+  const archiveIndex = stepsWithIndex.find(({ step }) => /archive_ios\.py/.test(stepRun(step)));
+  const verifyIndex = stepsWithIndex.find(({ step }) => /verify_ios_ipa\.py/.test(stepRun(step)));
+  assert.ok(archiveIndex, "archive step missing");
+  assert.ok(verifyIndex, "IPA verification step missing");
+  assert.ok(
+    verifyIndex.index > archiveIndex.index,
+    "the exported IPA must be verified after archive exports it",
+  );
+  for (const upload of uploads) {
+    assert.ok(
+      stepsWithIndex.find(({ step }) => step === upload).index > verifyIndex.index,
+      "the exported IPA must be verified before it is uploaded as an artifact",
+    );
+  }
+  if (testFlight) {
+    assert.ok(
+      (job.steps || []).indexOf(testFlight) > verifyIndex.index,
+      "the exported IPA must be verified before TestFlight upload",
+    );
+  }
+  assert.match(stepRun(verifyIndex.step), /--ipa build\/ipa\/App\.ipa\b/);
+  assert.match(stepRun(verifyIndex.step), /--bundle-id com\.burgonomics\b/);
+  assert.ok(
+    fs.existsSync(path.join(CUSTOMER_ROOT, "scripts", "verify_ios_ipa.py")),
+    "verify_ios_ipa.py missing",
+  );
+  assert.ok(
+    fs.existsSync(path.join(CUSTOMER_ROOT, "scripts", "test_verify_ios_ipa.py")),
+    "test_verify_ios_ipa.py missing",
+  );
   // Store tooling is forbidden everywhere EXCEPT the gated TestFlight step.
   // Comments are dropped by parsing, so this scans what actually runs.
   const outsideUpload = JSON.stringify({
@@ -2178,8 +2249,21 @@ test("distribution: TestFlight upload is opt-in, gated and cleans up its key", (
   // It uploads the IPA the archive step exported - after the archive ran.
   const archiveIdx = job.steps.findIndex((s) => (s.run || "").includes("archive_ios.py"));
   assert.ok(job.steps.indexOf(step) > archiveIdx, "upload must run after the archive step");
+  assert.ok(
+    job.steps.indexOf(step) >
+      job.steps.findIndex((s) => (s.run || "").includes("verify_ios_ipa.py")),
+    "upload must run after IPA verification",
+  );
   assert.ok(step.run.includes("xcrun altool --upload-app --type ios"));
   assert.ok(step.run.includes('"${#ipas[@]}" -ne 1'), "must refuse zero or several IPAs");
+  assert.ok(
+    step.run.includes('--file "build/ipa/App.ipa"'),
+    "TestFlight must upload the exact verified IPA path",
+  );
+  assert.ok(
+    step.run.includes('"${ipas[0]}" != "build/ipa/App.ipa"'),
+    "TestFlight must reject an unexpected IPA filename",
+  );
 
   // The key is removed on exit, success or failure.
   assert.ok(

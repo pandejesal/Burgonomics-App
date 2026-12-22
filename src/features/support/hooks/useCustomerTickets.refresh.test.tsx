@@ -216,6 +216,58 @@ describe("useCustomerTickets refresh fences", () => {
     expect(localStorage.getItem(ticketsKeyFor("uid_a")) ?? "").toContain('"new1"');
   });
 
+  it("shows and persists only the new account's cache after a switch", async () => {
+    const ticket = (id: string): CustomerTicket => ({
+      id,
+      ticketNumber: `TKT-${id.toUpperCase()}`,
+      category: "OTHER",
+      categoryLabel: "General Query or Feedback",
+      description: `Cached ${id}`,
+      photos: [],
+      status: "OPEN",
+      priority: "normal",
+      escalationLevel: 1,
+      createdAt: new Date(Date.now() - 60_000).toISOString(),
+      slaMinutes: null,
+    });
+    localStorage.setItem(ticketsKeyFor("uid_a"), JSON.stringify([ticket("a_cached")]));
+    localStorage.setItem(ticketsKeyFor("uid_b"), JSON.stringify([ticket("b_cached")]));
+
+    const renders: Array<{ ids: string[]; loading: boolean; error: string | null }> = [];
+    function SwitchProbe() {
+      const value = useCustomerTickets();
+      hookResult = value;
+      renders.push({
+        ids: value.tickets.map((t) => t.id),
+        loading: value.isLoading,
+        error: value.listError,
+      });
+      return null;
+    }
+
+    await act(async () => root.render(<SwitchProbe />));
+    expect(ids()).toEqual(["a_cached"]);
+    // Give account A a listError and resolve its read.
+    await act(async () => reads[0].reject(new Error("boom")));
+    expect(hookResult?.listError).not.toBeNull();
+    expect(hookResult?.isLoading).toBe(false);
+
+    renders.length = 0;
+    fixture.user = { id: "uid_b", phone: "+919811111111", name: "B" };
+    await act(async () => {
+      root.render(<SwitchProbe />);
+    });
+
+    // First render after the identity switch must already be empty/clean:
+    // no one-frame flash of A's tickets, error or loading flag.
+    expect(renders[0]).toEqual({ ids: [], loading: false, error: null });
+    for (const frame of renders) {
+      expect(frame.ids).not.toContain("a_cached");
+      expect(frame.error).toBeNull();
+    }
+    expect(ids()).toEqual(["b_cached"]);
+  });
+
   it("drops a stale cached row the server no longer returns", async () => {
     const stale: CustomerTicket = {
       id: "old1",

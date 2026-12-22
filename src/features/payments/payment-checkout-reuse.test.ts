@@ -292,6 +292,120 @@ describe("CUS-09 — one orders/{id} and one Razorpay order per checkout", () =>
   });
 });
 
+describe("account fence — auth changes mid-flight return AUTH_CHANGED and write nothing", () => {
+  type Deferred<T> = {
+    promise: Promise<T>;
+    resolve: (value: T) => void;
+  };
+  function deferred<T>(): Deferred<T> {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((res) => {
+      resolve = res;
+    });
+    return { promise, resolve };
+  }
+  const totals = () => ({
+    success: true as const,
+    data: {
+      subtotal: 10,
+      taxes: 0.5,
+      packingFee: 20,
+      deliveryFee: 0,
+      promoDiscount: 0,
+      loyaltyDiscount: 0,
+      grandTotal: 30,
+    },
+  });
+  function switchAccount(id: string) {
+    useAuthStore.setState({
+      status: "authenticated",
+      user: { id, phone: "+919811111111", name: "Other" },
+      accessToken: `access_${id}`,
+      refreshToken: `refresh_${id}`,
+    });
+  }
+
+  it("returns AUTH_CHANGED when the account switches during calculateTotals", async () => {
+    const pendingTotals = deferred<ReturnType<typeof totals>>();
+    mocks.calculateTotals.mockReturnValueOnce(pendingTotals.promise);
+    const repo = new PaymentRepository();
+    const pending = repo.createPaymentOrder();
+    await vi.waitFor(() => expect(mocks.calculateTotals).toHaveBeenCalledTimes(1));
+
+    switchAccount("usr_other");
+    pendingTotals.resolve(totals());
+    const res = await pending;
+
+    expect(res.success).toBe(false);
+    if (!res.success) expect(res.error.code).toBe("AUTH_CHANGED");
+    expect(mocks.createOnlineDraft).not.toHaveBeenCalled();
+    expect(mocks.createOrder).not.toHaveBeenCalled();
+    expect(usePaymentStore.getState().internalOrderId).toBeNull();
+    expect(usePaymentStore.getState().gatewayOrderId).toBeNull();
+  });
+
+  it("returns AUTH_CHANGED when the account switches during createOnlineDraft", async () => {
+    const draft = deferred<{ success: true; data: { id: string } }>();
+    mocks.createOnlineDraft.mockReturnValueOnce(draft.promise);
+    const repo = new PaymentRepository();
+    const pending = repo.createPaymentOrder();
+    await vi.waitFor(() => expect(mocks.createOnlineDraft).toHaveBeenCalledTimes(1));
+
+    switchAccount("usr_other");
+    draft.resolve({ success: true, data: { id: "ord_late" } });
+    const res = await pending;
+
+    expect(res.success).toBe(false);
+    if (!res.success) expect(res.error.code).toBe("AUTH_CHANGED");
+    expect(mocks.createOrder).not.toHaveBeenCalled();
+    expect(usePaymentStore.getState().internalOrderId).toBeNull();
+    expect(usePaymentStore.getState().gatewayOrderId).toBeNull();
+  });
+
+  it("returns AUTH_CHANGED when the account switches during createOrder and never binds the gateway id", async () => {
+    const gateway = deferred<{ success: true; data: typeof gatewayOrder }>();
+    mocks.createOrder.mockReturnValueOnce(gateway.promise);
+    const repo = new PaymentRepository();
+    const pending = repo.createPaymentOrder();
+    await vi.waitFor(() => expect(mocks.createOrder).toHaveBeenCalledTimes(1));
+
+    switchAccount("usr_other");
+    gateway.resolve({ success: true, data: gatewayOrder });
+    const res = await pending;
+
+    expect(res.success).toBe(false);
+    if (!res.success) expect(res.error.code).toBe("AUTH_CHANGED");
+    expect(usePaymentStore.getState().internalOrderId).toBeNull();
+    expect(usePaymentStore.getState().gatewayOrderId).toBeNull();
+  });
+
+  it("resets createdCheckout on auth uid change so an old draft/gateway is never replayed to a new account", async () => {
+    const repo = new PaymentRepository();
+    const originalLines = structuredClone(useCartStore.getState().lines);
+    const first = await repo.createPaymentOrder();
+    expect(first.success).toBe(true);
+    expect(mocks.createOnlineDraft).toHaveBeenCalledTimes(1);
+    expect(mocks.createOrder).toHaveBeenCalledTimes(1);
+
+    switchAccount("usr_other");
+    // Restore the identical basket/notes under the new account so ONLY the
+    // repository's cached createdCheckout could make the fingerprint match.
+    useCartStore.setState({
+      lines: originalLines,
+      storeId: STORE.id,
+      status: "ready",
+      promo: null,
+    });
+    useCheckoutStore.setState({ orderNotes: "qa_e2e3" });
+
+    const second = await repo.createPaymentOrder({ internalOrderId: "ord_created_1" });
+
+    expect(second.success).toBe(true);
+    expect(mocks.createOnlineDraft).toHaveBeenCalledTimes(2);
+    expect(mocks.createOrder).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("D1 — changed mode/drop pin never reuses the previous checkout", () => {
   const takeawayGateway = {
     orderId: "order_rzp_takeaway",

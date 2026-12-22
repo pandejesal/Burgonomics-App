@@ -83,11 +83,29 @@ import {
   branchIdForQuotedFees,
   isCheckoutFeesUsable,
 } from "@/features/checkout/state/checkoutFeesTypes";
+import { onAuthUidChange } from "@/features/auth/utils/scopedPersistence";
+
+const AUTH_CHANGED_MESSAGE = "Your account changed during checkout. Please review and try again.";
+
+function currentAuthUid(): string | null {
+  return useAuthStore.getState().user?.id ?? null;
+}
+
+/**
+ * Monotonic auth-identity generation. Every uid transition (login, logout,
+ * account switch, or same-uid re-login) bumps it, invalidating any checkout
+ * binding captured by an older generation.
+ */
+let paymentAuthEpoch = 0;
+let lastPaymentAuthUid: string | null | undefined = undefined;
+const activePaymentRepositories = new Set<PaymentRepository>();
 
 export class PaymentRepository {
   readonly name = "PaymentRepository";
 
-  constructor(private readonly service = paymentsService) {}
+  constructor(private readonly service = paymentsService) {
+    activePaymentRepositories.add(this);
+  }
 
   private lastIdempotencyIdentity: string | null = null;
   private lastIdempotencyKey: string | null = null;
@@ -115,6 +133,38 @@ export class PaymentRepository {
     internalOrderId: string;
     gatewayOrder: PaymentOrder | null;
   } | null = null;
+  /** Identity generation that authored `createdCheckout`. */
+  private createdCheckoutUid: string | null = null;
+  private createdCheckoutEpoch = -1;
+
+  /** Drops the cached internal-order/gateway binding (called on auth change). */
+  resetAuthScope(): void {
+    this.createdCheckout = null;
+    this.createdCheckoutUid = null;
+    this.createdCheckoutEpoch = -1;
+  }
+
+  private readCreatedCheckout(uid: string | null) {
+    if (!this.createdCheckout) return null;
+    if (
+      this.createdCheckoutUid !== uid ||
+      this.createdCheckoutEpoch !== paymentAuthEpoch ||
+      currentAuthUid() !== uid
+    ) {
+      this.resetAuthScope();
+      return null;
+    }
+    return this.createdCheckout;
+  }
+
+  private recordCreatedCheckout(
+    record: NonNullable<PaymentRepository["createdCheckout"]>,
+    uid: string | null,
+  ): void {
+    this.createdCheckout = record;
+    this.createdCheckoutUid = uid;
+    this.createdCheckoutEpoch = paymentAuthEpoch;
+  }
 
   /**
    * Idempotency key DERIVED from the checkout identity (fingerprint +
@@ -268,7 +318,13 @@ export class PaymentRepository {
      */
     resumeOrder?: Order;
   }): Promise<ApiResult<PaymentOrder>> {
-    const uid = useAuthStore.getState().user?.id ?? null;
+    const uid = currentAuthUid();
+    const startedEpoch = paymentAuthEpoch;
+    const authChanged = () => {
+      if (currentAuthUid() === uid && paymentAuthEpoch === startedEpoch) return null;
+      return fail("AUTH_CHANGED", AUTH_CHANGED_MESSAGE, false);
+    };
+    const createdCheckout = this.readCreatedCheckout(uid);
     // A FINALIZED paid-basket guard only blocks while the live cart is still
     // that paid basket. Cleared/changed cart releases it; a resume stays
     // fail-closed under the unresolved-record rule below.
@@ -295,6 +351,8 @@ export class PaymentRepository {
     const totalsRes: ApiResult<CartTotals> = resume
       ? ok(resume.totals)
       : await cartRepository.calculateTotals();
+    const authChangedAfterTotals = authChanged();
+    if (authChangedAfterTotals) return authChangedAfterTotals;
     if (!totalsRes.success) return totalsRes;
 
     // The checkout store is captured BEFORE `sel` is narrowed to the resumed
@@ -500,10 +558,10 @@ export class PaymentRepository {
     const requestedInternalId =
       opts?.internalOrderId ?? usePaymentStore.getState().internalOrderId ?? null;
     const recorded =
-      this.createdCheckout &&
-      this.createdCheckout.fingerprint === fingerprint &&
-      requestedInternalId === this.createdCheckout.internalOrderId
-        ? this.createdCheckout
+      createdCheckout &&
+      createdCheckout.fingerprint === fingerprint &&
+      requestedInternalId === createdCheckout.internalOrderId
+        ? createdCheckout
         : null;
 
     // D1: a gateway order already minted for this checkout may only be reused
@@ -532,9 +590,9 @@ export class PaymentRepository {
     // the server to expire.
     const requestedIdBelongsToOtherCheckout =
       requestedInternalId !== null &&
-      this.createdCheckout !== null &&
-      this.createdCheckout.fingerprint !== fingerprint &&
-      requestedInternalId === this.createdCheckout.internalOrderId;
+      createdCheckout !== null &&
+      createdCheckout.fingerprint !== fingerprint &&
+      requestedInternalId === createdCheckout.internalOrderId;
     const adoptableInternalId =
       requiresFreshAttempt || requestedIdBelongsToOtherCheckout ? null : requestedInternalId;
 
@@ -556,6 +614,8 @@ export class PaymentRepository {
       !quoteChanged &&
       !isDiscountedCachedOrder
     ) {
+      const authChangedBeforeReplay = authChanged();
+      if (authChangedBeforeReplay) return authChangedBeforeReplay;
       usePaymentStore.getState().setInternalOrderId(recorded.internalOrderId);
       usePaymentStore
         .getState()
@@ -599,6 +659,8 @@ export class PaymentRepository {
         ? quotedBranchId
         : await outletConfigService.resolveBranchId(sel.activeStore.id)) ??
       undefined;
+    const authChangedAfterBranch = authChanged();
+    if (authChangedAfterBranch) return authChangedAfterBranch;
 
     // CUS-09: when this checkout's draft/gateway pair already exists, reuse it.
     let internalOrderId: string;
@@ -606,11 +668,17 @@ export class PaymentRepository {
     if (resumeOrderId) {
       // Resuming an abandoned unpaid server draft: bind the gateway order to
       // that existing id and never create a second order.
+      const authChangedBeforeResume = authChanged();
+      if (authChangedBeforeResume) return authChangedBeforeResume;
       internalOrderId = resumeOrderId;
       usePaymentStore.getState().setInternalOrderId(resumeOrderId);
     } else if (recorded && !requiresFreshAttempt) {
+      const authChangedBeforeReuse = authChanged();
+      if (authChangedBeforeReuse) return authChangedBeforeReuse;
       internalOrderId = recorded.internalOrderId;
     } else {
+      const authChangedBeforeDraft = authChanged();
+      if (authChangedBeforeDraft) return authChangedBeforeDraft;
       const pending = await orderRepository.createOnlineDraft({
         // D1: a requested id that belongs to another checkout's document is
         // never adopted — that doc still describes the old mode/address.
@@ -619,17 +687,28 @@ export class PaymentRepository {
         // The same bound branch the gateway order below will carry.
         branchId: branchId ?? null,
       });
+      // Account switched while the draft write was in flight: never record or
+      // adopt that draft under the new identity.
+      const authChangedAfterDraft = authChanged();
+      if (authChangedAfterDraft) return authChangedAfterDraft;
       if (!pending.success) return pending;
       internalOrderId = pending.data.id;
-      this.createdCheckout = {
-        fingerprint,
-        deliveryQuoteId: deliveryQuoteId ?? null,
-        internalOrderId,
-        gatewayOrder: null,
-      };
+      this.recordCreatedCheckout(
+        {
+          fingerprint,
+          deliveryQuoteId: deliveryQuoteId ?? null,
+          internalOrderId,
+          gatewayOrder: null,
+        },
+        uid,
+      );
     }
+    const authChangedBeforeIdBind = authChanged();
+    if (authChangedBeforeIdBind) return authChangedBeforeIdBind;
     usePaymentStore.getState().setInternalOrderId(internalOrderId);
 
+    const authChangedBeforeGateway = authChanged();
+    if (authChangedBeforeGateway) return authChangedBeforeGateway;
     const orderRes = await this.service.createOrder({
       amount: effectiveTotals.grandTotal,
       currency: "INR",
@@ -672,6 +751,10 @@ export class PaymentRepository {
       idempotencyKey: this.idempotencyKeyFor(JSON.stringify([fingerprint, internalOrderId])),
       checkoutSnapshot,
     });
+    // Account switched while the gateway call was in flight: never bind its
+    // order id into the new account's store or replay cache.
+    const authChangedAfterGateway = authChanged();
+    if (authChangedAfterGateway) return authChangedAfterGateway;
     if (orderRes.success) {
       // The server draft and gateway intent are now durably bound. The local
       // replay record can be dropped; an unpaid order remains resumable by id.
@@ -684,12 +767,15 @@ export class PaymentRepository {
       // Record the gateway order against the checkout that already owns the
       // internal document, so a retry reuses this SAME payable order (CUS-09)
       // — but only while it is still bound to the same delivery quote (D1).
-      this.createdCheckout = {
-        fingerprint,
-        deliveryQuoteId: deliveryQuoteId ?? null,
-        internalOrderId,
-        gatewayOrder: orderRes.data,
-      };
+      this.recordCreatedCheckout(
+        {
+          fingerprint,
+          deliveryQuoteId: deliveryQuoteId ?? null,
+          internalOrderId,
+          gatewayOrder: orderRes.data,
+        },
+        uid,
+      );
     } else {
       // Flip the pending internal order to failed ONLY when the failure is
       // provably pre-gateway: `INVALID_AMOUNT` is refused by the transport
@@ -703,7 +789,11 @@ export class PaymentRepository {
       const provenPreflight =
         orderRes.error.code === "INVALID_AMOUNT" && !usePaymentStore.getState().gatewayOrderId;
       if (provenPreflight) {
+        const authChangedBeforeMark = authChanged();
+        if (authChangedBeforeMark) return authChangedBeforeMark;
         await orderRepository.markPaymentFailed(internalOrderId).catch(() => undefined);
+        const authChangedAfterMark = authChanged();
+        if (authChangedAfterMark) return authChangedAfterMark;
       } else {
         logger.warn("payments.create_order_failed_unproven_noncapture", {
           code: orderRes.error.code,
@@ -797,6 +887,20 @@ export class PaymentRepository {
 }
 
 export const paymentRepository = new PaymentRepository();
+
+// Reset every repository's cached checkout binding on any auth identity
+// boundary (login, logout, account switch, same-uid re-login). The epoch also
+// fences in-flight calls that straddle the change.
+onAuthUidChange((uid) => {
+  if (lastPaymentAuthUid === undefined) {
+    lastPaymentAuthUid = uid;
+    return;
+  }
+  if (uid === lastPaymentAuthUid) return;
+  lastPaymentAuthUid = uid;
+  paymentAuthEpoch += 1;
+  for (const repo of activePaymentRepositories) repo.resetAuthScope();
+});
 
 /** A gateway callback result persisted across a reload until verified. */
 export interface PendingGatewayReturn {

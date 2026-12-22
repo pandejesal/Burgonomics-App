@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
-import type { AppliedPromo, CartLine, CartStatus } from "@/features/cart/models";
+import type { AppliedPromo, CartLine, CartModifier, CartStatus } from "@/features/cart/models";
 import type { Product } from "@/features/menu/models";
 import { currentScopedUid, onAuthUidChange } from "@/features/auth/utils/scopedPersistence";
 import { round2 } from "@/core/utils/format";
@@ -429,13 +429,23 @@ export const useCartStore = create<CartState>()(
       }),
       merge: (persistedState, currentState) => {
         const persisted = (persistedState ?? {}) as Record<string, unknown>;
-        const merged = { ...currentState, ...persisted } as CartState;
-        // The default shallow merge would keep the in-memory author when a
-        // payload omits the field, making a legacy/tampered copy
-        // indistinguishable from a guest-authored (null) cart. Normalize
-        // explicitly so the rehydrate gate can fail closed.
-        merged.authoringUid = readPersistedAuthoringUid(persisted);
-        return merged;
+        const authoringUid = readPersistedAuthoringUid(persisted);
+        // Same-version payloads never reach `migrate`, so the shared sanitizer
+        // runs here too: malformed lines/modifiers/quantities/promo must be
+        // scrubbed on EVERY rehydrate path.
+        const sanitized = sanitizePersistedCart(persisted, { allowPromo: true });
+        return {
+          ...currentState,
+          storeId: sanitized.storeId,
+          lines: sanitized.lines,
+          promo: sanitized.promo,
+          priceLockExpiresAt: sanitized.priceLockExpiresAt,
+          // The default shallow merge would keep the in-memory author when a
+          // payload omits the field, making a legacy/tampered copy
+          // indistinguishable from a guest-authored (null) cart. Normalize
+          // explicitly so the rehydrate gate can fail closed.
+          authoringUid,
+        };
       },
       onRehydrateStorage: () => (state) => {
         if (!state) return;
@@ -455,6 +465,11 @@ export const useCartStore = create<CartState>()(
         // a signed author's cart rehydrated under a different/no uid.
         const authoringUid = readPersistedAuthoringUid(anyPersisted);
         const currentUid = currentScopedUid();
+        // Shared sanitizer: every version validates lines/modifiers/prices/
+        // quantities. Pre-v5 promo shapes are still scrubbed to null; v5+
+        // promos must be well-shaped or they are scrubbed too (the coupon code
+        // is re-applied/re-checked via applyPromo on the live backend).
+        const sanitized = sanitizePersistedCart(anyPersisted, { allowPromo: version >= 5 });
         if (shouldClearRehydratedCart(authoringUid, currentUid)) {
           return {
             storeId: null,
@@ -464,50 +479,11 @@ export const useCartStore = create<CartState>()(
             authoringUid: currentUid,
           } as Partial<CartState>;
         }
-        // Promo is NEVER trusted across reloads: a hand-edited burg.cart
-        // promo ({discount: 9999}) used to flow straight into checkout.
-        // v<5 entries are scrubbed to null; v5+ entries must still carry a
-        // well-shaped promo or they are scrubbed too. The coupon code is
-        // re-applied (and re-checked for active status) via applyPromo —
-        // see CartRepository.validateCart + PromoInput mount revalidation.
-        const scrubbedPromo =
-          version >= 5 && isShapedPromo(anyPersisted.promo)
-            ? (anyPersisted.promo as AppliedPromo)
-            : null;
-        if (!persisted || typeof persisted !== "object" || version < 4) {
-          // Per-line validation: a tampered/legacy burg.cart entry
-          // ({unitPrice:"free", quantity:"999"}) used to rehydrate straight
-          // into pricing math (free items, NaN totals). Scrub or drop lines.
-          const lines = Array.isArray(anyPersisted.lines)
-            ? (anyPersisted.lines as Record<string, unknown>[]).flatMap((l) => {
-                if (!l || typeof l !== "object") return [];
-                const unitPrice = Number((l as { unitPrice?: unknown }).unitPrice);
-                const quantity = Number((l as { quantity?: unknown }).quantity);
-                if (!Number.isFinite(unitPrice) || unitPrice < 0 || unitPrice > 100000) return [];
-                if (!Number.isInteger(quantity) || quantity < 1 || quantity > 99) return [];
-                const productId = (l as { productId?: unknown }).productId;
-                const name = (l as { name?: unknown }).name;
-                if (typeof productId !== "string" || typeof name !== "string") return [];
-                const rawMods = (l as { modifiers?: unknown }).modifiers;
-                const modifiers = Array.isArray(rawMods) ? rawMods : [];
-                return [{ ...(l as object), unitPrice, quantity, modifiers } as CartLine];
-              })
-            : [];
-          return {
-            storeId: (anyPersisted.storeId as string | null) ?? null,
-            lines,
-            promo: scrubbedPromo,
-            priceLockExpiresAt:
-              typeof anyPersisted.priceLockExpiresAt === "number"
-                ? anyPersisted.priceLockExpiresAt
-                : null,
-            authoringUid,
-          } as Partial<CartState>;
-        }
-        // v4+ shape is otherwise current — but the promo is still scrubbed.
         return {
-          ...(persisted as object),
-          promo: scrubbedPromo,
+          storeId: sanitized.storeId,
+          lines: sanitized.lines,
+          promo: sanitized.promo,
+          priceLockExpiresAt: sanitized.priceLockExpiresAt,
           authoringUid,
         } as Partial<CartState>;
       },
@@ -565,13 +541,185 @@ export const selectCartStoreId = (s: CartState): string | null => s.storeId;
 
 // -- Helpers -----------------------------------------------------------
 
-/** Persisted promos must at least be well-shaped to survive rehydrate. */
-function isShapedPromo(p: unknown): p is AppliedPromo {
-  if (!p || typeof p !== "object") return false;
-  const r = p as Record<string, unknown>;
-  if (typeof r.code !== "string" || r.code.length === 0) return false;
-  const discount = Number(r.discount);
-  return Number.isFinite(discount) && discount >= 0 && discount <= 100000;
+const MAX_LINE_UNIT_PRICE = 100000;
+const MAX_LINE_QUANTITY = 99;
+const MAX_MODIFIER_DELTA = 100000;
+const MAX_PROMO_DISCOUNT = 100000;
+
+interface SanitizedPersistedCart {
+  storeId: string | null;
+  lines: CartLine[];
+  promo: AppliedPromo | null;
+  priceLockExpiresAt: number | null;
+}
+
+/** Validate one persisted modifier; any corrupt delta/identity rejects it. */
+function sanitizeCartModifier(raw: unknown): CartModifier | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const m = raw as Record<string, unknown>;
+  if (typeof m.groupId !== "string" || !m.groupId.trim()) return null;
+  if (typeof m.optionId !== "string" || !m.optionId.trim()) return null;
+  const priceDelta = m.priceDelta;
+  if (
+    typeof priceDelta !== "number" ||
+    !Number.isFinite(priceDelta) ||
+    Math.abs(priceDelta) > MAX_MODIFIER_DELTA
+  ) {
+    return null;
+  }
+  return {
+    groupId: m.groupId,
+    groupName: typeof m.groupName === "string" ? m.groupName : "",
+    optionId: m.optionId,
+    name: typeof m.name === "string" ? m.name : "",
+    priceDelta,
+  };
+}
+
+/**
+ * Validate one persisted line. Malformed prices/quantities/ids and corrupt
+ * modifiers reject the whole line fail-closed (never coerced with Number()).
+ */
+function sanitizeCartLine(raw: unknown): CartLine | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const l = raw as Record<string, unknown>;
+  if (typeof l.lineId !== "string" || !l.lineId.trim()) return null;
+  if (typeof l.productId !== "string" || !l.productId.trim()) return null;
+  if (typeof l.name !== "string") return null;
+  const unitPrice = l.unitPrice;
+  if (
+    typeof unitPrice !== "number" ||
+    !Number.isFinite(unitPrice) ||
+    unitPrice < 0 ||
+    unitPrice > MAX_LINE_UNIT_PRICE
+  ) {
+    return null;
+  }
+  const quantity = l.quantity;
+  if (
+    typeof quantity !== "number" ||
+    !Number.isInteger(quantity) ||
+    quantity < 1 ||
+    quantity > MAX_LINE_QUANTITY
+  ) {
+    return null;
+  }
+  const modifiers: CartModifier[] = [];
+  if (l.modifiers !== undefined) {
+    if (!Array.isArray(l.modifiers)) return null;
+    for (const rawMod of l.modifiers) {
+      const modifier = sanitizeCartModifier(rawMod);
+      if (!modifier) return null;
+      modifiers.push(modifier);
+    }
+  }
+
+  let customizations:
+    Array<{ groupName?: string; optionName?: string; name?: string; price: number }> | undefined;
+  if (l.customizations !== undefined) {
+    if (!Array.isArray(l.customizations)) return null;
+    const cleaned: Array<{
+      groupName?: string;
+      optionName?: string;
+      name?: string;
+      price: number;
+    }> = [];
+    for (const rawCustom of l.customizations) {
+      if (!rawCustom || typeof rawCustom !== "object" || Array.isArray(rawCustom)) return null;
+      const c = rawCustom as Record<string, unknown>;
+      const price = c.price;
+      if (typeof price !== "number" || !Number.isFinite(price) || Math.abs(price) > 100000) {
+        return null;
+      }
+      cleaned.push({
+        ...(typeof c.groupName === "string" ? { groupName: c.groupName } : {}),
+        ...(typeof c.optionName === "string" ? { optionName: c.optionName } : {}),
+        ...(typeof c.name === "string" ? { name: c.name } : {}),
+        price,
+      });
+    }
+    customizations = cleaned;
+  }
+
+  const line: CartLine = {
+    lineId: l.lineId,
+    productId: l.productId,
+    storeId: typeof l.storeId === "string" ? l.storeId : "",
+    name: l.name,
+    unitPrice,
+    price: unitPrice,
+    quantity,
+    modifiers,
+    availability: l.availability === "unavailable" ? "unavailable" : "available",
+  };
+  if (typeof l.id === "string" && l.id) line.id = l.id;
+  if (typeof l.imageUrl === "string") line.imageUrl = l.imageUrl;
+  if (typeof l.fallbackImageUrl === "string") line.fallbackImageUrl = l.fallbackImageUrl;
+  if (typeof l.veg === "boolean") line.veg = l.veg;
+  if (customizations !== undefined) line.customizations = customizations;
+  if (typeof l.notes === "string") line.notes = l.notes;
+  if (typeof l.unavailableReason === "string") {
+    line.unavailableReason = l.unavailableReason;
+  }
+  if (l.meta && typeof l.meta === "object" && !Array.isArray(l.meta)) {
+    line.meta = l.meta as Record<string, unknown>;
+  }
+  return line;
+}
+
+/** Persisted promos must be well-shaped; corrupt values scrub to null. */
+function sanitizeAppliedPromo(raw: unknown): AppliedPromo | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.code !== "string" || !r.code.trim()) return null;
+  const discount = r.discount;
+  if (
+    typeof discount !== "number" ||
+    !Number.isFinite(discount) ||
+    discount < 0 ||
+    discount > MAX_PROMO_DISCOUNT
+  ) {
+    return null;
+  }
+  const promo: AppliedPromo = { code: r.code, discount };
+  if (typeof r.offerId === "string") promo.offerId = r.offerId;
+  if (typeof r.description === "string") promo.description = r.description;
+  if (typeof r.savingsLabel === "string") promo.savingsLabel = r.savingsLabel;
+  if (typeof r.type === "string") promo.type = r.type;
+  return promo;
+}
+
+/**
+ * Shared rehydrate sanitizer used by BOTH `merge` (same-version payloads) and
+ * `migrate` (older payloads): only trusted store/lines/promo/lock fields are
+ * copied; every line, modifier and the promo are validated fail-closed.
+ */
+function sanitizePersistedCart(
+  persisted: Record<string, unknown>,
+  options: { allowPromo: boolean },
+): SanitizedPersistedCart {
+  const record =
+    persisted && typeof persisted === "object" && !Array.isArray(persisted)
+      ? persisted
+      : ({} as Record<string, unknown>);
+  const lines: CartLine[] = [];
+  if (Array.isArray(record.lines)) {
+    for (const rawLine of record.lines) {
+      const line = sanitizeCartLine(rawLine);
+      if (line) lines.push(line);
+    }
+  }
+  const rawStoreId = record.storeId;
+  const storeId =
+    lines.length > 0 && typeof rawStoreId === "string" && rawStoreId ? rawStoreId : null;
+  const lock = record.priceLockExpiresAt;
+  const priceLockExpiresAt = typeof lock === "number" && Number.isFinite(lock) ? lock : null;
+  return {
+    storeId,
+    lines,
+    promo: options.allowPromo ? sanitizeAppliedPromo(record.promo) : null,
+    priceLockExpiresAt,
+  };
 }
 
 function signatureOf(line: CartLine): string {

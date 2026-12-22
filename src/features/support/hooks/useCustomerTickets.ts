@@ -394,16 +394,51 @@ export function mergeServerTickets(
   return [...retained, ...merged].slice(0, MAX_CACHED_TICKETS);
 }
 
+interface ScopedTicketsState {
+  scope: string;
+  tickets: CustomerTicket[];
+}
+interface ScopedFlagState {
+  scope: string;
+  value: boolean;
+}
+interface ScopedErrorState {
+  scope: string;
+  value: string | null;
+}
+const EMPTY_TICKETS: CustomerTicket[] = [];
+
 export function useCustomerTickets() {
   // Server is the source of truth. localStorage is a read-through cache
   // of the last server-confirmed list for offline reads only.
   const uid = useAuthStore((s) => s.user?.id) ?? null;
   const storageKey = ticketsKeyFor(uid);
-  const [tickets, setTickets] = useState<CustomerTicket[]>(() => readCachedTickets(storageKey));
-  const [isLoading, setIsLoading] = useState(false);
-  const [listError, setListError] = useState<string | null>(null);
+  // Every piece of account-owned state is stamped with the scope that
+  // produced it. On an identity switch the state still belongs to the old
+  // scope during the render before effects run: derived values treat that
+  // mismatch as empty/null/false synchronously, so another account's tickets,
+  // listError or loading flag are never rendered even for one frame.
+  const [ticketsState, setTicketsState] = useState<ScopedTicketsState>(() => ({
+    scope: storageKey,
+    tickets: readCachedTickets(storageKey),
+  }));
+  const [loadingState, setLoadingState] = useState<ScopedFlagState>(() => ({
+    scope: storageKey,
+    value: false,
+  }));
+  const [errorState, setErrorState] = useState<ScopedErrorState>(() => ({
+    scope: storageKey,
+    value: null,
+  }));
+  const [submittingState, setSubmittingState] = useState<ScopedFlagState>(() => ({
+    scope: storageKey,
+    value: false,
+  }));
 
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const tickets = ticketsState.scope === storageKey ? ticketsState.tickets : EMPTY_TICKETS;
+  const isLoading = loadingState.scope === storageKey && loadingState.value;
+  const listError = errorState.scope === storageKey ? errorState.value : null;
+  const isSubmitting = submittingState.scope === storageKey && submittingState.value;
 
   // P1 privacy/data-loss fences for refresh (and create):
   // - generationRef: bumped per refresh; only the latest generation may
@@ -447,50 +482,70 @@ export function useCustomerTickets() {
     const readStartedAt = Date.now();
     const isCurrent = () =>
       generationRef.current === generation && storageKeyRef.current === capturedKey;
-    setIsLoading(true);
-    setListError(null);
+    setLoadingState({ scope: capturedKey, value: true });
+    setErrorState({ scope: capturedKey, value: null });
     try {
       const res = await supportService.listTickets(uid ?? "");
       // Stale response (superseded refresh or account switch): discard
       // entirely — no state write, no persist under either key.
       if (!isCurrent()) return;
       if (!res.success) {
-        setListError(res.error.message || "Could not load tickets. Please try again.");
+        setErrorState({
+          scope: capturedKey,
+          value: res.error.message || "Could not load tickets. Please try again.",
+        });
         return;
       }
-      setTickets((prev) => {
+      setTicketsState((prev) => {
         // Re-check generation/account inside the updater: React may run it
         // after an account switch landed between the await check above and
         // this render, and the stale account's rows must never be applied
         // (or persisted) under the new account.
         if (!isCurrent()) return prev;
-        const next = mergeServerTickets(prev, res.data, locallyCreatedRef.current, readStartedAt);
+        const base = prev.scope === capturedKey ? prev.tickets : readCachedTickets(capturedKey);
+        const next = mergeServerTickets(base, res.data, locallyCreatedRef.current, readStartedAt);
         for (const row of res.data) locallyCreatedRef.current.delete(row.id);
         persistTickets(capturedKey, next);
-        return next;
+        return { scope: capturedKey, tickets: next };
       });
     } catch (err) {
       if (!isCurrent()) return;
       // A thrown read is still a failure, reported honestly.
-      setListError(
-        err instanceof Error
-          ? "Could not load tickets. Please try again."
-          : "Could not load tickets. Please try again.",
-      );
+      setErrorState({
+        scope: capturedKey,
+        value:
+          err instanceof Error
+            ? "Could not load tickets. Please try again."
+            : "Could not load tickets. Please try again.",
+      });
     } finally {
-      if (isCurrent()) setIsLoading(false);
+      if (isCurrent()) setLoadingState({ scope: capturedKey, value: false });
     }
+  }, [storageKey]);
+
+  // Scope change: synchronously-derived values above already hide the old
+  // account; this effect loads ONLY the new scope's cache and clears stale
+  // error/loading/submitting flags before the new refresh starts.
+  useEffect(() => {
+    setTicketsState((prev) =>
+      prev.scope === storageKey
+        ? prev
+        : { scope: storageKey, tickets: readCachedTickets(storageKey) },
+    );
+    setErrorState((prev) =>
+      prev.scope === storageKey ? prev : { scope: storageKey, value: null },
+    );
+    setLoadingState((prev) =>
+      prev.scope === storageKey ? prev : { scope: storageKey, value: false },
+    );
+    setSubmittingState((prev) =>
+      prev.scope === storageKey ? prev : { scope: storageKey, value: false },
+    );
   }, [storageKey]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
-
-  // Loop 35: account switch re-reads the newly scoped key so one user's
-  // cached drafts never render under another user's session.
-  useEffect(() => {
-    setTickets(readCachedTickets(storageKey));
-  }, [storageKey]);
 
   const runCreateTicket = useCallback(
     async (params: CreateTicketParams): Promise<CreateTicketResult> => {
@@ -505,7 +560,7 @@ export function useCustomerTickets() {
         return { success: false, error: { code: "VALIDATION_FAILED", message } };
       }
 
-      setIsSubmitting(true);
+      setSubmittingState({ scope: storageKey, value: true });
       try {
         // 1. Storage-backed photo evidence — never base64-in-localStorage.
         // A failed (or partial) upload fails the whole submission by
@@ -640,17 +695,18 @@ export function useCustomerTickets() {
         };
 
         locallyCreatedRef.current.set(newTicket.id, Date.now());
-        setTickets((prev) => {
+        setTicketsState((prev) => {
           // Account switched while submitting: never prepend/persist the
           // previous user's ticket into the current account's list/cache.
           // (The ticket still exists server-side under its own account.)
           if (storageKeyRef.current !== storageKey) return prev;
-          const next = [newTicket, ...prev.filter((t) => t.id !== newTicket.id)].slice(
+          const base = prev.scope === storageKey ? prev.tickets : readCachedTickets(storageKey);
+          const next = [newTicket, ...base.filter((t) => t.id !== newTicket.id)].slice(
             0,
             MAX_CACHED_TICKETS,
           );
           persistTickets(storageKey, next);
-          return next;
+          return { scope: storageKey, tickets: next };
         });
         // The live backend sends no SLA field — generic confirmation only,
         // never an invented response-time promise.
@@ -663,7 +719,9 @@ export function useCustomerTickets() {
         toast.error(message);
         return { success: false, error: { code: "SUBMIT_FAILED", message } };
       } finally {
-        setIsSubmitting(false);
+        setSubmittingState((prev) =>
+          storageKeyRef.current === storageKey ? { scope: storageKey, value: false } : prev,
+        );
       }
     },
     [storageKey],
@@ -723,21 +781,23 @@ export function useCustomerTickets() {
         const res = await supportService.replyToTicket({ ticketId, text: cleanText });
         if (!res.success) return res;
         const message = res.data;
-        setTickets((prev) => {
+        setTicketsState((prev) => {
           // Account switched while the reply was in flight: never append or
           // persist the previous account's message under the new one.
           if (storageKeyRef.current !== storageKey) return prev;
+          const base = prev.scope === storageKey ? prev.tickets : readCachedTickets(storageKey);
           let changed = false;
-          const next = prev.map((t) => {
+          const next = base.map((t) => {
             if (t.id !== ticketId) return t;
             const thread = t.messages ?? [];
             if (thread.some((m) => m.id === message.id)) return t;
             changed = true;
             return { ...t, messages: [...thread, message].slice(-MAX_CACHED_MESSAGES) };
           });
-          if (!changed) return prev;
+          if (!changed)
+            return prev.scope === storageKey ? prev : { scope: storageKey, tickets: base };
           persistTickets(storageKey, next);
-          return next;
+          return { scope: storageKey, tickets: next };
         });
         return ok(message);
       })();

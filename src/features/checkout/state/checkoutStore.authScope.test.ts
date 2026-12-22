@@ -117,3 +117,70 @@ describe("checkout notes survive a mid-checkout sign-in", () => {
     expect(useCheckoutStore.getState().orderNotes).not.toBe("Account A note");
   });
 });
+
+describe("checkout cold-start and live guest draft handoff regressions", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    useCheckoutStore.setState({
+      orderNotes: "",
+      legacyOrderNotes: "",
+      deliveryInstructions: "",
+      pickupInstructions: "",
+      diningNotes: "",
+      tableNumber: "",
+      tipAmount: 0,
+      notesScope: null,
+      notesRevision: 0,
+    });
+  });
+
+  it("signed-in cold start keeps the account's saved draft and never adopts the guest legacy row", () => {
+    window.localStorage.setItem(
+      "burg.checkout",
+      JSON.stringify({ state: { orderNotes: "guest stale notes" }, version: 4 }),
+    );
+    window.localStorage.setItem(
+      "burg.checkout::uid_qa",
+      JSON.stringify({ state: { orderNotes: "account saved draft" }, version: 4 }),
+    );
+
+    // Bootstrap resolves the uid as guest first and hydrates the guest legacy
+    // row into memory (the exact cold-start step that used to poison sign-in).
+    signInAs(null);
+    expect(useCheckoutStore.getState().orderNotes).toBe("guest stale notes");
+
+    signInAs("uid_qa");
+
+    expect(useCheckoutStore.getState().orderNotes).toBe("account saved draft");
+    expect(window.localStorage.getItem("burg.checkout::uid_qa")).not.toContain("guest stale notes");
+  });
+
+  it("signed-in cold start with no account row does not hydrate the guest legacy draft into the account", () => {
+    window.localStorage.setItem(
+      "burg.checkout",
+      JSON.stringify({ state: { orderNotes: "someone else's guest note" }, version: 4 }),
+    );
+
+    signInAs(null);
+    signInAs("uid_new");
+
+    expect(useCheckoutStore.getState().orderNotes).toBe("");
+    expect(window.localStorage.getItem("burg.checkout::uid_new") ?? "").not.toContain(
+      "someone else's guest note",
+    );
+  });
+
+  it("carries a guest draft authored in this runtime across a mid-flow sign-in", () => {
+    signInAs(null);
+    useCheckoutStore.setState({ notesScope: null, notesRevision: 0 });
+    expect(useCheckoutStore.getState().setOrderNotes("Extra spicy, no onions")).toBe(true);
+    window.localStorage.setItem(
+      "burg.checkout::uid_qa",
+      JSON.stringify({ state: { orderNotes: "old account draft" }, version: 4 }),
+    );
+
+    signInAs("uid_qa");
+
+    expect(useCheckoutStore.getState().orderNotes).toBe("Extra spicy, no onions");
+  });
+});

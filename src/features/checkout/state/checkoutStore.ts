@@ -8,11 +8,10 @@
  * remain in `useCartStore` and `useStoreSelection` respectively.
  *
  * Loop 36/120 privacy (finding 6): notes/instructions are persisted
- * per signed-in user (guests keep the legacy key). Unlike orders, this
- * store KEEPS the legacy-key fallback read: a guest who enters notes and
- * then signs in mid-checkout must keep their keystrokes (documented
- * behaviour above) — the fallback only fires while the signed-in scope
- * is empty, so populated scopes never mix.
+ * per signed-in user (guests keep the legacy key). A live guest's keystrokes
+ * survive a mid-flow sign-in only when this runtime actually observed a real
+ * guest author; a cold-start bootstrap (or a dead session's legacy row) is
+ * never adopted into a signed-in account's draft.
  *
  * D31–D33: loyalty redemption is withdrawn from the customer app. The
  * field survives only so legacy persisted state can be read; every write
@@ -151,10 +150,13 @@ interface CheckoutState {
 }
 
 /**
- * Uid that authored the live draft (runtime only, never persisted). Null means
- * a guest wrote it — those keystrokes must survive a mid-flow sign-in.
+ * Uid that authored the live draft (runtime only, never persisted).
+ * `undefined` = no live-guest-authored draft in this runtime (cold start /
+ * rehydrate); `null` = a guest actually authored keystrokes in this runtime
+ * (those must survive a mid-flow sign-in); string = the account that authored
+ * the live draft.
  */
-let lastNotesAuthorUid: string | null = null;
+let lastNotesAuthorUid: string | null | undefined = undefined;
 
 const initial = {
   orderNotes: "",
@@ -236,6 +238,7 @@ export const useCheckoutStore = create<CheckoutState>()(
         // Only an in-range note may replace the oversized draft; anything
         // still over the ceiling stays in review instead of being truncated.
         if (!accepted.ok) return;
+        lastNotesAuthorUid = currentScopedUid();
         set({
           orderNotes: accepted.value,
           legacyOrderNotes: "",
@@ -253,6 +256,7 @@ export const useCheckoutStore = create<CheckoutState>()(
           binding.storeId !== null && storeId !== null && binding.storeId !== storeId;
         const accountChanged = binding.uid !== null && uid !== null && binding.uid !== uid;
         if (outletChanged || accountChanged) {
+          lastNotesAuthorUid = uid !== null ? uid : undefined;
           set({
             orderNotes: "",
             legacyOrderNotes: "",
@@ -265,6 +269,7 @@ export const useCheckoutStore = create<CheckoutState>()(
         // The keystrokes are preserved, but this is a new draft generation for
         // any order that captured the guest mark.
         if (binding.uid === null && uid !== null) {
+          lastNotesAuthorUid = uid;
           set({ notesScope: { uid, storeId }, notesRevision: current.notesRevision + 1 });
         }
       },
@@ -285,6 +290,7 @@ export const useCheckoutStore = create<CheckoutState>()(
         // under the SAME account/outlet while this order was being paid. Only
         // the exact revision captured before the order clears.
         if (!sameDraft) return;
+        lastNotesAuthorUid = undefined;
         set({
           orderNotes: "",
           legacyOrderNotes: "",
@@ -300,7 +306,8 @@ export const useCheckoutStore = create<CheckoutState>()(
           diningNotes: "",
         });
       },
-      reset: () =>
+      reset: () => {
+        lastNotesAuthorUid = undefined;
         set((current) => ({
           ...initial,
           notesRevision: current.notesRevision + 1,
@@ -309,7 +316,8 @@ export const useCheckoutStore = create<CheckoutState>()(
           // stale answer could then pass BOTH fences (same seq, same key).
           feesRequestSeq: current.feesRequestSeq + 1,
           feesKey: null,
-        })),
+        }));
+      },
     }),
     {
       name: "burg.checkout",
@@ -319,9 +327,10 @@ export const useCheckoutStore = create<CheckoutState>()(
       // adopt another device user's draft. The root finally rehydrates after
       // bootstrap and onAuthUidChange re-scopes (same discipline as cart/orders).
       skipHydration: true,
-      storage: createJSONStorage(() =>
-        scopedNamespacedStorage(browserOrMemoryStorage(), { legacyFallbackRead: true }),
-      ),
+      // Persistence is strictly uid-scoped: the legacy guest row is never
+      // adopted by a signed-in rehydrate (a live guest draft is handed off by
+      // the auth listener below, based on runtime authorship).
+      storage: createJSONStorage(() => scopedNamespacedStorage(browserOrMemoryStorage())),
       partialize: (s) => ({
         orderNotes: s.orderNotes,
         legacyOrderNotes: s.legacyOrderNotes,
@@ -412,22 +421,33 @@ function readCheckoutScope(uid: string | null): ScopedCheckout {
       };
     },
     CHECKOUT_EMPTY,
-    true,
   );
 }
 
+let hasObservedAuthUid = false;
 onAuthUidChange((uid) => {
+  const initialObservation = !hasObservedAuthUid;
+  hasObservedAuthUid = true;
   useCheckoutStore.setState((current) => {
     // Guest → signed-in mid-flow (the checkout QuickAuthSheet): the live draft
     // is the customer's note. Loading the account's persisted row instead
     // wiped it whenever that row was empty — including the common case of an
     // older empty scoped row, which also defeats the legacy guest fallback.
     // Keep what they typed; the account's own scope starts from it. A draft
-    // authored under another signed-in account is never carried across.
-    const keepGuestDraft = lastNotesAuthorUid === null && uid !== null;
-    if (keepGuestDraft) lastNotesAuthorUid = uid;
+    // authored under another signed-in account is never carried across, and a
+    // cold-start bootstrap (uid null before a session is restored) is not a
+    // live guest author: only an authored-this-runtime guest draft carries.
+    const liveGuestDraft =
+      lastNotesAuthorUid === null ||
+      (lastNotesAuthorUid === undefined &&
+        current.notesScope !== null &&
+        current.notesScope.uid === null &&
+        current.orderNotes !== "");
+    const keepGuestDraft = liveGuestDraft && uid !== null;
+    lastNotesAuthorUid = uid !== null ? uid : undefined;
+    const incoming = initialObservation && uid === null ? CHECKOUT_EMPTY : readCheckoutScope(uid);
     return {
-      ...readCheckoutScope(uid),
+      ...incoming,
       ...(keepGuestDraft
         ? {
             orderNotes: current.orderNotes,

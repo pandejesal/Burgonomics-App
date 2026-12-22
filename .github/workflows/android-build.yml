@@ -27,10 +27,12 @@ on:
 # version candidate is derived from the committed file and is NOT persisted, so
 # overlap only makes duplicate build numbers reachable sooner. Duplicates still
 # fail at the store, and a second release from the same commit needs an explicit
-# version_offset/version_code (see NATIVE-RELEASE.md).
+# version_offset/version_code (see NATIVE-RELEASE.md). queue: max keeps a
+# second dispatch queued rather than dropping it while one run is active.
 concurrency:
   group: android-release
   cancel-in-progress: false
+  queue: max
 
 # Least privilege: the release job reads the checkout and uploads artifacts; it
 # never writes to the repository. Matches the other customer lanes.

@@ -1073,6 +1073,23 @@ test("android-build.yml is manual-only: no push, no pull_request, nothing but wo
   );
 });
 
+test("android: signed releases queue with cancel-in-progress: false and queue: max", () => {
+  const doc = loadYaml(WORKFLOW);
+  const concurrency = doc.concurrency;
+  assert.ok(concurrency, "android-build.yml must declare a concurrency group");
+  assert.strictEqual(concurrency.group, "android-release", "concurrency group must match the lane");
+  assert.strictEqual(
+    concurrency["cancel-in-progress"],
+    false,
+    "a second signed release must queue, never cancel an in-progress signing run",
+  );
+  assert.strictEqual(
+    concurrency.queue,
+    "max",
+    "concurrency must keep queue: max so dispatches are queued rather than dropped",
+  );
+});
+
 test("android: the signed job keeps its production configuration input", () => {
   const problems = inspectProductionInput(loadYaml(WORKFLOW));
   assert.deepStrictEqual(problems, [], `production input problems:\n  ${problems.join("\n  ")}`);
