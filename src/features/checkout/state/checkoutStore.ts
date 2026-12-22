@@ -323,6 +323,7 @@ export const useCheckoutStore = create<CheckoutState>()(
           deliveryInstructions: "",
           pickupInstructions: "",
           diningNotes: "",
+          tableNumber: "",
         });
       },
       reset: () => {
@@ -472,20 +473,12 @@ onAuthUidChange((uid) => {
   // would persist an empty row first and wipe the customer's saved notes.
   if (initialObservation && uid === null) return;
   useCheckoutStore.setState((current) => {
-    // Guest → signed-in mid-flow (the checkout QuickAuthSheet): the live draft
-    // is the customer's note. Loading the account's persisted row instead
-    // wiped it whenever that row was empty — including the common case of an
-    // older empty scoped row, which also defeats the legacy guest fallback.
-    // Keep what they typed; the account's own scope starts from it. A draft
-    // authored under another signed-in account is never carried across, and a
-    // cold-start bootstrap (uid null before a session is restored) is not a
-    // live guest author: only an authored-this-runtime guest draft carries.
-    const liveGuestDraft =
-      lastNotesAuthorUid === null ||
-      (lastNotesAuthorUid === undefined &&
-        current.notesScope !== null &&
-        current.notesScope.uid === null &&
-        current.orderNotes !== "");
+    // Guest → signed-in mid-flow (the checkout QuickAuthSheet): only a draft
+    // whose field setter ran in THIS runtime (lastNotesAuthorUid === null) may
+    // carry. A cold-start rehydrated guest row also has `notesScope.uid ===
+    // null` but proves nothing about authorship, so it must never overwrite
+    // the signing-in account's saved fields.
+    const liveGuestDraft = lastNotesAuthorUid === null;
     const keepGuestDraft = liveGuestDraft && uid !== null;
     lastNotesAuthorUid = uid !== null ? uid : undefined;
     const incoming = initialObservation && uid === null ? CHECKOUT_EMPTY : readCheckoutScope(uid);

@@ -3,11 +3,7 @@
  * notes/fulfillment instructions survive only as a one-way digest, so an
  * edited note is recognised as a changed checkout without storing the note.
  */
-import {
-  currentScopedUid,
-  onAuthUidChange,
-  scopedStorageKey,
-} from "@/features/auth/utils/scopedPersistence";
+import { currentScopedUid, scopedStorageKey } from "@/features/auth/utils/scopedPersistence";
 import type { OnlineDraftRequest } from "./onlineDraftService";
 
 export const PENDING_ONLINE_DRAFT_BASE_KEY = "burg.pendingOnlineDraft.v1";
@@ -336,14 +332,12 @@ export function ownsOnlineDraftAttempt(record: PendingOnlineDraft): boolean {
     readPendingOnlineDraft()?.attemptId === record.attemptId
   );
 }
+// No sign-out/switch purge: the draft is uid-scoped and is the durable
+// idempotency anchor for an online order POST whose reply was lost. Account
+// deletion still erases it through purgeScopedLocalCaches.
 export function clearPendingOnlineDraft(): void {
   writeRaw(null);
 }
 export function pendingOnlineDraftId(): string | null {
   return readPendingOnlineDraft()?.orderId ?? null;
 }
-let lastUid = currentScopedUid();
-onAuthUidChange((nextUid) => {
-  if (lastUid && nextUid !== lastUid) writeRaw(null, storageKey(lastUid));
-  lastUid = nextUid ?? null;
-});

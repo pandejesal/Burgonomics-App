@@ -77,7 +77,10 @@ import type {
 } from "@/features/orders/models";
 import { checkMinimumOrder, minOrderShortfallMessage } from "@/shared/pricing/pricingEngine";
 import { outletConfigService } from "@/features/stores/services/outletConfigService";
-import { branchIdForQuotedFees } from "@/features/checkout/state/checkoutFeesTypes";
+import {
+  branchIdForQuotedFees,
+  isCheckoutFeesUsable,
+} from "@/features/checkout/state/checkoutFeesTypes";
 
 /**
  * Server contract (cashOrderService TERMINAL_REFUSALS): these codes are
@@ -447,17 +450,25 @@ export class OrderRepository {
     }
 
     const isDelivery = sel.fulfillment === "delivery";
+    // A ready quote is usable only for THIS outlet and only while unexpired.
+    // The same predicate PaymentRepository applies before it sends a quote id.
+    const usableQuote =
+      checkout.checkoutFees.status === "ready" &&
+      isCheckoutFeesUsable(checkout.checkoutFees) &&
+      checkout.checkoutFees.storeId === sel.activeStore.id
+        ? checkout.checkoutFees
+        : null;
     const deliveryQuoteId =
-      isDelivery && checkout.checkoutFees.status === "ready"
-        ? (checkout.checkoutFees.deliveryQuoteId ?? undefined)
-        : undefined;
+      isDelivery && usableQuote ? (usableQuote.deliveryQuoteId ?? undefined) : undefined;
     const orderId = opts.orderId ?? `ord_${Date.now()}_${generateSecureId(6)}`;
     // Branch binding (chosen design): a ready fee quote records the exact
-    // branch it was priced with, and the order carries THAT branch — never
+    // branch it was priced with, and the order carries THAT branch - never
     // one resolved independently afterwards. Only with no bound quote do we
     // resolve from checkout-config (omitted when it states none, so the
     // server resolves it from storeId).
-    const quotedCashBranchId = branchIdForQuotedFees(checkout.checkoutFees, sel.activeStore.id);
+    const quotedCashBranchId = usableQuote
+      ? branchIdForQuotedFees(checkout.checkoutFees, sel.activeStore.id)
+      : undefined;
     const cashBranchId =
       quotedCashBranchId !== undefined
         ? quotedCashBranchId
@@ -778,16 +789,20 @@ export class OrderRepository {
       return fail("TABLE_REQUIRED", "Enter a table number.");
 
     const attemptId = generateSecureId(22);
-    const quoteId =
-      opts.deliveryQuoteId ??
-      (checkout.checkoutFees.status === "ready"
-        ? checkout.checkoutFees.deliveryQuoteId
-        : undefined);
+    const usableQuote =
+      checkout.checkoutFees.status === "ready" &&
+      isCheckoutFeesUsable(checkout.checkoutFees) &&
+      checkout.checkoutFees.storeId === sel.activeStore.id
+        ? checkout.checkoutFees
+        : null;
+    const quoteId = opts.deliveryQuoteId ?? (usableQuote ? usableQuote.deliveryQuoteId : undefined);
     // Branch binding: an explicit caller branch (already bound by the
     // payment repository) wins; otherwise the ready quote's branch; only
     // with no bound quote do we resolve from checkout-config. A branchless
     // bound quote stays branchless — the server resolves it from storeId.
-    const quotedOnlineBranchId = branchIdForQuotedFees(checkout.checkoutFees, sel.activeStore.id);
+    const quotedOnlineBranchId = usableQuote
+      ? branchIdForQuotedFees(checkout.checkoutFees, sel.activeStore.id)
+      : undefined;
     const onlineBranchId =
       opts.branchId !== undefined
         ? opts.branchId

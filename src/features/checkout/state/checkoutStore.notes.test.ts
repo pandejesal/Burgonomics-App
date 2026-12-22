@@ -73,11 +73,13 @@ describe("clearNotesAfterCompletedOrder — exact draft only", () => {
 
   it("clears the exact draft the completed order captured", () => {
     bindAndDraft("uid-1", "store-A", "extra napkins");
+    store().setTableNumber("12");
     const mark = store().captureNotesDraft("uid-1", "store-A");
 
     store().clearNotesAfterCompletedOrder(mark);
 
     expect(store().orderNotes).toBe("");
+    expect(store().tableNumber).toBe("");
   });
 
   it("does NOT wipe a NEW draft written under the SAME account and outlet", () => {

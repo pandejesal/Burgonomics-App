@@ -92,10 +92,12 @@ describe("checkout notes survive a mid-checkout sign-in", () => {
       JSON.stringify({ state: { orderNotes: "Extra spicy, no onions" }, version: 4 }),
     );
     useCheckoutStore.setState({
-      orderNotes: "Extra spicy, no onions",
+      orderNotes: "",
       notesScope: { uid: null, storeId: "demo" },
       notesRevision: 7,
     });
+    // Author the draft in THIS runtime (the field setter, not a rehydrated row).
+    expect(useCheckoutStore.getState().setOrderNotes("Extra spicy, no onions")).toBe(true);
 
     signInAs("uid_qa");
 
@@ -213,6 +215,23 @@ describe("checkout cold-start and live guest draft handoff regressions", () => {
     const state = useCheckoutStore.getState();
     expect(state.tableNumber).toBe("12");
     expect(state.deliveryInstructions).toBe("Call on arrival");
+  });
+
+  it("never carries a cold-start rehydrated guest row into a signing-in account", () => {
+    window.localStorage.setItem(
+      "burg.checkout::uid_cold",
+      JSON.stringify({ state: { orderNotes: "account saved note" }, version: 4 }),
+    );
+    useCheckoutStore.setState({
+      orderNotes: "guest row from storage",
+      legacyOrderNotes: "",
+      notesScope: { uid: null, storeId: "hl-road" },
+      notesRevision: 2,
+    });
+
+    signInAs("uid_cold");
+
+    expect(useCheckoutStore.getState().orderNotes).toBe("account saved note");
   });
 
   it("clears outlet-bound table and instructions when the outlet changes", () => {

@@ -60,6 +60,7 @@ import type { CartTotals } from "@/features/cart/models";
 import { cashOnDeliveryAvailability } from "@/features/checkout/state/checkoutFeesTypes";
 import { retirePriceChangedCashAttemptAtomic } from "@/features/payments/services/pendingCashOrder";
 import { useStoreSelection, storeSupportsFulfillment } from "@/features/stores/state/storeStore";
+import * as authStoreModule from "@/features/auth/state/authStore";
 import { useAuthStore, selectIsAuthenticated } from "@/features/auth/state/authStore";
 import { useAddressStore, selectSelectedAddress } from "@/features/addresses";
 import {
@@ -81,6 +82,11 @@ import {
 } from "@/features/payments/utils/paymentFailure";
 import { payCtaPolicy } from "@/features/payments/utils/payCtaPolicy";
 import { GST_INCLUDED_LABEL, GST_RATE_LABEL } from "@/shared/pricing/gstDisclosure";
+import {
+  acquireGatewayTabLock,
+  gatewayTabLockKey,
+  hasGatewayTabLockSupport,
+} from "@/features/payments/utils/gatewayTabLock";
 import {
   describePaymentRecovery,
   isRecoveryReason,
@@ -170,6 +176,22 @@ function isSameAccountIdentity(scope: CompletionScope): boolean {
   return live.uid === scope.uid && live.identityEpoch === scope.identityEpoch;
 }
 
+/**
+ * Reactive read of the auth identity epoch for route-local cleanup. Hermetic
+ * harnesses may mock the auth store without this export, so absence degrades
+ * to `undefined` while the uid dependency still fences account switches.
+ */
+function readIdentityEpoch(): number | undefined {
+  try {
+    const accessor = (authStoreModule as unknown as { currentIdentityEpoch?: () => unknown })
+      .currentIdentityEpoch;
+    const value = typeof accessor === "function" ? accessor() : undefined;
+    return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 interface BoundSubmission {
   scope: CompletionScope;
   accountOnly: boolean;
@@ -217,6 +239,10 @@ function PaymentPage() {
   const isAuthenticated = useAuthStore(selectIsAuthenticated);
   const isBootstrapped = useAuthStore((s) => s.isBootstrapped);
   const user = useAuthStore((s) => s.user);
+  const authUid = user?.id ?? null;
+  // Re-read on every auth-store re-render: a same-uid OTP re-login advances the
+  // epoch without changing `user.id`.
+  const identityEpoch = readIdentityEpoch();
 
   const status = usePaymentStore((s) => s.status);
   const method = usePaymentStore((s) => s.method);
@@ -398,10 +424,25 @@ function PaymentPage() {
   // double-tap fires startPayment twice (double charge) before the button
   // shows loading. Reset on every terminal status below.
   const payInFlight = React.useRef(false);
+  // Cross-tab Razorpay modal lock, held from just before the modal opens until
+  // this attempt reaches a terminal status. Same rule as /checkout: two tabs
+  // may hold the same account/outlet, so only one modal may be payable.
+  const gatewayTabLockRef = React.useRef<{ release: () => void } | null>(null);
+  const releaseGatewayTabLock = React.useCallback(() => {
+    const lock = gatewayTabLockRef.current;
+    gatewayTabLockRef.current = null;
+    lock?.release();
+  }, []);
   // R5-B2: identity of the in-flight gateway submission. Captured before each
   // money await and handed to callbacks, so a late result from an obsolete
   // attempt cannot publish into a newer basket or account lifetime.
   const boundSubmission = React.useRef<BoundSubmission | null>(null);
+  // Route-local identity tracker: a uid change OR a same-uid re-login must
+  // drop resume/gateway/reprice state that could belong to another session.
+  const observedIdentity = React.useRef<{
+    uid: string | null;
+    epoch: number | undefined;
+  } | null>(null);
   // R5-B4: a callback owns the shared re-entry guard only while it is still the
   // bound submission. A late callback from a superseded attempt may neither
   // clear a newer attempt's guard nor publish into its state.
@@ -441,6 +482,55 @@ function PaymentPage() {
       }
     };
   }, [resetPayment]);
+
+  // Account/session switch while this route stays mounted (another tab signs
+  // in, a same-uid OTP re-login, or an auth-state clear) must not leave the
+  // previous session's resume order, gateway order, reprice prompt, accepted
+  // totals or submission binding on screen or payable.
+  React.useEffect(() => {
+    const live = { uid: authUid, epoch: identityEpoch };
+    const previous = observedIdentity.current;
+    if (!previous) {
+      observedIdentity.current = live;
+      return;
+    }
+    if (previous.uid === live.uid && previous.epoch === live.epoch) return;
+    observedIdentity.current = live;
+
+    payInFlight.current = false;
+    releaseGatewayTabLock();
+    boundSubmission.current = null;
+    pendingGatewayOrder.current = null;
+    quoteRepricePrompt.current = false;
+    acceptedServerAmount.current = null;
+    acceptedCashTotalPaise.current = null;
+    cashRetirementBlocked.current = false;
+    lastAcceptedQuoteId.current = null;
+    reloadRecheckFor.current = null;
+    manualRecheckRef.current = false;
+    setRecheckInFlight(false);
+    setResumeOrder(null);
+    setResumeStatus("idle");
+    setResumeError(null);
+    setRepricePrompt(null);
+    setTerminalOrderId(null);
+    setRecoveredPaymentId(null);
+    setAcceptedServerTotal(null);
+    setTotals(null);
+    setPricesVerified(false);
+    setRepriceFailed(false);
+    setAbandonmentOpen(false);
+    setAbandonmentUncapturedProven(false);
+    resetPayment();
+    hydratePaymentReconciliation(authUid);
+  }, [
+    authUid,
+    identityEpoch,
+    resetPayment,
+    setAbandonmentOpen,
+    setAbandonmentUncapturedProven,
+    releaseGatewayTabLock,
+  ]);
 
   // Reload on the gateway-return route: a reload between Razorpay returning
   // and verification settling loses the in-memory callback. Re-verify
@@ -727,16 +817,13 @@ function PaymentPage() {
     recheckRequest,
   ]);
 
-  // CUS-16: resume an abandoned unpaid order — bind this attempt to the id in
-  // the URL so the gateway order, verification and finalize all name that
-  // order, and no second `orders/{id}` is ever written.
-  React.useEffect(() => {
-    if (resumeOrderId) usePaymentStore.getState().setInternalOrderId(resumeOrderId);
-  }, [resumeOrderId]);
+  // CUS-16: resume an abandoned unpaid order. The internal id is bound only
+  // AFTER the owner-scoped read succeeds (below); a URL id on its own must not
+  // arm a gateway/persist path under a different session.
 
   // CUS-16 follow-up: LOAD the order the customer asked to pay. The cart is
   // usually empty here, so the document (not the cart) supplies the lines,
-  // amount, address and outlet. A failed read is a failure with a retry —
+  // amount, address and outlet. A failed read is a failure with a retry -
   // never "nothing to pay for".
   React.useEffect(() => {
     if (!hydrated || !isBootstrapped || !isAuthenticated || !resumeOrderId) return;
@@ -761,6 +848,7 @@ function PaymentPage() {
           return;
         }
         setResumeOrder(res.data);
+        if (res.data) usePaymentStore.getState().setInternalOrderId(res.data.id);
         setResumeStatus(res.data ? "loaded" : "unavailable");
       })
       .catch((err: unknown) => {
@@ -775,7 +863,15 @@ function PaymentPage() {
     return () => {
       cancelled = true;
     };
-  }, [hydrated, isBootstrapped, isAuthenticated, resumeOrderId, resumeReload]);
+  }, [
+    hydrated,
+    isBootstrapped,
+    isAuthenticated,
+    authUid,
+    identityEpoch,
+    resumeOrderId,
+    resumeReload,
+  ]);
 
   // Loop 11: release the pay re-entry guard on every terminal status so a
   // failed/cancelled payment is retryable but never double-fired.
@@ -788,8 +884,9 @@ function PaymentPage() {
       payStatus === "cancelled"
     ) {
       payInFlight.current = false;
+      releaseGatewayTabLock();
     }
-  }, [payStatus]);
+  }, [payStatus, releaseGatewayTabLock]);
   // Production Razorpay mode: live key required for real money movement.
   // No demo/simulation paths in production (FR-005, FR-006). Read from the
   // central config — feature code must never touch import.meta.env directly.
@@ -1072,6 +1169,26 @@ function PaymentPage() {
       payInFlight.current = false;
       setStatus("idle");
     };
+    // Cross-tab fence immediately before the modal. Contention fails soft; an
+    // environment without Web Locks fails open (see gatewayTabLock).
+    const tabLock = hasGatewayTabLockSupport()
+      ? await acquireGatewayTabLock(gatewayTabLockKey(authUid, billingStore?.id ?? null))
+      : { release: () => {} };
+    if (!tabLock) {
+      if (ownsBoundSubmission(submission)) {
+        boundSubmission.current = null;
+        payInFlight.current = false;
+        setStatus("idle");
+        const message =
+          "A payment is already open in another tab. Finish it there before paying again.";
+        setPreflightIssue(message);
+        toast.info("Finish payment in the other tab", { description: message });
+      }
+      return;
+    }
+    // Replace (and release) any previous lock this route still held.
+    gatewayTabLockRef.current?.release();
+    gatewayTabLockRef.current = tabLock;
     setOrder(serverOrder);
     setStatus("waiting");
     try {

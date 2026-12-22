@@ -396,9 +396,9 @@ describe("PRICE_CHANGED attempt retirement", () => {
     declinedAttempt();
     configureAuthUidSource({ getUid: () => "cust_other", subscribe: () => () => {} });
     expect(retirePriceChangedCashAttempt("attempt_pc", 60_000)).toBe(false);
-    // The storage module's uid-change listener already purged the old account's
-    // scope; either way, the new account can never retire or replay that row.
-    expect(pendingStored()).toBe(false);
+    // The departing account's own uid-scoped row is KEPT (it is the only proof
+    // of an ambiguous cash POST); the new account can never read or retire it.
+    expect(pendingStored()).toBe(true);
   });
 });
 

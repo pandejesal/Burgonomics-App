@@ -13,11 +13,7 @@
  * display snapshots are deliberately dropped — the server prices from the
  * catalogue and its request hash no longer includes those display fields.
  */
-import {
-  currentScopedUid,
-  onAuthUidChange,
-  scopedStorageKey,
-} from "@/features/auth/utils/scopedPersistence";
+import { currentScopedUid, scopedStorageKey } from "@/features/auth/utils/scopedPersistence";
 import type { CashOrderRequest } from "@/features/payments/services/cashOrderService";
 
 export const PENDING_CASH_ORDER_BASE_KEY = "burgonomics.pendingCashOrder.v1";
@@ -1161,15 +1157,19 @@ export async function clearConfirmedCashReceiptAtomic(
   );
 }
 
-/** Purge one specific account's key (account deletion / switch). */
+/**
+ * Purge one specific account's key (account deletion / switch).
+ *
+ * Only the explicit account-deletion path calls this. An ordinary sign-out or
+ * account switch MUST NOT delete it: the record is already uid-scoped, and it
+ * is the durable idempotency anchor for a cash order whose POST reply was lost.
+ */
 export function purgePendingCashOrderForUid(uid: string | null): void {
   if (!uid) return;
   const key = storageKey(uid);
   writeRaw(null, key);
 }
 
-let lastUid = currentScopedUid();
-onAuthUidChange((nextUid) => {
-  if (lastUid && nextUid !== lastUid) purgePendingCashOrderForUid(lastUid);
-  lastUid = nextUid ?? null;
-});
+// No sign-out/switch purge: a departing account's own scoped record is the
+// only proof of an ambiguous cash POST and is never readable by another uid.
+// Account deletion still erases it through purgeScopedLocalCaches.

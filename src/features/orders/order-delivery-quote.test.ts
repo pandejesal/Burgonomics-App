@@ -189,6 +189,38 @@ describe("R8 — delivery quote on server order-create payloads", () => {
     });
   });
 
+  it("ignores an expired ready quote for both cash and online drafts", async () => {
+    useCheckoutStore.setState({
+      checkoutFees: { ...READY_QUOTE, expiresAt: Date.now() - 1, branchId: "branch_stale" },
+    });
+
+    await orderRepository.createCashOrder();
+    const cash = h.cashCreate.mock.calls[0][0];
+    expect(cash).not.toHaveProperty("deliveryQuoteId");
+    expect(cash.branchId).toBe("branch_cfg");
+
+    await orderRepository.createOnlineDraft();
+    const online = h.onlineCreate.mock.calls[0][0];
+    expect(online).not.toHaveProperty("deliveryQuoteId");
+    expect(online.branchId).toBe("branch_cfg");
+  });
+
+  it("ignores a ready quote priced for another outlet", async () => {
+    useCheckoutStore.setState({
+      checkoutFees: { ...READY_QUOTE, storeId: "other-outlet", branchId: "branch_other" },
+    });
+
+    await orderRepository.createCashOrder();
+    const cash = h.cashCreate.mock.calls[0][0];
+    expect(cash).not.toHaveProperty("deliveryQuoteId");
+    expect(cash.branchId).toBe("branch_cfg");
+
+    await orderRepository.createOnlineDraft();
+    const online = h.onlineCreate.mock.calls[0][0];
+    expect(online).not.toHaveProperty("deliveryQuoteId");
+    expect(online.branchId).toBe("branch_cfg");
+  });
+
   it("takeaway never carries a delivery quote or address", async () => {
     useStoreSelection.setState({ fulfillment: "takeaway" });
     await orderRepository.createCashOrder();

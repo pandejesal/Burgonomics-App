@@ -120,6 +120,24 @@ describe("burg.cart same-version (v6) rehydrate sanitization", () => {
     }
   });
 
+  it("drops persisted lines from another outlet and duplicate line ids", async () => {
+    await rehydrateCart({
+      storeId: "s1",
+      lines: [
+        validLine,
+        { ...validLine, lineId: "other_outlet", storeId: "s2" },
+        { ...validLine, lineId: "l1", quantity: 9 },
+        { ...validLine, lineId: "legacy_missing_store", storeId: "" },
+      ],
+      authoringUid: "u1",
+    });
+
+    const state = useCartStore.getState();
+    expect(state.lines.map((l) => l.lineId)).toEqual(["l1", "legacy_missing_store"]);
+    expect(state.lines[1].storeId).toBe("s1");
+    expect(state.lines[0].quantity).toBe(2);
+  });
+
   it("accepts omitted modifier priceDelta as 0 and CartModifier[] customizations", async () => {
     await rehydrateCart({
       storeId: "s1",

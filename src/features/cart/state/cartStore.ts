@@ -714,16 +714,25 @@ function sanitizePersistedCart(
     persisted && typeof persisted === "object" && !Array.isArray(persisted)
       ? persisted
       : ({} as Record<string, unknown>);
+  const rawStoreId = record.storeId;
+  const cartStoreId = typeof rawStoreId === "string" && rawStoreId.trim() ? rawStoreId : null;
   const lines: CartLine[] = [];
+  const seenLineIds = new Set<string>();
   if (Array.isArray(record.lines)) {
     for (const rawLine of record.lines) {
       const line = sanitizeCartLine(rawLine);
-      if (line) lines.push(line);
+      if (!line) continue;
+      // Rehydrate must preserve the same single-outlet invariant addLine
+      // enforces at runtime, and duplicate line ids would make quantity/remove
+      // act on several rows at once.
+      if (seenLineIds.has(line.lineId)) continue;
+      if (cartStoreId && line.storeId && line.storeId !== cartStoreId) continue;
+      if (cartStoreId && !line.storeId) line.storeId = cartStoreId;
+      seenLineIds.add(line.lineId);
+      lines.push(line);
     }
   }
-  const rawStoreId = record.storeId;
-  const storeId =
-    lines.length > 0 && typeof rawStoreId === "string" && rawStoreId ? rawStoreId : null;
+  const storeId = lines.length > 0 ? cartStoreId : null;
   const lock = record.priceLockExpiresAt;
   const priceLockExpiresAt = typeof lock === "number" && Number.isFinite(lock) ? lock : null;
   return {
