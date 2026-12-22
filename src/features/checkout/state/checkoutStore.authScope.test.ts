@@ -144,10 +144,15 @@ describe("checkout cold-start and live guest draft handoff regressions", () => {
       JSON.stringify({ state: { orderNotes: "account saved draft" }, version: 4 }),
     );
 
-    // Bootstrap resolves the uid as guest first and hydrates the guest legacy
-    // row into memory (the exact cold-start step that used to poison sign-in).
-    signInAs(null);
-    expect(useCheckoutStore.getState().orderNotes).toBe("guest stale notes");
+    // The root's post-bootstrap guest rehydrate put the legacy row in memory
+    // (the exactly cold-start step that used to poison sign-in), but this
+    // runtime did not AUTHOR it (`notesScope` is null).
+    useCheckoutStore.setState({
+      orderNotes: "guest stale notes",
+      legacyOrderNotes: "",
+      notesScope: null,
+      notesRevision: 3,
+    });
 
     signInAs("uid_qa");
 
@@ -161,7 +166,14 @@ describe("checkout cold-start and live guest draft handoff regressions", () => {
       JSON.stringify({ state: { orderNotes: "someone else's guest note" }, version: 4 }),
     );
 
-    signInAs(null);
+    // Root's guest rehydrate, but not authored by this runtime.
+    useCheckoutStore.setState({
+      orderNotes: "someone else's guest note",
+      legacyOrderNotes: "",
+      notesScope: null,
+      notesRevision: 4,
+    });
+
     signInAs("uid_new");
 
     expect(useCheckoutStore.getState().orderNotes).toBe("");
@@ -201,5 +213,60 @@ describe("checkout cold-start and live guest draft handoff regressions", () => {
     const state = useCheckoutStore.getState();
     expect(state.tableNumber).toBe("12");
     expect(state.deliveryInstructions).toBe("Call on arrival");
+  });
+
+  it("clears outlet-bound table and instructions when the outlet changes", () => {
+    useCheckoutStore.setState({
+      notesScope: { uid: null, storeId: "outlet-a" },
+      notesRevision: 2,
+      tableNumber: "12",
+      deliveryInstructions: "Call on arrival",
+      pickupInstructions: "Ring bell",
+      diningNotes: "Window seat",
+      orderNotes: "no onions",
+    });
+
+    useCheckoutStore.getState().bindNotesScope(null, "outlet-b");
+
+    const state = useCheckoutStore.getState();
+    expect(state.orderNotes).toBe("");
+    expect(state.tableNumber).toBe("");
+    expect(state.deliveryInstructions).toBe("");
+    expect(state.pickupInstructions).toBe("");
+    expect(state.diningNotes).toBe("");
+    expect(state.notesScope).toEqual({ uid: null, storeId: "outlet-b" });
+  });
+
+  it("merges the guest handoff without erasing the account's saved fields", () => {
+    signInAs(null);
+    window.localStorage.setItem(
+      "burg.checkout::uid_merge",
+      JSON.stringify({
+        state: {
+          orderNotes: "account draft",
+          deliveryInstructions: "Leave at door",
+          tableNumber: "5",
+        },
+        version: 4,
+      }),
+    );
+    useCheckoutStore.setState({
+      notesScope: null,
+      notesRevision: 1,
+      orderNotes: "",
+      legacyOrderNotes: "",
+      deliveryInstructions: "",
+      pickupInstructions: "",
+      diningNotes: "",
+      tableNumber: "",
+    });
+    expect(useCheckoutStore.getState().setOrderNotes("no onions")).toBe(true);
+
+    signInAs("uid_merge");
+
+    const state = useCheckoutStore.getState();
+    expect(state.orderNotes).toBe("no onions");
+    expect(state.deliveryInstructions).toBe("Leave at door");
+    expect(state.tableNumber).toBe("5");
   });
 });

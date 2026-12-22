@@ -44,7 +44,11 @@ import { PaymentRepository } from "@/features/payments/repositories/PaymentRepos
 import { useCartStore } from "@/features/cart/state/cartStore";
 import { useStoreSelection } from "@/features/stores/state/storeStore";
 import { useAuthStore } from "@/features/auth/state/authStore";
-import { usePaymentStore } from "@/features/payments/state/paymentStore";
+import {
+  usePaymentStore,
+  persistPaymentReconciliation,
+  clearPaymentReconciliation,
+} from "@/features/payments/state/paymentStore";
 import { useCheckoutStore } from "@/features/checkout/state/checkoutStore";
 import { useAddressStore, type Address } from "@/features/addresses";
 
@@ -456,6 +460,38 @@ describe("account fence — auth changes mid-flight return AUTH_CHANGED and writ
     expect(second.success).toBe(true);
     expect(mocks.createOnlineDraft).toHaveBeenCalledTimes(2);
     expect(mocks.createOrder).toHaveBeenCalledTimes(2);
+  });
+
+  it("rehydrates the same uid's durable reconciliation after a same-uid epoch reset", async () => {
+    const repo = new PaymentRepository();
+    const first = await repo.createPaymentOrder();
+    expect(first.success).toBe(true);
+
+    persistPaymentReconciliation("usr_cus09", {
+      internalOrderId: "ord_recon",
+      gatewayOrderId: "order_recon",
+      reason: "gateway_return_pending",
+    });
+    usePaymentStore.getState().reset();
+    expect(usePaymentStore.getState().reconciliationPending).toBe(false);
+
+    authEpochFixture.value += 1;
+    useAuthStore.setState({
+      status: "authenticated",
+      user: { id: "usr_cus09", phone: "+919106515036", name: "Test" },
+      accessToken: "access_recon",
+      refreshToken: "refresh_recon",
+    });
+
+    const state = usePaymentStore.getState();
+    expect(state.reconciliationPending).toBe(true);
+    expect(state.reconciliationReason).toBe("gateway_return_pending");
+    expect(state.internalOrderId).toBe("ord_recon");
+    expect(state.gatewayOrderId).toBe("order_recon");
+
+    // Do not leak the durable guard into later tests in this file.
+    clearPaymentReconciliation("usr_cus09");
+    usePaymentStore.getState().reset();
   });
 });
 

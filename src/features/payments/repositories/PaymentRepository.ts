@@ -60,11 +60,8 @@ import {
   getDeliveryDistanceKm,
   isStoreInDeliveryArea,
 } from "@/features/stores/utils/serviceArea";
-import {
-  useAuthStore,
-  selectIsAuthenticated,
-  currentIdentityEpoch,
-} from "@/features/auth/state/authStore";
+import * as authStoreModule from "@/features/auth/state/authStore";
+import { useAuthStore, selectIsAuthenticated } from "@/features/auth/state/authStore";
 import { useAddressStore, selectSelectedAddress } from "@/features/addresses";
 
 import { useCheckoutStore } from "@/features/checkout/state/checkoutStore";
@@ -72,6 +69,7 @@ import { orderRepository } from "@/features/orders/repositories/OrderRepository"
 import {
   usePaymentStore,
   loadPaymentReconciliation,
+  hydratePaymentReconciliation,
   computeBasketHash,
   isBasketEmpty,
   releaseStalePaidBasketGuard,
@@ -93,6 +91,22 @@ const AUTH_CHANGED_MESSAGE = "Your account changed during checkout. Please revie
 
 function currentAuthUid(): string | null {
   return useAuthStore.getState().user?.id ?? null;
+}
+
+/**
+ * Defensive read of the auth identity epoch. Hermetic harnesses may replace
+ * the auth store without this export (Vitest mock namespaces throw on missing
+ * exports), so absence/throw degrades to `undefined` and the uid fence remains.
+ */
+function readPaymentIdentityEpoch(): number | undefined {
+  try {
+    const accessor = (authStoreModule as unknown as { currentIdentityEpoch?: () => unknown })
+      .currentIdentityEpoch;
+    const value = typeof accessor === "function" ? accessor() : undefined;
+    return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -140,22 +154,24 @@ export class PaymentRepository {
   /** Identity generation that authored `createdCheckout`. */
   private createdCheckoutUid: string | null = null;
   private createdCheckoutEpoch = -1;
-  private createdCheckoutIdentityEpoch = -1;
+  private createdCheckoutIdentityEpoch: number | undefined = undefined;
 
   /** Drops the cached internal-order/gateway binding (called on auth change). */
   resetAuthScope(): void {
     this.createdCheckout = null;
     this.createdCheckoutUid = null;
     this.createdCheckoutEpoch = -1;
-    this.createdCheckoutIdentityEpoch = -1;
+    this.createdCheckoutIdentityEpoch = undefined;
   }
 
   private readCreatedCheckout(uid: string | null) {
     if (!this.createdCheckout) return null;
+    const liveIdentityEpoch = readPaymentIdentityEpoch();
     if (
       this.createdCheckoutUid !== uid ||
       this.createdCheckoutEpoch !== paymentAuthEpoch ||
-      this.createdCheckoutIdentityEpoch !== currentIdentityEpoch() ||
+      (liveIdentityEpoch !== undefined &&
+        this.createdCheckoutIdentityEpoch !== liveIdentityEpoch) ||
       currentAuthUid() !== uid
     ) {
       this.resetAuthScope();
@@ -171,7 +187,7 @@ export class PaymentRepository {
     this.createdCheckout = record;
     this.createdCheckoutUid = uid;
     this.createdCheckoutEpoch = paymentAuthEpoch;
-    this.createdCheckoutIdentityEpoch = currentIdentityEpoch();
+    this.createdCheckoutIdentityEpoch = readPaymentIdentityEpoch();
   }
 
   /**
@@ -326,15 +342,15 @@ export class PaymentRepository {
      */
     resumeOrder?: Order;
   }): Promise<ApiResult<PaymentOrder>> {
+    ensurePaymentIdentitySubscription();
     const uid = currentAuthUid();
     const startedEpoch = paymentAuthEpoch;
-    const startedIdentityEpoch = currentIdentityEpoch();
+    const startedIdentityEpoch = readPaymentIdentityEpoch();
     const authChanged = () => {
-      if (
-        currentAuthUid() === uid &&
-        paymentAuthEpoch === startedEpoch &&
-        currentIdentityEpoch() === startedIdentityEpoch
-      ) {
+      const liveIdentityEpoch = readPaymentIdentityEpoch();
+      const identityChanged =
+        startedIdentityEpoch !== undefined && liveIdentityEpoch !== startedIdentityEpoch;
+      if (currentAuthUid() === uid && paymentAuthEpoch === startedEpoch && !identityChanged) {
         return null;
       }
       return fail("AUTH_CHANGED", AUTH_CHANGED_MESSAGE, false);
@@ -918,18 +934,41 @@ onAuthUidChange((uid) => {
 });
 
 // Same-uid re-login does not emit an onAuthUidChange event, but authStore's
-// verifyOtp/logout/expiry paths advance `currentIdentityEpoch()`. React to that
-// epoch on every auth-store update so ephemeral payment ids (internal/gateway)
+// verifyOtp/logout/expiry paths advance `currentIdentityEpoch()`. Start this
+// subscription lazily on the first checkout request (never at module import:
+// hermetic mocks may omit the accessor/subscribe and may initialize their
+// fixture after imports) and react to epoch changes so ephemeral payment ids
 // and cached checkout bindings from the pre-relogin session are cleared.
-let lastPaymentIdentityEpoch = currentIdentityEpoch();
-useAuthStore.subscribe(() => {
-  const epoch = currentIdentityEpoch();
-  if (epoch === lastPaymentIdentityEpoch) return;
-  lastPaymentIdentityEpoch = epoch;
-  paymentAuthEpoch += 1;
-  for (const repo of activePaymentRepositories) repo.resetAuthScope();
-  usePaymentStore.getState().reset();
-});
+let lastPaymentIdentityEpoch: number | undefined;
+let paymentIdentitySubscriptionStarted = false;
+function ensurePaymentIdentitySubscription(): void {
+  if (paymentIdentitySubscriptionStarted) return;
+  const store = useAuthStore as unknown as { subscribe?: (listener: () => void) => unknown };
+  if (typeof store?.subscribe !== "function") return;
+  paymentIdentitySubscriptionStarted = true;
+  lastPaymentIdentityEpoch = readPaymentIdentityEpoch();
+  try {
+    store.subscribe(() => {
+      const epoch = readPaymentIdentityEpoch();
+      if (epoch === undefined) return;
+      if (lastPaymentIdentityEpoch === undefined) {
+        lastPaymentIdentityEpoch = epoch;
+        return;
+      }
+      if (epoch === lastPaymentIdentityEpoch) return;
+      lastPaymentIdentityEpoch = epoch;
+      paymentAuthEpoch += 1;
+      for (const repo of activePaymentRepositories) repo.resetAuthScope();
+      usePaymentStore.getState().reset();
+      // Same-uid re-login does not fire paymentStore's own uid listener, so
+      // restore the durable reconciliation guard/panel that reset() just
+      // dropped. For a uid switch this re-hydrates the NEW account only.
+      hydratePaymentReconciliation(currentAuthUid());
+    });
+  } catch {
+    paymentIdentitySubscriptionStarted = false;
+  }
+}
 
 /** A gateway callback result persisted across a reload until verified. */
 export interface PendingGatewayReturn {

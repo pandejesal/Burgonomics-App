@@ -41,6 +41,7 @@ import {
   readCachedTickets,
   resolveTicketPhotoUrls,
   ticketsKeyFor,
+  ticketCreateIntentKey,
   type CustomerTicket,
 } from "./useCustomerTickets";
 import { supportService } from "@/features/support/services/supportService";
@@ -267,5 +268,23 @@ describe("service PII / account binding", () => {
       expect(res.error.retryable).toBe(true);
     }
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("ticket create dedupe is account-scoped", () => {
+  it("never shares an in-flight creation result across accounts with identical intent", () => {
+    const params = {
+      category: "GENERAL",
+      orderId: null,
+      description: "  Same text  ",
+    };
+    const a = ticketCreateIntentKey(ticketsKeyFor("uid_a"), params);
+    const b = ticketCreateIntentKey(ticketsKeyFor("uid_b"), params);
+    expect(a).not.toBe(b);
+    expect(a).toContain("uid_a");
+    expect(b).toContain("uid_b");
+    expect(
+      ticketCreateIntentKey(ticketsKeyFor("uid_a"), { ...params, description: "Same text" }),
+    ).toBe(a);
   });
 });

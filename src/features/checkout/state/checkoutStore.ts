@@ -272,6 +272,13 @@ export const useCheckoutStore = create<CheckoutState>()(
           set({
             orderNotes: "",
             legacyOrderNotes: "",
+            // Outlet/account-bound form data must not follow the customer to
+            // another outlet: a table number from outlet A would otherwise
+            // reach outlet B's kitchen ticket.
+            deliveryInstructions: "",
+            pickupInstructions: "",
+            diningNotes: "",
+            tableNumber: "",
             notesScope: { uid, storeId },
             notesRevision: current.notesRevision + 1,
           });
@@ -436,10 +443,34 @@ function readCheckoutScope(uid: string | null): ScopedCheckout {
   );
 }
 
+function nonEmptyGuestDraft(current: CheckoutState): Partial<ScopedCheckout> {
+  const patch: Partial<ScopedCheckout> = {};
+  // Never let a field the guest simply left blank erase a value the account
+  // already had saved (the handoff is additive, not a whole-draft replace).
+  if (current.orderNotes !== "" || current.legacyOrderNotes !== "") {
+    patch.orderNotes = current.orderNotes;
+    patch.legacyOrderNotes = current.legacyOrderNotes;
+  }
+  if (current.deliveryInstructions !== "") {
+    patch.deliveryInstructions = current.deliveryInstructions;
+  }
+  if (current.pickupInstructions !== "") {
+    patch.pickupInstructions = current.pickupInstructions;
+  }
+  if (current.diningNotes !== "") patch.diningNotes = current.diningNotes;
+  if (current.tableNumber !== "") patch.tableNumber = current.tableNumber;
+  if (current.tipAmount > 0) patch.tipAmount = current.tipAmount;
+  return patch;
+}
+
 let hasObservedAuthUid = false;
 onAuthUidChange((uid) => {
   const initialObservation = !hasObservedAuthUid;
   hasObservedAuthUid = true;
+  // Bootstrap's first guest snapshot is not a draft transition. The root
+  // rehydrates the guest row AFTER bootstrap; writing CHECKOUT_EMPTY here
+  // would persist an empty row first and wipe the customer's saved notes.
+  if (initialObservation && uid === null) return;
   useCheckoutStore.setState((current) => {
     // Guest → signed-in mid-flow (the checkout QuickAuthSheet): the live draft
     // is the customer's note. Loading the account's persisted row instead
@@ -460,17 +491,7 @@ onAuthUidChange((uid) => {
     const incoming = initialObservation && uid === null ? CHECKOUT_EMPTY : readCheckoutScope(uid);
     return {
       ...incoming,
-      ...(keepGuestDraft
-        ? {
-            orderNotes: current.orderNotes,
-            legacyOrderNotes: current.legacyOrderNotes,
-            deliveryInstructions: current.deliveryInstructions,
-            pickupInstructions: current.pickupInstructions,
-            diningNotes: current.diningNotes,
-            tableNumber: current.tableNumber,
-            tipAmount: current.tipAmount,
-          }
-        : {}),
+      ...(keepGuestDraft ? nonEmptyGuestDraft(current) : {}),
       notesScope: null,
       // A new identity is a new quote generation: the previous account's
       // ready quote (its deliveryQuoteId is bound to that uid server-side)

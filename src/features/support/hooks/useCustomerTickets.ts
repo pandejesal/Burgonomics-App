@@ -729,7 +729,7 @@ export function useCustomerTickets() {
 
   const createTicket = useCallback(
     (params: CreateTicketParams): Promise<CreateTicketResult> => {
-      const key = `${params.category}|${params.orderId ?? ""}|${params.description?.trim() ?? ""}`;
+      const key = ticketCreateIntentKey(storageKey, params);
       const existing = createInFlightRef.current.get(key);
       if (existing) return existing;
       const run = runCreateTicket(params);
@@ -825,6 +825,22 @@ export function useCustomerTickets() {
     refresh,
     categoryLabels: CATEGORY_LABELS,
   };
+}
+
+/**
+ * One in-flight creation per identical intent AND account scope. The storage
+ * key is part of the identity so an account switch cannot return A's ticket
+ * result to B's identical-looking submission.
+ */
+export function ticketCreateIntentKey(
+  storageKey: string,
+  params: {
+    category: string;
+    orderId?: string | null;
+    description?: string | null;
+  },
+): string {
+  return `${storageKey}|${params.category}|${params.orderId ?? ""}|${params.description?.trim() ?? ""}`;
 }
 
 export default useCustomerTickets;
