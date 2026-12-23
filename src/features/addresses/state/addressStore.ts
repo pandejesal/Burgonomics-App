@@ -16,6 +16,7 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import type { Address } from "@/features/addresses/models";
 import { useAuthStore } from "@/features/auth/state/authStore";
+import { browserOrMemoryStorage } from "@/features/auth/utils/scopedPersistence";
 
 // Loop 36/120: namespace every persist key by signed-in user id. Guests
 // (uid null) keep the legacy unscoped key.
@@ -119,26 +120,11 @@ export const useAddressStore = create<AddressState>()(
     {
       name: "burg.addresses",
       version: 1,
-      storage: createJSONStorage(() => {
-        if (typeof window !== "undefined" && window.localStorage)
-          return namespacedStorage(window.localStorage);
-        const memoryStorage = new Map<string, string>();
-        return namespacedStorage({
-          getItem: (key: string) => memoryStorage.get(key) ?? null,
-          setItem: (key: string, value: string) => {
-            memoryStorage.set(key, value);
-          },
-          removeItem: (key: string) => {
-            memoryStorage.delete(key);
-          },
-          clear: () => {
-            memoryStorage.clear();
-          },
-          length: memoryStorage.size,
-          key: (index: number) => Array.from(memoryStorage.keys())[index] ?? null,
-        } as Storage);
-      }),
-      // Cold-start: auto-hydration reads the persist key before auth
+      storage: createJSONStorage(() =>
+        // Resilient (never-throwing) localStorage: a quota/blocked-storage
+        // error must not escape the store action or abort account re-scoping.
+        namespacedStorage(browserOrMemoryStorage()),
+      ), // Cold-start: auto-hydration reads the persist key before auth
       // restore, when uid is still null — i.e. the GUEST scope — so a
       // signed-in session briefly saw the previous device user's rows.
       // Hydration is driven manually below, once bootstrap completes.

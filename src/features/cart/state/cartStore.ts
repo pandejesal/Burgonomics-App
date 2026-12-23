@@ -2,7 +2,11 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import type { AppliedPromo, CartLine, CartModifier, CartStatus } from "@/features/cart/models";
 import type { Product } from "@/features/menu/models";
-import { currentScopedUid, onAuthUidChange } from "@/features/auth/utils/scopedPersistence";
+import {
+  currentScopedUid,
+  onAuthUidChange,
+  browserOrMemoryStorage,
+} from "@/features/auth/utils/scopedPersistence";
 import { round2 } from "@/core/utils/format";
 
 export const PRICE_LOCK_DURATION_MS = 10 * 60 * 1000; // 10 minutes
@@ -398,24 +402,7 @@ export const useCartStore = create<CartState>()(
       // v6: payloads gain `authoringUid`; pre-v6 payloads have no author and
       // are cleared fail-closed by `migrate` below.
       version: 6,
-      storage: createJSONStorage(() => {
-        if (typeof window !== "undefined" && window.localStorage) return window.localStorage;
-        const memoryStorage = new Map<string, string>();
-        return {
-          getItem: (key: string) => memoryStorage.get(key) ?? null,
-          setItem: (key: string, value: string) => {
-            memoryStorage.set(key, value);
-          },
-          removeItem: (key: string) => {
-            memoryStorage.delete(key);
-          },
-          clear: () => {
-            memoryStorage.clear();
-          },
-          length: memoryStorage.size,
-          key: (index: number) => Array.from(memoryStorage.keys())[index] ?? null,
-        } as Storage;
-      }),
+      storage: createJSONStorage(() => browserOrMemoryStorage()),
       skipHydration: true,
       partialize: (s) => ({
         storeId: s.storeId,

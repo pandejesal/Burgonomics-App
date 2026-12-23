@@ -60,12 +60,28 @@ export function configureAuthUidSource(source: AuthUidSource): void {
     const uid = s?.user?.id ?? null;
     if (uid === lastEmittedUid) return;
     lastEmittedUid = uid;
-    for (const listener of uidListeners) listener(uid);
+    emitUid(uid);
   });
   const initial = source.getUid() ?? null;
   if (initial !== lastEmittedUid) {
     lastEmittedUid = initial;
-    for (const listener of uidListeners) listener(initial);
+    emitUid(initial);
+  }
+}
+
+/**
+ * One store's re-scope handler throwing (quota during its read-back write, a
+ * parse error) must never stop the REST of the registered stores from
+ * re-scoping: the previous account's in-memory orders/notifications would
+ * otherwise stay visible after an account switch.
+ */
+function emitUid(uid: string | null): void {
+  for (const listener of uidListeners) {
+    try {
+      listener(uid);
+    } catch (err) {
+      console.warn("[Scoped Persistence] uid listener failed:", err);
+    }
   }
 }
 
@@ -481,10 +497,112 @@ export function createMemoryStorage(): Storage {
   } as Storage;
 }
 
-/** localStorage when available, memory storage otherwise. */
+/**
+ * localStorage when available, memory storage otherwise.
+ *
+ * BOTH the availability probe and every later read/write are guarded. The
+ * `window.localStorage` PROPERTY ACCESS throws `SecurityError` when cookies/
+ * storage are disabled or the page runs in a sandboxed iframe, and a zustand
+ * `persist` write happens synchronously inside `set()` - so an uncaught quota
+ * (`QuotaExceededError`) or SecurityError escapes the React event handler that
+ * triggered the store action (error boundaries do not catch those), or, in
+ * `configureAuthUidSource`, aborts the listener loop and leaves the previous
+ * account's in-memory rows visible after an account switch.
+ */
 export function browserOrMemoryStorage(): Storage {
-  if (typeof window !== "undefined" && window.localStorage) return window.localStorage;
-  return createMemoryStorage();
+  let backing: Storage | null = null;
+  try {
+    if (typeof window !== "undefined") backing = window.localStorage ?? null;
+  } catch {
+    // Storage access itself is denied: use the in-memory stand-in.
+    backing = null;
+  }
+  if (!backing) return createMemoryStorage();
+  return createResilientStorage(backing);
+}
+
+/**
+ * Never-throwing wrapper over a real Storage. Every successful write is mirrored
+ * in memory; a read falls back to the mirror when the backing store errors, and
+ * a rejected write/remove leaves the mirrored value readable for this SPA session
+ * instead of aborting the action. Persistence then may be stale on the device
+ * after a quota exhaustion, but the in-memory state stays consistent.
+ */
+function createResilientStorage(backing: Storage): Storage {
+  const mirror = new Map<string, string>();
+  // A key whose backing write/remove FAILED is "dirty": reads use the mirror
+  // (or null) for it, because the backing store still holds the older value.
+  const dirty = new Set<string>();
+  // Tombstones keep a refused removal durable for this session.
+  const deleted = new Set<string>();
+  const keys = (): string[] => {
+    const union = new Set<string>(mirror.keys());
+    try {
+      for (let i = 0; i < backing.length; i += 1) {
+        const key = backing.key(i);
+        if (key && !deleted.has(key)) union.add(key);
+      }
+    } catch {
+      // A failed enumeration still exposes the mirrored keys.
+    }
+    return Array.from(union);
+  };
+  return {
+    getItem: (key: string): string | null => {
+      if (deleted.has(key)) return null;
+      if (!dirty.has(key)) {
+        try {
+          // The backing store is the source of truth for clean keys: tests and
+          // other code write localStorage directly, and a mirror-first read
+          // would hide those writes.
+          return backing.getItem(key);
+        } catch {
+          // Fall through to the mirror.
+        }
+      }
+      return mirror.get(key) ?? null;
+    },
+    setItem: (key: string, value: string): void => {
+      mirror.set(key, value);
+      deleted.delete(key);
+      try {
+        backing.setItem(key, value);
+        dirty.delete(key);
+      } catch {
+        // Quota/SecurityError: the value stays readable from the mirror.
+        dirty.add(key);
+      }
+    },
+    removeItem: (key: string): void => {
+      mirror.delete(key);
+      try {
+        backing.removeItem(key);
+        dirty.delete(key);
+        deleted.delete(key);
+      } catch {
+        // The tombstone keeps the removal durable for this session.
+        dirty.delete(key);
+        deleted.add(key);
+      }
+    },
+    clear: (): void => {
+      const prior = keys();
+      mirror.clear();
+      try {
+        backing.clear();
+        dirty.clear();
+        deleted.clear();
+      } catch {
+        // The tombstones keep the store empty for this session.
+        for (const key of prior) deleted.add(key);
+        dirty.clear();
+      }
+    },
+    get length(): number {
+      return keys().length;
+    },
+    key: (index: number): string | null => keys()[index] ?? null,
+  } as Storage;
 }
 
 /**

@@ -217,13 +217,17 @@ function RootComponent() {
         void useFavoritesStore.persist.rehydrate();
         void useNotificationsStore.persist.rehydrate();
         void useSearchStore.persist.rehydrate();
+        // The profile cache holds account PII (name/phone/email/DOB), so it is
+        // NOT a device-level store: hydrating it before bootstrap painted the
+        // previous account's identity from storage. It now follows auth like
+        // every other account-scoped store.
+        void useProfileStore.persist.rehydrate();
       }
     })();
     // Device-level stores hold no account rows: hydrate them immediately so
-    // the selected outlet, appearance and profile cache paint without waiting
-    // on secure storage / the Firebase session probe.
+    // the selected outlet and appearance paint without waiting on secure
+    // storage / the Firebase session probe.
     void useStoreSelection.persist.rehydrate();
-    void useProfileStore.persist.rehydrate();
     void useSettingsStore.persist.rehydrate();
   }, []);
 

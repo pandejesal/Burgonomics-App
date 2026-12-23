@@ -9,6 +9,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import type { ProfileCompletion, ProfileInput, UserProfile } from "@/features/profile/models";
+import { browserOrMemoryStorage } from "@/features/auth/utils/scopedPersistence";
 
 export type ProfileStatus = "idle" | "loading" | "refreshing" | "updating" | "error";
 
@@ -131,24 +132,7 @@ export const useProfileStore = create<ProfileState>()(
       // v1 caches hold the fabricated email/tier/join date — strip them on
       // rehydrate so existing users stop seeing invented account facts.
       migrate: (persisted) => migrateProfilePersistedState(persisted),
-      storage: createJSONStorage(() => {
-        if (typeof window !== "undefined" && window.localStorage) return window.localStorage;
-        const memoryStorage = new Map<string, string>();
-        return {
-          getItem: (key: string) => memoryStorage.get(key) ?? null,
-          setItem: (key: string, value: string) => {
-            memoryStorage.set(key, value);
-          },
-          removeItem: (key: string) => {
-            memoryStorage.delete(key);
-          },
-          clear: () => {
-            memoryStorage.clear();
-          },
-          length: memoryStorage.size,
-          key: (index: number) => Array.from(memoryStorage.keys())[index] ?? null,
-        } as Storage;
-      }),
+      storage: createJSONStorage(() => browserOrMemoryStorage()),
       partialize: (s) => ({ profile: s.profile }),
     },
   ),

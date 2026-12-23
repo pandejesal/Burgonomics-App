@@ -42,6 +42,16 @@ interface OrdersState {
  */
 const TERMINAL_STATUS = /^(?:DELIVERED|PICKED_UP|COMPLETED|CANCELLED|CANCELED|REFUNDED|FAILED)$/;
 
+/**
+ * Bound on the persisted order cache. Every fetched/mutated order doc is
+ * retained per account and ordinary logout deliberately keeps scoped rows, so
+ * with no cap a long-lived device grew one ever-larger localStorage value until
+ * the quota was exhausted (and every later store write threw). Detail/track
+ * screens hold their own copy and History reads the server list, so evicting
+ * the OLDEST cached ids only loses offline reads of long-past orders.
+ */
+export const MAX_CACHED_ORDERS = 100;
+
 function isTerminalStatus(status: unknown): boolean {
   const code = typeof status === "string" ? status : (status as { code?: unknown } | null)?.code;
   // A code-only meta object ({code:"DELIVERED"}) is terminal too: a terminal
@@ -126,10 +136,27 @@ export const useOrdersStore = create<OrdersState>()(
             }
           }
           const exists = order.id in s.byId;
-          const nextIds = exists ? s.ids : [order.id, ...s.ids];
+          if (exists) {
+            return {
+              byId: { ...s.byId, [order.id]: order },
+              ids: s.ids,
+              activeOrderId:
+                isTerminalStatus(order.status) && s.activeOrderId === order.id
+                  ? null
+                  : s.activeOrderId,
+            };
+          }
+          // New row: prepend, then evict the oldest so the persisted map stays
+          // bounded (see MAX_CACHED_ORDERS).
+          const nextIds = [order.id, ...s.ids].slice(0, MAX_CACHED_ORDERS);
+          const nextById: Record<string, Order> = {};
+          for (const id of nextIds) {
+            const row = id === order.id ? order : s.byId[id];
+            if (row) nextById[id] = row;
+          }
           return {
-            byId: { ...s.byId, [order.id]: order },
-            ids: nextIds,
+            byId: nextById,
+            ids: nextIds.filter((id) => id in nextById),
             activeOrderId:
               isTerminalStatus(order.status) && s.activeOrderId === order.id
                 ? null

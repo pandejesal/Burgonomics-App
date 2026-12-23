@@ -22,6 +22,37 @@ export const SESSION_EXPIRED_ERROR = "Your session expired. Please sign in again
 
 const SESSION_EXPIRED_NOTICE_KEY = "burgonomics.session_expired_notice";
 
+/**
+ * Durable marker of the last AUTHENTICATED uid (a uid string only, no PII). A
+ * guest cold boot uses it to notice that an authenticated identity ended
+ * WITHOUT the app-observed sign-out path (session revoked server-side, refresh
+ * token gone, crash, partially cleared site data). In that case the previous
+ * account's Firestore IndexedDB cache can still exist on the device and a
+ * later sign-in by another account could read it offline. The observed exit
+ * paths clear the marker after a successful cache clear.
+ */
+const LAST_AUTH_UID_KEY = "burg.last_auth_uid";
+
+function readLastAuthUid(): string | null {
+  try {
+    if (typeof window === "undefined") return null;
+    const value = window.localStorage.getItem(LAST_AUTH_UID_KEY);
+    return typeof value === "string" && value.trim() ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLastAuthUid(uid: string | null): void {
+  try {
+    if (typeof window === "undefined") return;
+    if (uid) window.localStorage.setItem(LAST_AUTH_UID_KEY, uid);
+    else window.localStorage.removeItem(LAST_AUTH_UID_KEY);
+  } catch {
+    // Marker is best-effort; a blocked/quota-exhausted store just skips it.
+  }
+}
+
 /** One-shot notice restored after a persistent-cache clear reload on expiry. */
 function restoreSessionExpiredNotice(): string | null {
   try {
@@ -55,13 +86,57 @@ async function clearPersistentFirestoreCacheAfterIdentityExit(options?: {
     }
     const mod: any = await import("@/core/config/firebase");
     const clear = mod?.clearPersistentFirestoreCache;
-    if (typeof clear !== "function") return;
+    if (typeof clear !== "function") {
+      writeLastAuthUid(null);
+      return;
+    }
     const cleared = await clear();
-    if (cleared && typeof window !== "undefined" && typeof window.location?.reload === "function") {
-      window.location.reload();
+    if (cleared) {
+      // The persistent cache is gone: drop the marker so the reload's guest
+      // boot does not start ANOTHER recovery pass (and never loops).
+      writeLastAuthUid(null);
+      if (typeof window !== "undefined" && typeof window.location?.reload === "function") {
+        window.location.reload();
+      }
+    } else if (mod?.firestoreCacheKind !== "persistent") {
+      // Nothing to clear on this device (memory cache / non-browser): the
+      // marker has no meaning any more.
+      writeLastAuthUid(null);
     }
   } catch {
     /* never block sign-out/expiry cleanup on cache purge */
+  }
+}
+
+/**
+ * Guest cold boot after an UNOBSERVED identity exit (revoked session, lost
+ * refresh token, crash): the app never ran its sign-out path, so the previous
+ * account's persistent Firestore cache can still hold that account's
+ * documents. Clear it once, then reload (the terminated client is unusable).
+ * A failed clear keeps the marker, so the next boot retries instead of
+ * silently leaving the cache in place.
+ */
+async function recoverPreviousAccountCacheOnGuestBoot(): Promise<void> {
+  if (!readLastAuthUid()) return;
+  try {
+    const mod: any = await import("@/core/config/firebase");
+    if (mod?.firestoreCacheKind !== "persistent") {
+      writeLastAuthUid(null);
+      return;
+    }
+    const clear = mod?.clearPersistentFirestoreCache;
+    if (typeof clear !== "function") {
+      writeLastAuthUid(null);
+      return;
+    }
+    const cleared = await clear();
+    if (!cleared) return; // keep the marker and retry on the next boot
+    writeLastAuthUid(null);
+    if (typeof window !== "undefined" && typeof window.location?.reload === "function") {
+      window.location.reload();
+    }
+  } catch {
+    // Keep the marker: the next boot retries the clear.
   }
 }
 
@@ -523,6 +598,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           // survive into a guest session on this device.
           profileRepository.clearCache();
           set(guestExitPatch());
+          await recoverPreviousAccountCacheOnGuestBoot();
           return;
         }
 

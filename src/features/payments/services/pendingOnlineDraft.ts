@@ -58,12 +58,37 @@ export interface PendingOnlineDraft {
 function storageKey(uid = currentScopedUid()) {
   return scopedStorageKey(PENDING_ONLINE_DRAFT_BASE_KEY, uid);
 }
+/** Storage is never allowed to throw out of the draft completion path. */
+function safeGet(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeSet(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch (err) {
+    console.warn("[Pending Online Draft] storage write failed:", err);
+  }
+}
+
+function safeRemove(key: string): void {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // Best-effort removal.
+  }
+}
+
 function readRaw(key = storageKey()) {
-  return window.localStorage.getItem(key);
+  return safeGet(key);
 }
 function writeRaw(value: string | null, key = storageKey()) {
-  if (value === null) window.localStorage.removeItem(key);
-  else window.localStorage.setItem(key, value);
+  if (value === null) safeRemove(key);
+  else safeSet(key, value);
 }
 function selectionId(value: unknown): string {
   if (typeof value !== "string" || !value) throw new Error("Selection ids must be strings");

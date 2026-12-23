@@ -6,6 +6,7 @@ import type { Fulfillment, Store } from "@/features/stores/models/Store";
 import { readCachedCoords, type Coords } from "@/features/stores/hooks/useLocationPermission";
 import { useAddressStore, selectSelectedAddress } from "@/features/addresses/state/addressStore";
 import { isStoreInDeliveryArea, OUT_OF_AREA_MESSAGE } from "@/features/stores/utils/serviceArea";
+import { browserOrMemoryStorage } from "@/features/auth/utils/scopedPersistence";
 import { haversineKm } from "@/features/stores/utils/distance";
 
 export type { Store, Fulfillment } from "@/features/stores/models/Store";
@@ -323,24 +324,7 @@ export const useStoreSelection = create<StoreState>()(
     {
       name: "burg.store",
       version: 3,
-      storage: createJSONStorage(() => {
-        if (typeof window !== "undefined" && window.localStorage) return window.localStorage;
-        const memoryStorage = new Map<string, string>();
-        return {
-          getItem: (key: string) => memoryStorage.get(key) ?? null,
-          setItem: (key: string, value: string) => {
-            memoryStorage.set(key, value);
-          },
-          removeItem: (key: string) => {
-            memoryStorage.delete(key);
-          },
-          clear: () => {
-            memoryStorage.clear();
-          },
-          length: memoryStorage.size,
-          key: (index: number) => Array.from(memoryStorage.keys())[index] ?? null,
-        } as Storage;
-      }),
+      storage: createJSONStorage(() => browserOrMemoryStorage()),
       skipHydration: true,
       partialize: (s) => ({
         activeStore: s.activeStore,

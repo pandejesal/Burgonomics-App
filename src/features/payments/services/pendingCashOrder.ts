@@ -282,14 +282,44 @@ function storageKey(uid = currentScopedUid()): string {
   return scopedStorageKey(PENDING_CASH_ORDER_BASE_KEY, uid);
 }
 
+/**
+ * Storage access is never allowed to throw out of a checkout completion path:
+ * the `window.localStorage` PROPERTY access can throw `SecurityError` (storage
+ * disabled/sandboxed) and writes can throw `QuotaExceededError`. Losing the
+ * replay record must not turn a server-confirmed order into an unhandled error.
+ */
+function safeGet(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeSet(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch (err) {
+    console.warn("[Pending Cash Order] storage write failed:", err);
+  }
+}
+
+function safeRemove(key: string): void {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // Best-effort removal.
+  }
+}
+
 function readRaw(key = storageKey()): string | null {
-  const current = window.localStorage.getItem(key);
+  const current = safeGet(key);
   const uid = currentScopedUid();
   const legacyKey = scopedStorageKey(LEGACY_PENDING_CASH_ORDER_BASE_KEY, uid);
-  const legacy = window.localStorage.getItem(legacyKey);
+  const legacy = safeGet(legacyKey);
   if (legacy !== null) {
-    if (current === null) window.localStorage.setItem(key, legacy);
-    window.localStorage.removeItem(legacyKey);
+    if (current === null) safeSet(key, legacy);
+    safeRemove(legacyKey);
     return current ?? legacy;
   }
   return current;
@@ -297,18 +327,18 @@ function readRaw(key = storageKey()): string | null {
 
 /** Observation only: no legacy-key migration or any other side effect. */
 function peekRaw(key = storageKey()): string | null {
-  const current = window.localStorage.getItem(key);
+  const current = safeGet(key);
   if (current !== null) return current;
   // A confirmed receipt can still live under the retired key after an upgrade.
   // Reporting "no pending cash order" for it let the route clear a NEW cart as
   // if a new checkout had succeeded. Read (never migrate/remove) the legacy key.
   const legacyKey = scopedStorageKey(LEGACY_PENDING_CASH_ORDER_BASE_KEY, currentScopedUid());
-  return window.localStorage.getItem(legacyKey);
+  return safeGet(legacyKey);
 }
 
 function writeRaw(value: string | null, key = storageKey()): void {
-  if (value === null) window.localStorage.removeItem(key);
-  else window.localStorage.setItem(key, value);
+  if (value === null) safeRemove(key);
+  else safeSet(key, value);
 }
 
 /** Strip every field that is not needed for the server's idempotent replay. */
