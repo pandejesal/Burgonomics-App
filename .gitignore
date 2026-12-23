@@ -26,6 +26,8 @@ dist-ssr
 key.properties
 android/key.properties
 *.p12
+# App Store Connect API key (iOS releases use ASC_API_KEY_BASE64)
+*.p8
 *.cer
 *.mobileprovision
 *.key

@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       real_staging:
-        description: Use real staging Firebase/API configuration (demo/offline config when false)
+        description: DEPRECATED NAME - runs the manual client-DEMO fixture (prepare-demo-simulator.mjs), not real staging config
         type: boolean
         default: false
 
@@ -56,7 +56,7 @@ jobs:
         env:
           CI_SIMULATOR_ONLY: 'true'
 
-      - name: Prepare real staging configuration
+      - name: Prepare client-DEMO fixture (not real staging)
         if: github.event_name == 'workflow_dispatch' && inputs.real_staging == true
         run: node scripts/prepare-demo-simulator.mjs
         env:

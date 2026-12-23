@@ -189,10 +189,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      # The DEPLOYED rules live in the backend monorepo (its firebase.json deploys
-      # them); ./firestore.rules is only a mirror. tests/rules/orders-security-r1
-      # asserts sha256(./firestore.rules) == sha256($CANDIDATE_RULES_PATH), so with
-      # the backend's file checked out the suite proves it tested the deployed bytes.
+      # ./firestore.rules is a MIRROR of the backend monorepo's canonical file
+      # (its firebase.json deploys that one). tests/rules/orders-security-r1
+      # asserts sha256(./firestore.rules) == sha256($CANDIDATE_RULES_PATH), and
+      # the candidate is fetched from the backend's main, so the suite proves the
+      # MIRROR equals backend main - NOT that the live Firestore ruleset equals it.
+      # The live deployed snapshot can lag repo main until an approved deploy
+      # (see PRODUCTION_HANDOFF.md); this lane cannot observe that.
       # It tracks the backend's main on purpose: a rules change there turns this
       # job red until the mirror is re-synced.
       # The backend repository (pandejesal/Burgonomics) is PUBLIC, so the

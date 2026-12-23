@@ -1,4 +1,4 @@
-﻿# iOS Build (Capacitor) - simulator-only CI.
+# iOS Build (Capacitor) - simulator-only CI.
 #
 # A07 readiness upgrade (2026-10-14), Xcode 26 / iOS SDK 26 policy:
 #   - Runners: macOS 14 images are deprecated (removal 2026-11-02), so this job
@@ -47,7 +47,7 @@ on:
   workflow_dispatch:
     inputs:
       real_staging:
-        description: Use real staging Firebase/API configuration for the client demo (no live payments)
+        description: DEPRECATED NAME - runs the manual client-DEMO fixture (prepare-demo-simulator.mjs), not real staging config and never a production build
         type: boolean
         default: false
 
@@ -92,7 +92,7 @@ jobs:
         env:
           CI_SIMULATOR_ONLY: 'true'
 
-      - name: Prepare real staging simulator configuration
+      - name: Prepare client-DEMO simulator fixture (not real staging)
         if: github.event_name == 'workflow_dispatch' && inputs.real_staging == true
         run: node scripts/prepare-demo-simulator.mjs
         env:
@@ -186,7 +186,7 @@ jobs:
 
   # A successful compile says nothing about whether the app starts. This boots a
   # real simulator and fails if the app is not alive after 45 seconds. A manual
-  # real_staging run uses genuine staging config; the default fixture lane proves
+  # the real_staging input actually runs the DEMO fixture (prepare-demo-simulator); the default fixture lane proves
   # launch/rendering only. Neither lane proves payment, push or physical iPhone QA.
   ios-sim-smoke:
     name: iOS Simulator launch smoke
