@@ -30,6 +30,7 @@ import {
   markPendingCashOrderConfirmed,
   readPendingCashOrder,
   retirePriceChangedCashAttempt,
+  clearPendingCashOrder,
   savePendingCashOrder,
 } from "@/features/payments/services/pendingCashOrder";
 import {
@@ -1214,5 +1215,49 @@ describe("r5 A11 — receipt publication gate", () => {
     });
     expect(result.success).toBe(true);
     expect(readPendingCashOrder()).toBeNull();
+  });
+});
+
+describe("two-tab cash ordering", () => {
+  it("refuses a SECOND cash order for the same basket after the first tab completed", async () => {
+    // The receipt read echoes the requested id (the harness default returns a
+    // fixed id, which is a different order and would leave ORDER_SYNC_PENDING).
+    service.getOrder.mockImplementation(async (id: string) => ok(order(id)));
+    const repoA = new OrderRepository(service as never);
+    const first = await repoA.createCashOrder();
+    expect(first.success).toBe(true);
+    expect(cash.createCashOrderOnServer).toHaveBeenCalledTimes(1);
+
+    // Tab A's success path clears its durable pending record before navigating.
+    clearPendingCashOrder();
+
+    // Tab B still holds the same basket in its own memory (the cart store is not
+    // synced across tabs) and taps cash. The basket-level marker must refuse
+    // BEFORE any POST - otherwise a second order id is minted for one basket.
+    const repoB = new OrderRepository(service as never);
+    const second = await repoB.createCashOrder();
+    expect(second.success).toBe(false);
+    if (!second.success) expect(second.error.code).toBe("CASH_ALREADY_PLACED");
+    expect(cash.createCashOrderOnServer).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not block a DIFFERENT basket after an earlier cash order", async () => {
+    service.getOrder.mockImplementation(async (id: string) => ok(order(id)));
+    const repoA = new OrderRepository(service as never);
+    await repoA.createCashOrder();
+    expect(cash.createCashOrderOnServer).toHaveBeenCalledTimes(1);
+    clearPendingCashOrder();
+
+    // A genuinely different basket (another line) is a new order.
+    const cart = useCartStore.getState();
+    useCartStore.setState({
+      ...cart,
+      lines: [...cart.lines, { ...cart.lines[0], lineId: "l2", productId: "p2", name: "Fries" }],
+    } as never);
+
+    const repoB = new OrderRepository(service as never);
+    const second = await repoB.createCashOrder();
+    expect(second.success).toBe(true);
+    expect(cash.createCashOrderOnServer).toHaveBeenCalledTimes(2);
   });
 });

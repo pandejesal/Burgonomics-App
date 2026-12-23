@@ -39,6 +39,10 @@ import {
   withCashLock,
 } from "@/features/payments/services/pendingCashOrder";
 import {
+  markCashBasketPlaced,
+  readCashBasketMarker,
+} from "@/features/payments/services/cashBasketMarker";
+import {
   createOnlineDraftOnServer,
   retireOnlineDraftOnServer,
   type OnlineDraftReceipt,
@@ -427,6 +431,19 @@ export class OrderRepository {
         }
         return this.submitCashAttempt(prior, opts.acceptedTotalPaise);
       }
+      // Two-tab duplicate: the account lock spans ONE submit, and the cart store
+      // is not synced across tabs. Once the first tab's pending record is
+      // cleared, a second tab still holding the same basket would POST a second
+      // cash order. A durable basket-level marker makes that basket "already
+      // ordered" for every tab on this device.
+      const placedMarker = readCashBasketMarker(uid);
+      if (placedMarker && liveBasketHash && placedMarker.basketHash === liveBasketHash) {
+        return fail(
+          "CASH_ALREADY_PLACED",
+          "This basket already has a cash order - open My Orders to view it.",
+          false,
+        );
+      }
       const online = readPendingOnlineDraft();
       if (online) {
         const retired = await this.retireOnlineAttempt(online);
@@ -574,7 +591,12 @@ export class OrderRepository {
     if (cashAttemptMatchesBasket(saved, this.currentBasketHash())) {
       setCashSubmissionScope(submissionScope);
     }
-    return this.submitCashAttempt(saved);
+    const submitted = await this.submitCashAttempt(saved);
+    if (submitted.success && submitted.data?.id) {
+      // Record the placed basket so a second tab cannot order it again.
+      markCashBasketPlaced(uid, saved.basketHash, submitted.data.id);
+    }
+    return submitted;
   }
 
   /** Caller MUST hold the account lock; POST + completion stay in one scope. */
