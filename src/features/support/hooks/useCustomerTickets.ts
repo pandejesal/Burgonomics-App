@@ -199,16 +199,19 @@ function sanitizeCachedMessage(v: unknown): TicketMessage | null {
  */
 export function sanitizeCachedMessages(raw: unknown): TicketMessage[] {
   if (!Array.isArray(raw)) return [];
-  const seen = new Set<string>();
-  const out: TicketMessage[] = [];
+  // A cached thread is stored oldest -> newest. Keep the NEWEST cap, matching
+  // the live append's `slice(-MAX_CACHED_MESSAGES)`: the old cap kept the
+  // OLDEST 50, so an offline cold start hid the most recent (often the only
+  // unread) support reply. Duplicates are de-duplicated keeping the LAST
+  // occurrence, so the surviving order stays chronological.
+  const byId = new Map<string, TicketMessage>();
   for (const entry of raw) {
     const message = sanitizeCachedMessage(entry);
-    if (!message || seen.has(message.id)) continue;
-    seen.add(message.id);
-    out.push(message);
-    if (out.length >= MAX_CACHED_MESSAGES) break;
+    if (!message) continue;
+    byId.delete(message.id);
+    byId.set(message.id, message);
   }
-  return out;
+  return [...byId.values()].slice(-MAX_CACHED_MESSAGES);
 }
 
 /**

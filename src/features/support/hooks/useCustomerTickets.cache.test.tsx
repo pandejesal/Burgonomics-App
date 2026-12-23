@@ -136,6 +136,12 @@ describe("cached ticket thread survives a cold start", () => {
       id: `m${i}`,
     }));
     expect(sanitizeCachedMessages(many)).toHaveLength(50);
+    // The cap keeps the NEWEST 50 (a thread is stored oldest -> newest), the
+    // same direction as the live append's slice(-50): the oldest cap hid the
+    // newest support reply on an offline cold start.
+    expect(sanitizeCachedMessages(many).map((m) => m.id)).toEqual(
+      Array.from({ length: 50 }, (_, i) => `m${i + 30}`),
+    );
 
     const [long] = sanitizeCachedMessages([
       { ...supportMessage, id: "x".repeat(500), text: "y".repeat(5000) },
