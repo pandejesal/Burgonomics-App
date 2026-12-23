@@ -72,6 +72,18 @@ function Body() {
         const { useAuthStore } = await import("@/features/auth/state/authStore");
         const uid = useAuthStore.getState().user?.id;
         if (uid) purgeScopedLocalCaches(uid);
+        // The pending device-token unlink record carries THIS account's uid and
+        // a retry-only copy of its push token. Erasing the account must erase
+        // both: the record would otherwise be replayed after the account no
+        // longer exists (or silently dropped later, leaving the push binding).
+        try {
+          const { readPendingUnlink, clearPendingUnlink } =
+            await import("@/features/notifications/services/pendingUnlink");
+          const pending = readPendingUnlink();
+          if (uid && pending?.uid === uid) await clearPendingUnlink();
+        } catch {
+          // Best effort: the boot retry drops it as different_uid/missing_token.
+        }
         // State only what the server actually confirmed. The old copy claimed
         // "Order history anonymized, all personal data removed" from the
         // client, before any server-side scrub could be observed.

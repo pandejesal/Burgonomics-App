@@ -29,6 +29,11 @@ const authMock = vi.hoisted(() => ({
 
 const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 
+const pendingUnlinkMock = vi.hoisted(() => ({
+  record: null as { uid: string } | null,
+  clearPendingUnlink: vi.fn(async () => {}),
+}));
+
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: Record<string, unknown>) => ({ options }),
   useNavigate: () => vi.fn(async () => undefined),
@@ -48,6 +53,10 @@ vi.mock("@/features/profile/repositories/ProfileRepository", () => ({
 }));
 vi.mock("@/features/auth/state/authStore", () => ({
   useAuthStore: { getState: authMock.getState },
+}));
+vi.mock("@/features/notifications/services/pendingUnlink", () => ({
+  readPendingUnlink: () => pendingUnlinkMock.record,
+  clearPendingUnlink: pendingUnlinkMock.clearPendingUnlink,
 }));
 vi.mock("sonner", () => ({ toast: toastMock }));
 // The real Radix dialog needs a portal/focus stack; the behaviour under test is
@@ -148,6 +157,34 @@ describe("profile settings — account deletion", () => {
     expect(trigger().disabled).toBe(false);
   });
 
+  it("erases the deleted account's pending device-token unlink record", async () => {
+    // The record carries this account's uid AND a retry copy of its push token.
+    // Erasing the account must erase both, or the binding outlives the account.
+    pendingUnlinkMock.record = { uid: "uid_delete" };
+    deletionMock.requestAccountDeletion.mockResolvedValue({ success: true, data: undefined });
+
+    await act(async () => root.render(<Page />));
+    await act(async () => trigger().click());
+    await act(async () => confirmButton()!.click());
+    await act(async () => {});
+    await act(async () => {});
+
+    expect(pendingUnlinkMock.clearPendingUnlink).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves another account's pending unlink record alone", async () => {
+    pendingUnlinkMock.clearPendingUnlink.mockClear();
+    pendingUnlinkMock.record = { uid: "uid_someone_else" };
+    deletionMock.requestAccountDeletion.mockResolvedValue({ success: true, data: undefined });
+
+    await act(async () => root.render(<Page />));
+    await act(async () => trigger().click());
+    await act(async () => confirmButton()!.click());
+    await act(async () => {});
+    await act(async () => {});
+
+    expect(pendingUnlinkMock.clearPendingUnlink).not.toHaveBeenCalled();
+  });
   it("surfaces a failure honestly and re-enables the trigger", async () => {
     deletionMock.requestAccountDeletion.mockResolvedValue({
       success: false,

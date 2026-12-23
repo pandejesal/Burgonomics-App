@@ -207,6 +207,17 @@ function RootComponent() {
       try {
         await useAuthStore.getState().bootstrap();
       } finally {
+        // A logout whose device-token unlink failed left a durable retry record
+        // (uid + token hash + secure token copy) that NOTHING replayed: the old
+        // record survived until its 7-day TTL check, which only ran on the next
+        // retry - i.e. never. Replay it now that the live uid is known.
+        void import("@/features/notifications/services/pendingUnlink")
+          .then(({ retryPendingUnlinkOnBoot }) =>
+            retryPendingUnlinkOnBoot(useAuthStore.getState().user?.id ?? null),
+          )
+          .catch(() => {
+            // Non-fatal: the record stays for the next boot.
+          });
         void useCartStore.persist.rehydrate();
         // Checkout drafts carry the same identity problem: hydrating before
         // auth settles adopts the guest legacy draft over the account's own

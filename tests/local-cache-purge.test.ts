@@ -16,6 +16,7 @@ import {
   purgeScopedLocalCaches,
   scopedStorageKey,
   USER_SCOPED_CACHE_KEYS,
+  readPendingPurge,
 } from "../src/features/auth/utils/scopedPersistence";
 
 const UID_A = "uid_deleted";
@@ -123,5 +124,58 @@ describe("purgeScopedLocalCaches (F10)", () => {
     expect(window.localStorage.getItem(mineTwo)).toBeNull();
     expect(window.localStorage.getItem(theirs)).not.toBeNull();
     expect(window.localStorage.getItem(lookalike)).not.toBeNull();
+  });
+});
+
+describe("account erasure removes device-level PII that has no uid in its key", () => {
+  it("removes the profile cache on the deletion purge", () => {
+    // `burg.profile` holds name/phone/email/DOB under a SINGLE key, so the
+    // `<base>::<uid>` sweep could never reach it; it used to survive the
+    // confirmed deletion until the later logout cleared it.
+    window.localStorage.clear();
+    window.localStorage.setItem(
+      "burg.profile",
+      JSON.stringify({ state: { profile: { id: "uid_deleted" } } }),
+    );
+    window.localStorage.setItem("burg.orders::uid_other", "{}");
+
+    const removed = purgeScopedLocalCaches("uid_deleted");
+
+    expect(window.localStorage.getItem("burg.profile")).toBeNull();
+    expect(removed).toContain("burg.profile");
+    // Another account's scope is untouched.
+    expect(window.localStorage.getItem("burg.orders::uid_other")).toBe("{}");
+  });
+
+  it("clears the pending-purge marker once the profile removal succeeded", () => {
+    window.localStorage.clear();
+    window.localStorage.setItem("burg.profile", "{}");
+    purgeScopedLocalCaches("uid_deleted");
+    expect(window.localStorage.getItem("burg.profile")).toBeNull();
+    // Nothing remains for this uid -> the next-boot retry marker is cleared.
+    expect(readPendingPurge()).toBeNull();
+  });
+
+  it("keeps the pending-purge marker when a device PII key cannot be removed", () => {
+    // Storage frozen/quota: the profile must not be reported purged and the
+    // marker keeps the uid queued for the next boot.
+    window.localStorage.clear();
+    window.localStorage.setItem("burg.profile", "{}");
+    const proto = Object.getPrototypeOf(window.localStorage) as Storage;
+    const realRemove = proto.removeItem;
+    const spy = vi.spyOn(proto, "removeItem").mockImplementation(function (
+      this: Storage,
+      key: string,
+    ) {
+      if (key === "burg.profile") throw new Error("quota frozen");
+      return realRemove.call(this, key);
+    });
+    try {
+      purgeScopedLocalCaches("uid_deleted");
+      expect(window.localStorage.getItem("burg.profile")).toBe("{}");
+      expect(readPendingPurge()).not.toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

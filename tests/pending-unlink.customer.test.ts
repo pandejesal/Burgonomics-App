@@ -187,3 +187,16 @@ describe("C-02 SDK token rotation", () => {
     expect(readPendingUnlink()).toBeNull();
   });
 });
+
+describe("boot wiring", () => {
+  it("the root layout actually replays a pending unlink after bootstrap", async () => {
+    // The retry existed but nothing called it: a failed logout unlink left the
+    // record (uid + token hash + secure token copy) on the device forever.
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const source = readFileSync(resolve(process.cwd(), "src/routes/__root.tsx"), "utf8");
+    expect(source).toContain("retryPendingUnlinkOnBoot");
+    // Called with the LIVE uid once bootstrap has settled.
+    expect(source).toMatch(/retryPendingUnlinkOnBoot\(\s*useAuthStore\.getState\(\)\.user\?\.id/);
+  });
+});

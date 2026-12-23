@@ -226,6 +226,39 @@ export const USER_SCOPED_CACHE_KEYS = [
 ] as const;
 
 /**
+ * Device-level PII that carries NO uid in its key, so the `<base>::<uid>` sweep
+ * can never reach it: the profile cache is the single key `burg.profile`
+ * (name/phone/email/DOB). It used to survive an account erasure until the later
+ * logout cleared it - a crash (or a refused storage write) between the
+ * confirmed deletion and that logout left the deleted account's profile on
+ * disk. These are removed on EVERY erasure pass and included in the
+ * "nothing remains" verification.
+ */
+export const DEVICE_PII_CACHE_KEYS = ["burg.profile"] as const;
+
+function removeDevicePiiKeys(): string[] {
+  const removed: string[] = [];
+  for (const key of DEVICE_PII_CACHE_KEYS) {
+    try {
+      if (window.localStorage.getItem(key) === null) continue;
+      window.localStorage.removeItem(key);
+      removed.push(key);
+    } catch {
+      // Unreadable storage: the pending-purge marker keeps the uid queued.
+    }
+  }
+  return removed;
+}
+
+function hasRemainingDevicePii(): boolean {
+  try {
+    return DEVICE_PII_CACHE_KEYS.some((key) => window.localStorage.getItem(key) !== null);
+  } catch {
+    return true;
+  }
+}
+
+/**
  * Dot-suffix scoping is ambiguous generically — most bases contain dots
  * (`burg.demo` is a guest row, `burg.demo.<uid>` is not). A dot row is
  * treated as signed-in when its prefix is a registered scoped base
@@ -424,6 +457,9 @@ function hasRemainingScopedCaches(uid: string, baseKeys: readonly string[]): boo
     ) {
       return true;
     }
+    // Device-level PII is part of the erasure contract too: a frozen profile
+    // removal must keep the marker rather than report a clean purge.
+    if (hasRemainingDevicePii()) return true;
     return hasConsentQueueEntriesForUid(uid);
   } catch {
     return true;
@@ -451,7 +487,12 @@ export function purgeScopedLocalCaches(
   // The DPDP consent queue is ONE device key holding uid-tagged entries, so it
   // is not a `baseKeys` scope: sweep this account's entries explicitly
   // (W10-R1-F2 — the deleted uid used to stay in it and could be replayed).
-  const removed = [...removeScopedKeys(uid, baseKeys), ...purgeConsentQueueForUid(uid)];
+  const removed = [
+    ...removeScopedKeys(uid, baseKeys),
+    ...purgeConsentQueueForUid(uid),
+    // Device-level PII has no uid in its key: sweep it on every erasure pass.
+    ...removeDevicePiiKeys(),
+  ];
   if (marked && !hasRemainingScopedCaches(uid, baseKeys)) clearPendingPurge([uid]);
   return removed;
 }
@@ -467,7 +508,11 @@ export function retryPendingPurge(baseKeys: readonly string[] = USER_SCOPED_CACH
   if (!marker) return [];
   const removed: string[] = [];
   for (const uid of marker.uids) {
-    removed.push(...removeScopedKeys(uid, baseKeys), ...purgeConsentQueueForUid(uid));
+    removed.push(
+      ...removeScopedKeys(uid, baseKeys),
+      ...purgeConsentQueueForUid(uid),
+      ...removeDevicePiiKeys(),
+    );
     if (!hasRemainingScopedCaches(uid, baseKeys)) clearPendingPurge([uid]);
   }
   return removed;
