@@ -81,10 +81,34 @@ const defaultTransport: OnlineDraftTransport = {
   post: (url, body, init) => httpClient.post(url, body, init),
 };
 
+/** The LIVE SDK identity (the account the Authorization header will prove). */
+async function liveAuthUid(): Promise<string | null> {
+  try {
+    const { auth } = await import("@/core/config/firebase");
+    const uid = auth?.currentUser?.uid;
+    return typeof uid === "string" && uid ? uid : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function createOnlineDraftOnServer(
   request: OnlineDraftRequest,
-  deps: { transport?: OnlineDraftTransport } = {},
+  deps: { transport?: OnlineDraftTransport; expectedUid?: string } = {},
 ): Promise<ApiResult<OnlineDraftReceipt>> {
+  // Same identity pin as the cash route: the draft was built for one account,
+  // the header proves whatever the LIVE SDK user is. A cross-tab switch must not
+  // write this basket as the other account's order.
+  if (deps.expectedUid) {
+    const liveUid = await liveAuthUid();
+    if (liveUid !== deps.expectedUid) {
+      return fail(
+        "IDENTITY_MISMATCH",
+        "Your account changed in another tab, so this checkout was not started. Reopen checkout and try again.",
+        true,
+      );
+    }
+  }
   try {
     const response = await (deps.transport ?? defaultTransport).post(
       createOnlineDraftUrl(),

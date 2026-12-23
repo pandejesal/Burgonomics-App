@@ -102,6 +102,17 @@ export interface CashOrderTransport {
   ): Promise<{ data: unknown }>;
 }
 
+/** The LIVE SDK identity (the account the Authorization header will prove). */
+async function liveAuthUid(): Promise<string | null> {
+  try {
+    const { auth } = await import("@/core/config/firebase");
+    const uid = auth?.currentUser?.uid;
+    return typeof uid === "string" && uid ? uid : null;
+  } catch {
+    return null;
+  }
+}
+
 const defaultTransport: CashOrderTransport = {
   post: (url, body, init) => httpClient.post(url, body, init),
 };
@@ -177,11 +188,26 @@ const TERMINAL_REFUSALS = new Set([
 
 export async function createCashOrderOnServer(
   request: CashOrderRequest,
-  deps: { transport?: CashOrderTransport } = {},
+  deps: { transport?: CashOrderTransport; expectedUid?: string } = {},
 ): Promise<ApiResult<CashOrderReceipt>> {
   const transport = deps.transport ?? defaultTransport;
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     return fail("OFFLINE", "You're offline — the order was not placed. Reconnect and retry.", true);
+  }
+  // IDENTITY PIN: the body was built for the account the CALLER pinned, but the
+  // Authorization header is whatever the LIVE SDK user is. Another tab's
+  // sign-in switches `auth.currentUser` while the app store still shows the old
+  // account, so an unchecked POST would write A's basket as B's order. Refuse
+  // before the request when the live identity is not the pinned one.
+  if (deps.expectedUid) {
+    const liveUid = await liveAuthUid();
+    if (liveUid !== deps.expectedUid) {
+      return fail(
+        "IDENTITY_MISMATCH",
+        "Your account changed in another tab, so this order was not placed. Reopen checkout and try again.",
+        true,
+      );
+    }
   }
   try {
     const res = await transport.post(createCashOrderUrl(), request, {

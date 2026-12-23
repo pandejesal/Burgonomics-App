@@ -641,15 +641,21 @@ export class OrderRepository {
 
     let created: Awaited<ReturnType<typeof createCashOrderOnServer>>;
     try {
-      created = await createCashOrderOnServer({
-        ...prepared.request,
-        ...(hasDraft ? draft.fields : {}),
-        items: withCookingNotes(prepared.request.items, hasDraft ? draft.lineNotes : []),
-        // Bound fields come only from the validated snapshot/proof.
-        orderId: proof.orderId,
-        attemptId: proof.attemptId,
-        expectedTotalPaise: proof.expectedTotalPaise,
-      });
+      created = await createCashOrderOnServer(
+        {
+          ...prepared.request,
+          ...(hasDraft ? draft.fields : {}),
+          items: withCookingNotes(prepared.request.items, hasDraft ? draft.lineNotes : []),
+          // Bound fields come only from the validated snapshot/proof.
+          orderId: proof.orderId,
+          attemptId: proof.attemptId,
+          expectedTotalPaise: proof.expectedTotalPaise,
+        },
+        // The body belongs to the uid this attempt was pinned to; the service
+        // refuses when the LIVE SDK user is a different account (cross-tab
+        // switch between the fence and the POST).
+        { expectedUid: uid },
+      );
     } catch {
       // Ambiguous transport: keep the tentative record for a same-ID replay.
       completeCashSubmit(proof, { kind: "ambiguous" });
@@ -920,18 +926,21 @@ export class OrderRepository {
   ): Promise<ApiResult<OnlineDraftReceipt>> {
     if (!ownsOnlineDraftAttempt(saved))
       return fail("ATTEMPT_CHANGED", "This checkout is no longer active.");
-    const created = await createOnlineDraftOnServer({
-      ...saved.request,
-      ...(verified.notes ? { notes: verified.notes } : {}),
-      ...(verified.fulfillmentInstructions
-        ? { fulfillmentInstructions: verified.fulfillmentInstructions }
-        : {}),
-      items: withCookingNotes(
-        saved.request.items,
-        verified.items.map((item) => item.notes),
-      ),
-      attemptId: saved.attemptId,
-    });
+    const created = await createOnlineDraftOnServer(
+      {
+        ...saved.request,
+        ...(verified.notes ? { notes: verified.notes } : {}),
+        ...(verified.fulfillmentInstructions
+          ? { fulfillmentInstructions: verified.fulfillmentInstructions }
+          : {}),
+        items: withCookingNotes(
+          saved.request.items,
+          verified.items.map((item) => item.notes),
+        ),
+        attemptId: saved.attemptId,
+      },
+      { expectedUid: saved.uid ?? undefined },
+    );
     if (!ownsOnlineDraftAttempt(saved))
       return fail("ATTEMPT_CHANGED", "This checkout is no longer active.");
     if (!created.success && created.error.details?.draftRefused === true) {
