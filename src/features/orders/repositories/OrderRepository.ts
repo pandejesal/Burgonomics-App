@@ -235,6 +235,20 @@ export class OrderRepository {
     return res.data;
   }
 
+  /**
+   * SERVER-fresh order read for MONEY decisions (do-not-pay guards, recovery
+   * rechecks). `getOrder` serves the session cache first and falls back to
+   * `getDoc`, which Firestore serves from the LOCAL CACHE offline - so a stale
+   * "failed/uncaptured" document could release a guard while a capture was
+   * still in flight. A failure here is NOT "no money moved": the caller must
+   * keep its guard.
+   */
+  async getOrderFresh(id: string): Promise<ApiResult<Order | null>> {
+    const res = await this.service.refreshOrderStrict(id);
+    if (res.success && res.data) useOrdersStore.getState().upsert(res.data);
+    return res;
+  }
+
   // -- Create ----------------------------------------------------------
 
   /**

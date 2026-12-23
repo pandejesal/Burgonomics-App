@@ -92,6 +92,7 @@ import {
 } from "@/features/payments/utils/gatewayTabLock";
 import {
   describePaymentRecovery,
+  isProvenGatewayDecline,
   isRecoveryReason,
   isServerOrderProvenUncaptured,
   isServerPaidRecoveryOrder,
@@ -124,6 +125,28 @@ import {
   computeBasketHash,
   isBasketEmpty,
 } from "@/features/payments/state/paymentStore";
+
+/**
+ * SERVER-fresh order read for money decisions (recovery rechecks).
+ *
+ * `orderRepository.getOrder` serves the session cache first and `getDoc` can
+ * serve the Firestore LOCAL CACHE offline, so a stale "failed/uncaptured"
+ * document could release the do-not-pay guard while a capture was still in
+ * flight. The fresh read fails (throws or returns a failure) rather than
+ * pretending "no money moved"; callers keep the guard on any failure.
+ */
+async function readFreshOrder(
+  id: string,
+): Promise<Awaited<ReturnType<typeof orderRepository.getOrder>>> {
+  const repo = orderRepository as typeof orderRepository & {
+    getOrderFresh?: typeof orderRepository.getOrder;
+  };
+  // Production always exposes the fresh read; a partially-mocked harness may
+  // not, and the caller's try/catch still keeps the guard on a throw.
+  return typeof repo.getOrderFresh === "function"
+    ? repo.getOrderFresh(id)
+    : orderRepository.getOrder(id);
+}
 
 /**
  * P1-14: order/payment failures arrive in two flavours. `ordersService` and
@@ -780,7 +803,9 @@ function PaymentPage() {
       if (internalId) {
         let res: Awaited<ReturnType<typeof orderRepository.getOrder>> | undefined;
         try {
-          res = await orderRepository.getOrder(internalId);
+          // SERVER-fresh on purpose: a cached "failed/uncaptured" copy must
+          // never release a do-not-pay guard while capture is unproven.
+          res = await readFreshOrder(internalId);
         } catch {
           res = undefined;
         }
@@ -1246,14 +1271,101 @@ function PaymentPage() {
               releaseStale();
               return;
             }
-            setStatus("failed");
+            // Without a bound submission there is no identity to scope the
+            // durable guard to: keep the plain, non-retryable surface.
+            if (!submission) {
+              setStatus("failed");
+              setFailure({
+                code: err.code ?? "PAYMENT_FAILED",
+                message: toUserMessage(err),
+                retryable: true,
+              });
+              return;
+            }
+            // Some gateway failures PROVE a decline (nothing was authorized);
+            // everything else - including a gateway "success" without a
+            // signature (SIGNATURE_MISSING), the generic PAYMENT_FAILED,
+            // transport errors and unknown codes - proves nothing about
+            // capture. Those must persist the durable do-not-pay guard instead
+            // of re-arming PAY: the callback carries no payment id, so a lost
+            // success leaves the only durable trace here. A reload had none,
+            // and Retry re-opened the SAME gateway order for a second payment
+            // on an attempt whose first outcome was unproven.
+            const failureCode =
+              typeof err.code === "string" && err.code.trim() ? err.code.trim() : null;
             // P1-8: a gateway description is provider text, not customer copy
             // and can carry card fragments. Log only the bounded code; the
             // customer gets the curated mapper output instead.
-            logger.warn("payments.gateway_failure", { code: err.code });
+            logger.warn("payments.gateway_failure", { code: failureCode });
             const message = toUserMessage(err);
-            setFailure({ code: err.code, message, retryable: true });
-            toast.error("Payment failed", { description: message });
+            if (isProvenGatewayDecline(failureCode)) {
+              const uid = submission.scope.uid;
+              const durable = uid ? loadPaymentReconciliation(uid) : null;
+              if (durable && !durable.finalizedOrderId && uid) {
+                clearPaymentReconciliation(uid);
+              }
+              setStatus("failed");
+              setFailure({ code: failureCode ?? "PAYMENT_FAILED", message, retryable: true });
+              toast.error("Payment failed", { description: message });
+              return;
+            }
+
+            const failureUid = submission.scope.uid;
+            if (!failureUid) {
+              // No attributable identity: keep the plain, non-retryable
+              // surface rather than arming a retry we cannot durably guard.
+              setStatus("waiting");
+              setFailure({
+                code: failureCode ?? "PAYMENT_SYNC_PENDING",
+                message:
+                  "We could not confirm whether this payment completed. Check your order history before paying again.",
+                retryable: false,
+              });
+              return;
+            }
+            const internalOrderId =
+              usePaymentStore.getState().internalOrderId ?? resumeOrderId ?? null;
+            const gatewayOrderId =
+              serverOrder.orderId ??
+              serverOrder.razorpayOrderId ??
+              usePaymentStore.getState().gatewayOrderId ??
+              null;
+            const failureCart =
+              typeof useCartStore.getState === "function"
+                ? useCartStore.getState()
+                : { lines: billingLines, promo: billingPromo };
+            const basketHash = computeBasketHash(
+              failureCart.lines,
+              failureCart.promo?.code ?? billingPromo?.code ?? null,
+            );
+            try {
+              persistPaymentReconciliation(failureUid, {
+                internalOrderId,
+                gatewayOrderId,
+                reason: "PAYMENT_SYNC_PENDING",
+                // On a resumed order the cart is NOT the billed basket.
+                basketHash: resumeOrderId ? null : basketHash,
+              });
+            } catch {
+              // Storage unavailable: the in-memory guard below still blocks.
+            }
+            usePaymentStore
+              .getState()
+              .setReconciliation(
+                true,
+                "PAYMENT_SYNC_PENDING",
+                internalOrderId,
+                gatewayOrderId,
+                basketHash,
+              );
+            const recoveryCopy = describePaymentRecovery("PAYMENT_SYNC_PENDING");
+            setStatus("waiting");
+            setFailure({
+              code: "PAYMENT_SYNC_PENDING",
+              message: recoveryCopy.body,
+              retryable: false,
+            });
+            toast.info(recoveryCopy.title, { description: recoveryCopy.body });
           },
           onCancel: () => {
             if (!ownsBoundSubmission(submission)) return;
@@ -1354,7 +1466,8 @@ function PaymentPage() {
               if (!internalId) return;
               let res: Awaited<ReturnType<typeof orderRepository.getOrder>> | undefined;
               try {
-                res = await orderRepository.getOrder(internalId);
+                // SERVER-fresh: a cached copy must not release the guard.
+                res = await readFreshOrder(internalId);
               } catch {
                 return;
               }

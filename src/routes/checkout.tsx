@@ -347,7 +347,7 @@ function CheckoutPage() {
       isBasketEmpty(cartNow.lines),
     );
     if (released) adoptedFinalizedRef.current = false;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- liveBasketHash
+
     // already changes whenever lines/promo change; the store read is live.
   }, [user?.id, liveBasketHash]);
   const setPaymentMethod = usePaymentStore((s) => s.setMethod);
@@ -1043,8 +1043,18 @@ function CheckoutPage() {
       if (!internalId) return;
       let res: Awaited<ReturnType<typeof orderRepository.getOrder>> | undefined;
       try {
-        // A harness may omit the repository method; the throw keeps the guard.
-        res = await orderRepository.getOrder(internalId);
+        // SERVER-fresh: `getOrder` serves the session cache (and `getDoc` the
+        // Firestore local cache offline), so a stale "failed" document could
+        // release the do-not-pay guard while capture was still in flight.
+        const freshRepo = orderRepository as typeof orderRepository & {
+          getOrderFresh?: (id: string) => ReturnType<typeof orderRepository.getOrder>;
+        };
+        // A partially-mocked harness may not expose the fresh read; production
+        // always does, and the throw/catch below still keeps the guard.
+        res =
+          typeof freshRepo.getOrderFresh === "function"
+            ? await freshRepo.getOrderFresh(internalId)
+            : await orderRepository.getOrder(internalId);
       } catch {
         res = undefined;
       }

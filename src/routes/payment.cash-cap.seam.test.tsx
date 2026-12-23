@@ -1450,7 +1450,8 @@ describe("payment route — online completion ownership", () => {
         handlers.push(h);
         opened[index].resolve();
         const outcome = await replies[index].promise;
-        if (index === 0 && outcome === "failure") h.onFailure(new Error("declined by bank"));
+        if (index === 0 && outcome === "failure")
+          h.onFailure(Object.assign(new Error("declined by bank"), { code: "PAYMENT_DECLINED" }));
       },
     );
     // After the first failure the main CTA reads "Retry checkout".
@@ -1499,7 +1500,61 @@ describe("payment route — online completion ownership", () => {
     await flush();
   });
 
-  /** R5-B5 — a success callback superseded across a post-money await. */
+  it("an uncertain gateway failure persists the do-not-pay guard instead of arming Retry", async () => {
+    // A gateway failure callback proves NOTHING about capture: the generic
+    // PAYMENT_FAILED, transport errors, unknown codes and a gateway "success"
+    // without a signature (SIGNATURE_MISSING) all leave an authorization or a
+    // lost capture possible. Re-arming Retry re-opened the SAME gateway order
+    // for a second payment, and a reload had no durable trace at all.
+    const opened = signal();
+    const replies = deferred();
+    fixture.appConfig = {
+      isOnline: true,
+      connectionStatusKnown: true,
+      browserOnlineEvidence: true,
+    };
+    fixture.calculateTotals.mockResolvedValue(totals(400));
+    fixture.createPaymentOrder.mockResolvedValue({
+      success: true,
+      data: {
+        orderId: "rzp_uncertain",
+        amount: 400,
+        currency: "INR",
+        receipt: "rcpt_uncertain",
+        keyId: "rzp_test_key",
+      },
+    });
+    fixture.openCheckout.mockImplementation(
+      async (h: { onFailure: (e: unknown) => void }) => {
+        opened.resolve();
+        const outcome = await replies.promise;
+        if (outcome === "failure") h.onFailure(new Error("gateway blew up"));
+      },
+    );
+
+    await mountPayment();
+    const pay = enabledCta();
+    expect(pay).toBeDefined();
+    const click = act(async () => pay!.click());
+    await opened.promise;
+    replies.resolve("failure");
+    await click;
+    await flush();
+
+    expect(usePaymentStore.getState().status).toBe("waiting");
+    expect(usePaymentStore.getState().reconciliationPending).toBe(true);
+    expect(usePaymentStore.getState().failure?.retryable).toBe(false);
+
+    // PAY is not re-armed: a second tap cannot mint another gateway order.
+    await act(async () => {
+      enabledCta()?.click();
+    });
+    await flush();
+    expect(fixture.createPaymentOrder).toHaveBeenCalledTimes(1);
+    expect(fixture.openCheckout).toHaveBeenCalledTimes(1);
+  });
+
+  /** R5-B5 - a success callback superseded across a post-money await. */
   type CheckoutHandlers = {
     onSuccess: (r: Record<string, unknown>) => Promise<void>;
     onFailure: (e: unknown) => void;
