@@ -229,10 +229,16 @@ export function CreateTicketForm({
       const res = await onSubmit(buildPayload(submitWithoutPhotos));
       const photoFailed = res?.success === false && res.error?.code === "PHOTO_UPLOAD_FAILED";
       setPhotoUploadFailed(photoFailed);
-      // Rotate the retry key only on a CONFIRMED ticket. A failure (or an
+      // Rotate the retry key on a CONFIRMED ticket. A failure (or an
       // unknown/void result) keeps it: the next attempt of this draft must
       // resolve to the same ticket if the failed request actually committed.
       if (res?.success === true) {
+        idempotencyKeyRef.current = createSupportIdempotencyKey();
+      } else if (res?.error?.code === "TICKET_IDEMPOTENCY_CONFLICT") {
+        // The key already raised a DIFFERENT ticket (the draft was edited).
+        // Keeping it repeats the 409 forever; rotating makes the NEXT explicit
+        // submission a new intent. The copy tells the operator to check the
+        // existing ticket first, so this is not a silent duplicate.
         idempotencyKeyRef.current = createSupportIdempotencyKey();
       }
       return photoFailed;

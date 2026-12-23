@@ -159,3 +159,17 @@ describe("createSupportIdempotencyKey", () => {
     expect(createSupportIdempotencyKey()).not.toBe(createSupportIdempotencyKey());
   });
 });
+
+it("reports a 409 draft conflict as a NON-retryable typed failure, never success", async () => {
+  // The server refuses a reused key whose ticket content differs. Answering
+  // it as success would pretend an edited draft was saved; marking it
+  // retryable would let the UI repeat the same 409 forever.
+  fetchMock.mockResolvedValueOnce({ ok: false, status: 409 });
+
+  const res = await supportService.submitTicketToLiveBackend(TICKET_INPUT);
+  expect(res.success).toBe(false);
+  if (res.success) return;
+  expect(res.error.code).toBe("TICKET_IDEMPOTENCY_CONFLICT");
+  expect(res.error.retryable).toBe(false);
+  expect(res.error.message).toContain("already exists");
+});

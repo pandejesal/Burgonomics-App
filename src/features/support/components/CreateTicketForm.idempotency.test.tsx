@@ -101,6 +101,30 @@ describe("CreateTicketForm idempotency key", () => {
     expect(typeof secondKey).toBe("string");
   });
 
+  it("rotates the key after a 409 idempotency conflict so a deliberate resubmit is a new intent", async () => {
+    const onSubmit = vi
+      .fn()
+      .mockResolvedValueOnce({
+        success: false,
+        error: {
+          code: "TICKET_IDEMPOTENCY_CONFLICT",
+          message: "A ticket from your earlier attempt already exists with different details.",
+        },
+      })
+      .mockResolvedValueOnce({ success: true });
+    await renderForm(onSubmit);
+
+    await submit();
+    const key1 = payloadOf(onSubmit, 0).idempotencyKey;
+
+    // Reusing the key would repeat the 409 forever; the next explicit submit
+    // must be a NEW intent (the copy already told the operator to check the
+    // existing ticket first).
+    await submit();
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+    expect(payloadOf(onSubmit, 1).idempotencyKey).not.toBe(key1);
+  });
+
   it("keeps the key when the submit failed on photos and offers the same draft again", async () => {
     const onSubmit = vi
       .fn()

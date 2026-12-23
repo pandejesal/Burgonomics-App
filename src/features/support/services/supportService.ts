@@ -579,6 +579,17 @@ const supportServiceImpl = {
         }),
       });
       if (!res.ok) {
+        // 409 IDEMPOTENCY_CONFLICT: this key already raised a ticket whose
+        // content DIFFERS (an edited draft). Answering success would pretend the
+        // edit was saved; retrying forever repeats the refusal. Report it as a
+        // non-retryable conflict so the operator checks the existing ticket.
+        if (res.status === 409) {
+          return fail(
+            "TICKET_IDEMPOTENCY_CONFLICT",
+            "A ticket from your earlier attempt already exists with different details. Check your ticket list before raising another.",
+            false,
+          );
+        }
         // Status only: the response body may echo submitted phone/description PII.
         // The key is NOT forgotten: a timeout/5xx may have committed.
         return fail(
