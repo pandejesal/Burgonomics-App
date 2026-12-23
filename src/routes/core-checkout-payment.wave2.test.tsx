@@ -306,7 +306,6 @@ vi.mock("@/features/payments", async () => {
   };
 });
 
-import { GENERIC_ERROR_MESSAGE } from "@/core/errors/userMessages";
 import { usePaymentStore } from "@/features/payments/state/paymentStore";
 import { Route as CheckoutRoute } from "./checkout";
 import { Route as PaymentRoute } from "./payment";
@@ -481,11 +480,17 @@ describe("M5 — raw gateway failure text never reaches the customer", () => {
     // The gateway string is not customer copy (P1-8): never rendered.
     expect(container.textContent).not.toContain(RAW_GATEWAY_TEXT);
     expect(container.textContent).not.toContain("bank declined");
-    // The customer sees the curated mapper output instead.
-    expect(container.textContent).toContain(GENERIC_ERROR_MESSAGE);
-    expect(fixture.toast.error).toHaveBeenCalledWith("Payment failed", {
-      description: GENERIC_ERROR_MESSAGE,
-    });
+    // An unknown gateway failure proves NOTHING about capture, so the route now
+    // shows the curated RECOVERY copy and does not arm Retry (re-opening the
+    // same gateway order could double-charge). Raw text still never surfaces.
+    expect(container.textContent).toContain("We could not confirm this payment yet");
+    expect(fixture.toast.error).not.toHaveBeenCalled();
+    expect(fixture.toast.info).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        description: expect.stringContaining("We could not confirm this payment yet"),
+      }),
+    );
     // The raw text is not diagnostics-safe either: only the bounded code is
     // logged, so a card fragment in a provider description cannot leak.
     expect(warn).toHaveBeenCalledWith("payments.gateway_failure", {
