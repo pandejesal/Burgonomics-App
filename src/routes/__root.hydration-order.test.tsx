@@ -5,8 +5,9 @@
  * the GUEST key (uid is unknown, not "guest"), so a signed-in cold start briefly
  * adopted the previous device user's rows into memory, defeating the cold-start
  * gate addressStore documents. The scoped stores now hydrate in the bootstrap
- * `finally`; device-level stores (outlet selection / settings / profile cache)
- * still hydrate immediately.
+ * `finally`; only true device-level stores (outlet selection / settings) still
+ * hydrate immediately. The PROFILE cache holds account PII (name/phone/email/
+ * DOB), so it moved into the auth-gated group too.
  *
  * The real addressStore is mounted (it owns the documented privacy gate); the
  * other stores are recording stubs so the ordering itself is observable.
@@ -208,8 +209,17 @@ afterEach(async () => {
   container.remove();
 });
 
-const SCOPE_STORES = ["cart", "checkout", "orders", "favorites", "notifications", "search"];
-const DEVICE_STORES = ["storeSelection", "profile", "settings"];
+const SCOPE_STORES = [
+  "cart",
+  "checkout",
+  "orders",
+  "favorites",
+  "notifications",
+  "search",
+  // The profile cache carries account PII, so it hydrates only after auth.
+  "profile",
+];
+const DEVICE_STORES = ["storeSelection", "settings"];
 
 async function mountRoot() {
   // Import the real addressStore first so its persist API can be spied before
