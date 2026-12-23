@@ -305,15 +305,17 @@ function CheckoutPage() {
 
   const paymentMethod = usePaymentStore((s) => s.method);
   const reconciliationPending = usePaymentStore((s) => s.reconciliationPending);
+  // A finalized marker adopted from storage at mount (see the two effects
+  // below). Guards the in-page release so a receipt this session just wrote is
+  // never cleared by a later cart edit.
+  const adoptedFinalizedRef = React.useRef(false);
   // Hydrate unresolved reconciliation (reload-safe) for the CURRENT auth scope.
   // `user?.id` is a dependency (not a mount-only read) so an in-tab account
   // switch re-hydrates instead of leaving the previous account's state behind.
   React.useEffect(() => {
     hydratePaymentReconciliation(user?.id ?? null);
     // A finalized paid-basket marker blocks only while the cart still holds
-    // that basket. This runs on mount, an account switch AND an in-page basket
-    // change (a coupon apply/remove): the blocked CTA is a no-op, so a customer
-    // who follows the on-screen advice otherwise stays stuck until a reload.
+    // that basket; a cleared/changed cart releases it (see paymentStore).
     const cartNow =
       typeof useCartStore.getState === "function" ? useCartStore.getState() : { lines, promo };
     releaseStalePaidBasketGuard(
@@ -321,7 +323,33 @@ function CheckoutPage() {
       computeBasketHash(cartNow.lines, cartNow.promo?.code ?? null),
       isBasketEmpty(cartNow.lines),
     );
-  }, [user?.id, lines, promo]);
+    // Only a marker ADOPTED from storage at mount may be released by an
+    // in-page cart edit. A marker written by THIS session's finalization owns
+    // the screen (its receipt must survive a later edit), so the release effect
+    // below stays inert for it.
+    const adopted = loadPaymentReconciliation(user?.id ?? null);
+    adoptedFinalizedRef.current = !!(adopted?.finalizedOrderId && adopted.basketHash);
+  }, [user?.id]);
+
+  // An IN-PAGE basket change must release a marker ADOPTED at mount; otherwise
+  // the blocked CTA is a no-op and a customer who follows the on-screen advice
+  // ("clear or change the cart") - e.g. applies or removes a coupon - stays
+  // blocked on "Payment under review" until a full reload. Never releases an
+  // unresolved (non-finalized) record.
+  const liveBasketHash = computeBasketHash(lines, promo?.code ?? null);
+  React.useEffect(() => {
+    if (!adoptedFinalizedRef.current) return;
+    const cartNow =
+      typeof useCartStore.getState === "function" ? useCartStore.getState() : { lines, promo };
+    const released = releaseStalePaidBasketGuard(
+      user?.id ?? null,
+      computeBasketHash(cartNow.lines, cartNow.promo?.code ?? null),
+      isBasketEmpty(cartNow.lines),
+    );
+    if (released) adoptedFinalizedRef.current = false;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- liveBasketHash
+    // already changes whenever lines/promo change; the store read is live.
+  }, [user?.id, liveBasketHash]);
   const setPaymentMethod = usePaymentStore((s) => s.setMethod);
   const setPaymentStatus = usePaymentStore((s) => s.setStatus);
   const setPaymentFailure = usePaymentStore((s) => s.setFailure);
@@ -2293,11 +2321,12 @@ function CheckoutPage() {
                 // PAY for this session; the server remains the authority.
               }
               // Recheck the SERVER under the SUBMITTING account (never the
-              // dismissal) and release only on proof of non-capture. This runs
-              // even when the scope moved: a superseded session must not drop
-              // the only trace of a possibly-captured payment.
-              void recheckInterruptedPayment(dismissalUid);
+              // dismissal) and release only on proof of non-capture - but only
+              // while this screen IS the submission's. A superseded scope must
+              // publish nothing into the newer screen; its durable record is
+              // re-hydrated when the submitting account returns.
               if (scopeStillValid) {
+                void recheckInterruptedPayment(dismissalUid);
                 store.setReconciliation(
                   true,
                   "PAYMENT_SYNC_PENDING",
