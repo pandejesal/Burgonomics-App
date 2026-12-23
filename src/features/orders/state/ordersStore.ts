@@ -154,13 +154,17 @@ export const useOrdersStore = create<OrdersState>()(
             const row = id === order.id ? order : s.byId[id];
             if (row) nextById[id] = row;
           }
+          const activeOrderId =
+            isTerminalStatus(order.status) && s.activeOrderId === order.id
+              ? null
+              : // An evicted active order must not leave a dangling pointer.
+                s.activeOrderId && nextById[s.activeOrderId]
+                ? s.activeOrderId
+                : null;
           return {
             byId: nextById,
             ids: nextIds.filter((id) => id in nextById),
-            activeOrderId:
-              isTerminalStatus(order.status) && s.activeOrderId === order.id
-                ? null
-                : s.activeOrderId,
+            activeOrderId,
           };
         }),
 

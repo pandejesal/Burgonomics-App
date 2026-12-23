@@ -296,11 +296,13 @@ function safeGet(key: string): string | null {
   }
 }
 
-function safeSet(key: string, value: string): void {
+function safeSet(key: string, value: string): boolean {
   try {
     window.localStorage.setItem(key, value);
+    return true;
   } catch (err) {
     console.warn("[Pending Cash Order] storage write failed:", err);
+    return false;
   }
 }
 
@@ -318,9 +320,14 @@ function readRaw(key = storageKey()): string | null {
   const legacyKey = scopedStorageKey(LEGACY_PENDING_CASH_ORDER_BASE_KEY, uid);
   const legacy = safeGet(legacyKey);
   if (legacy !== null) {
-    if (current === null) safeSet(key, legacy);
+    if (current === null) {
+      // Retire the legacy record ONLY once the copy actually landed. A quota
+      // failure used to remove it anyway, losing the only replay intent.
+      if (safeSet(key, legacy)) safeRemove(legacyKey);
+      return legacy;
+    }
     safeRemove(legacyKey);
-    return current ?? legacy;
+    return current;
   }
   return current;
 }

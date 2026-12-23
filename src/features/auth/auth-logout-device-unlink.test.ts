@@ -1,5 +1,6 @@
+/** @vitest-environment jsdom */
 /**
- * CUS-05 — FCM device-token unlinking must finish before sign-out.
+ * CUS-05 - FCM device-token unlinking must finish before sign-out.
  *
  * The unregister call authenticates with the CURRENT Firebase user's ID token,
  * so it has to complete while the session still exists. It used to be
@@ -129,5 +130,13 @@ describe("CUS-05 — device token is unlinked before sign-out", () => {
       "auth.device_unlink_failed",
       expect.objectContaining({ message: "network down" }),
     );
+  });
+
+  it("records the LAST authenticated uid so a guest boot can recover a stale cache", () => {
+    // Without this writer the guest-boot recovery always found an empty marker
+    // and never cleared the previous account's Firestore cache.
+    window.localStorage.removeItem("burg.last_auth_uid");
+    useAuthStore.setState({ user: { id: "uid_marker_next", phone: "+919825012345" } as any });
+    expect(window.localStorage.getItem("burg.last_auth_uid")).toBe("uid_marker_next");
   });
 });

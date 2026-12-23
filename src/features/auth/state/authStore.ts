@@ -11,6 +11,7 @@ import { useProfileStore } from "@/features/profile/state/profileStore";
 import { profileRepository } from "@/features/profile/repositories/ProfileRepository";
 import {
   configureAuthUidSource,
+  onAuthUidChange,
   purgeScopedLocalCaches,
   retryPendingPurgeOnBoot,
   writePendingPurge,
@@ -1012,6 +1013,15 @@ export const selectIsGuest = (s: AuthState) => s.status !== "authenticated";
 configureAuthUidSource({
   getUid: () => useAuthStore.getState().user?.id ?? null,
   subscribe: (listener) => useAuthStore.subscribe(listener as (s: AuthState) => void),
+});
+
+// Record the last AUTHENTICATED uid durably. Without this writer the guest-boot
+// recovery could never detect an unobserved identity exit and would silently
+// leave the previous account's Firestore IndexedDB cache on the device.
+// A null uid does NOT clear it: only a completed observed exit (or a successful
+// recovery clear) does, so a guest boot can act on the marker.
+onAuthUidChange((uid) => {
+  if (uid) writeLastAuthUid(uid);
 });
 
 if (typeof window !== "undefined" && import.meta.env.DEV) {

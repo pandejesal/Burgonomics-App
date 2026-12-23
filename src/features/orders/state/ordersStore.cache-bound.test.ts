@@ -35,6 +35,18 @@ describe("ordersStore cache bound", () => {
     expect(state.ids).not.toContain("ord_0");
   });
 
+  it("clears the active pointer when its order is evicted by the cap", () => {
+    useOrdersStore.getState().upsert(order("ord_active_old"));
+    useOrdersStore.getState().setActiveOrderId("ord_active_old");
+    for (let i = 0; i < MAX_CACHED_ORDERS; i += 1) {
+      useOrdersStore.getState().upsert(order(`ord_new_${i}`));
+    }
+    const state = useOrdersStore.getState();
+    expect(state.byId.ord_active_old).toBeUndefined();
+    // A dangling id would point at an order no screen can resolve.
+    expect(state.activeOrderId).toBeNull();
+  });
+
   it("an update of an existing order neither evicts nor reorders", () => {
     for (let i = 0; i < MAX_CACHED_ORDERS; i += 1) {
       useOrdersStore.getState().upsert(order(`ord_${i}`));

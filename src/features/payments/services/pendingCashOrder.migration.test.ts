@@ -39,4 +39,26 @@ describe("pending cash key migration", () => {
     expect(readPendingCashOrder()?.attemptId).toBe("attempt_old");
     expect(localStorage.getItem(oldKey)).toBeNull();
   });
+
+  it("keeps the legacy record when the copy cannot be written (quota)", () => {
+    const oldKey = scopedStorageKey(oldBase, "uid_migration");
+    const newKey = scopedStorageKey(PENDING_CASH_ORDER_BASE_KEY, "uid_migration");
+    localStorage.setItem(oldKey, JSON.stringify(record));
+    const deny = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("quota", "QuotaExceededError");
+    });
+    try {
+      // Recovery still reports the intent from the legacy key.
+      expect(readPendingCashOrder()?.orderId).toBe("ord_old");
+    } finally {
+      deny.mockRestore();
+    }
+    // The only replay record must NOT be deleted when its copy failed.
+    expect(localStorage.getItem(oldKey)).toBe(JSON.stringify(record));
+    expect(localStorage.getItem(newKey)).toBeNull();
+    // Once storage works again the copy lands and the legacy row retires.
+    expect(readPendingCashOrder()?.orderId).toBe("ord_old");
+    expect(localStorage.getItem(newKey)).toBe(JSON.stringify(record));
+    expect(localStorage.getItem(oldKey)).toBeNull();
+  });
 });
