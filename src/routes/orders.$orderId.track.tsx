@@ -145,16 +145,36 @@ function TrackOrderPage() {
             : serverPaid
               ? "paid"
               : snapshotPayment?.status;
+          // A tracking snapshot must never REGRESS a newer order the page
+          // already adopted (e.g. the cancellation response). Null/undefined
+          // projection fields used to overwrite real values (resurrecting the
+          // delivery code, re-offering "Complete payment" and resetting
+          // cancelledAt/cancellationStatus).
+          const snapshotFields = Object.fromEntries(
+            Object.entries(snapshotOrder ?? {}).filter(
+              ([, value]) => value !== undefined && value !== null,
+            ),
+          );
+          const loadedStatus = resolveOrderStatus(loadedOrder);
+          const loadedCancelled =
+            loadedStatus?.kind === "cancelled" || loadedStatus?.kind === "failed";
           return {
             ...loadedOrder,
-            ...(snapshotOrder ?? {}),
+            ...snapshotFields,
             payment: {
               ...loadedOrder.payment,
               ...(snapshotPayment ?? {}),
               ...(mergedPaymentStatus !== undefined ? { status: mergedPaymentStatus } : {}),
               ...(capturedAmountPaise !== undefined ? { capturedAmountPaise } : {}),
             } as Order["payment"],
-            status: snapshot?.status ?? loadedOrder.status,
+            // Once cancelled on this screen, an older snapshot cannot reopen it.
+            status: loadedCancelled ? loadedOrder.status : (snapshot?.status ?? loadedOrder.status),
+            ...(loadedCancelled
+              ? {
+                  cancelledAt: (loadedOrder as any).cancelledAt,
+                  cancellationStatus: (loadedOrder as any).cancellationStatus,
+                }
+              : {}),
           };
         })()
       : null;

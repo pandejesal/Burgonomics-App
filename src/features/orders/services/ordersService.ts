@@ -1148,10 +1148,22 @@ export const ordersService = {
   },
 
   async getTracking(id: string): Promise<ApiResult<OrderTrackingSnapshot | null>> {
-    // Loop: refresh from the server on every poll — memory holds pre-terminal
+    // Loop: refresh from the server on every poll - memory holds pre-terminal
     // estimates (timer-completion was removed), so without this a delivered
-    // order would show pre-terminal forever. Best-effort: failures keep memory.
-    await this.refreshOrder(id);
+    // order would show pre-terminal forever.
+    //
+    // STRICT read: the old best-effort `refreshOrder` swallowed every failure
+    // and `getDoc` serves the LOCAL CACHE offline, so a failed poll produced a
+    // "successful" snapshot with the old stage/ETA and removed the offline
+    // banner. A failure is now part of the snapshot (`refreshFailed`).
+    const refresh = await this.refreshOrderStrict(id).catch((err) =>
+      fail(
+        "TRACKING_REFRESH_FAILED",
+        err instanceof Error ? err.message : "Tracking refresh failed.",
+        true,
+      ),
+    );
+    const refreshFailed = !refresh.success;
     if (!orders.has(id)) {
       const loaded = await this.getOrder(id); // load to memory if exists in FS
       // A read failure (network/permission) is NOT "order not found":
@@ -1260,6 +1272,7 @@ export const ordersService = {
       deliveryPartner: order.deliveryPartner,
       tableNumber: order.tableNumber,
       refreshedAt: new Date().toISOString(),
+      ...(refreshFailed ? { refreshFailed: true } : {}),
     });
   },
 

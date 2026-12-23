@@ -37,6 +37,14 @@ const LOADING_TRACKING: TrackingUiState = { status: "loading", snapshot: null, e
 
 /** Terminal kinds map to their UI states; everything else is live tracking. */
 function liveStateFor(snap: OrderTrackingSnapshot): TrackingUiState {
+  // A FAILED fresh read is not live tracking: keep the last known snapshot but
+  // show the offline/stale state (the old code flipped back to "tracking" and
+  // hid the staleness banner on the next cached "success").
+  const terminal =
+    snap.status?.kind === "cancelled" || snap.status?.kind === "failed" || snap.status?.terminal;
+  if (snap.refreshFailed && !terminal) {
+    return { status: "offline", snapshot: snap, error: null };
+  }
   return {
     status:
       snap.status?.kind === "cancelled" || snap.status?.kind === "failed"

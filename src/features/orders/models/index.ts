@@ -276,6 +276,12 @@ export function orderPayableAmount(
 export interface OrderTrackingSnapshot {
   orderId: Id;
   status: OrderStatusMeta;
+  /**
+   * True when the poll's fresh read FAILED (network/permission/offline) and this
+   * snapshot is the last known state, not fresh server truth. The UI must show
+   * the stale/offline state instead of "live tracking" for it.
+   */
+  refreshFailed?: boolean;
   /** Ephemeral live eligibility projection, not a persisted order or code cache. */
   order?: Pick<
     Order,
