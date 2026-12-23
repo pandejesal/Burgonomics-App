@@ -62,6 +62,9 @@ vi.mock("@/core/config/firebase", () => ({ auth: { currentUser: { uid: "owner-a"
 vi.mock("firebase/firestore", () => ({
   doc: () => ({}),
   getDoc: async () => ({ exists: () => true, data: () => fixture.raw }),
+  // The tracking poll now uses the SERVER read (a plain getDoc can serve the
+  // local cache offline). Model the real module so the fixture is read.
+  getDocFromServer: async () => ({ exists: () => true, data: () => fixture.raw }),
 }));
 
 import { Route as TrackRoute } from "./orders.$orderId.track";
