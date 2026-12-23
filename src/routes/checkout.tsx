@@ -311,7 +311,9 @@ function CheckoutPage() {
   React.useEffect(() => {
     hydratePaymentReconciliation(user?.id ?? null);
     // A finalized paid-basket marker blocks only while the cart still holds
-    // that basket; a cleared/changed cart releases it (see paymentStore).
+    // that basket. This runs on mount, an account switch AND an in-page basket
+    // change (a coupon apply/remove): the blocked CTA is a no-op, so a customer
+    // who follows the on-screen advice otherwise stays stuck until a reload.
     const cartNow =
       typeof useCartStore.getState === "function" ? useCartStore.getState() : { lines, promo };
     releaseStalePaidBasketGuard(
@@ -319,25 +321,7 @@ function CheckoutPage() {
       computeBasketHash(cartNow.lines, cartNow.promo?.code ?? null),
       isBasketEmpty(cartNow.lines),
     );
-  }, [user?.id]);
-
-  // An IN-PAGE basket change must release the finalized paid-basket guard too.
-  // The blocked CTA is a no-op, so a customer who follows the on-screen advice
-  // ("clear or change the cart") - e.g. applies or removes a coupon - otherwise
-  // stays blocked on "Payment under review" until a full reload. The helper is
-  // idempotent and never releases an unresolved (non-finalized) record.
-  const liveBasketHash = computeBasketHash(lines, promo?.code ?? null);
-  React.useEffect(() => {
-    const cartNow =
-      typeof useCartStore.getState === "function" ? useCartStore.getState() : { lines, promo };
-    releaseStalePaidBasketGuard(
-      user?.id ?? null,
-      computeBasketHash(cartNow.lines, cartNow.promo?.code ?? null),
-      isBasketEmpty(cartNow.lines),
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- liveBasketHash
-    // already changes whenever lines/promo change; the store read is live.
-  }, [user?.id, liveBasketHash]);
+  }, [user?.id, lines, promo]);
   const setPaymentMethod = usePaymentStore((s) => s.setMethod);
   const setPaymentStatus = usePaymentStore((s) => s.setStatus);
   const setPaymentFailure = usePaymentStore((s) => s.setFailure);

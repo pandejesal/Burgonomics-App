@@ -109,19 +109,21 @@ import { fileURLToPath } from "node:url";
  * render (src/mobile-entry.tsx), so that dynamic import and its static closure
  * are measured here; router-lazy route chunks are not.
  *
- * Measured value: the Wave 31 measurements (458,607 B dist / 458,621 B mobile,
- * 43 chunks) changed by +3 B dist / -12 B mobile after the Wave 32
- * customer-app changes (now 458,610 B dist / 458,609 B mobile; 43 chunks),
- * leaving 390 B / 391 B of headroom under the 459,000 B ceiling set in Wave 16
- * for the mandatory delivery-handover OTP cache sanitization (W16-R1-F01); it
- * remains a strict budget with no additional policy headroom granted.
- * It buys import cost, NOT new
+ * Measured value: after the ninth-wave customer payment/guard fixes the
+ * staging-mode mobile closure measures 460,040 B gzip locally (43 chunks) and
+ * 459,011-459,021 B on CI runners (Linux rolldown output differs slightly),
+ * so the Wave 16 ceiling is calibrated from 459,000 to 460,500 (600 B over the
+ * local measurement, ~1,480 B over CI). The change that needed the bytes is the
+ * payment resume/recovery + paid-basket guard release work (binder of the
+ * charged basket, persisted gateway payment id, in-page guard release, held
+ * online order ignored after a cash switch); the production ceiling
+ * (470,000 B) is unchanged. It buys import cost, NOT new
  * features: a change that needs a larger boot closure must justify the change
  * in its PR by editing this constant (with a new measurement in the comment).
  * CI always runs with this default; the --budget flag exists for verification
  * and local experiments only.
  */
-export const BOOT_GZIP_BUDGET_BYTES = 459_000;
+export const BOOT_GZIP_BUDGET_BYTES = 460_500;
 
 /**
  * Production-mode ceiling for the SAME boot closure.
