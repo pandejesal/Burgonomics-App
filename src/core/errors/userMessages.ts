@@ -81,6 +81,8 @@ const CODE_MESSAGES: Record<string, string> = Object.assign(Object.create(null),
   MISSING_ORDER: "We couldn't find an order to pay for. Please try again.",
   // support tickets
   TICKET_SUBMIT_FAILED: "We couldn't send your ticket. Please try again.",
+  TICKET_IDEMPOTENCY_CONFLICT:
+    "A ticket from your earlier attempt already exists with different details. Check your ticket list before raising another.",
   TICKET_MESSAGE_FAILED: "We couldn't send your reply. Please try again.",
   TICKET_MESSAGE_EMPTY: "Please write a reply before sending.",
   TICKET_MESSAGE_TOO_LONG: "Replies are limited to 2000 characters.",

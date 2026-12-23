@@ -70,7 +70,11 @@ export interface CreateTicketParams {
 }
 
 export type CreateTicketFailureCode =
-  "VALIDATION_FAILED" | "PHOTO_UPLOAD_FAILED" | "BRANCH_UNRESOLVED" | "SUBMIT_FAILED";
+  | "VALIDATION_FAILED"
+  | "PHOTO_UPLOAD_FAILED"
+  | "BRANCH_UNRESOLVED"
+  | "SUBMIT_FAILED"
+  | "TICKET_IDEMPOTENCY_CONFLICT";
 
 export interface CreateTicketError {
   code: CreateTicketFailureCode;
@@ -699,7 +703,11 @@ export function useCustomerTickets() {
           console.error("[support] ticket submit failed:", res.error.code);
           const message = toUserMessage(res);
           toast.error(message);
-          return { success: false, error: { code: "SUBMIT_FAILED", message } };
+          const code: CreateTicketFailureCode =
+            res.error.code === "TICKET_IDEMPOTENCY_CONFLICT"
+              ? "TICKET_IDEMPOTENCY_CONFLICT"
+              : "SUBMIT_FAILED";
+          return { success: false, error: { code, message } };
         }
 
         const server = res.data;
