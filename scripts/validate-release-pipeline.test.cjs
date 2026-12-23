@@ -2541,12 +2541,16 @@ test("the boot-budget narrative agrees with the committed baseline shape", () =>
   // 459,000 B for the OTP-cache sanitization security fix, and the 2026-12-23
   // ninth-wave calibration raised it to 460,500 B (measured 460,040 B staging
   // mobile locally / 459,011-459,021 B on CI runners) for the customer payment
-  // resume/recovery + paid-basket guard work. The guard pins the current value
-  // so an accidental change still requires an explicit edit here.
+  // resume/recovery + paid-basket guard work, and the later 2026-12-23
+  // calibration moved it to 462,000 B (measured 460,560 B on the CI runner /
+  // 461,623 B in a local staging build) for the checkout identity pin, the
+  // owner-attributed cart erasure leaf and the support/offline honesty fixes.
+  // The guard pins the current value so an accidental change still requires an
+  // explicit edit here.
   assert.match(
     script,
-    /BOOT_GZIP_BUDGET_BYTES = 460_500;/,
-    "the 460,500 B budget must not drift silently (2026-12-23 ninth-wave calibration)",
+    /BOOT_GZIP_BUDGET_BYTES = 462_000;/,
+    "the 462,000 B budget must not drift silently (2026-12-23 later calibration)",
   );
 
   // W24-R2-F03: the per-chunk rationale quoted the total's "~10% headroom"
