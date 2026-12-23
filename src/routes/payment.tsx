@@ -1752,7 +1752,12 @@ function PaymentPage() {
     // Re-run NOTHING here: no second `orders/{id}` write (denied as an update
     // by firestore.rules), no second gateway order. Re-offer the same figure
     // and, once accepted, open the SAME gateway order.
-    const heldOrder = pendingGatewayOrder.current;
+    //
+    // Only for ONLINE tender: after the customer switches to Pay at Store the
+    // held gateway order must not re-open the Razorpay modal (the cash branch
+    // below creates the counter order instead). The ref is kept so a later
+    // switch back to online still reuses the same unpaid gateway order.
+    const heldOrder = method === "cash" ? null : pendingGatewayOrder.current;
     if (heldOrder) {
       const heldAuthoritative = typeof heldOrder.amount === "number" ? heldOrder.amount : undefined;
       if (
