@@ -1524,13 +1524,11 @@ describe("payment route — online completion ownership", () => {
         keyId: "rzp_test_key",
       },
     });
-    fixture.openCheckout.mockImplementation(
-      async (h: { onFailure: (e: unknown) => void }) => {
-        opened.resolve();
-        const outcome = await replies.promise;
-        if (outcome === "failure") h.onFailure(new Error("gateway blew up"));
-      },
-    );
+    fixture.openCheckout.mockImplementation(async (h: { onFailure: (e: unknown) => void }) => {
+      opened.resolve();
+      const outcome = await replies.promise;
+      if (outcome === "failure") h.onFailure(new Error("gateway blew up"));
+    });
 
     await mountPayment();
     const pay = enabledCta();
