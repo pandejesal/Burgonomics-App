@@ -237,6 +237,10 @@ const plistArray = (plist, key) => {
  * navigation/payment/Auth set -- deliberately not every host the app fetches.
  */
 const WK_APP_BOUND_DOMAINS = [
+  // Capacitor requires the shell's OWN origin (capacitor://localhost) in this
+  // list whenever limitsNavigationsToAppBoundDomains is true; without it the
+  // WebView origin is not app-bound and bridge injection can fail at runtime.
+  "localhost",
   "burgonomics.web.app",
   "checkout.razorpay.com",
   "api.razorpay.com",

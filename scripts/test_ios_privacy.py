@@ -194,6 +194,12 @@ class AppBundleConfiguration(unittest.TestCase):
         domains = info.get("WKAppBoundDomains", [])
         for host in ("burgonomics.web.app", "checkout.razorpay.com"):
             self.assertIn(host, domains)
+        # The shell's OWN origin must be app-bound: capacitor.config.ts sets
+        # limitsNavigationsToAppBoundDomains: true and the WebView is served
+        # from capacitor://localhost, and @capacitor/cli documents that
+        # "localhost (or server.hostname) also needs to be added to the
+        # WKAppBoundDomains list". Its absence silently breaks bridge injection.
+        self.assertIn("localhost", domains)
         # W5-R2-F2: only the host that actually serves our association files may
         # be declared. burgonomics.com is not attached (it answers with the SPA
         # shell) and burgonomics.netlify.app publishes a different package's

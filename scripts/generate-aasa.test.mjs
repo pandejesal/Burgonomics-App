@@ -19,6 +19,18 @@ test("real team binds only the intended bundle", () => {
   assert.ok(JSON.stringify(data).includes("AB12CD34EF.com.burgonomics"));
   assert.equal(JSON.stringify(data).includes("TEAMID"), false);
 });
+test("this host's OWN app comes first, because Apple resolves details in order", () => {
+  const details = generateAasa("AB12CD34EF").applinks.details;
+  assert.equal(details.length, 2);
+  // Apple walks `details` in array order and the FIRST match wins. This repo
+  // deploys its AASA with the customer hosting target, so a /orders/* link
+  // must resolve to the customer app first; the partner repo keeps its own
+  // app first for the same reason on its host.
+  assert.equal(details[0].appID, "AB12CD34EF.com.burgonomics");
+  assert.deepEqual(details[0].paths, ["/orders/*", "/menu/*", "/profile/*"]);
+  assert.equal(details[1].appID, "AB12CD34EF.com.burgonomics.partner");
+  assert.deepEqual(details[1].paths, ["/orders/*", "/tickets/*"]);
+});
 
 /**
  * W7-R2-F1: every literal `TEAM_ID=<value>` an operator can copy out of the

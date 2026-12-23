@@ -104,6 +104,13 @@
 	     both lists. partner.burgonomics.com is the PARTNER app's host and does
 	     not belong in the customer shell. -->
 	<array>
+		<!-- Capacitor REQUIRES the shell's own origin here: capacitor.config.ts
+		     sets limitsNavigationsToAppBoundDomains: true and the WebView is
+		     served from capacitor://localhost, and @capacitor/cli states
+		     "localhost (or the value configured as server.hostname) also needs
+		     to be added to the WKAppBoundDomains list". Without it the shell
+		     origin is not app-bound and bridge injection can fail at runtime. -->
+		<string>localhost</string>
 		<string>burgonomics.web.app</string>
 		<!-- Payment + auth hosts the shell navigates to or needs script/cookie
 		     access on. Without them the checkout redirect or the Auth flow dies

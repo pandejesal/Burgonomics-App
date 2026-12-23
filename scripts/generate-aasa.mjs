@@ -7,7 +7,12 @@ export function generateAasa(teamId) {
   return {
     applinks: {
       apps: [],
-      // Shared hosts serve one document, so authorize both app IDs.
+      // Shared hosts serve one document, so authorize both app IDs - but ORDER
+      // matters: Apple walks `details` in array order and the FIRST match wins.
+      // This repo's AASA ships with the customer hosting target, so the
+      // customer app is first (the partner repo keeps its own app first on its
+      // host, where /orders/* would otherwise always resolve to the customer
+      // app when both are installed).
       details: [
         { appID: `${teamId}.com.burgonomics`, paths: ["/orders/*", "/menu/*", "/profile/*"] },
         { appID: `${teamId}.com.burgonomics.partner`, paths: ["/orders/*", "/tickets/*"] },
