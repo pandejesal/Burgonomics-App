@@ -203,3 +203,31 @@ describe("server draft retry identity", () => {
     expect((await repo.createOnlineDraft()).success).toBe(true);
   });
 });
+
+it("discards a server-refused ORDER_DRAFT_INVALID draft so checkout is not blocked for ever", async () => {
+  const repo = new OrderRepository();
+  expect((await repo.createOnlineDraft()).success).toBe(true);
+  const original = readPendingOnlineDraft();
+  // Same basket, but the server proves the draft unusable (paid, cancelled or
+  // hash mismatch). Replaying it would answer 409 ORDER_DRAFT_INVALID forever.
+  h.createDraft.mockResolvedValueOnce({
+    success: false,
+    error: {
+      code: "ORDER_DRAFT_INVALID",
+      message: "This order was not created by the server checkout draft path.",
+    },
+  });
+  const blocked = await repo.createOnlineDraft();
+  expect(blocked.success).toBe(false);
+  if (!blocked.success) expect(blocked.error.code).toBe("ORDER_DRAFT_INVALID");
+  expect(h.retireDraft).not.toHaveBeenCalled();
+  expect(readPendingOnlineDraft()).toBeNull();
+
+  // The next attempt is a NEW checkout, not a replay of the dead draft.
+  const retry = await repo.createOnlineDraft();
+  expect(retry.success).toBe(true);
+  expect(h.createDraft).toHaveBeenCalledTimes(3);
+  const replacement = readPendingOnlineDraft();
+  expect(replacement?.orderId).not.toBe(original?.orderId);
+  expect(replacement?.attemptId).not.toBe(original?.attemptId);
+});

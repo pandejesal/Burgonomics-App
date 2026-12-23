@@ -88,6 +88,8 @@ const CODE_MESSAGES: Record<string, string> = Object.assign(Object.create(null),
   TICKET_MESSAGE_TOO_LONG: "Replies are limited to 2000 characters.",
   IDENTITY_MISMATCH:
     "Your account changed in another tab, so nothing was placed. Reopen checkout and try again.",
+  ORDER_DRAFT_INVALID:
+    "Your previous checkout can no longer be resumed (the cart changed or the order was already paid). It was discarded - check My Orders, then start a fresh checkout.",
   EVIDENCE_UPLOAD_FAILED: "We couldn't upload your attachment. Please try again.",
   FEEDBACK_SUBMIT_FAILED: "We couldn't send your feedback. Please try again.",
   INVALID_TICKET: "Please add a subject and a short message.",

@@ -948,6 +948,14 @@ export class OrderRepository {
       // Clear only after the server fences the attempt and any never-payable doc.
       await this.retireOnlineAttempt(saved);
     }
+    if (!created.success && created.error.code === "ORDER_DRAFT_INVALID") {
+      // The server PROVED this draft unusable: request hash changed, the order
+      // was paid/cancelled, or it is not the owner's server draft. Replaying it
+      // always answers the same 409, so without this the durable record became a
+      // permanent checkout dead-end (retire is refused for the same order).
+      // The old order stays in My Orders; a fresh attempt fences it separately.
+      this.clearPendingOnlineOrder(saved.orderId);
+    }
     // The pending draft remains durable until the gateway intent is safely
     // bound/reconciled; a second tab must reuse this same order and attempt.
     return created;
