@@ -35,7 +35,33 @@ export function watchAuthSession(): void {
   try {
     auth.onIdTokenChanged((user) => {
       if (user) {
+        const previousLiveUid = lastLiveUid;
         lastLiveUid = user.uid;
+        // Another tab signed in as a DIFFERENT account. Firebase Auth
+        // persistence is shared, so this tab's store is now stale: its reads and
+        // writes are already refused by the identity fence, but it must also
+        // stop DISPLAYING the previous account. Expire locally (never
+        // `auth.signOut()`, which would end the live device session) so the
+        // screen converges to the live identity instead of showing A's data.
+        const current = useAuthStore.getState();
+        if (
+          previousLiveUid !== null &&
+          previousLiveUid !== user.uid &&
+          current.status === "authenticated" &&
+          current.user &&
+          current.user.id === previousLiveUid
+        ) {
+          void current
+            .expireSession({ uid: current.user.id })
+            .then((expired) => {
+              if (expired) logger.warn("auth.session_superseded_in_other_tab", {});
+            })
+            .catch((err: unknown) => {
+              logger.warn("auth.session_supersede_failed", {
+                message: err instanceof Error ? err.message : String(err),
+              });
+            });
+        }
         return;
       }
       const current = useAuthStore.getState();

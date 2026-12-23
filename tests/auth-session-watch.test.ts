@@ -49,7 +49,8 @@ const USER_A = { id: "uid_a", phone: "+919820000001", name: "A" };
 const USER_B = { id: "uid_b", phone: "+919820000002", name: "B" };
 
 function signInAs(user: { id: string; phone: string; name?: string }) {
-  authMock.state.callback?.(user);
+  // Firebase reports a uid; the store keeps the app's id/phone shape.
+  authMock.state.callback?.({ uid: user.id });
   useAuthStore.setState({
     status: "authenticated",
     user: { id: user.id, phone: user.phone },
@@ -135,5 +136,46 @@ describe("sessionWatch expires a dead Firebase session (C10)", () => {
     watchAuthSession();
     authMock.state.callback?.(null);
     expect(useAuthStore.getState().status).toBe("idle");
+  });
+});
+
+describe("sessionWatch converges a tab when another tab switches account", () => {
+  it("expires this tab's stale session when Firebase reports a DIFFERENT live uid", async () => {
+    watchAuthSession();
+    signInAs(USER_A); // SDK + store both A
+    // Another tab signs in as B; Firebase persistence is shared, so this tab's
+    // listener now reports B while the store still shows A.
+    expect(useAuthStore.getState().status).toBe("authenticated");
+    expect(useAuthStore.getState().user?.id).toBe(USER_A.id);
+    authMock.state.callback?.({ uid: USER_B.id });
+    await vi.waitFor(() => {
+      expect(useAuthStore.getState().status).toBe("session_expired");
+    });
+    // The screen must not keep displaying the superseded account.
+    expect(useAuthStore.getState().user).toBeNull();
+  });
+
+  it("does nothing on a same-account token refresh", async () => {
+    watchAuthSession();
+    signInAs(USER_A);
+    authMock.state.callback?.({ uid: USER_A.id });
+    await Promise.resolve();
+    expect(useAuthStore.getState().status).toBe("authenticated");
+  });
+
+  it("does nothing before any live identity is known (boot emission)", async () => {
+    watchAuthSession();
+    useAuthStore.setState({
+      status: "authenticated",
+      user: { id: USER_A.id, phone: USER_A.phone },
+      accessToken: "access-token",
+      refreshToken: "refresh-token",
+      isBootstrapped: true,
+    });
+    // First emission of the session is B: there is no PREVIOUS live uid, so this
+    // is a restore, not a takeover - expiry belongs to bootstrap.
+    authMock.state.callback?.({ uid: USER_B.id });
+    await Promise.resolve();
+    expect(useAuthStore.getState().status).toBe("authenticated");
   });
 });
