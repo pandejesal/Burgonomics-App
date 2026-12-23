@@ -138,3 +138,20 @@ describe("resolveTicketPhotoUrls", () => {
     expect(second).toEqual({ ok: true, photoUrls: ["https://cdn.example/a.jpg"] });
   });
 });
+
+it("uploads a file once and reuses its URL on a retry (no orphaned evidence per attempt)", async () => {
+  const files = [photo("a.jpg")];
+  mocks.uploadEvidence.mockResolvedValue({
+    success: true,
+    data: ["https://cdn.example/a.jpg"],
+  });
+
+  const first = await resolveTicketPhotoUrls({ photoFiles: files });
+  const retry = await resolveTicketPhotoUrls({ photoFiles: files });
+
+  expect(first).toEqual({ ok: true, photoUrls: ["https://cdn.example/a.jpg"] });
+  expect(retry).toEqual({ ok: true, photoUrls: ["https://cdn.example/a.jpg"] });
+  // One upload for one draft: the old path re-uploaded under a new
+  // `new_<timestamp>` prefix on every attempt, orphaning the earlier object.
+  expect(mocks.uploadEvidence).toHaveBeenCalledTimes(1);
+});

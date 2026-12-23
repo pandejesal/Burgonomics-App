@@ -290,6 +290,17 @@ export type PhotoResolution =
   { ok: true; photoUrls: string[] } | { ok: false; error: CreateTicketError };
 
 /**
+ * Uploaded-evidence memo, per File object for this session.
+ *
+ * A failed submit is retried with the SAME File objects; the old path uploaded
+ * them again under a fresh `new_<timestamp>` prefix every attempt, leaving an
+ * orphaned Storage object per retry (and duplicate evidence for one draft).
+ * Uploading once and reusing the https URL removes both, without touching the
+ * ticket's own retry/idempotency contract.
+ */
+const uploadedEvidenceUrls = new WeakMap<File, string>();
+
+/**
  * Resolve the evidence URLs for a ticket submission. Uploads `photoFiles`
  * (capped at 3 alongside any pre-existing remote photos) and fails typed
  * when any chosen file does not come back as an https URL — unless the
@@ -319,15 +330,40 @@ export async function resolveTicketPhotoUrls(args: {
         isSvgEvidenceFile(f) ||
         f.size > 5 * 1024 * 1024,
     );
-  const uploadedUrls = gateFailed
-    ? null
-    : await supportService
-        .uploadEvidence(files, `new_${Date.now()}`)
-        .then((upload) => (upload.success ? upload.data.filter(isRemotePhotoUrl) : null))
-        .catch(() => null);
-  const uploadFailed = uploadedUrls === null || uploadedUrls.length < files.length;
+  const cachedUrls = files.map((file) => uploadedEvidenceUrls.get(file) ?? null);
+  const missingFiles = files.filter((_, index) => cachedUrls[index] === null);
+  let uploadFailed = false;
+  if (!gateFailed && missingFiles.length > 0) {
+    const fresh = await supportService
+      .uploadEvidence(missingFiles, `new_${Date.now()}`)
+      .then((upload) => (upload.success ? upload.data.filter(isRemotePhotoUrl) : null))
+      .catch(() => null);
+    if (!fresh || fresh.length !== missingFiles.length) {
+      uploadFailed = true;
+    } else {
+      // Map the fresh URLs back onto their files IN ORDER (the uploader answers
+      // one URL per file it was given) and memoize the confirmed https URL.
+      let next = 0;
+      files.forEach((file, index) => {
+        if (cachedUrls[index] !== null) return;
+        const url = fresh[next];
+        next += 1;
+        if (typeof url === "string" && isRemotePhotoUrl(url)) {
+          uploadedEvidenceUrls.set(file, url);
+          cachedUrls[index] = url;
+        }
+      });
+    }
+  } else if (gateFailed) {
+    uploadFailed = true;
+  }
+  // Every file must now hold a confirmed https URL (fresh or memoized).
+  if (!uploadFailed && !cachedUrls.every((url): url is string => typeof url === "string")) {
+    uploadFailed = true;
+  }
+  const uploadedUrls = uploadFailed ? null : (cachedUrls as string[]);
 
-  if (!uploadFailed) {
+  if (!uploadFailed && uploadedUrls) {
     return { ok: true, photoUrls: [...existing, ...uploadedUrls].slice(0, 3) };
   }
   if (args.submitWithoutPhotos) {
