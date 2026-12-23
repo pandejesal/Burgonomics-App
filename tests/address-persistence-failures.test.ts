@@ -932,3 +932,37 @@ describe("Address debt · delete-default promotion is server-confirmed", () => {
     expect(scopeRaw("user_a") ?? "").not.toContain('"isDefault":true');
   });
 });
+
+describe("split identity: the SDK account differs from this tab's scoped account", () => {
+  // Firebase Auth is shared across tabs: another tab signing in changes
+  // uth.currentUser here, while useAuthStore (the uid this tab scopes on)
+  // only updates when THIS tab observes it. Comparing only the store let a
+  // read/write target the other account (B's addresses persisted under A's key,
+  // A's address saved into B's collection).
+  it("refuses an address write and never targets the other account", async () => {
+    signInAs("user_a");
+    mocks.authState.currentUser = { uid: "user_b" };
+    const res = await addressService.create(VALID_INPUT);
+    expect(res.success).toBe(false);
+    if (!res.success) expect(res.error.code).toBe("AUTH_CHANGED");
+    expect(mocks.mockSetDoc).not.toHaveBeenCalled();
+  });
+
+  it("refuses an address read so the other account's rows are never loaded", async () => {
+    signInAs("user_a");
+    mocks.authState.currentUser = { uid: "user_b" };
+    const res = await addressService.list();
+    expect(res.success).toBe(false);
+    if (!res.success) expect(res.error.code).toBe("AUTH_CHANGED");
+    expect(mocks.mockGetDocs).not.toHaveBeenCalled();
+  });
+
+  it("refuses a delete so a no-op delete cannot report success", async () => {
+    signInAs("user_a");
+    mocks.authState.currentUser = { uid: "user_b" };
+    const res = await addressService.remove("addr_secret_a");
+    expect(res.success).toBe(false);
+    if (!res.success) expect(res.error.code).toBe("AUTH_CHANGED");
+    expect(mocks.mockDeleteDoc).not.toHaveBeenCalled();
+  });
+});

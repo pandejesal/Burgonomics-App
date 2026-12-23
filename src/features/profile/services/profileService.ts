@@ -10,6 +10,7 @@
  * the store holds UI state.
  */
 import { delay, fail, ok, type ApiResult } from "@/core/network/http";
+import { IDENTITY_CHANGED_MESSAGE, identityMismatch } from "@/features/auth/utils/identityFence";
 import { fetchWithTimeout } from "@/core/network/fetchWithTimeout";
 import { FunctionsBaseNotConfiguredError, functionsApiRoot } from "@/core/config/functionsBase";
 import { logger } from "@/core/logging/logger";
@@ -60,6 +61,7 @@ export const profileService = {
       const { doc, setDoc } = await import("firebase/firestore");
       const user = auth.currentUser;
       if (!user) return fail("UNAUTHORIZED", "Not logged in");
+      if (identityMismatch(user.uid)) return fail("AUTH_CHANGED", IDENTITY_CHANGED_MESSAGE);
 
       const userRef = doc(db, "users", user.uid);
 
@@ -102,6 +104,7 @@ export const profileService = {
       const { appConfig } = await import("@/core/config/env");
       const user = auth.currentUser;
       if (!user) return fail("UNAUTHORIZED", "Not logged in");
+      if (identityMismatch(user.uid)) return fail("AUTH_CHANGED", IDENTITY_CHANGED_MESSAGE);
 
       const token = await user.getIdToken(true);
       // Same API root as every other server-owned route. This used to fall back

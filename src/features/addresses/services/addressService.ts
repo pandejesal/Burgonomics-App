@@ -28,12 +28,19 @@
  * writes and mirrors the validated result back through the repository.
  */
 import { fail, ok, type ApiFailure, type ApiResult } from "@/core/network/http";
+import { IDENTITY_CHANGED_MESSAGE, identityMismatch } from "@/features/auth/utils/identityFence";
 import type { Address, AddressInput } from "@/features/addresses/models";
 import { INDIAN_MOBILE_RE, sanitizePhone } from "@/features/auth/utils/validators";
 
 /** Failure codes this service emits (`ApiFailure.error.code`). */
 export type AddressServiceErrorCode =
-  "AUTH_REQUIRED" | "INVALID_ADDRESS" | "NOT_FOUND" | "WRITE_FAILED";
+  | "AUTH_REQUIRED"
+  // The SDK account and this tab's scoped account disagree (another tab signed
+  // in): nothing may be read or written for either.
+  | "AUTH_CHANGED"
+  | "INVALID_ADDRESS"
+  | "NOT_FOUND"
+  | "WRITE_FAILED";
 
 /** Signed-out mutation copy — mutations are account-scoped writes. */
 const SIGN_IN_MSG = "Please sign in to manage your saved addresses.";
@@ -256,6 +263,7 @@ export const addressService = {
       // (guarded: older test doubles do not implement the promise).
       const user = await currentUserAfterAuthReady(auth);
       if (!user) return failWith("AUTH_REQUIRED", "Please sign in to view your saved addresses.");
+      if (identityMismatch(user.uid)) return failWith("AUTH_CHANGED", IDENTITY_CHANGED_MESSAGE);
 
       const snap = await getDocs(collection(db, `users/${user.uid}/addresses`));
       const addresses: Address[] = [];
@@ -285,6 +293,7 @@ export const addressService = {
       // reports success makes the repository commit a local-only row the
       // server never sees (and that is dropped at sign-in anyway).
       if (!user) return failWith("AUTH_REQUIRED", SIGN_IN_MSG);
+      if (identityMismatch(user.uid)) return failWith("AUTH_CHANGED", IDENTITY_CHANGED_MESSAGE);
 
       const created: Address = {
         id: nextId(),
@@ -308,6 +317,7 @@ export const addressService = {
       const { doc, updateDoc, deleteField } = await import("firebase/firestore");
       const user = await currentUserAfterAuthReady(auth);
       if (!user) return failWith("AUTH_REQUIRED", SIGN_IN_MSG);
+      if (identityMismatch(user.uid)) return failWith("AUTH_CHANGED", IDENTITY_CHANGED_MESSAGE);
 
       const deletion = deleteField();
       const payload: Record<string, unknown> = {};
@@ -330,6 +340,7 @@ export const addressService = {
       const { doc, deleteDoc } = await import("firebase/firestore");
       const user = await currentUserAfterAuthReady(auth);
       if (!user) return failWith("AUTH_REQUIRED", SIGN_IN_MSG);
+      if (identityMismatch(user.uid)) return failWith("AUTH_CHANGED", IDENTITY_CHANGED_MESSAGE);
 
       await deleteDoc(doc(db, `users/${user.uid}/addresses`, id));
       return ok({ id });
@@ -343,6 +354,7 @@ export const addressService = {
       const { auth } = await import("@/core/config/firebase");
       const user = await currentUserAfterAuthReady(auth);
       if (!user) return failWith("AUTH_REQUIRED", SIGN_IN_MSG);
+      if (identityMismatch(user.uid)) return failWith("AUTH_CHANGED", IDENTITY_CHANGED_MESSAGE);
 
       // Verified switch (see clearSiblingDefaults): sibling clears and the
       // target re-assertion commit atomically, then a re-read confirms
