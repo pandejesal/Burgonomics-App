@@ -190,9 +190,14 @@ describe("server order creators — shared delivery minimum", () => {
     h.calculateTotals.mockResolvedValue({ success: true, data: { subtotal: 149, grandTotal: 0 } });
     const result = await new OrderRepository().createCashOrder({ zeroDueOnly: true });
     expect(result.success).toBe(true);
-    expect(h.createCash).toHaveBeenCalledExactlyOnceWith(
+    // The call now carries the identity-pin dependency as its SECOND argument;
+    // the request body is still checked exactly (one zero-only delivery POST).
+    expect(h.createCash).toHaveBeenCalledTimes(1);
+    const [request, deps] = h.createCash.mock.calls[0];
+    expect(request).toEqual(
       expect.objectContaining({ orderType: "delivery", zeroDueOnly: true, expectedTotalPaise: 0 }),
     );
+    expect(deps).toEqual({ expectedUid: expect.any(String) });
     expect(h.createDraft).not.toHaveBeenCalled();
   });
 });
