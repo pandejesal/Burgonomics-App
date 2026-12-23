@@ -375,4 +375,31 @@ describe("payment reload recheck — paid basket still in cart", () => {
     expect(fixture.clearPendingGatewayResult).toHaveBeenCalledWith(UID);
     expect(fixture.cartClear).not.toHaveBeenCalled();
   });
+
+  it("keeps the gateway payment id in the durable recovery record when the recheck cannot confirm", async () => {
+    seedPendingAndRecon();
+    // Gateway says "not proven" and the order is still unpaid: the page keeps
+    // the recovery guard. The durable record must carry the payment reference,
+    // or support has no id for a charge the customer may already have paid once
+    // the in-memory proof is gone.
+    fixture.verifyPayment.mockResolvedValue({
+      success: true,
+      data: { verified: false, confirmedOrderId: null, paymentId: "pay_1" },
+    });
+    fixture.getOrder.mockResolvedValue({
+      success: true,
+      data: {
+        id: "ord_paid",
+        paymentStatus: "pending",
+        payment: { status: "pending" },
+        reconciliation: null,
+      },
+    });
+
+    await mount();
+
+    const record = loadPaymentReconciliation(UID);
+    expect(record?.reason).toBe("PAYMENT_SYNC_PENDING");
+    expect(record?.paymentId).toBe("pay_1");
+  });
 });

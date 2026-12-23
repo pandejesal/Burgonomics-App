@@ -603,6 +603,10 @@ function PaymentPage() {
           reason,
           basketHash: pending?.basketHash ?? record?.basketHash ?? null,
           finalizedOrderId: record?.finalizedOrderId ?? null,
+          // Keep the gateway payment reference in the DURABLE record: if the
+          // in-memory proof is later cleared, support otherwise has no way to
+          // locate a charge the customer may already have paid.
+          ...(paymentId ? { paymentId } : {}),
         });
         setRecoveredPaymentId(paymentId);
         setStatus("waiting");
