@@ -242,6 +242,17 @@ function dedupeSupportWrite<T>(key: string, run: () => Promise<T>): Promise<T> {
 }
 
 /**
+ * Account scope for the in-flight dedupe map. Without it, account A's identical
+ * feedback in flight made account B (same terminal, quick switch) receive A's
+ * promise/record and show success while B's write never happened. The server
+ * hashes the uid into the doc id, so REPLAY was already safe; sharing was not.
+ */
+function supportWriteScope(): string {
+  const uid = auth?.currentUser?.uid;
+  return typeof uid === "string" && uid ? uid : "anon";
+}
+
+/**
  * IDEMPOTENCY KEYS (retry-safe support writes).
  *
  * The server derives the document id of a keyed write from
@@ -731,16 +742,16 @@ const supportServiceImpl = {
 export const supportService = {
   ...supportServiceImpl,
   submitFeedback: (input: FeedbackInput, options?: { idempotencyKey?: string }) =>
-    dedupeSupportWrite(`feedback:${JSON.stringify(input)}`, () =>
+    dedupeSupportWrite(`${supportWriteScope()}:feedback:${JSON.stringify(input)}`, () =>
       supportServiceImpl.submitFeedback(input, options),
     ),
   submitTicketToLiveBackend: (input: LiveTicketSubmitInput) =>
-    dedupeSupportWrite(`ticket-create:${JSON.stringify(input)}`, () =>
+    dedupeSupportWrite(`${supportWriteScope()}:ticket-create:${JSON.stringify(input)}`, () =>
       supportServiceImpl.submitTicketToLiveBackend(input),
     ),
   replyToTicket: (input: LiveTicketReplyInput) =>
     dedupeSupportWrite(
-      `ticket-reply:${input.ticketId?.trim() ?? ""}:${input.text?.trim() ?? ""}`,
+      `${supportWriteScope()}:ticket-reply:${input.ticketId?.trim() ?? ""}:${input.text?.trim() ?? ""}`,
       () => supportServiceImpl.replyToTicket(input),
     ),
 };

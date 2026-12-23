@@ -139,3 +139,41 @@ describe("supportService double-submit dedupe", () => {
     expect(r2).toEqual(r1);
   });
 });
+
+it("never shares an in-flight feedback between two accounts on one device", async () => {
+  // Same terminal, quick account switch. The dedupe map used to be keyed by
+  // content only, so B joined A's promise and saw success while B's feedback
+  // was never written. The scope now includes the signed-in uid.
+  fixture.currentUser = { uid: "uid_a", getIdToken: fixture.getIdToken } as never;
+  let resolveA: (value: unknown) => void = () => undefined;
+  fetchMock.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveA = resolve;
+      }),
+  );
+  const first = supportService.submitFeedback({ rating: 5, comment: "great" });
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+  fixture.currentUser = { uid: "uid_b", getIdToken: fixture.getIdToken } as never;
+  fetchMock.mockResolvedValueOnce({
+    ok: true,
+    status: 200,
+    headers: { get: () => null },
+    json: async () => ({ id: "fb_b" }),
+  });
+  const second = supportService.submitFeedback({ rating: 5, comment: "great" });
+
+  resolveA({
+    ok: true,
+    status: 200,
+    headers: { get: () => null },
+    json: async () => ({ id: "fb_a" }),
+  });
+  const [a, b] = await Promise.all([first, second]);
+
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(a.success).toBe(true);
+  expect(b.success).toBe(true);
+  expect((b as { data?: { id?: string } }).data?.id).toBe("fb_b");
+});
