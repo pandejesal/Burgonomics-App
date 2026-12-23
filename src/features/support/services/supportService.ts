@@ -674,13 +674,26 @@ const supportServiceImpl = {
         actorName?: unknown;
         timestamp?: unknown;
       };
+      // A 2xx WITHOUT a stored server message id proves nothing: an intercepting
+      // proxy or a backend regression can answer 200 with an empty/HTML body. The
+      // old code fabricated `msg_local_*`, reported success, cleared the draft
+      // and FORGOT the retry key - so the reply simply vanished on the next
+      // refresh, and if it HAD committed a re-typed retry duplicated it. Require
+      // the id (as ticket-create and feedback already do), keep the key so a
+      // retry replays the same intent, and report the uncertainty honestly.
+      const serverId = typeof data.id === "string" ? data.id.trim() : "";
+      if (!serverId) {
+        return fail(
+          "TICKET_MESSAGE_UNCONFIRMED",
+          "Your reply may not have been sent. Check the thread before sending it again.",
+          true,
+        );
+      }
       // Confirmed: the same text sent again later is a NEW reply.
       forgetSupportWriteIdempotencyKey("ticket-reply", signature);
       const atMs = typeof data.timestamp === "string" ? Date.parse(data.timestamp) : NaN;
       return ok({
-        // A 2xx means the message committed; a local key only keeps the React
-        // list stable if the response shape ever lacks the server id.
-        id: typeof data.id === "string" && data.id ? data.id : `msg_local_${Date.now()}`,
+        id: serverId,
         authorName:
           typeof data.actorName === "string" && data.actorName.trim()
             ? data.actorName.trim()

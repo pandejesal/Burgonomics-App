@@ -139,4 +139,54 @@ describe("supportService.replyToTicket", () => {
     expect(res.error.code).toBe("TICKET_MESSAGE_FAILED");
     expect(res.error.retryable).toBe(true);
   });
+
+  it("a 2xx WITHOUT a stored message id is unconfirmed, never a fabricated success", async () => {
+    // A captive portal / intercepting proxy / backend regression can answer 200
+    // with an empty body. The old code fabricated `msg_local_*`, cleared the draft
+    // and forgot the retry key: the reply vanished on refresh, and a re-typed
+    // retry duplicated a message that HAD committed.
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({}) });
+
+    const res = await supportService.replyToTicket({ ticketId: "tkt_1", text: "hello" });
+
+    expect(res.success).toBe(false);
+    if (res.success) return;
+    expect(res.error.code).toBe("TICKET_MESSAGE_UNCONFIRMED");
+    expect(res.error.retryable).toBe(true);
+    expect(JSON.stringify(res)).not.toContain("msg_local_");
+  });
+
+  it("keeps the retry key after an unconfirmed 2xx so the replay is the SAME intent", async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({}) });
+    const first = await supportService.replyToTicket({ ticketId: "tkt_1", text: "hello" });
+    expect(first.success).toBe(false);
+    const firstKey = JSON.parse(String(fetchMock.mock.calls[0][1].body)).idempotencyKey;
+    expect(typeof firstKey).toBe("string");
+
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ ...storedEvent, id: "msg_2" }),
+    });
+    const second = await supportService.replyToTicket({ ticketId: "tkt_1", text: "hello" });
+    expect(second.success).toBe(true);
+    const secondKey = JSON.parse(String(fetchMock.mock.calls[1][1].body)).idempotencyKey;
+    // Same intent = same key, so a message that committed is found by the server
+    // instead of appended twice.
+    expect(secondKey).toBe(firstKey);
+  });
+
+  it("an unparseable (HTML) 2xx is unconfirmed too", async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new SyntaxError("unexpected token <");
+      },
+    });
+    const res = await supportService.replyToTicket({ ticketId: "tkt_1", text: "hello" });
+    expect(res.success).toBe(false);
+    if (res.success) return;
+    expect(res.error.code).toBe("TICKET_MESSAGE_UNCONFIRMED");
+  });
 });
