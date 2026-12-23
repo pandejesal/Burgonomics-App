@@ -414,6 +414,48 @@ describe("checkout — unknown-outcome payment guards", () => {
     expect(fixture.navigate).not.toHaveBeenCalled();
   });
 
+  it("keeps the durable dismissal record for the submitting account after a cart edit", async () => {
+    // A note/cart edit (or a session epoch change) invalidates the completion
+    // scope while the gateway is open. The old gate skipped the record entirely
+    // and re-armed PAY, so a possibly-captured payment left no trace.
+    armOnline(async () => {
+      throw new Error("verify must not run on the dismissal path");
+    });
+    let pendingCancel: (() => void) | null = null;
+    let releaseOpen: (() => void) | null = null;
+    fixture.openCheckout.mockImplementation(
+      (handlers: { onCancel: () => void }) =>
+        new Promise<void>((resolve) => {
+          pendingCancel = handlers.onCancel;
+          releaseOpen = resolve;
+        }),
+    );
+    await mount();
+    await act(async () => payButton().click());
+    await act(async () => {});
+
+    // The session advances (re-login / revocation) while the modal is open:
+    // the submitted scope is now stale.
+    await act(async () => {
+      fixture.auth.epoch += 1;
+    });
+    await act(async () => pendingCancel?.());
+    await act(async () => releaseOpen?.());
+    await act(async () => {});
+
+    const record = loadPaymentReconciliation(UID);
+    expect(record).toMatchObject({
+      internalOrderId: "ord_internal_unknown",
+      gatewayOrderId: "order_rzp_unknown",
+      reason: "PAYMENT_SYNC_PENDING",
+      // The edited cart is not the charged basket, so no hash is bound.
+      basketHash: null,
+    });
+    // Nothing is published into the now-different screen.
+    expect(usePaymentStore.getState().reconciliationPending).toBe(false);
+    expect(fixture.verifyPayment).not.toHaveBeenCalled();
+  });
+
   it("persists a do-not-pay reconciliation record on gateway dismissal instead of inviting retry", async () => {
     armOnline(async () => {
       throw new Error("verify must not run on the dismissal path");

@@ -61,6 +61,7 @@ const fixture = vi.hoisted(() => {
       },
     })),
     navigate: vi.fn(),
+    searchOrderId: null as string | null,
     toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
   };
 });
@@ -70,6 +71,9 @@ vi.mock("@tanstack/react-router", () => ({
     ...opts,
     options: opts,
     _$path: path,
+    // Resume coverage: flipping fixture.searchOrderId mounts the SAME route as
+    // `/payment?orderId=...`, where the order document (not the cart) is billed.
+    useSearch: () => (fixture.searchOrderId ? { orderId: fixture.searchOrderId } : {}),
   }),
   useNavigate: () => fixture.navigate,
   Link: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
@@ -292,6 +296,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   sessionStorage.clear();
+  fixture.searchOrderId = null;
   usePaymentStore.getState().reset();
   fixture.cartState.lines = [fixture.paidLine];
   fixture.pending = null;
@@ -401,5 +406,25 @@ describe("payment reload recheck — paid basket still in cart", () => {
     const record = loadPaymentReconciliation(UID);
     expect(record?.reason).toBe("PAYMENT_SYNC_PENDING");
     expect(record?.paymentId).toBe("pay_1");
+  });
+
+  it("a resumed order's paid recheck never marks the live cart as the paid basket", async () => {
+    // `/payment?orderId=...` bills the ORDER DOCUMENT. The cart is an unrelated
+    // basket, so stamping its hash as "the paid basket" blocked that cart and
+    // told the customer it held the paid one.
+    fixture.searchOrderId = "ord_paid";
+    seedPendingAndRecon();
+
+    await mount();
+
+    expect(fixture.finalizePaidOrder).toHaveBeenCalledTimes(1);
+    // The pending-gateway recheck ran (it spends the proof before deciding).
+    expect(fixture.clearPendingGatewayResult).toHaveBeenCalledWith(UID);
+    // The unrelated cart keeps no do-not-pay marker for the resumed payment.
+    expect(loadPaymentReconciliation(UID)).toBeNull();
+    expect(usePaymentStore.getState().reconciliationPending).toBe(false);
+    expect(fixture.cartClear).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("already paid");
+    expect(container.textContent).not.toContain("Your cart still holds that basket");
   });
 });

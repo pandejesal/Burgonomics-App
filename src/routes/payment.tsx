@@ -636,6 +636,21 @@ function PaymentPage() {
         if (typeof repo.clearPendingGatewayResult === "function") {
           repo.clearPendingGatewayResult(uid);
         }
+        if (resumeOrderId) {
+          // A RESUMED order is billed from the ORDER DOCUMENT, not the cart,
+          // so the live cart is an UNRELATED basket. Stamping the cart's hash
+          // as "the paid basket" blocked that cart and told the customer it
+          // held the paid one. Record the order truth instead and leave the
+          // cart untouched.
+          clearPaymentReconciliation(uid);
+          usePaymentStore.getState().clearReconciliation();
+          setStatus("success");
+          const message = `Order ${orderId} was already paid. Your cart was not part of that payment and is unchanged.`;
+          setTerminalOrderId(orderId);
+          setPreflightIssue(message);
+          toast.success?.("Earlier order paid", { description: message });
+          return;
+        }
         if (samePaidBasket) {
           // Paid basket still in the cart: the gateway proof is spent, but
           // the reconciliation record becomes the durable marker, scoped to
@@ -1304,7 +1319,10 @@ function PaymentPage() {
               internalOrderId: dismissalInternalId,
               gatewayOrderId: dismissalGatewayId,
               reason: "PAYMENT_SYNC_PENDING",
-              basketHash: dismissalBasketHash,
+              // On a resumed order the cart is NOT the billed basket; persisting
+              // its hash made a later reload treat an unrelated cart as the
+              // paid one.
+              basketHash: resumeOrderId ? null : dismissalBasketHash,
             });
             usePaymentStore
               .getState()

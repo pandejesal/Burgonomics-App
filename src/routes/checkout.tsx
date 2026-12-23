@@ -2275,8 +2275,9 @@ function CheckoutPage() {
             // the guard, so a reload / re-entry cannot start a second gateway
             // order for this basket while the outcome is unknown — mirrors
             // payment.tsx. Only a server-proven non-capture may clear it.
-            if (submittedScope?.uid && isCompletionScopeValid(submittedScope)) {
+            if (submittedScope?.uid) {
               const dismissalUid = submittedScope.uid;
+              const scopeStillValid = isCompletionScopeValid(submittedScope);
               const store = usePaymentStore.getState();
               const dismissalInternalId = store.internalOrderId ?? null;
               const dismissalGatewayId =
@@ -2288,10 +2289,14 @@ function CheckoutPage() {
                 typeof useCartStore.getState === "function"
                   ? useCartStore.getState()
                   : { lines, promo };
-              const dismissalBasketHash = computeBasketHash(
-                dismissalCart.lines,
-                dismissalCart.promo?.code ?? null,
-              );
+              // Only bind the marker to the basket when the SUBMITTED scope is
+              // still the live one. After a session expiry or a note/cart edit
+              // the live cart is a different basket; recording its hash would
+              // mislabel it, so store no hash (the recheck then keeps the
+              // do-not-pay posture for any non-empty cart).
+              const dismissalBasketHash = scopeStillValid
+                ? computeBasketHash(dismissalCart.lines, dismissalCart.promo?.code ?? null)
+                : null;
               try {
                 persistPaymentReconciliation(dismissalUid, {
                   internalOrderId: dismissalInternalId,
@@ -2303,27 +2308,35 @@ function CheckoutPage() {
                 // Storage unavailable: the in-memory guard below still blocks
                 // PAY for this session; the server remains the authority.
               }
-              store.setReconciliation(
-                true,
-                "PAYMENT_SYNC_PENDING",
-                dismissalInternalId,
-                dismissalGatewayId,
-                dismissalBasketHash,
-              );
-              releaseGuard(submittedScope);
-              setPaymentStatus("waiting");
-              const copy = describePaymentRecovery("PAYMENT_SYNC_PENDING");
-              setPaymentFailure({
-                code: "PAYMENT_SYNC_PENDING",
-                message: copy.body,
-                retryable: false,
-              });
-              toast.info(copy.title, {
-                description: `${copy.body} Do not pay again.`,
-              });
-              // Recheck the SERVER (never the dismissal) and release only on
-              // proof of non-capture; an unproven outcome keeps the guard.
+              // Recheck the SERVER under the SUBMITTING account (never the
+              // dismissal) and release only on proof of non-capture. This runs
+              // even when the scope moved: a superseded session must not drop
+              // the only trace of a possibly-captured payment.
               void recheckInterruptedPayment(dismissalUid);
+              if (scopeStillValid) {
+                store.setReconciliation(
+                  true,
+                  "PAYMENT_SYNC_PENDING",
+                  dismissalInternalId,
+                  dismissalGatewayId,
+                  dismissalBasketHash,
+                );
+                releaseGuard(submittedScope);
+                setPaymentStatus("waiting");
+                const copy = describePaymentRecovery("PAYMENT_SYNC_PENDING");
+                setPaymentFailure({
+                  code: "PAYMENT_SYNC_PENDING",
+                  message: copy.body,
+                  retryable: false,
+                });
+                toast.info(copy.title, {
+                  description: `${copy.body} Do not pay again.`,
+                });
+                return;
+              }
+              // The screen now belongs to a newer identity/basket: publish no
+              // status or copy into it, and release the abandoned guard.
+              releaseGuard(submittedScope);
               return;
             }
             releaseGuard(submittedScope);
