@@ -2533,13 +2533,16 @@ test("the boot-budget narrative agrees with the committed baseline shape", () =>
     "the inline-quote check must cover the orderStatusEngine quote",
   );
   // The budget itself is a separate decision: Wave 9 updated it to 458,000 B
-  // with a fresh measurement in the comment, and Wave 16 raised the pin to
-  // 459,000 B for the OTP-cache sanitization security fix. The guard pins the
-  // current value so an accidental change still requires an explicit edit here.
+  // with a fresh measurement in the comment, Wave 16 raised the pin to
+  // 459,000 B for the OTP-cache sanitization security fix, and the 2026-12-23
+  // ninth-wave calibration raised it to 460,500 B (measured 460,040 B staging
+  // mobile locally / 459,011-459,021 B on CI runners) for the customer payment
+  // resume/recovery + paid-basket guard work. The guard pins the current value
+  // so an accidental change still requires an explicit edit here.
   assert.match(
     script,
-    /BOOT_GZIP_BUDGET_BYTES = 459_000;/,
-    "the 459,000 B budget must not drift silently (Wave 16 OTP-cache sanitization security fix)",
+    /BOOT_GZIP_BUDGET_BYTES = 460_500;/,
+    "the 460,500 B budget must not drift silently (2026-12-23 ninth-wave calibration)",
   );
 
   // W24-R2-F03: the per-chunk rationale quoted the total's "~10% headroom"

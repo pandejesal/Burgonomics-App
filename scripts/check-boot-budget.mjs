@@ -109,15 +109,21 @@ import { fileURLToPath } from "node:url";
  * render (src/mobile-entry.tsx), so that dynamic import and its static closure
  * are measured here; router-lazy route chunks are not.
  *
- * Measured value: after the ninth-wave customer payment/guard fixes the
- * staging-mode mobile closure measures 460,040 B gzip locally (43 chunks) and
- * 459,011-459,021 B on CI runners (Linux rolldown output differs slightly),
- * so the Wave 16 ceiling is calibrated from 459,000 to 460,500 (600 B over the
- * local measurement, ~1,480 B over CI). The change that needed the bytes is the
- * payment resume/recovery + paid-basket guard release work (binder of the
- * charged basket, persisted gateway payment id, in-page guard release, held
- * online order ignored after a cash switch); the production ceiling
- * (470,000 B) is unchanged. It buys import cost, NOT new
+ * Measured value: the Wave 31 measurements (458,607 B dist / 458,621 B mobile,
+ * 43 chunks) changed by +3 B dist / -12 B mobile after the Wave 32
+ * customer-app changes (now 458,610 B dist / 458,609 B mobile; 43 chunks),
+ * leaving 1,890 B / 1,891 B of headroom under the calibrated 460,500 B ceiling
+ * (Wave 16 set 459,000 B for the mandatory delivery-handover OTP cache
+ * sanitization, W16-R1-F01; the ninth-wave calibration above raised it for the
+ * payment work); it remains a strict budget with no additional policy headroom
+ * granted.
+ * Calibration (2026-12-23, ninth wave): the staging-mode closure now measures
+ * 460,040 B gzip locally (43 chunks) and 459,011-459,021 B on CI runners, so
+ * the ceiling moves from 459,000 to 460,500 (production-mode stays 470,000).
+ * Bytes justified by the customer payment work: charged-basket binding on a
+ * resumed order, persisted gateway payment id in the recovery record, in-page
+ * paid-basket guard release, and ignoring a held online order after a cash
+ * switch. It buys import cost, NOT new
  * features: a change that needs a larger boot closure must justify the change
  * in its PR by editing this constant (with a new measurement in the comment).
  * CI always runs with this default; the --budget flag exists for verification
