@@ -6,8 +6,7 @@ vi.mock("@/core/config/firebase", () => ({
 
 import { mapTicketDoc } from "./ticketReads";
 
-describe("mapTicketDoc timestamp normalization (R1-P3-2)", () => {
-  it("converts a valid epoch-ms createdAt to ISO", () => {
+describe("mapTicketDoc timestamp normalization (R1-P3-2)", () => {  it("converts a valid epoch-ms createdAt to ISO", () => {
     const row = mapTicketDoc("t1", { createdAt: 1_700_000_000_000 });
     expect(row?.createdAt).toBe(new Date(1_700_000_000_000).toISOString());
   });

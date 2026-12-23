@@ -114,7 +114,13 @@ function timelineMessages(raw: unknown): TicketMessage[] {
     if (!event || typeof event !== "object") return;
     const e = event as Record<string, unknown>;
     if (e.action !== "message_added") return;
-    if (e.visibility === "internal") return;
+    // ALLOWLIST, not a denylist: only absent/"customer" is customer-readable.
+    // A future staff-only marker (e.g. "staff"/"private") must never leak just
+    // because this reader has not heard of it. (The cache sanitizer already
+    // allowlists; this reader now matches it.)
+    if (e.visibility !== undefined && e.visibility !== null && e.visibility !== "customer") {
+      return;
+    }
     const text = typeof e.message === "string" ? e.message.trim() : "";
     if (!text) return;
     const isCustomer = e.actorRole === "customer";

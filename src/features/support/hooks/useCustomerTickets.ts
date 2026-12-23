@@ -115,7 +115,12 @@ export function categoryFromBackend(raw: string | undefined): TicketCategory {
 }
 
 const LEGACY_TICKETS_KEY = "burgonomics_customer_tickets";
-const MAX_CACHED_TICKETS = 20;
+/**
+ * Must match the listener/read page size (`ticketReads.ts` MAX_TICKETS = 50).
+ * It used to be 20 while the server returned 50, so tickets 21-50 were fetched,
+ * then silently dropped from BOTH the rendered list and the offline cache.
+ */
+const MAX_CACHED_TICKETS = 50;
 
 // Loop 35: a single global key leaked drafts across users on shared devices.
 // Scope by user id; guests keep the legacy key. Never migrate the legacy key
@@ -255,6 +260,13 @@ export function readCachedTickets(storageKey: string): CustomerTicket[] {
     }
     return sanitizeCachedTickets(parsed);
   } catch {
+    // A JSON.parse failure (truncated/foreign payload) is a corrupt cache, not
+    // an empty one: clear it, otherwise every cold start re-parses garbage.
+    try {
+      localStorage.removeItem(storageKey);
+    } catch {
+      // Storage unavailable: nothing to clear.
+    }
     return [];
   }
 }
@@ -331,6 +343,29 @@ export async function resolveTicketPhotoUrls(args: {
 }
 
 /**
+ * Union a server thread with the locally rendered one, append-only.
+ *
+ * The server read replaces the thread wholesale. If a refresh started BEFORE a
+ * reply committed and lands AFTER the local append, a plain replace erased the
+ * just-sent reply from the UI and cache. Support messages are append-only and
+ * id-addressed, so union by id (server copy wins on a duplicate) and sort by
+ * time; this never resurrects a message the server actually removed.
+ */
+export function mergeThreadMessages(
+  server: readonly TicketMessage[] | null | undefined,
+  local: readonly TicketMessage[] | null | undefined,
+): TicketMessage[] {
+  const serverList = Array.isArray(server) ? server : [];
+  const seen = new Set(serverList.map((message) => message.id));
+  const kept = (Array.isArray(local) ? local : []).filter(
+    (message) => message && typeof message.id === "string" && !seen.has(message.id),
+  );
+  return [...serverList, ...kept]
+    .sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0))
+    .slice(-MAX_CACHED_MESSAGES);
+}
+
+/**
  * Merge a fresh server snapshot over the previously rendered list. The
  * server is the source of truth for every field its read carries
  * (category, timestamps, priority, attachments, manager response, SLA):
@@ -375,7 +410,7 @@ export function mergeServerTickets(
       escalationLevel: cached?.escalationLevel ?? 1,
       branchId: row.branchId ?? cached?.branchId,
       managerResponse: row.managerResponse,
-      messages: row.messages ?? [],
+      messages: mergeThreadMessages(row.messages, cached?.messages),
       createdAt:
         Number.isFinite(rowCreatedMs) && rowCreatedMs > 0
           ? row.createdAt
@@ -777,7 +812,11 @@ export function useCustomerTickets() {
       if (!uid) {
         return Promise.resolve(fail("AUTH_REQUIRED", "Please sign in to reply to this ticket."));
       }
-      const inFlight = replyInFlightRef.current.get(ticketId);
+      // Single-flight per TICKET + TEXT. Keying only by ticket id made a second
+      // reply with DIFFERENT text share the first attempt's promise: it was
+      // never sent, yet the composer cleared the draft because it saw success.
+      const flightKey = `${ticketId}\u0000${cleanText}`;
+      const inFlight = replyInFlightRef.current.get(flightKey);
       if (inFlight) return inFlight;
 
       const run = (async (): Promise<ApiResult<TicketMessage>> => {
@@ -795,7 +834,16 @@ export function useCustomerTickets() {
             const thread = t.messages ?? [];
             if (thread.some((m) => m.id === message.id)) return t;
             changed = true;
-            return { ...t, messages: [...thread, message].slice(-MAX_CACHED_MESSAGES) };
+            // A customer reply REOPENS a terminal ticket server-side, so the
+            // cached row must stop claiming RESOLVED/ESCALATED. The exact
+            // reopened tier is server-owned; IN_PROGRESS is the honest local
+            // state until the next refresh.
+            const terminal = t.status === "RESOLVED";
+            return {
+              ...t,
+              ...(terminal ? { status: "IN_PROGRESS" as TicketStatus, resolvedAt: undefined } : {}),
+              messages: [...thread, message].slice(-MAX_CACHED_MESSAGES),
+            };
           });
           if (!changed)
             return prev.scope === storageKey ? prev : { scope: storageKey, tickets: base };
@@ -805,10 +853,10 @@ export function useCustomerTickets() {
         return ok(message);
       })();
 
-      replyInFlightRef.current.set(ticketId, run);
+      replyInFlightRef.current.set(flightKey, run);
       const release = () => {
-        if (replyInFlightRef.current.get(ticketId) === run) {
-          replyInFlightRef.current.delete(ticketId);
+        if (replyInFlightRef.current.get(flightKey) === run) {
+          replyInFlightRef.current.delete(flightKey);
         }
       };
       // Both branches release; a rejection is still delivered to the caller.

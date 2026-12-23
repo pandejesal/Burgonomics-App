@@ -162,6 +162,33 @@ describe("cached ticket thread survives a cold start", () => {
     expect(sanitizeCachedMessages([supportMessage, { ...supportMessage }])).toHaveLength(1);
   });
 
+  it("keeps all 50 tickets the ticket read returns (the old cap kept only 20)", () => {
+    // ticketReads fetches 50; the cache/rendered cap must not silently drop
+    // rows 21-50 after paying to read them.
+    const fifty = Array.from({ length: 50 }, (_, i) => ({
+      ...cachedTicket(),
+      id: `t_${i}`,
+    }));
+    expect(sanitizeCachedTickets(fifty)).toHaveLength(50);
+
+    const sixty = Array.from({ length: 60 }, (_, i) => ({
+      ...cachedTicket(),
+      id: `t_${i}`,
+    }));
+    expect(sanitizeCachedTickets(sixty)).toHaveLength(50);
+    // Server order is newest-first, so the cap keeps the newest half.
+    expect(sanitizeCachedTickets(sixty).map((t) => t.id)).toEqual(
+      Array.from({ length: 50 }, (_, i) => `t_${i}`),
+    );
+  });
+
+  it("clears a corrupt (unparseable) cache instead of re-parsing it every cold start", () => {
+    const storage = localStorage as unknown as FakeStorage;
+    storage.setItem(ticketsKeyFor("uid_a"), "{not json");
+    expect(readCachedTickets(ticketsKeyFor("uid_a"))).toEqual([]);
+    expect(storage.getItem(ticketsKeyFor("uid_a"))).toBeNull();
+  });
+
   it("reads the preserved thread back from uid-scoped storage", () => {
     const storage = localStorage as unknown as FakeStorage;
     storage.setItem(

@@ -340,6 +340,82 @@ describe("useCustomerTickets in-thread reply", () => {
     expect((await second!)?.success).toBe(true);
   });
 
+  it("sends a second reply with DIFFERENT text instead of sharing the first attempt", async () => {
+    await mount();
+    await act(async () => reads[0].resolve(ok([row("t1")])));
+    const firstPending = deferred<ApiResult<TicketMessage>>();
+    fixture.replyToTicket
+      .mockReturnValueOnce(firstPending.promise)
+      .mockResolvedValueOnce(ok({ ...storedReply, id: "msg_2" }));
+
+    let first: Promise<ApiResult<TicketMessage>> | undefined;
+    let second: Promise<ApiResult<TicketMessage>> | undefined;
+    await act(async () => {
+      first = hookResult?.replyToTicket("t1", "first message");
+      second = hookResult?.replyToTicket("t1", "a different message");
+    });
+
+    // Keying single-flight by ticket only returned the FIRST promise for the
+    // second text, so it was never sent while the composer cleared its draft.
+    expect(fixture.replyToTicket).toHaveBeenCalledTimes(2);
+    await act(async () => firstPending.resolve(ok(storedReply)));
+    expect((await first!)?.success).toBe(true);
+    await act(async () => {});
+    expect((await second!)?.success).toBe(true);
+  });
+
+  it("keeps a locally appended reply when an earlier-started refresh lands without it", async () => {
+    const cachedReply: TicketMessage = { ...storedReply, id: "msg_local_append" };
+    localStorage.setItem(
+      ticketsKeyFor("uid_a"),
+      JSON.stringify([
+        {
+          id: "t1",
+          ticketNumber: "TKT-T1",
+          category: "OTHER",
+          categoryLabel: "Other",
+          description: "Please help",
+          photos: [],
+          status: "OPEN",
+          priority: "normal",
+          escalationLevel: 1,
+          messages: [cachedReply],
+          createdAt: new Date(Date.now() - 120_000).toISOString(),
+        },
+      ]),
+    );
+
+    await mount();
+    await act(async () => reads[0].resolve(ok([row("t1")])));
+
+    // The server snapshot carries no messages; the local one must survive.
+    expect(hookResult?.tickets[0].messages?.map((m) => m.id)).toContain("msg_local_append");
+  });
+
+  it("stops showing RESOLVED after the customer replies (the server reopens it)", async () => {
+    await mount();
+    await act(async () =>
+      reads[0].resolve(
+        ok([
+          {
+            ...row("t1"),
+            status: "RESOLVED",
+            resolvedAt: "2026-12-14T09:00:00.000Z",
+          },
+        ]),
+      ),
+    );
+    fixture.replyToTicket.mockResolvedValue(ok(storedReply));
+
+    await act(async () => {
+      await hookResult?.replyToTicket("t1", "Need an update please");
+    });
+
+    expect(hookResult?.tickets[0].status).toBe("IN_PROGRESS");
+    expect(hookResult?.tickets[0].resolvedAt).toBeUndefined();
+    expect(hookResult?.tickets[0].messages).toEqual([storedReply]);
+  });
+
   it("keeps the thread unchanged when the server refuses the reply", async () => {
     await mount();
     await act(async () => reads[0].resolve(ok([row("t1")])));

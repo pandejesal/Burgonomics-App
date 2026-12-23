@@ -219,8 +219,27 @@ function Page() {
             </Text>
           </div>
           {/* A failed read must never render as "No tickets yet": that would
-              tell the customer their tickets are gone when the load failed. */}
-          {listError ? (
+              tell the customer their tickets are gone when the load failed. But
+              it must not HIDE the saved copy either - the cached rows are what
+              an offline cold start has, so a non-empty cache renders as stale
+              with a banner + Retry; only an empty cache shows the error state. */}
+          {listError && tickets.length > 0 && (
+            <div
+              role="alert"
+              className="flex flex-col gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+            >
+              <span className="font-medium">Showing saved tickets - a refresh failed.</span>
+              <span className="text-xs opacity-80">{listError}</span>
+              <button
+                type="button"
+                onClick={() => void refresh()}
+                className="min-h-11 self-start rounded-xl border border-current px-3 py-1.5 text-xs font-semibold cursor-pointer"
+              >
+                Try Again
+              </button>
+            </div>
+          )}
+          {listError && tickets.length === 0 ? (
             <EmptyState
               title="Couldn't load your tickets"
               description={listError}
