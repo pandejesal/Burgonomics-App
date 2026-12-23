@@ -117,7 +117,9 @@ export function NotificationSyncNotice({
       <p role="status" className="text-[11px] text-text-secondary">
         {errorCode === "offline"
           ? "Saved on this device. We'll sync when you're back online."
-          : "Not saved to your account yet. We'll retry on the next launch."}
+          : errorCode === "not_converging"
+            ? "Saved on this device. Your account kept a different version, so this device stopped retrying - reopen settings to review."
+            : "Not saved to your account yet. We'll retry on the next launch."}
       </p>
     );
   }

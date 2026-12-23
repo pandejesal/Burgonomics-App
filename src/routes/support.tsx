@@ -229,11 +229,11 @@ function Page() {
               className="flex flex-col gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
             >
               <span className="font-medium">Showing saved tickets - a refresh failed.</span>
-              <span className="text-xs opacity-80">{listError}</span>
+              <span className="text-sm opacity-80">{listError}</span>
               <button
                 type="button"
                 onClick={() => void refresh()}
-                className="min-h-11 self-start rounded-xl border border-current px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                className="min-h-11 self-start rounded-xl border border-current px-3 py-1.5 text-sm font-semibold cursor-pointer"
               >
                 Try Again
               </button>

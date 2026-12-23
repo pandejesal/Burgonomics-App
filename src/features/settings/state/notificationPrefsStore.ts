@@ -311,9 +311,24 @@ async function flushPending(): Promise<void> {
     flushQueued = true;
     return flushPromise;
   }
+  // A server that keeps answering "synced" with NORMALISED prefs never reaches
+  // `preferencesEqual(desired, result.prefs)`, so the old loop re-POSTed with a
+  // fresh mutationId forever. Cap the convergence attempts and surface it.
+  const MAX_CONVERGENCE_ATTEMPTS = 5;
+  let attempts = 0;
   flushPromise = (async () => {
     do {
       flushQueued = false;
+      attempts += 1;
+      if (attempts > MAX_CONVERGENCE_ATTEMPTS) {
+        useNotificationPrefsStore.setState({
+          status: "pending",
+          errorCode: "not_converging",
+        });
+        persistCurrent();
+        broadcastCurrent();
+        break;
+      }
       const snapshot = useNotificationPrefsStore.getState();
       if (!snapshot.uid || snapshot.status !== "pending") break;
       const mutationId = snapshot.pendingMutationId ?? randomId();
