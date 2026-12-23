@@ -32,6 +32,7 @@ import {
   clearConfirmedCashReceiptAtomic,
   clearConfirmedCashReceiptUnlocked,
   clearPendingCashOrder,
+  clearUnreadablePendingCashOrder,
   peekConfirmedCashOrderId,
   peekPendingCashOrder,
   prepareCashSend,
@@ -1000,6 +1001,23 @@ export class OrderRepository {
    */
   discardUnreadablePendingOnlineOrder(): boolean {
     return clearUnreadablePendingOnlineDraft();
+  }
+
+  /**
+   * Explicit user-action recovery for an unreadable pending CASH record. A
+   * corrupt record made every retry answer CASH_STORAGE_UNAVAILABLE, so the
+   * operator could never check out again until localStorage was cleared by hand.
+   */
+  discardUnreadablePendingCashOrder(): boolean {
+    return clearUnreadablePendingCashOrder();
+  }
+
+  /** "Start fresh checkout": drop either unreadable durable record, if present. */
+  discardUnreadablePendingCheckout(): { cash: boolean; online: boolean } {
+    return {
+      cash: this.discardUnreadablePendingCashOrder(),
+      online: this.discardUnreadablePendingOnlineOrder(),
+    };
   }
 
   /**

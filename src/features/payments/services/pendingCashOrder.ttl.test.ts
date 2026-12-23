@@ -37,6 +37,7 @@ import {
   basketHashOf,
   beginCashSubmit,
   clearPendingCashOrder,
+  clearUnreadablePendingCashOrder,
   completeCashSubmit,
   markPendingCashOrderConfirmed,
   markPriceChangedDeclined,
@@ -1105,5 +1106,44 @@ describe("r5 A10 — preparation revision overflow", () => {
     const before = localStorage.getItem(key());
     expect(prepareCashSend(claim())).toBeNull();
     expect(localStorage.getItem(key())).toBe(before);
+  });
+});
+
+/**
+ * Unreadable durable record recovery (offline/queue audit): a corrupt/mismatched
+ * cash record threw on every read, so `CASH_STORAGE_UNAVAILABLE` was permanent
+ * and the customer could never check out again without clearing storage by hand.
+ */
+describe("explicit recovery from an unreadable cash record", () => {
+  it("discards a corrupt record only on the deliberate clear, never on a read", () => {
+    const key = scopedStorageKey(PENDING_CASH_ORDER_BASE_KEY, "cust_ttl");
+    localStorage.setItem(key, "{not json");
+
+    expect(() => readPendingCashOrder()).toThrow();
+    expect(clearUnreadablePendingCashOrder()).toBe(true);
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(readPendingCashOrder()).toBeNull();
+  });
+
+  it("leaves a READABLE record untouched", () => {
+    const key = scopedStorageKey(PENDING_CASH_ORDER_BASE_KEY, "cust_ttl");
+    savePendingCashOrder("att_readable", "ord_abandoned", {
+      orderId: "ord_abandoned",
+      storeId: "s1",
+      branchId: "b1",
+      orderType: "takeaway",
+      items: [],
+      customerName: "Asha",
+      customerPhone: "+919800000000",
+      totals,
+      expectedTotalPaise: 119,
+      paymentMethod: "cod",
+      paymentChannel: "cash",
+      cashDuePaise: 119,
+      status: { code: "PLACED", label: "Placed", kind: "placed", terminal: false },
+    } as never);
+    expect(clearUnreadablePendingCashOrder()).toBe(false);
+    expect(localStorage.getItem(key)).not.toBeNull();
+    expect(readPendingCashOrder()).toMatchObject({ orderId: "ord_abandoned" });
   });
 });

@@ -5,6 +5,7 @@ import {
   Clock,
   ShieldAlert,
   RotateCcw,
+  RefreshCw,
   ArrowLeft,
   Lock,
   FileText,
@@ -3100,6 +3101,13 @@ function PaymentPage() {
                     },
                   })
                 }
+                onStartFresh={() => {
+                  // Corrupt durable checkout record: discard it explicitly, clear
+                  // the failure and send the customer to a fresh checkout.
+                  orderRepository.discardUnreadablePendingCheckout();
+                  setFailure(null);
+                  void navigate({ to: "/checkout" });
+                }}
               />
             </motion.div>
           )}
@@ -3310,6 +3318,7 @@ function FailurePanel({
   onBackToCheckout,
   onCancel,
   onContactSupport,
+  onStartFresh,
 }: {
   status: string;
   message: string;
@@ -3320,10 +3329,13 @@ function FailurePanel({
   onBackToCheckout: () => void;
   onCancel: () => void;
   onContactSupport: () => void;
+  /** Only offered for an unreadable durable checkout record (see caller). */
+  onStartFresh?: () => void;
 }) {
-  // Copy/CTA decisions come from describePaymentFailure (unit-tested): the
-  // paid-but-no-order branch must NEVER say "no money has been charged" or
-  // offer Retry (double-charge). It shows the payment id + support.
+  // A corrupt durable checkout record makes every Retry fail the same way; the
+  // only honest recovery is to discard it and start a fresh checkout.
+  const storageDeadEnd =
+    code === "CASH_STORAGE_UNAVAILABLE" || code === "ONLINE_DRAFT_STORAGE_UNAVAILABLE";
   const content = describePaymentFailure({ status, message, retryable, code });
   return (
     <div role="alert" className="rounded-xl border border-error/40 bg-error/5 p-4 shadow-sm">
@@ -3354,6 +3366,16 @@ function FailurePanel({
             ) : (
               <AppButton size="sm" onClick={onContactSupport}>
                 Contact support
+              </AppButton>
+            )}
+            {storageDeadEnd && onStartFresh && (
+              <AppButton
+                size="sm"
+                variant="outlined"
+                onClick={onStartFresh}
+                iconLeft={<RefreshCw className="h-3.5 w-3.5" aria-hidden />}
+              >
+                Start fresh checkout
               </AppButton>
             )}
             <AppButton

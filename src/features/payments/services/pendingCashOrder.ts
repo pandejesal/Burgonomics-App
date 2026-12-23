@@ -1137,6 +1137,20 @@ export function peekConfirmedCashOrderId(): string | null {
   return record?.confirmed ? record.orderId : null;
 }
 
+/** Explicit recovery for an UNREADABLE durable cash record (see below). */
+export function clearUnreadablePendingCashOrder(): boolean {
+  try {
+    readPendingCashOrder();
+    return false;
+  } catch {
+    // Only a read that CANNOT be parsed/validated reaches here. Clearing is the
+    // operator's deliberate "start a fresh checkout" action; reads themselves
+    // never discard a record that might describe a committed attempt.
+    clearPendingCashOrder();
+    return true;
+  }
+}
+
 /** Clear after a completed hydration or a VERIFIED no-write refusal. */
 export function clearPendingCashOrder(): void {
   writeRaw(null);
