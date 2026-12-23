@@ -201,7 +201,10 @@ export async function createCashOrderOnServer(
   // before the request when the live identity is not the pinned one.
   if (deps.expectedUid) {
     const liveUid = await liveAuthUid();
-    if (liveUid !== deps.expectedUid) {
+    // A NULL live user is not another account: the request would carry no token
+    // and the server refuses it (401). Only a DIFFERENT live uid is the
+    // cross-account write this pin exists to stop.
+    if (liveUid !== null && liveUid !== deps.expectedUid) {
       return fail(
         "IDENTITY_MISMATCH",
         "Your account changed in another tab, so this order was not placed. Reopen checkout and try again.",

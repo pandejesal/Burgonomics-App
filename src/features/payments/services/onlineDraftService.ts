@@ -101,7 +101,8 @@ export async function createOnlineDraftOnServer(
   // write this basket as the other account's order.
   if (deps.expectedUid) {
     const liveUid = await liveAuthUid();
-    if (liveUid !== deps.expectedUid) {
+    // A NULL live user would carry no token (server 401), not another account.
+    if (liveUid !== null && liveUid !== deps.expectedUid) {
       return fail(
         "IDENTITY_MISMATCH",
         "Your account changed in another tab, so this checkout was not started. Reopen checkout and try again.",

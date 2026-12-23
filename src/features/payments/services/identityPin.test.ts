@@ -57,6 +57,22 @@ describe("cash order identity pin", () => {
     expect(post).toHaveBeenCalledTimes(1);
     expect(res.success).toBe(true);
   });
+
+  it("does not refuse merely because the SDK has no live user yet", async () => {
+    // No currentUser means buildHeaders sends NO token: the server answers 401.
+    // It is not a cross-account write, and refusing here broke every checkout
+    // harness (and any pre-token-refresh race) for no security gain.
+    const post = vi.fn(async () => ({
+      data: { orderId: "ord_1", cashDuePaise: 100, totals: {}, status: { code: "PLACED" } },
+    }));
+    state.uid = null;
+    const res = await createCashOrderOnServer(cashRequest, {
+      transport: { post } as never,
+      expectedUid: "uid_a",
+    });
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(res.success).toBe(true);
+  });
 });
 
 describe("online draft identity pin", () => {
