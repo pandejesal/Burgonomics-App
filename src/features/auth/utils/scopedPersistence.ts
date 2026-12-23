@@ -223,6 +223,7 @@ export const USER_SCOPED_CACHE_KEYS = [
   "burg.search", // recent-search terms (scoped `burg.search::<uid>`)
   "burgonomics.ratings", // per-order rating cache (`burgonomics.ratings.<orderId>::<uid>`)
   "burgonomics.payment_verify_claim.v1", // verify-claim guard: keys are `${base}:${uid}:${scope}` (prefix-swept below)
+  "burgonomics.cashBasketPlaced.v1", // cash basket marker: a basket already ordered for cash (blocks a second tab)
 ] as const;
 
 /**
