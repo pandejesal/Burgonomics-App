@@ -29,6 +29,9 @@ import {
   hasConsentQueueEntriesForUid,
   purgeConsentQueueForUid,
 } from "@/features/settings/services/consentQueueStorage";
+// Cart owner leaf: the cart is ONE bare key, so the sweep attributes it by the
+// persisted authoring uid instead of a key suffix (leaf module, no cycle).
+import { CART_STORAGE_KEY, readCartOwner } from "@/features/cart/state/cartPersistence";
 
 /** `key::uid` for signed-in users; guests (uid null) keep the legacy key. */
 export const scopedStorageKey = (key: string, uid?: string | null): string =>
@@ -444,6 +447,35 @@ function removeScopedKeys(uid: string, baseKeys: readonly string[]): string[] {
 }
 
 /**
+ * The cart is a SINGLE bare key (guest carts must survive sign-in), so a uid
+ * suffix never matches it. Attribute it by the owner stamped INSIDE the
+ * envelope and remove it ONLY on an exact uid match - never a guest, a legacy
+ * (unowned) or another account's cart.
+ */
+function removeOwnedCart(uid: string, baseKeys: readonly string[]): string[] {
+  if (!baseKeys.includes(CART_STORAGE_KEY)) return [];
+  try {
+    const raw = window.localStorage.getItem(CART_STORAGE_KEY);
+    if (raw === null || readCartOwner(raw) !== uid) return [];
+    window.localStorage.removeItem(CART_STORAGE_KEY);
+    return [CART_STORAGE_KEY];
+  } catch {
+    return [];
+  }
+}
+
+/** Verification half of removeOwnedCart: unreadable is NEVER "verified gone". */
+function hasRemainingOwnedCart(uid: string, baseKeys: readonly string[]): boolean {
+  if (!baseKeys.includes(CART_STORAGE_KEY)) return false;
+  try {
+    const raw = window.localStorage.getItem(CART_STORAGE_KEY);
+    return raw !== null && readCartOwner(raw) === uid;
+  } catch {
+    return true;
+  }
+}
+
+/**
  * True while any scoped row for `uid` survives (or storage cannot be read,
  * which is treated as "not verified gone" so the marker is kept).
  *
@@ -461,6 +493,7 @@ function hasRemainingScopedCaches(uid: string, baseKeys: readonly string[]): boo
     // Device-level PII is part of the erasure contract too: a frozen profile
     // removal must keep the marker rather than report a clean purge.
     if (hasRemainingDevicePii()) return true;
+    if (hasRemainingOwnedCart(uid, baseKeys)) return true;
     return hasConsentQueueEntriesForUid(uid);
   } catch {
     return true;
@@ -490,6 +523,7 @@ export function purgeScopedLocalCaches(
   // (W10-R1-F2 — the deleted uid used to stay in it and could be replayed).
   const removed = [
     ...removeScopedKeys(uid, baseKeys),
+    ...removeOwnedCart(uid, baseKeys),
     ...purgeConsentQueueForUid(uid),
     // Device-level PII has no uid in its key: sweep it on every erasure pass.
     ...removeDevicePiiKeys(),
@@ -511,6 +545,7 @@ export function retryPendingPurge(baseKeys: readonly string[] = USER_SCOPED_CACH
   for (const uid of marker.uids) {
     removed.push(
       ...removeScopedKeys(uid, baseKeys),
+      ...removeOwnedCart(uid, baseKeys),
       ...purgeConsentQueueForUid(uid),
       ...removeDevicePiiKeys(),
     );

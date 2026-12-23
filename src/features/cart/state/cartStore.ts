@@ -8,6 +8,7 @@ import {
   browserOrMemoryStorage,
 } from "@/features/auth/utils/scopedPersistence";
 import { round2 } from "@/core/utils/format";
+import { CART_STORAGE_KEY, readPersistedAuthoringUid } from "./cartPersistence";
 
 export const PRICE_LOCK_DURATION_MS = 10 * 60 * 1000; // 10 minutes
 
@@ -77,25 +78,6 @@ interface CartState {
 }
 
 const initialStatus = (lines: CartLine[]): CartStatus => (lines.length ? "ready" : "empty");
-
-const AUTHORING_UID_KEYS = ["authoringUid", "ownerUid", "authorUid", "uid"] as const;
-
-/**
- * Reads the authoring uid from a persisted payload. Returns `undefined` for
- * an absent or malformed field (legacy payload, tampered copy) and `null`
- * only for an explicitly guest-authored (`null`) cart — the distinction the
- * rehydrate gate relies on. Older alias keys are accepted on read; writes
- * always emit `authoringUid`.
- */
-function readPersistedAuthoringUid(record: Record<string, unknown>): string | null | undefined {
-  for (const key of AUTHORING_UID_KEYS) {
-    if (!(key in record)) continue;
-    const value = record[key];
-    if (value === null) return null;
-    return typeof value === "string" && value.length > 0 ? value : undefined;
-  }
-  return undefined;
-}
 
 /**
  * Rehydrate gate: drop the persisted cart when it has no trustworthy author
@@ -398,7 +380,7 @@ export const useCartStore = create<CartState>()(
         })),
     }),
     {
-      name: "burg.cart",
+      name: CART_STORAGE_KEY,
       // v6: payloads gain `authoringUid`; pre-v6 payloads have no author and
       // are cleared fail-closed by `migrate` below.
       version: 6,
