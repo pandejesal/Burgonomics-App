@@ -61,7 +61,11 @@ import {
   cashOnDeliveryAvailability,
   isCheckoutFeesUsable,
 } from "@/features/checkout/state/checkoutFeesTypes";
-import { retirePriceChangedCashAttemptAtomic } from "@/features/payments/services/pendingCashOrder";
+import {
+  classifyCashLifecycle,
+  clearPendingCashOrder,
+  retirePriceChangedCashAttemptAtomic,
+} from "@/features/payments/services/pendingCashOrder";
 import { useStoreSelection, storeSupportsFulfillment } from "@/features/stores/state/storeStore";
 import * as authStoreModule from "@/features/auth/state/authStore";
 import { useAuthStore, selectIsAuthenticated } from "@/features/auth/state/authStore";
@@ -1746,6 +1750,51 @@ function PaymentPage() {
       }
       payInFlight.current = true;
       try {
+        // The SAVED attempt is not automatically a cash tender. Two refusals
+        // must be caught HERE, before any submit:
+        //  - the customer selected Pay Online: this branch used to place a COD
+        //    order from an online-labelled CTA;
+        //  - the live COD gate refuses the attempt (delivery, cap, disabled):
+        //    `finishCash` switched to online but never retired the record, so
+        //    every Pay tap repeated the refusal forever.
+        const zeroDueSaved = savedCash.record.request.zeroDueOnly === true;
+        if (!zeroDueSaved) {
+          const liveMethod = usePaymentStore.getState().method;
+          const liveCod = cashOnDeliveryAvailability(
+            useCheckoutStore.getState().checkoutFees,
+            displayedBillTotal === undefined ? null : Math.round(displayedBillTotal * 100),
+            useStoreSelection.getState().fulfillment ?? billingFulfillment,
+          );
+          const tenderMismatch = liveMethod !== "cash";
+          if (tenderMismatch || !liveCod.allowed) {
+            const lifecycle = classifyCashLifecycle(savedCash.record);
+            const provenNoWrite = lifecycle === "never-sent" || lifecycle === "settled-no-write";
+            if (provenNoWrite) {
+              // No order can exist: retiring lets the customer pay online now.
+              clearPendingCashOrder();
+              setMethod("online");
+              setStatus("idle");
+              setPreflightIssue(
+                tenderMismatch
+                  ? "The previous cash attempt was never sent, so it was cleared. You can pay online."
+                  : (liveCod.reason ??
+                      "Delivery is paid online only - the cash attempt was cleared."),
+              );
+              return;
+            }
+            // An outcome-unknown attempt may already be a real order: never
+            // place a second (COD) order over it and never retire it on a guess.
+            setMethod("online");
+            setStatus("idle");
+            setPreflightIssue(
+              tenderMismatch
+                ? "A cash order from this basket is still unconfirmed. Open My Orders to check it, or switch back to cash to finish it."
+                : (liveCod.reason ??
+                    "Delivery is paid online only. A cash attempt from this basket is still unconfirmed - open My Orders before paying again."),
+            );
+            return;
+          }
+        }
         await finishCash(
           savedCash.record.request.zeroDueOnly ? { zeroDueOnly: true } : {},
           // Recovery of a confirmed ZERO-due order shows its receipt but never

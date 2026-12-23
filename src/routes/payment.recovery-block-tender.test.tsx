@@ -51,7 +51,14 @@ const fixture = vi.hoisted(() => {
     line,
     fees: readyFees({ enabled: true }),
     pendingCash: null as {
-      record: { orderId: string; confirmed: boolean; request: Record<string, unknown> };
+      record: {
+        orderId: string;
+        confirmed: boolean;
+        /** Present on real records: send proof + generation drive the lifecycle. */
+        sent?: boolean;
+        generation?: number;
+        request: Record<string, unknown>;
+      };
       matchesBasket: boolean;
     } | null,
     grandTotal: 400,
@@ -435,5 +442,86 @@ describe("payment route — cash tender waits for a known bill", () => {
     expect(usePaymentStore.getState().method).toBe("cash");
     expect(container.textContent).not.toContain("bill is still being calculated");
     expect(ctaWithText("Place Order")).toBeDefined();
+  });
+});
+
+describe("payment route - a saved cash attempt never submits a COD order the tender does not own", () => {
+  /** Reachable CTA while a saved cash attempt exists (the exemption keeps it live). */
+  function payCta(): HTMLButtonElement | undefined {
+    return Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
+      (button) =>
+        /Pay Online|To Pay|Place Order|Retry checkout/.test(button.textContent ?? "") &&
+        button.getAttribute("role") !== "radio",
+    );
+  }
+
+  it("refuses to place the COD order while the customer selected Pay Online", async () => {
+    fixture.pendingCash = {
+      record: {
+        orderId: "ord_cash_unknown",
+        confirmed: false,
+        sent: true,
+        request: { expectedTotalPaise: 40_000 },
+      },
+      matchesBasket: true,
+    };
+    usePaymentStore.setState({ method: "online" });
+    await mount();
+
+    const cta = payCta();
+    expect(cta).toBeDefined();
+    await act(async () => cta!.click());
+    await act(async () => {});
+
+    // A COD order must never be placed from an online-labelled action, and the
+    // outcome-unknown attempt must not be retired on a guess either.
+    expect(fixture.createCashOrder).not.toHaveBeenCalled();
+    expect(fixture.createPaymentOrder).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("still unconfirmed");
+  });
+
+  it("clears a NEVER-SENT attempt when the live COD gate refuses, instead of looping", async () => {
+    // This harness mocks the authStore, so the scoped uid source is null and the
+    // pending-cash record lives under the unscoped base key.
+    const key = "burgonomics.pendingCashOrder.v1";
+    window.localStorage.setItem(
+      key,
+      JSON.stringify({
+        orderId: "ord_cash_never_sent",
+        confirmed: false,
+        sent: false,
+        generation: 1,
+        request: { orderId: "ord_cash_never_sent", expectedTotalPaise: 40_000 },
+      }),
+    );
+    fixture.pendingCash = {
+      record: {
+        orderId: "ord_cash_never_sent",
+        confirmed: false,
+        sent: false,
+        generation: 1,
+        request: { expectedTotalPaise: 40_000 },
+      },
+      matchesBasket: true,
+    };
+    // Delivery makes cash unavailable (online-only gate).
+    fixture.fees = {
+      ...fixture.fees,
+      orderType: "delivery",
+      cashOnDelivery: { enabled: false },
+    } as unknown as typeof fixture.fees;
+    usePaymentStore.setState({ method: "cash" });
+    await mount();
+
+    const cta = payCta();
+    expect(cta).toBeDefined();
+    await act(async () => cta!.click());
+    await act(async () => {});
+
+    expect(fixture.createCashOrder).not.toHaveBeenCalled();
+    // Proven no-write: the record is retired so the customer can pay online
+    // instead of being re-refused on every tap for its whole TTL.
+    expect(window.localStorage.getItem(key)).toBeNull();
+    expect(document.body.textContent).toContain("cash");
   });
 });
