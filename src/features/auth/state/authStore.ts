@@ -317,10 +317,6 @@ function clearPersistedSession() {
   return withSessionStorageLock(() => clearPersistedSessionLocked());
 }
 
-import { notificationsService } from "@/features/notifications/services/notificationsService";
-import { writePendingUnlink } from "@/features/notifications/services/pendingUnlink";
-import { getCachedDeviceToken, clearCachedDeviceToken } from "@/shared/platform/pushNotifications";
-
 /**
  * CUS-05 — hard cap on the pre-sign-out FCM unlink. The unregister call needs
  * the CURRENT auth token, so it must finish before `auth.signOut()` tears the
@@ -328,6 +324,9 @@ import { getCachedDeviceToken, clearCachedDeviceToken } from "@/shared/platform/
  * the token and leaving the device linked to the account that just left).
  * A dead network must never trap the user in a signed-in state, so sign-out
  * proceeds after this many ms regardless of the unlink result.
+ *
+ * Notification modules are imported dynamically so `notificationsService` and
+ * `pushNotifications` stay off the initial staging boot closure.
  */
 export const DEVICE_UNLINK_TIMEOUT_MS = 2_000;
 
@@ -338,8 +337,18 @@ export const DEVICE_UNLINK_TIMEOUT_MS = 2_000;
  */
 async function unlinkDeviceTokenBeforeSignOut(userId?: string): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const token = getCachedDeviceToken();
   try {
+    const timerPromise = new Promise<"timeout">((resolve) => {
+      timer = setTimeout(() => {
+        logger.warn("auth.device_unlink_failed", { message: "unlink timed out" });
+        resolve("timeout");
+      }, DEVICE_UNLINK_TIMEOUT_MS);
+    });
+    const [{ notificationsService }, pushMod] = await Promise.all([
+      import("@/features/notifications/services/notificationsService"),
+      import("@/shared/platform/pushNotifications").catch(() => null),
+    ]);
+    const token = pushMod?.getCachedDeviceToken?.() ?? null;
     const outcome = await Promise.race([
       Promise.resolve(notificationsService.unlinkUserFromDeviceToken(userId)).catch(
         (e: unknown) => {
@@ -349,18 +358,15 @@ async function unlinkDeviceTokenBeforeSignOut(userId?: string): Promise<void> {
           return "failed" as const;
         },
       ),
-      new Promise<"timeout">((resolve) => {
-        timer = setTimeout(() => {
-          logger.warn("auth.device_unlink_failed", { message: "unlink timed out" });
-          resolve("timeout");
-        }, DEVICE_UNLINK_TIMEOUT_MS);
-      }),
+      timerPromise,
     ]);
     // A failed or timed-out unlink must not lose the token silently: keep a
     // bounded retry record plus a retry-only secure copy (contract F3/B2).
     if (userId && token && (outcome === "failed" || outcome === "timeout")) {
+      const { writePendingUnlink } =
+        await import("@/features/notifications/services/pendingUnlink");
       await writePendingUnlink({ uid: userId, token, reason: outcome });
-      clearCachedDeviceToken();
+      pushMod?.clearCachedDeviceToken?.();
     }
   } catch (e: unknown) {
     logger.warn("auth.device_unlink_failed", {
@@ -499,20 +505,22 @@ function messageOf(error: unknown, fallback: string): string {
  * token on the next app start.
  */
 function linkDeviceTokenInBackground(uid: string): void {
-  void notificationsService.linkUserToDeviceToken(uid).then(
-    (res) => {
-      if (!res.success) {
+  void import("@/features/notifications/services/notificationsService")
+    .then(({ notificationsService }) => notificationsService.linkUserToDeviceToken(uid))
+    .then(
+      (res) => {
+        if (!res.success) {
+          logger.warn("auth.device_link_failed", {
+            code: res.error.code,
+            message: res.error.message,
+          });
+        }
+      },
+      (e: unknown) =>
         logger.warn("auth.device_link_failed", {
-          code: res.error.code,
-          message: res.error.message,
-        });
-      }
-    },
-    (e: unknown) =>
-      logger.warn("auth.device_link_failed", {
-        message: e instanceof Error ? e.message : String(e),
-      }),
-  );
+          message: e instanceof Error ? e.message : String(e),
+        }),
+    );
 }
 export const useAuthStore = create<AuthState>((set, get) => ({
   status: "idle",

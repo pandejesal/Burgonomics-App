@@ -6,7 +6,6 @@
  * in. Every call is a no-op when running in a browser (`isNative() === false`).
  */
 import { isNative, getPlatform } from "./platform";
-import { initPushNotifications } from "./pushNotifications";
 import { toast } from "@/shared/components/feedback/AppToaster";
 import {
   initAndroidBackButton,
@@ -136,8 +135,13 @@ export async function bootstrapNativePlatform(): Promise<void> {
   const platform = getPlatform();
   document.documentElement.classList.add(`platform-${platform}`);
 
-  // Initialize push notification listeners
-  void initPushNotifications();
+  // Initialize push notification listeners dynamically so web/staging boot
+  // does not pull pushNotifications/notificationsService into the static closure.
+  void import("./pushNotifications")
+    .then(({ initPushNotifications }) => initPushNotifications())
+    .catch((err: unknown) => {
+      console.warn("[burgonomics] push notifications init failed", err);
+    });
 
   try {
     const [{ SplashScreen }, { StatusBar, Style }, { Keyboard }, { App }] = await Promise.all([

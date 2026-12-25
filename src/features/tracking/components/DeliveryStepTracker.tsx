@@ -178,7 +178,7 @@ export function DeliveryStepTracker({ tracking, onAdvanceDevStatus }: DeliverySt
         ) : (
           <div className="shrink-0 rounded-2xl border border-accent/30 bg-accent/10 px-3.5 py-2 text-right">
             <span className="block type-label-medium text-text-secondary">Estimated ETA</span>
-            <span className="flex items-center gap-1 text-sm font-semibold tabular-nums text-accent">
+            <span className="flex items-center gap-1 text-sm font-semibold tabular-nums text-accent-text">
               <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden />
               <span>{etaMinutes > 0 ? `${etaMinutes} mins` : "Due now"}</span>
             </span>

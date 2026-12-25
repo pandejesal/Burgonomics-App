@@ -442,7 +442,7 @@ function ProductPage() {
               ) : null}
             </div>
             <div className="shrink-0 text-right">
-              <span className="font-mono text-xl font-black text-[#0E4825] dark:text-[#4ADE80]">
+              <span className="font-mono text-xl font-black text-primary-text">
                 {formatINR(p.price)}
               </span>
               {typeof p.compareAtPrice === "number" && p.compareAtPrice > p.price ? (
@@ -477,7 +477,7 @@ function ProductPage() {
             ))}
             {typeof p.prepTimeMinutes === "number" && p.prepTimeMinutes > 0 && (
               <span className="inline-flex items-center gap-1 rounded-full bg-bg-secondary border border-divider px-3 py-1 text-xs font-medium text-text">
-                <Clock className="h-3.5 w-3.5 text-[#0E4825]" />
+                <Clock className="h-3.5 w-3.5 text-primary-text" />
                 <span>Prep: {p.prepTimeMinutes} mins</span>
               </span>
             )}

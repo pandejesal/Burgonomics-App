@@ -107,7 +107,7 @@ export function ModifierGroupSelector({
               className={cn(
                 "w-full text-left flex items-center justify-between gap-3 p-3.5 rounded-xl border transition-all select-none cursor-pointer",
                 isSelected
-                  ? "border-[#0E4825] bg-[#0E4825]/10 shadow-xs"
+                  ? "border-primary dark:border-primary-text bg-primary/10 shadow-xs"
                   : "border-divider bg-surface hover:border-primary/40",
                 isOutOfStock &&
                   "opacity-50 cursor-not-allowed pointer-events-none bg-bg-secondary/40",
@@ -120,7 +120,7 @@ export function ModifierGroupSelector({
                     "flex items-center justify-center shrink-0 transition-all",
                     isSingle ? "w-5 h-5 rounded-full border-2" : "w-5 h-5 rounded-md border-2",
                     isSelected
-                      ? "border-[#0E4825] bg-[#0E4825] text-white"
+                      ? "border-primary dark:border-primary-text bg-primary text-primary-foreground"
                       : "border-divider bg-surface",
                   )}
                 >

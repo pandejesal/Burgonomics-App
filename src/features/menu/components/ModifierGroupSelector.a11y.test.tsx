@@ -113,6 +113,15 @@ describe("L1 — modifier options are real, keyboard-operable controls", () => {
     expect(requiredLabel!.className).toContain("text-accent");
     expect(requiredLabel!.className).toContain("dark:text-accent-foreground");
     expect(requiredLabel!.className).not.toContain("#FF6600");
+
+    const selectedRadio = radios()[0];
+    expect(selectedRadio.className).toContain("border-primary");
+    expect(selectedRadio.className).toContain("dark:border-primary-text");
+    expect(selectedRadio.className).not.toContain("#0E4825");
+    const checkBox = selectedRadio.querySelector("div > div");
+    expect(checkBox?.className).toContain("bg-primary");
+    expect(checkBox?.className).toContain("text-primary-foreground");
+    expect(checkBox?.className).not.toContain("#0E4825");
   });
 
   it("renders multi-choice options as checkboxes with per-option checked state", async () => {

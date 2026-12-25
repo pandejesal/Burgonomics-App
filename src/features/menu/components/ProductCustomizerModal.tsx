@@ -310,7 +310,7 @@ export function ProductCustomizerModal({
               <button
                 type="button"
                 onClick={handleRepeatLastCustomization}
-                className="min-h-[44px] px-2 font-bold text-accent hover:underline cursor-pointer"
+                className="min-h-[44px] px-2 font-bold text-accent-text hover:underline cursor-pointer"
               >
                 Repeat Last Customization
               </button>

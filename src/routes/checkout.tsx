@@ -453,11 +453,21 @@ function CheckoutPage() {
   // An unsafe retirement must not be followed by an automatic cash replay on
   // the next tap; the customer has to choose a method again explicitly.
   const cashRetirementBlocked = React.useRef(false);
-  // Finding 5: the post-auth retry is deferred 300ms; hold the timer id so
-  // unmount can cancel it, and route the call through the latest
-  // `handlePlaceOrder` so the deferred execution sees fresh auth/guest state
-  // instead of the render-scope closure captured when the sheet succeeded.
-  const authRetryTimer = React.useRef<number | null>(null);
+  // M4: after QuickAuthSheet succeeds, wait until the authenticated delivery
+  // quote is actually payable (`quoteView.payEnabled`) instead of firing on a
+  // hardcoded 300ms timer. Route through `handlePlaceOrderRef` so the deferred
+  // submission sees fresh auth/quote state, and clear on error/unserviceable/
+  // cart edit/auth cancellation/unmount.
+  const [pendingPostAuthSubmit, setPendingPostAuthSubmit] = React.useState(false);
+  const pendingPostAuthRef = React.useRef(false);
+  const pendingPostAuthBasketRef = React.useRef<string | null>(null);
+  const postAuthSucceededRef = React.useRef(false);
+  const prevAuthenticatedRef = React.useRef(isAuthenticated);
+  const clearPendingPostAuthSubmit = React.useCallback(() => {
+    pendingPostAuthRef.current = false;
+    pendingPostAuthBasketRef.current = null;
+    setPendingPostAuthSubmit(false);
+  }, []);
   const handlePlaceOrderRef = React.useRef<
     (cash?: {
       attemptId: string;
@@ -470,7 +480,8 @@ function CheckoutPage() {
   });
   React.useEffect(
     () => () => {
-      if (authRetryTimer.current !== null) window.clearTimeout(authRetryTimer.current);
+      pendingPostAuthRef.current = false;
+      pendingPostAuthBasketRef.current = null;
     },
     [],
   );
@@ -696,6 +707,69 @@ function CheckoutPage() {
   // No amount may be presented, and no payment may start, until the bill is
   // computed from VERIFIED line prices and the computation itself succeeded.
   const billBlocked = totals === null || totalsFailed || repriceFailed || !pricesVerified;
+  const postAuthCartSignature = React.useMemo(
+    () =>
+      JSON.stringify({
+        lines: lines.map((line) => [
+          line.lineId ?? line.id,
+          line.productId,
+          line.quantity,
+          line.unitPrice,
+        ]),
+        fulfillment,
+        promo: promo?.code ?? null,
+        storeId: activeStore?.id ?? null,
+      }),
+    [lines, fulfillment, promo, activeStore?.id],
+  );
+  const postAuthCartSignatureRef = React.useRef(postAuthCartSignature);
+  postAuthCartSignatureRef.current = postAuthCartSignature;
+  React.useEffect(() => {
+    if (!pendingPostAuthSubmit) return;
+    if (
+      pendingPostAuthBasketRef.current !== null &&
+      pendingPostAuthBasketRef.current !== postAuthCartSignature
+    ) {
+      clearPendingPostAuthSubmit();
+    }
+  }, [pendingPostAuthSubmit, postAuthCartSignature, clearPendingPostAuthSubmit]);
+  React.useEffect(() => {
+    const wasAuthenticated = prevAuthenticatedRef.current;
+    prevAuthenticatedRef.current = isAuthenticated;
+    if (wasAuthenticated && !isAuthenticated && pendingPostAuthSubmit) {
+      clearPendingPostAuthSubmit();
+    }
+  }, [isAuthenticated, pendingPostAuthSubmit, clearPendingPostAuthSubmit]);
+  const isDeliveryOrder = fulfillment === "delivery";
+  React.useEffect(() => {
+    if (!pendingPostAuthSubmit || !pendingPostAuthRef.current) return;
+    if (!hydrated) return;
+    if (quoteView.status === "error" || quoteView.status === "unserviceable") {
+      clearPendingPostAuthSubmit();
+      return;
+    }
+    if (isDeliveryOrder && (addressLoadState === "error" || (addressSettled && !selectedAddress))) {
+      clearPendingPostAuthSubmit();
+      return;
+    }
+    if (!isAuthenticated || !quoteView.payEnabled || billBlocked) return;
+    if (isDeliveryOrder && addressLoad.loading) return;
+    clearPendingPostAuthSubmit();
+    void handlePlaceOrderRef.current();
+  }, [
+    pendingPostAuthSubmit,
+    hydrated,
+    isAuthenticated,
+    quoteView.status,
+    quoteView.payEnabled,
+    billBlocked,
+    isDeliveryOrder,
+    addressLoad.loading,
+    addressLoadState,
+    addressSettled,
+    selectedAddress,
+    clearPendingPostAuthSubmit,
+  ]);
   // Owner decision 2026-11-26: delivery is Razorpay-only. Counter cash keeps
   // the branch switch/ceiling from the quote; the create route re-checks it.
   const codAvailability = cashOnDeliveryAvailability(
@@ -764,6 +838,7 @@ function CheckoutPage() {
   const placeOrderBlocked =
     terminalOrderId !== null ||
     busy ||
+    pendingPostAuthSubmit ||
     !isOnline ||
     billBlocked ||
     !kitchen.isOpen ||
@@ -1202,6 +1277,7 @@ function CheckoutPage() {
     // Guest check -> In-place frictionless Auth Sheet
     if (!isAuthenticated) {
       void HapticService.selection();
+      postAuthSucceededRef.current = false;
       setAuthSheetOpen(true);
       return;
     }
@@ -3000,22 +3076,19 @@ function CheckoutPage() {
       {/* In-Place Frictionless Phone+OTP Authentication Sheet */}
       <QuickAuthSheet
         isOpen={authSheetOpen}
-        onClose={() => setAuthSheetOpen(false)}
-        onSuccess={() => {
+        onClose={() => {
           setAuthSheetOpen(false);
-          // Finding 5: never defer a stale closure. The 300ms delay used to
-          // capture `handlePlaceOrder` (and its `isAuthenticated` render
-          // scope) from BEFORE the auth completed — if the user re-rendered
-          // or unmounted meanwhile, the deferred call re-opened this very
-          // sheet (stale `false`) or set state on a dead tree. Call through
-          // the ref-held latest callback and clear the timer on unmount.
-          if (authRetryTimer.current !== null) {
-            window.clearTimeout(authRetryTimer.current);
+          if (!postAuthSucceededRef.current) {
+            clearPendingPostAuthSubmit();
           }
-          authRetryTimer.current = window.setTimeout(() => {
-            authRetryTimer.current = null;
-            void handlePlaceOrderRef.current();
-          }, 300);
+          postAuthSucceededRef.current = false;
+        }}
+        onSuccess={() => {
+          postAuthSucceededRef.current = true;
+          setAuthSheetOpen(false);
+          pendingPostAuthRef.current = true;
+          pendingPostAuthBasketRef.current = postAuthCartSignatureRef.current;
+          setPendingPostAuthSubmit(true);
         }}
       />
       <ConfirmDialog

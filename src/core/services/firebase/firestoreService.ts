@@ -137,31 +137,6 @@ export const firestoreService = {
     return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
   },
 
-  async getBestSellers(storeId: string): Promise<any[]> {
-    const snap = await getDocs(
-      query(
-        collection(db, "products"),
-        where("branchId", "==", storeId),
-        where("isBestSeller", "==", true),
-        where("inStock", "==", true),
-        limit(10),
-      ),
-    );
-    return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-  },
-
-  async getPopularCombos(storeId: string): Promise<any[]> {
-    const snap = await getDocs(
-      query(
-        collection(db, "combos"),
-        where("branchId", "==", storeId),
-        where("inStock", "==", true),
-        limit(10),
-      ),
-    );
-    return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-  },
-
   async getRecommendations(storeId: string): Promise<any[]> {
     // The `recommendations` composite index (storeId + active + priority) is
     // deployed, so an index error here is a real failure worth surfacing.

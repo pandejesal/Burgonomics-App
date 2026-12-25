@@ -23,7 +23,7 @@ export function OfferCard({ code, title, description, onApply, className }: Offe
         className,
       )}
     >
-      <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-accent/10 text-accent">
+      <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-accent/10 text-accent-text">
         <Ticket className="h-5 w-5" aria-hidden />
       </div>
       <div className="min-w-0 flex-1">
@@ -38,7 +38,7 @@ export function OfferCard({ code, title, description, onApply, className }: Offe
           {description}
         </Text>
         <div className="mt-3 flex items-center justify-between gap-3">
-          <span className="rounded-lg border border-dashed border-accent/40 bg-accent/5 px-2.5 py-1 type-caption font-semibold text-accent">
+          <span className="rounded-lg border border-dashed border-accent/40 bg-accent/5 px-2.5 py-1 type-caption font-semibold text-accent-text">
             {code}
           </span>
           <button

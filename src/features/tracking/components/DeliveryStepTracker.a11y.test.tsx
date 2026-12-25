@@ -194,4 +194,15 @@ describe("DeliveryStepTracker fulfillment copy (W11-R1-F5)", () => {
     expect(text).toContain("At Counter");
     expect(text).not.toContain("Table service");
   });
+
+  it("uses semantic text-accent-text for ETA copy instead of text-accent", async () => {
+    await mount(<DeliveryStepTracker tracking={tracking({ etaMinutes: 18 })} />);
+    const etaSpan = Array.from(host!.querySelectorAll("span")).find(
+      (s) => s.children.length === 0 && s.textContent === "18 mins",
+    )?.parentElement;
+    expect(etaSpan).toBeTruthy();
+    const classes = etaSpan!.className.split(/\s+/);
+    expect(classes).toContain("text-accent-text");
+    expect(classes).not.toContain("text-accent");
+  });
 });

@@ -367,7 +367,7 @@ describe("auth races: in-flight ownership and epoch fencing", () => {
     // The background seams fired for the restored identity exactly once across
     // the two coalesced boots — the comment claims "one", so assert it.
     expect(profileRefresh).toHaveBeenCalledTimes(1);
-    expect(deviceLink).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(deviceLink).toHaveBeenCalledTimes(1));
     expect(deviceLink).toHaveBeenCalledWith(USER_A.id);
   });
 

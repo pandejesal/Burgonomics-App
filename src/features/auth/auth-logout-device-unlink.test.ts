@@ -87,11 +87,10 @@ describe("CUS-05 — device token is unlinked before sign-out", () => {
     );
 
     const signingOut = useAuthStore.getState().logout();
-    // Let logout reach the awaited unlink.
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(fixture.unlink).toHaveBeenCalledWith(USER.id);
+    // Let logout dynamically load notificationsService and reach the awaited unlink.
+    await vi.waitFor(() => expect(fixture.unlink).toHaveBeenCalledWith(USER.id), {
+      timeout: 4000,
+    });
     // The race this finding describes: sign-out must NOT already have happened.
     expect(fixture.logout).not.toHaveBeenCalled();
 

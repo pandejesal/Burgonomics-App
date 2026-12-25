@@ -138,17 +138,32 @@ function mapToCustomizationGroups(raw: any): CustomizationGroup[] {
     const selection = max > 1 ? ("multi" as const) : ("single" as const);
     const required = min > 0 || group.required === true;
     const rawOptions = Array.isArray(group.options) ? group.options : [];
+    const groupUnavailable =
+      group.isAvailable === false ||
+      group.inStock === false ||
+      group.available === false ||
+      group.disabled === true;
     const options: CustomizationOption[] = rawOptions.flatMap((opt: any) => {
       if (!isRecord(opt)) return [];
-      const priceDelta = toModifierPriceDelta(opt.price);
+      const rawPrice = "price" in opt ? opt.price : opt.priceDelta;
+      const priceDelta = toModifierPriceDelta(rawPrice);
+      const rawId = opt.id != null ? String(opt.id).trim() : "";
+      const optionId = typeof opt.optionId === "string" ? opt.optionId.trim() : "";
       return [
         {
-          id: opt.id?.toString() || opt.optionId || "",
+          id: rawId || optionId,
           name: opt.name || "",
           // Fail closed: an unparseable/negative delta is unavailable, never a free add-on.
           priceDelta: priceDelta ?? 0,
           isDefault: Boolean(opt.isDefault),
-          outOfStock: priceDelta === null || opt.isAvailable === false || opt.outOfStock === true,
+          outOfStock:
+            groupUnavailable ||
+            priceDelta === null ||
+            opt.isAvailable === false ||
+            opt.outOfStock === true ||
+            opt.inStock === false ||
+            opt.available === false ||
+            opt.disabled === true,
         },
       ];
     });
@@ -289,6 +304,7 @@ export function mapProductDoc(data: any, docId: string): Product | null {
       data.available !== false &&
       data.priceAvailable !== false,
     customizable: customizations.length > 0 || Boolean(data.customizable),
+    customizations,
     prepTimeMinutes: toPrepMinutes(data.prepTimeMinutes),
     badges,
     tags: data.tags || [],
@@ -318,7 +334,7 @@ function toProductDetails(data: any, docId: string): ProductDetails | null {
   if (!baseProduct) return null;
   return {
     ...toCatalogueProduct(baseProduct),
-    customizations: mapToCustomizationGroups(data.customizations || []),
+    customizations: baseProduct.customizations ?? [],
     ingredients: data.ingredients || [],
     nutrition: data.nutrition || [],
     allowSpecialInstructions: data.allowSpecialInstructions ?? true,

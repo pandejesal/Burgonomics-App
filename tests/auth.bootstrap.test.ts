@@ -134,6 +134,6 @@ describe("authStore.bootstrap Firebase trust gate (real store)", () => {
     // The background seams really fire for THIS identity — the interception is
     // not vacuous, and none of them is treated as an acceptance signal.
     expect(profileRefresh).toHaveBeenCalled();
-    expect(deviceLink).toHaveBeenCalledWith(USER.id);
+    await vi.waitFor(() => expect(deviceLink).toHaveBeenCalledWith(USER.id));
   });
 });

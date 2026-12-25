@@ -631,7 +631,59 @@ export class CartRepository {
             messages: ["Could not reverify menu prices - showing last known prices."],
           });
         }
-        const res = s.revalidateWithProducts(productsRes.data.items);
+        let products = productsRes.data.items;
+        // Fetch live customizations for customized cart lines when the catalog
+        // response omitted `customizations` (e.g. a slim payload or test mock)
+        // and the repository exposes `listCustomizations`.
+        const needsCustomizations = s.lines.filter((line) => {
+          const hasSelections =
+            (line.modifiers?.length ?? 0) > 0 || (line.customizations?.length ?? 0) > 0;
+          if (!hasSelections) return false;
+          const matched = products.find((p) => p.id === line.productId);
+          return matched !== undefined && matched.customizations === undefined;
+        });
+        if (needsCustomizations.length > 0) {
+          const listCustomizations = (
+            menuRepository as {
+              listCustomizations?: (
+                productId: string,
+                storeId?: string,
+              ) => Promise<ApiResult<import("@/features/menu/models").CustomizationGroup[]>>;
+            }
+          ).listCustomizations;
+          if (typeof listCustomizations === "function") {
+            const uniqueIds = [...new Set(needsCustomizations.map((l) => l.productId))];
+            const fetched = await Promise.all(
+              uniqueIds.map(
+                async (id) =>
+                  [
+                    id,
+                    await listCustomizations.call(menuRepository, id, s.storeId ?? undefined),
+                  ] as const,
+              ),
+            );
+            if (this.basketFingerprint() !== fingerprint) {
+              return ok({
+                revalidated: false,
+                messages: ["Could not reverify menu prices - showing last known prices."],
+              });
+            }
+            const byId = new Map<string, import("@/features/menu/models").CustomizationGroup[]>();
+            for (const [id, res] of fetched) {
+              if (!res.success) {
+                return ok({
+                  revalidated: false,
+                  messages: ["Could not reverify menu prices - showing last known prices."],
+                });
+              }
+              byId.set(id, res.data);
+            }
+            products = products.map((p) =>
+              byId.has(p.id) ? { ...p, customizations: byId.get(p.id) } : p,
+            );
+          }
+        }
+        const res = s.revalidateWithProducts(products);
         // Revalidation may have repriced lines, which changes the subtotal
         // the applied promo was quoted against. Re-quote it (refreshPromo
         // clears it on a definitive refusal and keeps it on a network blip)

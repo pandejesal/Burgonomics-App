@@ -40,6 +40,9 @@ const APP_NAME = "Burgonomics";
  * until then it reports as `app.log` rather than leaking a free-text message.
  */
 const EVENT_IDS = [
+  "addresses.sibling_default_clear_failed",
+  "addresses.sibling_default_unconverged",
+  "addresses.write_failed",
   "auth.device_link_failed",
   "auth.device_unlink_failed",
   "auth.loyalty_refresh_failed",

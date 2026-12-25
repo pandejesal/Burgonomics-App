@@ -15,13 +15,13 @@ export function AppToaster() {
       toastOptions={{
         classNames: {
           toast: cn(
-            "group !bg-surface-elevated !text-text-primary !border !border-white/10 !shadow-[var(--shadow-high)]",
+            "group !bg-surface-elevated !text-text-primary !border !border-border !shadow-[var(--shadow-high)]",
             "!rounded-2xl !p-3.5 !font-sans !text-sm flex items-center gap-3 !min-h-[52px]",
           ),
           title: "!font-semibold !text-text-primary",
           description: "!text-text-secondary !text-xs !mt-0.5",
           closeButton:
-            "!bg-surface-elevated !border-white/10 !text-text-secondary hover:!text-text-primary transition-all duration-150 !right-2 !top-1/2 !-translate-y-1/2",
+            "!bg-surface-elevated !border-border !text-text-secondary hover:!text-text-primary transition-all duration-150 !right-2 !top-1/2 !-translate-y-1/2",
           actionButton:
             "!bg-primary !text-primary-foreground !rounded-full !font-semibold !text-xs !px-3.5 !py-1.5 hover:!brightness-115 transition-all",
           cancelButton:

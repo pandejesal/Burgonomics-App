@@ -28,6 +28,7 @@
  * writes and mirrors the validated result back through the repository.
  */
 import { fail, ok, type ApiFailure, type ApiResult } from "@/core/network/http";
+import { logger } from "@/core/logging/logger";
 import { IDENTITY_CHANGED_MESSAGE, identityMismatch } from "@/features/auth/utils/identityFence";
 import type { Address, AddressInput } from "@/features/addresses/models";
 import { INDIAN_MOBILE_RE, sanitizePhone } from "@/features/auth/utils/validators";
@@ -71,8 +72,8 @@ function firestoreErrorCode(error: unknown): string | null {
   return code.split("/").pop()?.toLowerCase() ?? null;
 }
 
-function writeFailure(error: unknown, op: string, message: string): ApiFailure {
-  console.warn(`Firestore address ${op} error:`, error);
+function writeFailure(error: unknown, _op: string, message: string): ApiFailure {
+  logger.warn("addresses.write_failed", error);
   const code = firestoreErrorCode(error);
   if (code === "not-found" || code === "not_found") {
     return failWith("NOT_FOUND", NOT_FOUND_MSG);
@@ -239,16 +240,10 @@ async function clearSiblingDefaultsBestEffort(uid: string, keepId: string): Prom
   try {
     const outcome = await clearSiblingDefaults(uid, keepId);
     if (outcome !== "converged") {
-      console.warn(
-        `Firestore address sibling-default switch did not converge (${outcome}); ` +
-          "create/update already committed, next save will re-verify the default.",
-      );
+      logger.warn("addresses.sibling_default_unconverged");
     }
   } catch (error) {
-    console.warn(
-      "Firestore address sibling-default clear failed (create/update already committed):",
-      error,
-    );
+    logger.warn("addresses.sibling_default_clear_failed", error);
   }
 }
 

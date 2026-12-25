@@ -61,7 +61,7 @@ export function OfferCard({
         <div
           className={cn(
             "grid h-11 w-11 shrink-0 place-items-center rounded-full",
-            applied ? "bg-success/15 text-success" : "bg-accent/15 text-accent",
+            applied ? "bg-success/15 text-success" : "bg-accent/15 text-accent-text",
           )}
           aria-hidden
         >
@@ -83,7 +83,7 @@ export function OfferCard({
 
           <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 type-caption text-text-secondary">
             {offer.code && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-dashed border-accent/60 px-2 py-1 text-sm font-semibold uppercase text-accent">
+              <span className="inline-flex items-center gap-1 rounded-md border border-dashed border-accent/60 px-2 py-1 text-sm font-semibold uppercase text-accent-text">
                 {offer.code}
               </span>
             )}

@@ -340,14 +340,14 @@ export function StoreCard({
                   </AppBadge>
                 )}
                 {selected && (
-                  <span className="inline-flex items-center gap-0.5 rounded-full bg-accent/15 border border-accent/30 px-1.5 py-0 text-[10px] font-bold text-accent shrink-0">
+                  <span className="inline-flex items-center gap-0.5 rounded-full bg-accent/15 border border-accent/30 px-1.5 py-0 text-[10px] font-bold text-accent-text shrink-0">
                     <Check className="h-3 w-3" /> Selected
                   </span>
                 )}
                 {usableDistanceKm !== undefined && (
                   <>
                     <span>·</span>
-                    <span className="font-semibold text-accent whitespace-nowrap">
+                    <span className="font-semibold text-accent-text whitespace-nowrap">
                       {formatDistance(usableDistanceKm)}
                     </span>
                   </>

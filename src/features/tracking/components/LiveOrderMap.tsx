@@ -315,7 +315,7 @@ export function LiveOrderMap({
             href={safeTrackingUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-accent transition-colors hover:text-accent-hover"
+            className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-accent-text transition-colors hover:text-accent-hover"
           >
             <span>{tracking.partnerName} live radar</span>
             <ExternalLink className="h-3.5 w-3.5" aria-hidden />

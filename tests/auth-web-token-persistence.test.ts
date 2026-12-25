@@ -88,7 +88,7 @@ describe("authStore.bootstrap web token persistence (A3-c11 item 2)", () => {
     expect(s.accessToken).toBe("live-access-token");
     // The background seams fire for this identity, so the restore is complete.
     expect(profileRefresh).toHaveBeenCalled();
-    expect(deviceLink).toHaveBeenCalledWith(USER.id);
+    await vi.waitFor(() => expect(deviceLink).toHaveBeenCalledWith(USER.id));
   });
 
   it("boots to guest when there is neither a stored nor a live session", async () => {

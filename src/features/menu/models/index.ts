@@ -43,6 +43,8 @@ export interface Product {
   inStock: boolean;
   /** Whether the product exposes a customization picker. */
   customizable?: boolean;
+  /** Live customization groups preserved from the product document. */
+  customizations?: CustomizationGroup[];
   /** Preparation time in minutes, if returned. */
   prepTimeMinutes?: number;
   badges?: ProductBadge[];

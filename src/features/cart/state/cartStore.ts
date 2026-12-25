@@ -291,44 +291,138 @@ export const useCartStore = create<CartState>()(
             };
           }
 
+          const lineModifiers = line.modifiers ?? [];
+          const lineCustomizations = Array.isArray(line.customizations) ? line.customizations : [];
+          const hasSelections = lineModifiers.length > 0 || lineCustomizations.length > 0;
+
+          let optionIssue: "removed" | "unavailable" | "unverified" | null = null;
+          let liveModifierDelta = 0;
+          let updatedModifiers = lineModifiers;
+          let modifiersChanged = false;
+
+          if (hasSelections) {
+            const optionMap = buildLiveOptionMap(prod.customizations);
+            if (!optionMap) {
+              optionIssue = "unverified";
+            } else {
+              const seenOptionIds = new Set<string>();
+              const nextModifiers: CartModifier[] = [];
+              for (const m of lineModifiers) {
+                const optId = String(m.optionId ?? (m as { id?: unknown }).id ?? "").trim();
+                if (!optId) {
+                  optionIssue = optionIssue ?? "removed";
+                  nextModifiers.push(m);
+                  continue;
+                }
+                const liveOpt = optionMap.get(optId);
+                if (!liveOpt) {
+                  optionIssue = optionIssue ?? "removed";
+                  nextModifiers.push(m);
+                  continue;
+                }
+                if (!liveOpt.validPrice) {
+                  optionIssue = optionIssue ?? "unverified";
+                  nextModifiers.push(m);
+                  continue;
+                }
+                if (!liveOpt.available) {
+                  optionIssue = "unavailable";
+                  nextModifiers.push(m);
+                  continue;
+                }
+                if (!seenOptionIds.has(optId)) {
+                  seenOptionIds.add(optId);
+                  liveModifierDelta += liveOpt.priceDelta;
+                }
+                if (m.priceDelta !== liveOpt.priceDelta) {
+                  modifiersChanged = true;
+                  nextModifiers.push({ ...m, priceDelta: liveOpt.priceDelta });
+                } else {
+                  nextModifiers.push(m);
+                }
+              }
+              if (modifiersChanged) updatedModifiers = nextModifiers;
+
+              for (const rawCustom of lineCustomizations) {
+                const c = rawCustom as Record<string, unknown>;
+                const optId = String(c?.optionId ?? c?.id ?? "").trim();
+                if (!optId) {
+                  optionIssue = optionIssue ?? "removed";
+                  continue;
+                }
+                const liveOpt = optionMap.get(optId);
+                if (!liveOpt) {
+                  optionIssue = optionIssue ?? "removed";
+                  continue;
+                }
+                if (!liveOpt.validPrice) {
+                  optionIssue = optionIssue ?? "unverified";
+                  continue;
+                }
+                if (!liveOpt.available) {
+                  optionIssue = "unavailable";
+                  continue;
+                }
+                if (!seenOptionIds.has(optId)) {
+                  seenOptionIds.add(optId);
+                  liveModifierDelta += liveOpt.priceDelta;
+                }
+              }
+            }
+          }
+
           let lineChanged = false;
           let newPrice = line.unitPrice;
           let newAvailability = line.availability;
+          let nextUnavailableReason = line.unavailableReason;
 
-          // `unitPrice` is all-in (base + modifiers), while `prod.price` is the
-          // base menu price. Compare like-for-like on the base so customized
-          // lines don't get a bogus "price updated" message — and so the add-on
-          // deltas survive a menu price change instead of being stripped.
-          const modifierDelta = (line.modifiers ?? []).reduce(
-            (sum, m) =>
-              sum +
-              (typeof (m as { priceDelta?: unknown }).priceDelta === "number"
-                ? (m.priceDelta as number)
-                : 0),
-            0,
-          );
-          const lineBasePrice = round2(line.unitPrice - modifierDelta);
-
-          if (prod.price !== lineBasePrice) {
-            messages.push(
-              `Price for ${line.name} updated from ₹${lineBasePrice} to ₹${prod.price}.`,
-            );
-            newPrice = round2(prod.price + modifierDelta);
-            lineChanged = true;
-          }
-
-          if (!prod.inStock && line.availability !== "unavailable") {
-            messages.push(`${line.name} is now out of stock.`);
-            newAvailability = "unavailable";
-            lineChanged = true;
-          } else if (prod.inStock && line.availability === "unavailable") {
-            // RECOVERY: a restocked item must unlock the line. The 86ing
-            // branch above never flipped availability back, so a customer's
-            // cart stayed permanently locked out after the kitchen restocked
-            // the item (checkout refused the line until manual re-add).
-            messages.push(`${line.name} is back in stock.`);
-            newAvailability = "available";
-            lineChanged = true;
+          if (!prod.inStock) {
+            if (line.availability !== "unavailable") {
+              messages.push(`${line.name} is now out of stock.`);
+              newAvailability = "unavailable";
+              lineChanged = true;
+            }
+          } else if (optionIssue !== null) {
+            const reason =
+              optionIssue === "unavailable"
+                ? "An option selected for this item is currently out of stock."
+                : optionIssue === "removed"
+                  ? "An option selected for this item is no longer available."
+                  : "Could not verify this item's options in the live menu.";
+            if (line.availability !== "unavailable") {
+              messages.push(
+                optionIssue === "unavailable"
+                  ? `${line.name} has an option that is currently out of stock.`
+                  : optionIssue === "removed"
+                    ? `${line.name} has an option that is no longer available.`
+                    : `${line.name} has options we can't verify right now — please review your cart.`,
+              );
+              newAvailability = "unavailable";
+              nextUnavailableReason = reason;
+              lineChanged = true;
+            } else if (line.unavailableReason !== reason) {
+              nextUnavailableReason = reason;
+              lineChanged = true;
+            }
+          } else {
+            const expectedPrice = round2(prod.price + liveModifierDelta);
+            if (expectedPrice !== line.unitPrice) {
+              messages.push(
+                `Price for ${line.name} updated from ₹${line.unitPrice} to ₹${expectedPrice}.`,
+              );
+              newPrice = expectedPrice;
+              lineChanged = true;
+            }
+            if (modifiersChanged) {
+              lineChanged = true;
+            }
+            if (line.availability === "unavailable") {
+              // RECOVERY: a restocked item (or restocked option) must unlock the line.
+              messages.push(`${line.name} is back in stock.`);
+              newAvailability = "available";
+              nextUnavailableReason = undefined;
+              lineChanged = true;
+            }
           }
 
           if (lineChanged) {
@@ -337,11 +431,13 @@ export const useCartStore = create<CartState>()(
               ...line,
               unitPrice: newPrice,
               price: newPrice,
+              modifiers: updatedModifiers,
               availability: newAvailability as CartLine["availability"],
             };
-            // A recovered line keeps its reason string otherwise.
-            if (newAvailability === "available" && updated.unavailableReason !== undefined) {
+            if (newAvailability === "available") {
               delete updated.unavailableReason;
+            } else if (nextUnavailableReason !== undefined) {
+              updated.unavailableReason = nextUnavailableReason;
             }
             return updated;
           }
@@ -719,6 +815,47 @@ function sanitizePersistedCart(
     promo: options.allowPromo ? sanitizeAppliedPromo(record.promo) : null,
     priceLockExpiresAt,
   };
+}
+
+interface LiveOptionInfo {
+  priceDelta: number;
+  available: boolean;
+  validPrice: boolean;
+}
+
+function buildLiveOptionMap(
+  customizations: Product["customizations"] | undefined,
+): Map<string, LiveOptionInfo> | null {
+  if (!Array.isArray(customizations)) return null;
+  const map = new Map<string, LiveOptionInfo>();
+  for (const rawGroup of customizations) {
+    if (!rawGroup || typeof rawGroup !== "object") continue;
+    const g = rawGroup as unknown as Record<string, unknown>;
+    const groupUnavailable =
+      g.isAvailable === false ||
+      g.inStock === false ||
+      g.available === false ||
+      g.disabled === true;
+    const options = Array.isArray(g.options) ? g.options : [];
+    for (const rawOpt of options) {
+      if (!rawOpt || typeof rawOpt !== "object") continue;
+      const o = rawOpt as unknown as Record<string, unknown>;
+      const id = String(o.id ?? o.optionId ?? "").trim();
+      if (!id) continue;
+      const rawDelta = o.priceDelta !== undefined ? o.priceDelta : o.price;
+      const validPrice = typeof rawDelta === "number" && Number.isFinite(rawDelta) && rawDelta >= 0;
+      const available =
+        !groupUnavailable &&
+        validPrice &&
+        o.outOfStock !== true &&
+        o.isAvailable !== false &&
+        o.inStock !== false &&
+        o.available !== false &&
+        o.disabled !== true;
+      map.set(id, { priceDelta: validPrice ? rawDelta : 0, available, validPrice });
+    }
+  }
+  return map;
 }
 
 function signatureOf(line: CartLine): string {
