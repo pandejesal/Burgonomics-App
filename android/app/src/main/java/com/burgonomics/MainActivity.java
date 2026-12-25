@@ -146,8 +146,17 @@ public class MainActivity extends BridgeActivity {
                         // these to the OS would be wrong.
                         return false;
                     }
-                    // UPI and bank app links belong to other apps.
-                    openExternally(url);
+                    // UPI and bank app links belong to other apps. The popup
+                    // existed only to host this one link, so it is closed either
+                    // way: leaving it up strands the customer on a blank black
+                    // screen (immediately when no app handles the scheme, and on
+                    // return from the banking app otherwise).
+                    if (openExternally(url)) {
+                        dialog.dismiss();
+                    } else {
+                        Toast.makeText(MainActivity.this, "No app can open this link", Toast.LENGTH_SHORT).show();
+                        dialog.dismiss();
+                    }
                     return true;
                 }
 
