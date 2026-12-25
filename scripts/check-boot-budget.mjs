@@ -32,22 +32,21 @@
  * publishes `burgonomics-foundation-core/dist/mobile` (vite.mobile.config.ts,
  * `npm run build:mobile`), so CI also runs this guard with
  * `--dist=dist/mobile` on the mobile staging build. Both configs emit the same
- * boot closure — 43 chunks over the same 41 stable names today — so one
+ * boot closure — 46 chunks over the same 43 stable names today — so one
  * committed baseline and one total budget cover both. The committed baseline
- * lists 41 stable names whose chunkCount values sum to 43 chunks (index.esm
- * appears as 3 chunks), including `pricingEngine` (1,334 B in the committed
- * baseline) and the Wave 22 group `orderStatusEngine` (1,083 B in the committed
+ * lists 43 stable names whose chunkCount values sum to 46 chunks (index.esm
+ * appears as 3 chunks), including `pricingEngine` (1,333 B in the committed
+ * baseline) and the Wave 22 group `orderStatusEngine` (1,142 B in the committed
  * baseline), both admitted by `defaultAllowanceBytes` when new and now explicit
  * baseline entries, refreshed with the documented Wave 32 build measurement.
  *
  * The totals below are PROVENANCE, re-measured on every run by this script:
- * 1,458,386 B raw / 458,610 B gzip in `dist` and 458,609 B gzip in `dist/mobile`
- * (staging-mode builds after the Wave 32 customer-app changes, checked
- * 2026-12-20).
+ * 1,453,485 B raw / 457,585 B gzip in `dist` and 457,611 B gzip in `dist/mobile`
+ * (staging-mode builds after the 2026-12-25 audit fixes, checked 2026-12-25).
  * The `dist` total is exactly the sum of scripts/boot-budget-baseline.json,
  * because that file was regenerated from this same build with
- * `--write-baseline` (41 stable names, 43 chunks, 458,610 B); the `dist/mobile`
- * total measured 458,609 B in this build (1 B smaller). That equality is a
+ * `--write-baseline` (43 stable names, 46 chunks, 457,585 B); the `dist/mobile`
+ * total measured 457,611 B in this build (26 B larger). That equality is a
  * snapshot, not a coupling: the gate
  * compares each group against its own ceiling plus tolerance, so a rebuild that
  * shrinks or grows a group by a few hundred bytes neither rewrites the baseline
@@ -77,13 +76,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * GZIP bytes budget for the web boot closure, measured on 2026-12-20 from the
+ * GZIP bytes budget for the web boot closure, measured on 2026-12-25 from the
  * latest successful staging-mode builds (`npm run build -- --mode staging` and
  * `npm run build:mobile:staging`, no env block, no credentials) after the
- * Wave 32 customer-app changes:
+ * Wave 33 customer-app audit-fix changes:
  *
- *   43 chunks, 1,458,386 B raw / 458,610 B gzip  in `dist`        (CI web build)
- *   43 chunks, 1,458,386 B raw / 458,609 B gzip  in `dist/mobile` (shipped build)
+ *   46 chunks, 1,453,485 B raw / 457,585 B gzip  in `dist`        (CI web build)
+ *   46 chunks, 1,453,485 B raw / 457,611 B gzip  in `dist/mobile` (shipped build)
  *
  * `dist/mobile` is what production hosting publishes (the parent Burgonomics
  * workspace's firebase.json, hosting target `burgonomics-app`); `dist` exists
@@ -100,8 +99,8 @@ import { fileURLToPath } from "node:url";
  * The two byte counts are provenance, not a pin: they move by tens of bytes as
  * unrelated reviewed changes land, and every CI run re-measures both artifacts.
  * The `dist` total equals the sum of scripts/boot-budget-baseline.json (the
- * baseline was regenerated from this build: 41 stable names / 43 chunks), and
- * `dist/mobile` measured 458,609 B in this build. The gate still compares each group against
+ * baseline was regenerated from this build: 43 stable names / 46 chunks), and
+ * `dist/mobile` measured 457,611 B in this build. The gate still compares each group against
  * its own ceiling plus tolerance, so a few-hundred-byte rebuild neither rewrites
  * the baseline nor invalidates this note.
  *
@@ -109,10 +108,10 @@ import { fileURLToPath } from "node:url";
  * render (src/mobile-entry.tsx), so that dynamic import and its static closure
  * are measured here; router-lazy route chunks are not.
  *
- * Measured value: the Wave 31 measurements (458,607 B dist / 458,621 B mobile,
- * 43 chunks) changed by +3 B dist / -12 B mobile after the Wave 32
- * customer-app changes (now 458,610 B dist / 458,609 B mobile; 43 chunks),
- * leaving 3,390 B / 3,391 B of headroom under the calibrated 462,000 B ceiling
+ * Measured value: the Wave 32 measurements (458,610 B dist / 458,609 B mobile,
+ * 43 chunks) changed by -1,025 B dist / -998 B mobile after the Wave 33
+ * customer-app audit-fix changes (now 457,585 B dist / 457,611 B mobile; 46 chunks),
+ * leaving 4,415 B / 4,389 B of headroom under the calibrated 462,000 B ceiling
  * (Wave 16 set 459,000 B for the mandatory delivery-handover OTP cache
  * sanitization, W16-R1-F01; the ninth-wave calibration above raised it for the
  * payment work); it remains a strict budget with no additional policy headroom
@@ -146,18 +145,25 @@ export const BOOT_GZIP_BUDGET_BYTES_PRODUCTION = 470_000;
 export const BOOT_DEFAULT_DIST_RELATIVE_PATH = "dist";
 
 /**
- * Per-chunk ceilings refreshed from the Wave 32 build (2026-12-20):
- * scripts/boot-budget-baseline.json lists 41 stable names whose chunkCount
- * values sum to 43 chunks (index.esm appears as 3 chunks), including
- * `pricingEngine` (1,334 B) and `orderStatusEngine` (1,083 B): both were admitted
+ * Per-chunk ceilings refreshed from the 2026-12-25 build:
+ * scripts/boot-budget-baseline.json lists 43 stable names whose chunkCount
+ * values sum to 46 chunks (index.esm appears as 3 chunks), including
+ * `pricingEngine` (1,333 B) and `orderStatusEngine` (1,142 B): both were admitted
  * by `defaultAllowanceBytes` when new and are now explicit baseline entries, so
  * their effective tolerance is the 1,024 B floor, not the default allowance. The
- * refresh recorded the reviewed Wave 32 customer-app deltas
- * (BrandMascot -1, MenuRepository +1, authStore -1, boot +7, fileRoute +3,
- * index -4, pricingEngine +1, triangle-alert -2, useAuthGuard -3,
- * useSearch +1, utils +1) and the other
+ * refresh recorded the reviewed Wave 33 customer-app deltas
+ * (notificationsService -19372, fileRoute -2, triangle-alert -2, BrandMascot -1,
+ * Spinner -1, outletConfigService -1, pricingEngine -1, useNavigate -1,
+ * utils +1, firebase +2, useAuthGuard +2, logger +33, orderStatusEngine +59,
+ * index +60, OfferRepository +62, menuService +68, ordersStore +79,
+ * httpClient +82, storeStore +160, CartRepository +438, scopedPersistence +525,
+ * notificationsStore +807, authStore +869, secureStorage +920, AppShell +1102,
+ * boot +1354, androidBackButton +1960, dist +9773) and the other
  * current-build ceilings; it was written
- * once with `--write-baseline`, never per run. The total is re-measured every
+ * once with `--write-baseline`, never per run. The `notificationsService` group
+ * left the boot closure (the auth store imports it lazily now), so its baseline
+ * entry departed: the group is listed above only to account for the movement,
+ * and it is no longer a ceiling. The total is re-measured every
  * CI run while
  * the per-chunk ceilings remain committed policy that only a PR may raise. A
  * chunk with no baseline entry is only allowed under `defaultAllowanceBytes`; a

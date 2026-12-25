@@ -2460,7 +2460,12 @@ test("the boot-budget narrative agrees with the committed baseline shape", () =>
   // nonzero.
   const deltaProblems = (list, chunks) =>
     list.flatMap(({ name, delta }) => {
-      if (!Object.hasOwn(chunks, name))
+      const present = Object.hasOwn(chunks, name);
+      // A group that LEFT the boot closure has no baseline entry any more, but
+      // its removal still moved the total: the list must name it as a departure
+      // (the prose says "<name> ... left the boot closure") instead of summing
+      // a phantom entry. An unrelated missing name is still a problem.
+      if (!present && !new RegExp(`${name} .*left the boot closure`).test(prose))
         return [`${name}: listed but absent from the committed baseline`];
       if (delta === 0) return [`${name}: listed with a zero delta`];
       return [];
