@@ -14,6 +14,7 @@ import {
   RotateCcw,
   ShieldAlert,
   Settings as SettingsIcon,
+  Store,
 } from "lucide-react";
 import { AppShell } from "@/shared/layouts/AppShell";
 import { useAuthStore, selectIsAuthenticated } from "@/features/auth/state/authStore";
@@ -150,6 +151,7 @@ function Page() {
     { id: "support", label: "Help & support", to: "/support", Icon: LifeBuoy },
     { id: "settings", label: "Settings", to: "/profile/settings", Icon: SettingsIcon },
     { id: "about", label: "About Burgonomics", to: "/about", Icon: Info },
+    { id: "franchise", label: "Franchise enquiry", to: "/profile/franchise", Icon: Store },
     { id: "privacy", label: "Privacy policy", to: "/privacy", Icon: Lock },
     { id: "terms", label: "Terms of use", to: "/terms", Icon: FileText },
     {

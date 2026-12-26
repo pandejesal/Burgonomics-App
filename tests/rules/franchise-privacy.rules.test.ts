@@ -18,7 +18,15 @@ import {
   assertFails,
   assertSucceeds,
 } from "@firebase/rules-unit-testing";
-import { deleteDoc, doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
+import {
+  deleteDoc,
+  doc,
+  getDoc,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+} from "firebase/firestore";
 
 const PROJECT_ID = "burgonomics-test-rules";
 const EMULATOR_PORT = Number(process.env.FIRESTORE_EMULATOR_PORT ?? 8080);
@@ -190,6 +198,86 @@ describe("Firestore Security Rules — franchise applicant PII is brand-only", (
       if (!emulatorAvailable) return context.skip();
       const db = testEnv!.authenticatedContext("brand_owner_1").firestore();
       await assertSucceeds(deleteDoc(doc(db, collection, docId)));
+    });
+
+    it(`[FRANCHISE-SCHEMA-CREATE-ALLOW] applicant can submit valid ${collection} payload with status=new and server timestamps`, async (context) => {
+      if (!emulatorAvailable) return context.skip();
+      const db = testEnv!.authenticatedContext(APPLICANT_UID).firestore();
+      await assertSucceeds(
+        setDoc(doc(db, collection, `${docId}_schema_ok`), {
+          customerId: APPLICANT_UID,
+          name: "Meera Joshi",
+          phone: "+919800000009",
+          city: "Ahmedabad",
+          message: "Interested in opening an outlet.",
+          status: "new",
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }),
+      );
+    });
+
+    it(`[FRANCHISE-STATUS-POISON-DENY] applicant cannot create ${collection} with status != new`, async (context) => {
+      if (!emulatorAvailable) return context.skip();
+      const db = testEnv!.authenticatedContext(APPLICANT_UID).firestore();
+      await assertFails(
+        setDoc(doc(db, collection, `${docId}_status_bad`), {
+          ...applicantPii,
+          status: "approved",
+        }),
+      );
+    });
+
+    it(`[FRANCHISE-EXTRA-KEY-DENY] applicant cannot plant forged requestId or isApproved on ${collection}`, async (context) => {
+      if (!emulatorAvailable) return context.skip();
+      const db = testEnv!.authenticatedContext(APPLICANT_UID).firestore();
+      await assertFails(
+        setDoc(doc(db, collection, `${docId}_extra_bad`), {
+          ...applicantPii,
+          isApproved: true,
+        }),
+      );
+      await assertFails(
+        setDoc(doc(db, collection, `${docId}_reqid_bad`), {
+          ...applicantPii,
+          requestId: "forged_req_id",
+        }),
+      );
+    });
+
+    it(`[FRANCHISE-BOUNDS-DENY] applicant cannot bypass field type/length bounds on ${collection}`, async (context) => {
+      if (!emulatorAvailable) return context.skip();
+      const db = testEnv!.authenticatedContext(APPLICANT_UID).firestore();
+      await assertFails(
+        setDoc(doc(db, collection, `${docId}_short_phone`), {
+          ...applicantPii,
+          phone: "1234",
+        }),
+      );
+      await assertFails(
+        setDoc(doc(db, collection, `${docId}_blank_name`), {
+          ...applicantPii,
+          name: "   ",
+        }),
+      );
+      await assertFails(
+        setDoc(doc(db, collection, `${docId}_big_msg`), {
+          ...applicantPii,
+          message: "x".repeat(2001),
+        }),
+      );
+      await assertFails(
+        setDoc(doc(db, collection, `${docId}_bad_enum`), {
+          ...applicantPii,
+          commercialSpace: "rooftop",
+        }),
+      );
+      await assertFails(
+        setDoc(doc(db, collection, `${docId}_bad_ts`), {
+          ...applicantPii,
+          createdAt: Timestamp.fromMillis(1_000_000),
+        }),
+      );
     });
   }
 });

@@ -37,6 +37,7 @@ import { Route as ProfileAddressesRouteImport } from './routes/profile.addresses
 import { Route as ProfileCouponsRouteImport } from './routes/profile.coupons'
 import { Route as ProfileEditRouteImport } from './routes/profile.edit'
 import { Route as ProfileFavoritesRouteImport } from './routes/profile.favorites'
+import { Route as ProfileFranchiseRouteImport } from './routes/profile.franchise'
 import { Route as ProfileNotificationsRouteImport } from './routes/profile.notifications'
 import { Route as ProfileSettingsRouteImport } from './routes/profile.settings'
 import { Route as RateOrderOrderIdRouteImport } from './routes/rate-order.$orderId'
@@ -185,6 +186,11 @@ const ProfileFavoritesRoute = ProfileFavoritesRouteImport.update({
   path: '/profile/favorites',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProfileFranchiseRoute = ProfileFranchiseRouteImport.update({
+  id: '/profile/franchise',
+  path: '/profile/franchise',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProfileNotificationsRoute = ProfileNotificationsRouteImport.update({
   id: '/profile/notifications',
   path: '/profile/notifications',
@@ -242,6 +248,7 @@ export interface FileRoutesByFullPath {
   '/profile/coupons': typeof ProfileCouponsRoute
   '/profile/edit': typeof ProfileEditRoute
   '/profile/favorites': typeof ProfileFavoritesRoute
+  '/profile/franchise': typeof ProfileFranchiseRoute
   '/profile/notifications': typeof ProfileNotificationsRoute
   '/profile/settings': typeof ProfileSettingsRoute
   '/rate-order/$orderId': typeof RateOrderOrderIdRoute
@@ -278,6 +285,7 @@ export interface FileRoutesByTo {
   '/profile/coupons': typeof ProfileCouponsRoute
   '/profile/edit': typeof ProfileEditRoute
   '/profile/favorites': typeof ProfileFavoritesRoute
+  '/profile/franchise': typeof ProfileFranchiseRoute
   '/profile/notifications': typeof ProfileNotificationsRoute
   '/profile/settings': typeof ProfileSettingsRoute
   '/rate-order/$orderId': typeof RateOrderOrderIdRoute
@@ -315,6 +323,7 @@ export interface FileRoutesById {
   '/profile/coupons': typeof ProfileCouponsRoute
   '/profile/edit': typeof ProfileEditRoute
   '/profile/favorites': typeof ProfileFavoritesRoute
+  '/profile/franchise': typeof ProfileFranchiseRoute
   '/profile/notifications': typeof ProfileNotificationsRoute
   '/profile/settings': typeof ProfileSettingsRoute
   '/rate-order/$orderId': typeof RateOrderOrderIdRoute
@@ -353,6 +362,7 @@ export interface FileRouteTypes {
     | '/profile/coupons'
     | '/profile/edit'
     | '/profile/favorites'
+    | '/profile/franchise'
     | '/profile/notifications'
     | '/profile/settings'
     | '/rate-order/$orderId'
@@ -389,6 +399,7 @@ export interface FileRouteTypes {
     | '/profile/coupons'
     | '/profile/edit'
     | '/profile/favorites'
+    | '/profile/franchise'
     | '/profile/notifications'
     | '/profile/settings'
     | '/rate-order/$orderId'
@@ -425,6 +436,7 @@ export interface FileRouteTypes {
     | '/profile/coupons'
     | '/profile/edit'
     | '/profile/favorites'
+    | '/profile/franchise'
     | '/profile/notifications'
     | '/profile/settings'
     | '/rate-order/$orderId'
@@ -462,6 +474,7 @@ export interface RootRouteChildren {
   ProfileCouponsRoute: typeof ProfileCouponsRoute
   ProfileEditRoute: typeof ProfileEditRoute
   ProfileFavoritesRoute: typeof ProfileFavoritesRoute
+  ProfileFranchiseRoute: typeof ProfileFranchiseRoute
   ProfileNotificationsRoute: typeof ProfileNotificationsRoute
   ProfileSettingsRoute: typeof ProfileSettingsRoute
   RateOrderOrderIdRoute: typeof RateOrderOrderIdRoute
@@ -671,6 +684,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProfileFavoritesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/profile/franchise': {
+      id: '/profile/franchise'
+      path: '/profile/franchise'
+      fullPath: '/profile/franchise'
+      preLoaderRoute: typeof ProfileFranchiseRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/profile/notifications': {
       id: '/profile/notifications'
       path: '/profile/notifications'
@@ -742,6 +762,7 @@ const rootRouteChildren: RootRouteChildren = {
   ProfileCouponsRoute: ProfileCouponsRoute,
   ProfileEditRoute: ProfileEditRoute,
   ProfileFavoritesRoute: ProfileFavoritesRoute,
+  ProfileFranchiseRoute: ProfileFranchiseRoute,
   ProfileNotificationsRoute: ProfileNotificationsRoute,
   ProfileSettingsRoute: ProfileSettingsRoute,
   RateOrderOrderIdRoute: RateOrderOrderIdRoute,
