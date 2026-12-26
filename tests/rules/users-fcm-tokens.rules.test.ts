@@ -498,5 +498,33 @@ describe("Firestore Security Rules — users/{uid}.fcmTokens is removal-only", (
       const db = testEnv!.authenticatedContext(STAFF, staffClaims).firestore();
       await assertSucceeds(getDoc(doc(db, "users", STAFF)));
     });
+
+    it("f06-k. a user cannot create or self-update privilege or suspension keys on users/{uid}", async (context) => {
+      if (!emulatorAvailable) return context.skip();
+      const newUid = "f06_self_elevate";
+      const newDb = testEnv!.authenticatedContext(newUid).firestore();
+      const protectedKeys = [
+        "isAdmin",
+        "isOwner",
+        "isBrandOwner",
+        "suspendedAt",
+        "suspendedBy",
+      ] as const;
+      for (const field of protectedKeys) {
+        await assertFails(
+          setDoc(doc(newDb, "users", newUid), {
+            id: newUid,
+            [field]: field.startsWith("is") ? true : 1,
+          }),
+        );
+      }
+
+      const staffDb = testEnv!.authenticatedContext(STAFF, staffClaims).firestore();
+      for (const field of protectedKeys) {
+        await assertFails(
+          updateDoc(doc(staffDb, "users", STAFF), { [field]: field.startsWith("is") ? true : 1 }),
+        );
+      }
+    });
   });
 });
