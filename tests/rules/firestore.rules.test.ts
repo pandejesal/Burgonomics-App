@@ -1107,16 +1107,30 @@ describe("Firestore Security Rules — CRM Hierarchy & RBAC", () => {
     );
   });
 
-  it("47. [PRODUCTS-BRAND-CREATE-ALLOW] Brand owner catalog creates are unrestricted", async () => {
+  it("47. [PRODUCTS-BRAND-CREATE-ALLOW] Brand owner catalog creates work without costPrice; costPrice lives in products_private", async () => {
     const brandDb = testEnv.authenticatedContext("brand_owner_1").firestore();
-    await assertSucceeds(
-      setDoc(doc(brandDb, "products", "prod_brand_01"), {
+    const branch1Db = testEnv.authenticatedContext("branch_owner_1").firestore();
+    await assertFails(
+      setDoc(doc(brandDb, "products", "prod_brand_cost_denied"), {
         name: "Classic Burger",
         price: 129,
         costPrice: 60,
         branchId: "branch_01",
       }),
     );
+    await assertSucceeds(
+      setDoc(doc(brandDb, "products", "prod_brand_01"), {
+        name: "Classic Burger",
+        price: 129,
+        branchId: "branch_01",
+      }),
+    );
+    await assertSucceeds(
+      setDoc(doc(brandDb, "products_private", "prod_brand_01"), {
+        costPrice: 60,
+      }),
+    );
+    await assertFails(getDoc(doc(branch1Db, "products_private", "prod_brand_01")));
   });
 
   // Review-5 finding 3: ticket creation is SERVER-ONLY on both collections.
