@@ -1,15 +1,16 @@
 /**
  * ProfileService — the customer profile channel.
  *
- *   read  → Firestore `users/{uid}` (me)
- *   write → Firestore `users/{uid}` merge (update)
- *   erase → POST {functionsApiRoot}/auth/deleteAccount (requestDeleteAccount)
+ *   read    → Firestore `users/{uid}` (me)
+ *   write   → Firestore `users/{uid}` merge (update)
+ *   phone   → POST {functionsApiRoot}/auth/phoneChange/{request,confirm}
+ *   erase   → POST {functionsApiRoot}/auth/deleteAccount (requestDeleteAccount)
  *
  * There is no `/v1/profile` REST route; the old header described a backend
  * that was never built. Validation and the synthetic-email sanitizer live here;
  * the store holds UI state.
  */
-import { delay, fail, ok, type ApiResult } from "@/core/network/http";
+import { fail, ok, type ApiResult } from "@/core/network/http";
 import { IDENTITY_CHANGED_MESSAGE, identityMismatch } from "@/features/auth/utils/identityFence";
 import { fetchWithTimeout } from "@/core/network/fetchWithTimeout";
 import { FunctionsBaseNotConfiguredError, functionsApiRoot } from "@/core/config/functionsBase";
@@ -51,6 +52,101 @@ function validate(patch: ProfileInput): string | null {
   return null;
 }
 
+const ALLOWED_PHONE_CHARS_RE = /^[\d+\s()-]+$/;
+
+function normalizeCustomerPhoneInput(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed || !ALLOWED_PHONE_CHARS_RE.test(trimmed)) return null;
+  const compact = trimmed.replace(/[\s()-]/g, "");
+  if (compact.includes("+")) {
+    if (!compact.startsWith("+91") || compact.lastIndexOf("+") !== 0) {
+      return null;
+    }
+  }
+  let digits = compact.replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) digits = digits.slice(2);
+  else if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
+  return digits.length === 10 ? `+91${digits}` : null;
+}
+
+export interface PhoneChangeConfirmResult {
+  phone: string;
+  changed: boolean;
+  idempotentReplay: boolean;
+  requestId?: string;
+  auditLogId?: string | null;
+}
+
+function parseJsonBody(text: string): { code?: string; error?: string } | null {
+  try {
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === "object"
+      ? (parsed as { code?: string; error?: string })
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function mapPhoneChangeError(status: number, body: { code?: string } | null): ApiResult<never> {
+  switch (body?.code) {
+    case "REAUTH_REQUIRED":
+      return fail(
+        "REAUTH_REQUIRED",
+        "For your security, sign in again before changing your phone number.",
+        false,
+      );
+    case "PHONE_UNCHANGED":
+      return fail("PHONE_UNCHANGED", "That phone number is already linked to your account.", false);
+    case "PHONE_CHANGE_PROVIDER_UNCONFIGURED":
+      return fail(
+        "PHONE_CHANGE_PROVIDER_UNCONFIGURED",
+        "Changing your phone number requires SMS verification, which isn't enabled yet. Please contact support.",
+        false,
+      );
+    case "PHONE_NOT_VERIFIED":
+      return fail(
+        "PHONE_NOT_VERIFIED",
+        "Verify the new phone number with OTP before updating your profile.",
+        false,
+      );
+    case "INVALID_PHONE":
+      return fail("INVALID_PHONE", "Enter a valid 10-digit Indian mobile number.", false);
+    case "IDEMPOTENCY_CONFLICT":
+      return fail(
+        "IDEMPOTENCY_CONFLICT",
+        "This phone-change request conflicted with an earlier attempt. Please try again.",
+        false,
+      );
+    case "ACCOUNT_DELETED":
+    case "ACCOUNT_DISABLED":
+    case "ACCOUNT_NOT_FOUND":
+      return fail(body.code, "This account cannot update its phone number right now.", false);
+    case "RATE_LIMITED":
+      return fail(
+        "RATE_LIMITED",
+        "Too many phone change attempts. Please wait a bit and try again.",
+        true,
+      );
+    default:
+      if (status === 429) {
+        return fail(
+          "RATE_LIMITED",
+          "Too many phone change attempts. Please wait a bit and try again.",
+          true,
+        );
+      }
+      if (status === 503) {
+        return fail(
+          "PHONE_CHANGE_PROVIDER_UNCONFIGURED",
+          "Phone verification is currently unavailable. Please try again later.",
+          false,
+        );
+      }
+      return fail("SERVER_ERROR", "We couldn't update your phone number. Please try again.");
+  }
+}
+
 export const profileService = {
   async update(patch: ProfileInput): Promise<ApiResult<ProfileInput>> {
     const err = validate(patch);
@@ -89,10 +185,137 @@ export const profileService = {
     }
   },
 
-  async requestPhoneChange(_phone: string): Promise<ApiResult<{ challengeId: string }>> {
-    await delay(150);
-    // Placeholder — the future backend triggers an OTP challenge.
-    return fail("NOT_IMPLEMENTED", "Phone changes require verification. Coming soon.");
+  async requestPhoneChange(phone: string): Promise<ApiResult<{ challengeId: string }>> {
+    const normalizedPhone = normalizeCustomerPhoneInput(phone);
+    if (!normalizedPhone) {
+      return fail("INVALID_PHONE", "Enter a valid 10-digit Indian mobile number.", false);
+    }
+
+    try {
+      const { auth } = await import("@/core/config/firebase");
+      const { appConfig } = await import("@/core/config/env");
+      const user = auth.currentUser;
+      if (!user) return fail("UNAUTHORIZED", "Not logged in", false);
+      if (identityMismatch(user.uid)) return fail("AUTH_CHANGED", IDENTITY_CHANGED_MESSAGE, false);
+
+      // Fail closed BEFORE App Check if this build has no Functions base URL.
+      const apiBase = functionsApiRoot(appConfig.integrations.paymentsApiBaseUrl);
+      const token = await user.getIdToken(true);
+      const { getAppCheckToken } = await import("@/core/config/firebase");
+      const appCheckToken = await getAppCheckToken();
+
+      const res = await fetchWithTimeout(`${apiBase}/auth/phoneChange/request`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          Authorization: `Bearer ${token}`,
+          ...(appCheckToken ? { "X-Firebase-AppCheck": appCheckToken } : {}),
+        },
+        body: JSON.stringify({ newPhone: normalizedPhone }),
+      });
+
+      const text = await res.text().catch(() => "");
+      const body = parseJsonBody(text);
+      if (!res.ok) {
+        return mapPhoneChangeError(res.status, body);
+      }
+      const challengeId = (body as { challengeId?: unknown } | null)?.challengeId;
+      if (typeof challengeId !== "string" || !challengeId.trim()) {
+        return fail(
+          "SERVER_ERROR",
+          "Phone verification could not be started. Please try again.",
+          false,
+        );
+      }
+      return ok({ challengeId: challengeId.trim() });
+    } catch (err: unknown) {
+      if (err instanceof FunctionsBaseNotConfiguredError) {
+        logger.warn("profile.phone_change_base_unconfigured");
+        return fail(
+          "PROFILE_NOT_CONFIGURED",
+          "Phone changes aren't available on this build. Please contact support.",
+          false,
+        );
+      }
+      logger.warn("profile.phone_change_request_failed");
+      return fail("SERVER_ERROR", "We couldn't reach the phone verification service.");
+    }
+  },
+
+  async confirmPhoneChange(
+    newPhone: string,
+    idempotencyKey?: string,
+  ): Promise<ApiResult<PhoneChangeConfirmResult>> {
+    const normalizedPhone = normalizeCustomerPhoneInput(newPhone);
+    if (!normalizedPhone) {
+      return fail("INVALID_PHONE", "Enter a valid 10-digit Indian mobile number.", false);
+    }
+
+    try {
+      const { auth } = await import("@/core/config/firebase");
+      const { appConfig } = await import("@/core/config/env");
+      const user = auth.currentUser;
+      if (!user) return fail("UNAUTHORIZED", "Not logged in", false);
+      if (identityMismatch(user.uid)) return fail("AUTH_CHANGED", IDENTITY_CHANGED_MESSAGE, false);
+
+      // Fail closed BEFORE App Check if this build has no Functions base URL.
+      const apiBase = functionsApiRoot(appConfig.integrations.paymentsApiBaseUrl);
+      const token = await user.getIdToken(true);
+      const { getAppCheckToken } = await import("@/core/config/firebase");
+      const appCheckToken = await getAppCheckToken();
+
+      const res = await fetchWithTimeout(`${apiBase}/auth/phoneChange/confirm`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          Authorization: `Bearer ${token}`,
+          ...(appCheckToken ? { "X-Firebase-AppCheck": appCheckToken } : {}),
+        },
+        body: JSON.stringify({
+          newPhone: normalizedPhone,
+          ...(idempotencyKey ? { idempotencyKey } : {}),
+        }),
+      });
+
+      const text = await res.text().catch(() => "");
+      const body = parseJsonBody(text);
+      if (!res.ok) {
+        return mapPhoneChangeError(res.status, body);
+      }
+
+      const data = body as {
+        success?: unknown;
+        phone?: unknown;
+        changed?: unknown;
+        idempotentReplay?: unknown;
+        requestId?: unknown;
+        auditLogId?: unknown;
+      } | null;
+      if (data?.success !== true || data.phone !== normalizedPhone) {
+        return fail("SERVER_ERROR", "Phone update could not be confirmed by the server.", false);
+      }
+
+      return ok({
+        phone: normalizedPhone,
+        changed: data.changed === true,
+        idempotentReplay: data.idempotentReplay === true,
+        ...(typeof data.requestId === "string" ? { requestId: data.requestId } : {}),
+        auditLogId: typeof data.auditLogId === "string" ? data.auditLogId : null,
+      });
+    } catch (err: unknown) {
+      if (err instanceof FunctionsBaseNotConfiguredError) {
+        logger.warn("profile.phone_change_base_unconfigured");
+        return fail(
+          "PROFILE_NOT_CONFIGURED",
+          "Phone changes aren't available on this build. Please contact support.",
+          false,
+        );
+      }
+      logger.warn("profile.phone_change_confirm_failed");
+      return fail("SERVER_ERROR", "We couldn't update your phone number. Please try again.");
+    }
   },
 
   // Loop 50/120: real DPDP erasure via POST /auth/deleteAccount (deletes

@@ -6,7 +6,8 @@
  * Real channels (no `/v1` REST layer exists):
  *   - `refresh()`    → Firestore `users/{uid}` (profileService.me)
  *   - `update()`     → Firestore `users/{uid}` merge (profileService.update)
- *   - `requestPhoneChange()` → not implemented; returns a typed NOT_IMPLEMENTED
+ *   - `requestPhoneChange()` → POST `/auth/phoneChange/request` (fail-closed 503 until SMS OTP vendor is configured)
+ *   - `confirmPhoneChange()` → POST `/auth/phoneChange/confirm` (syncs Firebase-verified phone, idempotent, audited)
  *   - `requestAccountDeletion()` → POST `/auth/deleteAccount` on the Functions base
  */
 import type { ApiResult } from "@/core/network/http";
@@ -75,6 +76,10 @@ export class ProfileRepository {
 
   async requestPhoneChange(phone: string) {
     return profileService.requestPhoneChange(phone);
+  }
+
+  async confirmPhoneChange(newPhone: string, idempotencyKey?: string) {
+    return profileService.confirmPhoneChange(newPhone, idempotencyKey);
   }
 
   async requestAccountDeletion() {

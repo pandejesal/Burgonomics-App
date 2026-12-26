@@ -526,5 +526,54 @@ describe("Firestore Security Rules — users/{uid}.fcmTokens is removal-only", (
         );
       }
     });
+
+    it("p69. phone and phoneVerifiedAt are server-owned on users/{uid} update; phone_change_requests is server-only", async (context) => {
+      if (!emulatorAvailable) return context.skip();
+      const ownerDb = testEnv!.authenticatedContext(OWNER_UID).firestore();
+      const brandDb = testEnv!
+        .authenticatedContext("brand_owner_1", { role: "brand_owner" })
+        .firestore();
+
+      // Direct client phone tampering is denied for both owner and brand_owner.
+      await assertFails(updateDoc(doc(ownerDb, "users", OWNER_UID), { phone: "+919999999999" }));
+      await assertFails(
+        updateDoc(doc(ownerDb, "users", OWNER_UID), { phoneVerifiedAt: serverTimestamp() }),
+      );
+      await assertFails(updateDoc(doc(brandDb, "users", OWNER_UID), { phone: "+919999999999" }));
+      await assertFails(
+        updateDoc(doc(brandDb, "users", OWNER_UID), { phoneVerifiedAt: serverTimestamp() }),
+      );
+
+      // Unrelated self profile edit still works.
+      await assertSucceeds(
+        updateDoc(doc(ownerDb, "users", OWNER_UID), { fullName: "Updated Name" }),
+      );
+
+      // First sign-in profile creation (`allow create`) with phone still works.
+      const freshDb = testEnv!.authenticatedContext("p69_new_user").firestore();
+      await assertSucceeds(
+        setDoc(doc(freshDb, "users", "p69_new_user"), {
+          id: "p69_new_user",
+          phone: "+919800000099",
+          createdAt: "2026-12-26T00:00:00.000Z",
+        }),
+      );
+
+      // Idempotency ledger is server-only for every client role.
+      await testEnv!.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), "phone_change_requests", "pc_test_1"), {
+          uid: OWNER_UID,
+          status: "applied",
+        });
+      });
+      await assertFails(getDoc(doc(ownerDb, "phone_change_requests", "pc_test_1")));
+      await assertFails(getDoc(doc(brandDb, "phone_change_requests", "pc_test_1")));
+      await assertFails(
+        setDoc(doc(ownerDb, "phone_change_requests", "pc_test_2"), {
+          uid: OWNER_UID,
+          status: "applied",
+        }),
+      );
+    });
   });
 });
