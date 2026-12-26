@@ -10,7 +10,13 @@ import { settingsRepository } from "@/features/settings/repositories/SettingsRep
 import { profileRepository } from "@/features/profile/repositories/ProfileRepository";
 import { purgeScopedLocalCaches } from "@/features/auth/utils/scopedPersistence";
 import { ThemePreferenceControl } from "@/features/settings/components/ThemePreferenceControl";
-import { NotificationSyncNotice } from "@/features/settings/components/NotificationSyncNotice";
+import {
+  NotificationPushStatusNotice,
+  NotificationSyncNotice,
+  isPushUnavailable,
+  pushUnavailableMessage,
+} from "@/features/settings/components/NotificationSyncNotice";
+import { getPushStatusSnapshot, subscribePushStatus } from "@/shared/platform/pushNotifications";
 import type { ThemePreference } from "@/features/settings/models";
 import { toast } from "sonner";
 import { APP } from "@/core/constants/app";
@@ -37,6 +43,13 @@ function Body() {
   const navigate = useNavigate();
   const settings = useSettingsStore();
   const notificationPrefs = useNotificationPrefsStore();
+  const pushStatus = React.useSyncExternalStore(
+    subscribePushStatus,
+    getPushStatusSnapshot,
+    getPushStatusSnapshot,
+  );
+  const pushBlocked = isPushUnavailable(pushStatus);
+  const pushBlockedMessage = pushUnavailableMessage(pushStatus);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
   // In-flight flag: a second confirm (the dialog can be reopened) used to fire
   // a second DELETE and then toast a false failure after the first succeeded.
@@ -257,7 +270,45 @@ function Body() {
               value={notificationPrefs.desired.announcements}
               onChange={(v) => void changeNotification({ announcements: v })}
             />
+            <ToggleRow
+              label="Support replies"
+              description="Replies and status updates on your support tickets."
+              value={notificationPrefs.desired.supportReplies}
+              onChange={(v) => void changeNotification({ supportReplies: v })}
+            />
           </div>
+          {notificationPrefs.legacyDecision === "pending" && notificationPrefs.legacyCandidate && (
+            <div
+              role="region"
+              aria-label="Earlier notification preferences"
+              data-testid="legacy-notification-prefs-prompt"
+              className="space-y-2 rounded-[var(--radius-medium)] border border-divider bg-bg-secondary p-3"
+            >
+              <p className="type-body-medium font-medium text-text-primary">
+                Import your earlier notification settings?
+              </p>
+              <p className="type-caption text-text-secondary">
+                This device has notification choices saved before account sync. Import them into
+                this account or keep the defaults.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => void notificationPrefs.claimLegacyPreferences()}
+                  className="min-h-11 rounded-[var(--radius-medium)] bg-primary px-3 py-1.5 type-label-medium text-primary-foreground cursor-pointer"
+                >
+                  Import settings
+                </button>
+                <button
+                  type="button"
+                  onClick={() => notificationPrefs.declineLegacyPreferences()}
+                  className="min-h-11 rounded-[var(--radius-medium)] border border-divider bg-surface px-3 py-1.5 type-label-medium text-text-primary cursor-pointer"
+                >
+                  Keep defaults
+                </button>
+              </div>
+            </div>
+          )}
           <NotificationSyncNotice
             status={notificationPrefs.status}
             errorCode={notificationPrefs.errorCode}
@@ -265,12 +316,15 @@ function Body() {
               notificationPrefs.conflict?.currentPrefs != null &&
               notificationPrefs.conflict?.currentVersion != null
             }
-            pushUnavailable={false}
-            pushUnavailableMessage={null}
+            pushUnavailable={pushBlocked}
+            pushUnavailableMessage={pushBlockedMessage}
             usingDefaults={notificationPrefs.usingDefaults}
             onRetry={() => void notificationPrefs.retrySync()}
             onAdoptServer={() => notificationPrefs.adoptServerVersion()}
           />
+          {notificationPrefs.status !== "synced" && (
+            <NotificationPushStatusNotice status={pushStatus} />
+          )}
         </section>
 
         {/* Privacy */}

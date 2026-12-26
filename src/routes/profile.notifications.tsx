@@ -43,6 +43,7 @@ type Filter = "all" | NotificationCategory;
 const TABS: Array<{ id: Filter; label: string }> = [
   { id: "all", label: "All" },
   { id: "order", label: "Orders" },
+  { id: "support", label: "Support" },
   { id: "offer", label: "Offers" },
   { id: "general", label: "Announcements" },
 ];

@@ -58,7 +58,9 @@ vi.mock("@/shared/components/feedback/EmptyState", () => ({
 }));
 
 vi.mock("@/features/notifications/components/NotificationRow", () => ({
-  NotificationRow: () => <div>notification row</div>,
+  NotificationRow: ({ notification }: { notification: { title?: string } }) => (
+    <div>{notification.title ?? "notification row"}</div>
+  ),
 }));
 
 vi.mock("@/features/notifications/state/notificationsStore", () => ({
@@ -183,6 +185,32 @@ describe("profile.notifications — loading and mark-all edge cases", () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       "Could not mark your notifications as read.",
     );
+    await unmount();
+  });
+
+  it("filters notifications to support rows when the Support tab is selected", async () => {
+    mocks.items = [
+      { id: "n1", category: "order", title: "Order delivered", read: false },
+      { id: "n2", category: "support", title: "New support reply", read: false },
+    ];
+    mocks.unreadCount = 2;
+    mocks.refresh.mockResolvedValue({ success: true });
+
+    const { container, unmount } = await mount();
+    expect(container.textContent).toContain("Order delivered");
+    expect(container.textContent).toContain("New support reply");
+
+    const supportTab = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent === "Support",
+    );
+    expect(supportTab).toBeDefined();
+    await act(async () => {
+      supportTab!.click();
+    });
+
+    expect(supportTab!.getAttribute("aria-pressed")).toBe("true");
+    expect(container.textContent).toContain("New support reply");
+    expect(container.textContent).not.toContain("Order delivered");
     await unmount();
   });
 });
