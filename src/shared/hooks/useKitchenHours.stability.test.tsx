@@ -36,11 +36,17 @@ vi.mock("@/features/stores/state/storeStore", () => ({
 
 let root: Root;
 let container: HTMLDivElement;
-let latest: KitchenHoursState | null = null;
+const stateLog: KitchenHoursState[] = [];
+function lastState(): KitchenHoursState | null {
+  return stateLog.length ? stateLog[stateLog.length - 1] : null;
+}
 
-function Owner({ now }: { now: Date }) {
+function Owner({ now, onState }: { now: Date; onState: (state: KitchenHoursState) => void }) {
   fixture.renders += 1;
-  latest = useKitchenHours(now);
+  const state = useKitchenHours(now);
+  React.useEffect(() => {
+    onState(state);
+  }, [state, onState]);
   return null;
 }
 
@@ -53,7 +59,7 @@ beforeEach(() => {
   fixture.isOpen = undefined;
   fixture.storeStatusOverride = false;
   fixture.renders = 0;
-  latest = null;
+  stateLog.length = 0;
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -75,10 +81,17 @@ describe("useKitchenHours stability", () => {
 
     const now = new Date();
     await act(async () => {
-      root.render(<Owner now={now} />);
+      root.render(
+        <Owner
+          now={now}
+          onState={(s) => {
+            stateLog.push(s);
+          }}
+        />,
+      );
     });
 
-    expect(latest).not.toBeNull();
+    expect(lastState()).not.toBeNull();
     expect(fixture.renders).toBeLessThanOrEqual(5);
 
     // The 30s tick must not grow the tree either: the verdict is unchanged.
@@ -129,22 +142,36 @@ describe("useKitchenHours stability", () => {
   it("publishes a new verdict when the store's hours actually change value", async () => {
     const now = new Date();
     await act(async () => {
-      root.render(<Owner now={now} />);
+      root.render(
+        <Owner
+          now={now}
+          onState={(s) => {
+            stateLog.push(s);
+          }}
+        />,
+      );
     });
-    expect(latest!.source).toBe("store");
-    expect(latest!.openLabel).toBe("08:00 AM");
-    expect(latest!.closeLabel).toBe("10:00 PM");
+    expect(lastState()!.source).toBe("store");
+    expect(lastState()!.openLabel).toBe("08:00 AM");
+    expect(lastState()!.closeLabel).toBe("10:00 PM");
 
     // A real change to the hours document must still flow through: the same
     // hours row now comes from the partner mirror, with a different window.
     fixture.hours = { open: "09:00", close: "23:30" };
     fixture.hoursSource = "admin_store";
     await act(async () => {
-      root.render(<Owner now={now} />);
+      root.render(
+        <Owner
+          now={now}
+          onState={(s) => {
+            stateLog.push(s);
+          }}
+        />,
+      );
     });
-    expect(latest!.source).toBe("admin_store");
-    expect(latest!.openLabel).toBe("09:00 AM");
-    expect(latest!.closeLabel).toBe("11:30 PM");
-    expect(latest!.isOpen).toBe(true);
+    expect(lastState()!.source).toBe("admin_store");
+    expect(lastState()!.openLabel).toBe("09:00 AM");
+    expect(lastState()!.closeLabel).toBe("11:30 PM");
+    expect(lastState()!.isOpen).toBe(true);
   });
 });

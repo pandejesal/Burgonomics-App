@@ -4298,3 +4298,65 @@ test("staging lanes keep the default WebView origin (no origin patch)", () => {
     "the production sync script must patch the origin after cap sync",
   );
 });
+
+// ---------------------------------------------------------------------------
+// Wave C8 (P-42, 2026-12-27): shared Xcode scheme + menu-asset AAB ceiling.
+// Without a committed shared scheme, CI/checkouts passing `-scheme App` rely
+// on Xcode auto-generating one. The menu-asset ceiling catches a regression
+// back to the 2026-10-09 249 MB AAB (current AAB is 30.45 MB / 29.04 MiB).
+// ---------------------------------------------------------------------------
+
+test("shared iOS App.xcscheme exists and targets the PBXNativeTarget App in project.pbxproj", () => {
+  const schemeRel = "ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme";
+  assert.ok(fs.existsSync(path.join(ROOT, schemeRel)), `missing shared scheme ${schemeRel}`);
+  const scheme = read(schemeRel);
+  const pbx = read("ios/App/App.xcodeproj/project.pbxproj");
+  const targetMatch = /([0-9A-F]{24}) \/\* App \*\/ = \{\s*isa = PBXNativeTarget;/.exec(pbx);
+  assert.ok(targetMatch, "could not locate PBXNativeTarget App in project.pbxproj");
+  const targetId = targetMatch[1];
+
+  assert.match(scheme, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
+  assert.match(scheme, /<Scheme\b[^>]*\bversion = "1\.7"/);
+  const refs = [...scheme.matchAll(/<BuildableReference\b[^>]*>/g)].map((m) => m[0]);
+  assert.ok(
+    refs.length >= 3,
+    `expected Build/Launch/Profile BuildableReferences, got ${refs.length}`,
+  );
+  for (const ref of refs) {
+    assert.match(ref, new RegExp(`BlueprintIdentifier = "${targetId}"`));
+    assert.match(ref, /BuildableName = "App\.app"/);
+    assert.match(ref, /BlueprintName = "App"/);
+    assert.match(ref, /ReferencedContainer = "container:App\.xcodeproj"/);
+  }
+  assert.match(scheme, /<ArchiveAction\b[^>]*\bbuildConfiguration = "Release"/);
+});
+
+test("public/images/menu stays within the AAB asset size ceiling", () => {
+  const menuDir = path.join(ROOT, "public", "images", "menu");
+  let totalBytes = 0;
+  const oversized = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else {
+        const size = fs.statSync(full).size;
+        totalBytes += size;
+        if (size > 700 * 1024) {
+          oversized.push(`${path.relative(menuDir, full)} (${size} B)`);
+        }
+      }
+    }
+  };
+  walk(menuDir);
+  assert.deepStrictEqual(
+    oversized,
+    [],
+    `menu assets exceed 700 KiB per file: ${oversized.join(", ")}`,
+  );
+  assert.ok(
+    totalBytes <= 25 * 1024 * 1024,
+    `public/images/menu (${totalBytes} B) exceeds 25 MiB AAB asset ceiling`,
+  );
+});
