@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
   getIdToken: vi.fn(async (_force?: boolean) => "live-token"),
-  currentUser: null as { getIdToken: (force?: boolean) => Promise<string> } | null,
+  currentUser: null as { uid?: string; getIdToken: (force?: boolean) => Promise<string> } | null,
 }));
 
 vi.mock("@/core/config/firebase", () => ({
@@ -141,6 +141,41 @@ describe("paymentsService — live Firebase ID token (W4-R1-F1)", () => {
     expect(authorizationOf(0)).toBe(`Bearer ${STALE_STORED_TOKEN}`);
   });
 
+  it("does not borrow the stored copy when expectedUid is pinned but the live session is gone", async () => {
+    fixture.currentUser = null;
+    fetchMock.mockResolvedValueOnce(makeResponse(401, { error: "Unauthorized" }));
+
+    const res = await paymentsService.createOrder(VALID_INPUT, { expectedUid: "uid_a" });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // The stored copy can belong to the previous account: with a pin, send no
+    // Authorization at all and let the server's 401 stand.
+    expect(authorizationOf(0)).toBeUndefined();
+    expect(res.success).toBe(false);
+  });
+
+  it("refuses the 401 replay when the live account changed during the refresh", async () => {
+    fixture.getIdToken = vi.fn(async (force?: boolean) => {
+      if (force) {
+        // Simulate a cross-tab account switch inside the refresh window.
+        fixture.currentUser = { uid: "uid_b", getIdToken: fixture.getIdToken };
+        return "rotated-for-b";
+      }
+      return "token-for-a";
+    });
+    fixture.currentUser = { uid: "uid_a", getIdToken: fixture.getIdToken };
+    fetchMock.mockResolvedValueOnce(makeResponse(401, { error: "Unauthorized" }));
+
+    const res = await paymentsService.createOrder(VALID_INPUT, { expectedUid: "uid_a" });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(res.success).toBe(false);
+    if (!res.success) {
+      expect(res.error.code).toBe("AUTH_CHANGED");
+      expect(res.error.retryable).toBe(false);
+    }
+  });
+
   it("replays once on 401 for verifyPayment too", async () => {
     fixture.getIdToken = vi.fn(async (force?: boolean) =>
       force ? "rotated-token" : "expired-token",
@@ -169,5 +204,34 @@ describe("paymentsService — live Firebase ID token (W4-R1-F1)", () => {
     expect(authorizationOf(0)).toBe("Bearer expired-token");
     expect(authorizationOf(1)).toBe("Bearer rotated-token");
     expect(fixture.getIdToken.mock.calls.filter(([force]) => force === true)).toHaveLength(1);
+  });
+
+  it("refuses createOrder and verify before fetch when live SDK uid mismatches expectedUid", async () => {
+    fixture.currentUser = { uid: "uid_b", getIdToken: fixture.getIdToken };
+
+    const createRes = await paymentsService.createOrder(VALID_INPUT, { expectedUid: "uid_a" });
+    expect(createRes.success).toBe(false);
+    if (!createRes.success) {
+      expect(createRes.error.code).toBe("AUTH_CHANGED");
+      expect(createRes.error.retryable).toBe(false);
+    }
+
+    const verifyRes = await paymentsService.verify(
+      {
+        orderId: "order_live_1",
+        paymentId: "pay_auth_1",
+        signature: "sig_auth_1",
+        method: "upi",
+        internalOrderId: "ord_internal_auth_1",
+      },
+      { expectedUid: "uid_a" },
+    );
+    expect(verifyRes.success).toBe(false);
+    if (!verifyRes.success) {
+      expect(verifyRes.error.code).toBe("AUTH_CHANGED");
+      expect(verifyRes.error.retryable).toBe(false);
+    }
+
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

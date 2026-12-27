@@ -1041,6 +1041,8 @@ describe("checkout — normal modes keep their order behaviour", () => {
     expect(body).not.toHaveProperty("payment");
     expect(fixture.gatewayCreate).toHaveBeenCalledWith(
       expect.objectContaining({ orderId: body.orderId, amount: 109 }),
+      // D2: the transport is pinned to the account the checkout belongs to.
+      expect.objectContaining({ expectedUid: "cust_fulfill" }),
     );
     expect(fixture.createPaymentOrder).not.toHaveBeenCalled();
     expect(fixture.openCheckout).toHaveBeenCalledTimes(1);

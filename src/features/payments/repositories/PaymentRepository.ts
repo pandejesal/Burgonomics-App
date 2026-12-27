@@ -740,48 +740,51 @@ export class PaymentRepository {
 
     const authChangedBeforeGateway = authChanged();
     if (authChangedBeforeGateway) return authChangedBeforeGateway;
-    const orderRes = await this.service.createOrder({
-      amount: effectiveTotals.grandTotal,
-      currency: "INR",
-      receipt: `rcpt_${Date.now()}`,
-      storeId: sel.activeStore.id,
-      // PAYMENTS_CONTRACT_SPEC §1: `orderType` is canonical (server enum is
-      // delivery | takeaway | dinein — the app's Fulfillment maps 1:1).
-      // `fulfillment` stays as the legacy alias for pre-contract servers.
-      orderType: sel.fulfillment,
-      fulfillment: sel.fulfillment,
-      // PAYMENTS_CONTRACT_SPEC §1/§3: the internal order id above, so the
-      // server can refuse to charge for an already-paid or foreign order.
-      orderId: internalOrderId,
-      branchId,
-      items: cart.lines.map((l) => ({
-        id: l.productId,
-        productId: l.productId,
-        price: l.unitPrice,
-        unitPrice: l.unitPrice,
-        name: l.name,
-        quantity: l.quantity,
-        customizations: l.customizations,
-        modifiers: l.modifiers,
-      })),
-      couponCode: cart.promo?.code,
-      loyaltyPointsToRedeem,
-      // Owner decision 2026-11-25 (#1): the tip is hidden at launch. The gateway
-      // order is minted server-side without a tip, so sending one here only
-      // guaranteed a bogus "your total changed" dialog. Never sent.
-      deliveryQuoteId,
-      // D1: the idempotency key is derived from the checkout identity PLUS the
-      // document this attempt is bound to, resolved AFTER the document exists.
-      //   - a re-quote after a live gateway order mints a NEW document, so the
-      //     key changes and the server cannot answer from the old intent
-      //     (it resolves a known key BEFORE it validates the quote);
-      //   - a 409 reprice on the SAME document, and any unchanged retry of a
-      //     failed/ambiguous gateway call, keep the SAME key — including when
-      //     the retry now sees `gatewayOrder: null` and no longer looks like a
-      //     "fresh attempt".
-      idempotencyKey: this.idempotencyKeyFor(JSON.stringify([fingerprint, internalOrderId])),
-      checkoutSnapshot,
-    });
+    const orderRes = await this.service.createOrder(
+      {
+        amount: effectiveTotals.grandTotal,
+        currency: "INR",
+        receipt: `rcpt_${Date.now()}`,
+        storeId: sel.activeStore.id,
+        // PAYMENTS_CONTRACT_SPEC §1: `orderType` is canonical (server enum is
+        // delivery | takeaway | dinein — the app's Fulfillment maps 1:1).
+        // `fulfillment` stays as the legacy alias for pre-contract servers.
+        orderType: sel.fulfillment,
+        fulfillment: sel.fulfillment,
+        // PAYMENTS_CONTRACT_SPEC §1/§3: the internal order id above, so the
+        // server can refuse to charge for an already-paid or foreign order.
+        orderId: internalOrderId,
+        branchId,
+        items: cart.lines.map((l) => ({
+          id: l.productId,
+          productId: l.productId,
+          price: l.unitPrice,
+          unitPrice: l.unitPrice,
+          name: l.name,
+          quantity: l.quantity,
+          customizations: l.customizations,
+          modifiers: l.modifiers,
+        })),
+        couponCode: cart.promo?.code,
+        loyaltyPointsToRedeem,
+        // Owner decision 2026-11-25 (#1): the tip is hidden at launch. The gateway
+        // order is minted server-side without a tip, so sending one here only
+        // guaranteed a bogus "your total changed" dialog. Never sent.
+        deliveryQuoteId,
+        // D1: the idempotency key is derived from the checkout identity PLUS the
+        // document this attempt is bound to, resolved AFTER the document exists.
+        //   - a re-quote after a live gateway order mints a NEW document, so the
+        //     key changes and the server cannot answer from the old intent
+        //     (it resolves a known key BEFORE it validates the quote);
+        //   - a 409 reprice on the SAME document, and any unchanged retry of a
+        //     failed/ambiguous gateway call, keep the SAME key — including when
+        //     the retry now sees `gatewayOrder: null` and no longer looks like a
+        //     "fresh attempt".
+        idempotencyKey: this.idempotencyKeyFor(JSON.stringify([fingerprint, internalOrderId])),
+        checkoutSnapshot,
+      },
+      { expectedUid: uid ?? undefined },
+    );
     // Account switched while the gateway call was in flight: never bind its
     // order id into the new account's store or replay cache.
     const authChangedAfterGateway = authChanged();
@@ -840,6 +843,7 @@ export class PaymentRepository {
     // id onto `PaymentResult`. Attach it centrally here (from the payment
     // store) so verification always binds to the internal order instead of
     // the gateway id. Do not require every screen to remember this.
+    const uid = currentAuthUid() ?? undefined;
     const store = usePaymentStore.getState();
     const gatewayBound = !store.gatewayOrderId || store.gatewayOrderId === result.orderId;
     const pendingInternal =
@@ -848,7 +852,9 @@ export class PaymentRepository {
       result.internalOrderId || !pendingInternal
         ? result
         : { ...result, internalOrderId: pendingInternal };
-    return this.service.verify(enriched);
+    return uid
+      ? this.service.verify(enriched, { expectedUid: uid })
+      : this.service.verify(enriched);
   }
 
   // -- Gateway-return recovery (reload safety) --------------------------

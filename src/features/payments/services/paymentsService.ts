@@ -27,6 +27,23 @@ import {
 import { logger } from "@/core/logging/logger";
 import { secureStorage, SECURE_KEYS } from "@/core/storage/secureStorage";
 import { usePaymentStore } from "@/features/payments/state/paymentStore";
+import { IDENTITY_CHANGED_MESSAGE, identityMismatch } from "@/features/auth/utils/identityFence";
+
+/**
+ * Refuse before posting if the live Firebase Auth user disagrees with either
+ * the caller-pinned account or the store-scoped account (cross-tab switch).
+ * A null live user still proceeds so no-token fallback / server 401 rules apply.
+ */
+function checkPaymentIdentityPin(expectedUid?: string): ApiResult<never> | null {
+  const liveUid = auth?.currentUser?.uid ?? null;
+  if (expectedUid && liveUid !== null && liveUid !== expectedUid) {
+    return fail("AUTH_CHANGED", IDENTITY_CHANGED_MESSAGE, false);
+  }
+  if (identityMismatch(liveUid)) {
+    return fail("AUTH_CHANGED", IDENTITY_CHANGED_MESSAGE, false);
+  }
+  return null;
+}
 
 /** PAYMENTS_CONTRACT_SPEC §1 enum. The app's `Fulfillment` maps 1:1. */
 export type PaymentOrderType = "delivery" | "takeaway" | "dinein";
@@ -135,16 +152,38 @@ async function readLiveIdToken(forceRefresh: boolean): Promise<string | null> {
  * auth binding is not warm yet). The stored copy is never preferred because it
  * goes stale after its TTL and cannot be rotated.
  */
-async function resolveIdToken(): Promise<string | null> {
+async function resolveIdToken(expectedUid?: string): Promise<string | null> {
   const live = await readLiveIdToken(false);
   if (live) return live;
+  // A caller that pinned an account must never borrow the stored copy when the
+  // live session is gone: the copy can belong to the PREVIOUS account in this
+  // browser (cross-tab switch), and the server would then see that account's
+  // token on this order.
+  if (expectedUid) return null;
   return secureStorage.get(SECURE_KEYS.ACCESS_TOKEN);
 }
 
-async function backendPost<T>(path: string, body: unknown): Promise<T> {
+async function backendPost<T>(
+  path: string,
+  body: unknown,
+  opts?: { expectedUid?: string },
+): Promise<T> {
+  // The pin is re-checked at the moment of the fetch, not only when the caller
+  // entered: a switch during the quote/refresh window must not post this order
+  // under the new account's token.
+  const assertPin = (): void => {
+    const pin = checkPaymentIdentityPin(opts?.expectedUid);
+    if (!pin) return;
+    const err: any = new Error((pin as any)?.error?.message || IDENTITY_CHANGED_MESSAGE);
+    err.code = "AUTH_CHANGED";
+    err.statusCode = 401;
+    throw err;
+  };
+  assertPin();
+
   const base = getPaymentBaseUrl();
 
-  const token = await resolveIdToken();
+  const token = await resolveIdToken(opts?.expectedUid);
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "application/json",
@@ -220,6 +259,9 @@ async function backendPost<T>(path: string, body: unknown): Promise<T> {
   // live user there is nothing that can rotate, so the original 401 stands.
   if (res.status === 401) {
     const refreshed = await readLiveIdToken(true);
+    // The refresh itself can cross an account switch: re-check the pin AFTER it
+    // and before the replay, or the original payload would ride the new token.
+    assertPin();
     if (refreshed) {
       ({ res, text } = await send({ ...headers, Authorization: `Bearer ${refreshed}` }));
     }
@@ -342,7 +384,12 @@ function normalizePricing(raw: Record<string, unknown>): PaymentOrderPricing | u
 }
 
 export const paymentsService = {
-  async createOrder(input: CreateOrderInput): Promise<ApiResult<PaymentOrder>> {
+  async createOrder(
+    input: CreateOrderInput,
+    opts?: { expectedUid?: string },
+  ): Promise<ApiResult<PaymentOrder>> {
+    const identityErr = checkPaymentIdentityPin(opts?.expectedUid);
+    if (identityErr) return identityErr;
     // Fail closed: a gateway order is always bound to exactly one storefront —
     // there is no default outlet. `storeId` is required by the type, but an
     // untyped caller reaches here too, so this runtime check is the real
@@ -376,7 +423,9 @@ export const paymentsService = {
       // PAYMENTS_CONTRACT_SPEC §1: the server answers with canonical names
       // (`razorpayOrderId`, `amountPaise`) plus legacy aliases (`orderId`,
       // `amount` in rupees). Read canonical first, fall back to legacy.
-      const raw = await backendPost<Record<string, unknown>>("/createPaymentOrder", payload);
+      const raw = await backendPost<Record<string, unknown>>("/createPaymentOrder", payload, {
+        expectedUid: opts?.expectedUid,
+      });
       const razorpayOrderId = String(raw.razorpayOrderId ?? raw.orderId ?? "");
       const amountPaise =
         typeof raw.amountPaise === "number" && Number.isFinite(raw.amountPaise)
@@ -438,7 +487,12 @@ export const paymentsService = {
     }
   },
 
-  async verify(result: PaymentResult): Promise<ApiResult<PaymentVerification>> {
+  async verify(
+    result: PaymentResult,
+    opts?: { expectedUid?: string },
+  ): Promise<ApiResult<PaymentVerification>> {
+    const identityErr = checkPaymentIdentityPin(opts?.expectedUid);
+    if (identityErr) return identityErr;
     if (!result.signature || result.signature === "force_fail") {
       return fail("VERIFICATION_FAILED", "Invalid payment signature.", true);
     }
@@ -464,15 +518,19 @@ export const paymentsService = {
     const enrichedResult: PaymentResult = internalOrderId ? { ...result, internalOrderId } : result;
 
     const request = () =>
-      backendPost<Record<string, unknown>>("/verifyPayment", {
-        orderId: internalOrderId ?? result.orderId,
-        razorpayOrderId: result.orderId,
-        razorpayPaymentId: result.paymentId,
-        razorpaySignature: result.signature,
-        paymentId: result.paymentId,
-        signature: result.signature,
-        method: result.method,
-      });
+      backendPost<Record<string, unknown>>(
+        "/verifyPayment",
+        {
+          orderId: internalOrderId ?? result.orderId,
+          razorpayOrderId: result.orderId,
+          razorpayPaymentId: result.paymentId,
+          razorpaySignature: result.signature,
+          paymentId: result.paymentId,
+          signature: result.signature,
+          method: result.method,
+        },
+        { expectedUid: opts?.expectedUid },
+      );
 
     const MAX_TRANSFER_ATTEMPTS = 3;
     // Bounded fallback when the server sends no Retry-After: retrying a 202
