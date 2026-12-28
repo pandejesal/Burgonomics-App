@@ -239,13 +239,15 @@ export class CartRepository {
     const deliveryQuoteFee =
       quote && asPricingFulfillment(fulfillment) === "delivery" ? quote.deliveryFee : null;
     // Packaging: the matching ready quote's figure, or the delivery
-    // unserviceable response's figure (that state carries no context to match
-    // against, and only delivery can be unserviceable). Off delivery the fee
-    // must stay 0: a stale unserviceable delivery quote must never charge
-    // packaging on a dine-in/takeaway basket the server prices at fee 0.
+    // unserviceable response's figure for this same store (when stamped).
+    // Off delivery the fee must stay 0: a stale unserviceable delivery quote
+    // must never charge packaging on a dine-in/takeaway basket the server
+    // prices at fee 0, nor leak across stores when switching outlets.
     const packagingFee = quote
       ? quote.packagingFee
-      : asPricingFulfillment(fulfillment) === "delivery" && fees.status === "unserviceable"
+      : asPricingFulfillment(fulfillment) === "delivery" &&
+          fees.status === "unserviceable" &&
+          (!fees.storeId || fees.storeId === quoteStoreId)
         ? fees.packagingFee
         : null;
     return resolvePricingConfig({

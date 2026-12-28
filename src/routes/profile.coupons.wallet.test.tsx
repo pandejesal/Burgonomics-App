@@ -30,13 +30,20 @@ vi.mock("@/shared/layouts/AppShell", () => ({
 const state = vi.hoisted(() => ({
   offers: [] as Array<Record<string, unknown>>,
   status: "ready" as string,
+  failure: null as null | {
+    code: string;
+    message: string;
+    retryable: boolean;
+    requiresAuth: boolean;
+  },
 }));
 vi.mock("@/features/offers/state/offersStore", () => ({
   useOffersStore: (sel: (s: unknown) => unknown) =>
     sel({
       status: state.status,
       offers: state.offers,
-      error: null,
+      failure: state.failure,
+      error: state.failure?.message ?? null,
       load: vi.fn(async () => undefined),
     }),
 }));
@@ -79,6 +86,7 @@ const render = async () => {
 beforeEach(() => {
   state.offers = [];
   state.status = "ready";
+  state.failure = null;
 });
 afterEach(async () => {
   await act(async () => root?.unmount());
@@ -147,5 +155,34 @@ describe("coupon wallet render + copy", () => {
     await render();
     expect(container.textContent).toContain("No coupons yet");
     expect(container.querySelector('a[href="/offers"]')).toBeTruthy();
+  });
+
+  it("shows sign-in prompt (no retry) when coupons fail with requiresAuth", async () => {
+    state.status = "error";
+    state.failure = {
+      code: "AUTH_REQUIRED",
+      message: "Your session expired. Please sign in again to use offers.",
+      retryable: false,
+      requiresAuth: true,
+    };
+    await render();
+    expect(container.textContent).toContain("Sign in to see your coupons");
+    expect(
+      container.querySelector('a[href="/auth/login?redirect=%2Fprofile%2Fcoupons"]'),
+    ).toBeTruthy();
+    expect(container.textContent).not.toContain("Try again");
+  });
+
+  it("hides Try again when failure is non-retryable", async () => {
+    state.status = "error";
+    state.failure = {
+      code: "OFFERS_NOT_CONFIGURED",
+      message: "Offers aren't available on this build.",
+      retryable: false,
+      requiresAuth: false,
+    };
+    await render();
+    expect(container.textContent).toContain("Offers aren't available on this build.");
+    expect(container.textContent).not.toContain("Try again");
   });
 });

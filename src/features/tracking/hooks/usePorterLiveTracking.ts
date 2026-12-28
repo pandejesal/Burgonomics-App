@@ -10,6 +10,7 @@ import {
   counterUpiReturnState,
 } from "@/features/orders/utils/refundCopy";
 import { useStoreSelection } from "@/features/stores/state/storeStore";
+import { selectObservedOffline, useAppConfig } from "@/core/state/appConfigStore";
 
 export interface GeoCoordinates {
   lat: number;
@@ -464,7 +465,13 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
 }
 
 export function usePorterLiveTracking(order: Order | null) {
-  const [isReconnecting, setIsReconnecting] = useState(false);
+  const observedOffline = useAppConfig(selectObservedOffline);
+  const [windowOffline, setWindowOffline] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      typeof navigator !== "undefined" &&
+      navigator.onLine === false,
+  );
   // ETA (and the payment-confirming window) are clock-derived: without a tick
   // the memo below froze etaMinutes at its first-render value until the order
   // document happened to change again. 30s is finer than the minute display.
@@ -480,8 +487,8 @@ export function usePorterLiveTracking(order: Order | null) {
 
   // Monitor network online / offline
   useEffect(() => {
-    const handleOnline = () => setIsReconnecting(false);
-    const handleOffline = () => setIsReconnecting(true);
+    const handleOnline = () => setWindowOffline(false);
+    const handleOffline = () => setWindowOffline(true);
 
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
@@ -490,6 +497,8 @@ export function usePorterLiveTracking(order: Order | null) {
       window.removeEventListener("offline", handleOffline);
     };
   }, []);
+
+  const isReconnecting = observedOffline || windowOffline;
 
   const trackingState = useMemo(() => {
     const s = getTrackingStateFromOrder(order);

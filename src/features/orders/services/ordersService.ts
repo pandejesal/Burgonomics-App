@@ -1164,6 +1164,12 @@ export const ordersService = {
       ),
     );
     const refreshFailed = !refresh.success;
+    // A confirmed server miss/revocation must evict any stale cached copy
+    // instead of returning it as a fresh tracking snapshot.
+    if (refresh.success && refresh.data === null) {
+      orders.delete(id);
+      return ok(null);
+    }
     if (!orders.has(id)) {
       const loaded = await this.getOrder(id); // load to memory if exists in FS
       // A read failure (network/permission) is NOT "order not found":
@@ -1172,7 +1178,12 @@ export const ordersService = {
       if (!loaded.success) return loaded;
     }
     const existing = orders.get(id);
-    if (!existing) return ok(null);
+    // An offline/read failure with no cached copy is NOT "order not found":
+    // propagate the refresh failure so the route offers a retry.
+    if (!existing) {
+      if (!refresh.success) return refresh;
+      return ok(null);
+    }
     const order = existing;
     // A cached legacy/malformed doc can carry a null/missing (or flat-string)
     // status. Dereferencing `.code`/`.terminal` would throw on a tracking

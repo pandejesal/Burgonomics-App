@@ -24,6 +24,7 @@ vi.mock("@/core/config/firebase", () => ({
 vi.mock("firebase/firestore", () => ({
   doc: (_db: unknown, path: string, id: string) => ({ path, id }),
   getDoc: (ref: unknown) => fixture.getDoc(ref),
+  getDocFromServer: (ref: unknown) => fixture.getDoc(ref),
   collection: (_db: unknown, path: string) => ({ path }),
   query: (ref: unknown, ...constraints: unknown[]) => ({ ref, constraints }),
   where: (field: string, op: string, value: unknown) => ({ field, op, value }),

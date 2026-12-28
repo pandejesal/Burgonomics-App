@@ -28,6 +28,7 @@ const fixture = vi.hoisted(() => ({
   // exercise the real unpaid/paid branch install the real implementation.
   orderPaymentState: null as null | ((order: any, now?: number) => string),
   listener: null as null | ((snap: { exists: () => boolean; data: () => unknown }) => void),
+  listenerError: null as null | ((err: Error) => void),
   unsubscribe: vi.fn(),
 }));
 
@@ -60,8 +61,10 @@ vi.mock("firebase/firestore", () => ({
   onSnapshot: (
     _ref: unknown,
     next: (snap: { exists: () => boolean; data: () => unknown }) => void,
+    onError?: (err: Error) => void,
   ) => {
     fixture.listener = next;
+    fixture.listenerError = onError ?? null;
     return fixture.unsubscribe;
   },
 }));
@@ -349,5 +352,22 @@ describe("W20-R1 F01: zero-payable unpaid order", () => {
     const text = container.textContent ?? "";
     expect(text).not.toContain("No payment due");
     expect(text).toContain("Payment not completed");
+  });
+
+  it("shows a live-sync paused notice when the order listener errors", async () => {
+    fixture.orderPaymentState = realOrderPaymentState;
+    fixture.order = baseOrder({
+      payment: { method: "online", label: "UPI", status: "paid" },
+    });
+    fixture.getOrder.mockResolvedValue({ success: true, data: fixture.order });
+    await mount();
+    expect(container.querySelector('[data-testid="confirmation-live-sync-notice"]')).toBeNull();
+
+    await act(async () => {
+      fixture.listenerError?.(new Error("permission-denied"));
+    });
+    const notice = container.querySelector('[data-testid="confirmation-live-sync-notice"]');
+    expect(notice).not.toBeNull();
+    expect(notice!.textContent).toContain("Live updates paused");
   });
 });

@@ -180,6 +180,25 @@ function HomePage() {
           </div>
         ) : (
           <div className="mt-3 space-y-6">
+            {bundle.degradedSections && bundle.degradedSections.length > 0 && !observedOffline && (
+              <div className="px-4">
+                <div
+                  role="status"
+                  data-testid="home-degraded-notice"
+                  className="flex items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm font-medium text-warning"
+                >
+                  <span>Some Home sections couldn&apos;t be loaded right now.</span>
+                  <button
+                    type="button"
+                    onClick={handleRefresh}
+                    className="min-h-11 shrink-0 font-semibold text-primary-text underline-offset-2 hover:underline"
+                  >
+                    Retry
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* POS-driven Promo Banner Carousel — single source of truth */}
             {bundle.banners.length > 0 && (
               <BannerCarousel key={store.id} banners={bundle.banners} />

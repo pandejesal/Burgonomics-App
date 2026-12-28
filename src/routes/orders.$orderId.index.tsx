@@ -135,8 +135,13 @@ function OrderDetailsPage() {
             order: o.success ? (o.data ?? prev.order) : prev.order,
             tracking: t.success ? t.data : prev.tracking,
             // Honest fallback: a cached order may still render, but the
-            // customer is told the live/timeline read did not land.
-            trackingError: t.success ? null : toUserMessage(t),
+            // customer is told the live/timeline read did not land — including
+            // when getTracking served a cached snapshot with `refreshFailed`.
+            trackingError: t.success
+              ? t.data?.refreshFailed
+                ? "Live status couldn't be refreshed. Showing the last saved details."
+                : null
+              : toUserMessage(t),
             error: o.success ? null : toUserMessage(o),
             loading: false,
             refreshing: false,
@@ -241,13 +246,13 @@ function OrderDetailsPage() {
 
   // A backend/network failure loading the order is NOT "not found" — it
   // must surface a retry UI so the user can recover without leaving.
-  if (loadError && !order) {
+  if ((loadError || trackingError) && !order) {
     return (
       <ProtectedRoute>
         <AppShell title="Order details" backTo="/orders" showTabs={false} showTopBar>
           <FailureState
             title="Couldn't load this order"
-            message={loadError}
+            message={loadError ?? trackingError!}
             onRetry={() => void loadDetails()}
           />
         </AppShell>

@@ -70,6 +70,8 @@ export interface CheckoutFeesUnserviceable {
   packagingFee: number;
   reason: string | null;
   message: string;
+  /** Store this unserviceable quote belongs to, preventing cross-store packaging leaks. */
+  storeId?: string | null;
 }
 
 export type CheckoutFeesState =

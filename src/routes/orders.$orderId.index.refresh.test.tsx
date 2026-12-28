@@ -263,4 +263,23 @@ describe("OrderDetailsPage — fresh read after tracking refresh", () => {
     expect(notice!.textContent).toContain("Live status couldn't be refreshed");
     await unmount();
   });
+
+  it("shows the refresh notice when getTracking succeeds with refreshFailed: true", async () => {
+    useOrdersStore.setState({
+      byId: { [fixture.orderId]: buildOrder() },
+      ids: [fixture.orderId],
+      activeOrderId: null,
+    });
+    vi.mocked(orderRepository.getTracking).mockResolvedValue({
+      success: true,
+      data: { steps: [], etaMinutes: 25, refreshFailed: true },
+    } as any);
+
+    const { container, unmount } = await mount();
+
+    const notice = container.querySelector('[data-testid="order-refresh-notice"]');
+    expect(notice).not.toBeNull();
+    expect(notice!.textContent).toContain("Live status couldn't be refreshed");
+    await unmount();
+  });
 });

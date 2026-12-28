@@ -423,7 +423,15 @@ export const profileService = {
       return ok(null);
     } catch (error) {
       console.error("Firestore profile fetch error:", error);
-      return ok(null);
+      const code = (error as { code?: unknown } | null)?.code;
+      const denied = code === "permission-denied" || code === "unauthenticated";
+      return fail(
+        denied ? "PROFILE_ACCESS_DENIED" : "PROFILE_READ_FAILED",
+        denied
+          ? "We don't have permission to load your profile right now."
+          : "Couldn't load your profile. Please try again.",
+        !denied,
+      );
     }
   },
 };

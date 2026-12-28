@@ -77,4 +77,6 @@ export interface HomeBundle {
    * lives on the empty cart (authenticated, bounded read).
    */
   quickReorder: QuickReorderItem[];
+  /** Non-catalog rendered sections whose reads failed (banners / category images). */
+  degradedSections?: Array<"banners" | "categories">;
 }

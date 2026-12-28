@@ -302,6 +302,39 @@ describe("stale totals — another context's fee quote must not price this baske
     }
   });
 
+  it("does not leak an unserviceable delivery packaging fee across outlets", async () => {
+    seed([line("l1", 1, 350)]);
+    useStoreSelection.setState({
+      fulfillment: "delivery",
+      activeStore: { id: "s2", name: "Store 2" } as any,
+    });
+    useCartStore.setState({ storeId: "s2" });
+    useCheckoutStore.setState({
+      checkoutFees: {
+        status: "unserviceable",
+        packagingFee: 20,
+        reason: "out_of_zone",
+        message: "Delivery is not serviceable at this address.",
+        storeId: "s1",
+      },
+    });
+    const otherStore = await cartRepository.calculateTotals();
+    expect(otherStore.success).toBe(true);
+    if (otherStore.success) {
+      expect(otherStore.data.packingFee).toBe(0);
+      expect(otherStore.data.grandTotal).toBe(367.5);
+    }
+
+    useStoreSelection.setState({ activeStore: { id: "s1", name: "Store 1" } as any });
+    useCartStore.setState({ storeId: "s1" });
+    const sameStore = await cartRepository.calculateTotals();
+    expect(sameStore.success).toBe(true);
+    if (sameStore.success) {
+      expect(sameStore.data.packingFee).toBe(20);
+      expect(sameStore.data.grandTotal).toBe(388.5);
+    }
+  });
+
   it("prices delivery from the quote's outlet threshold, so the delivery row and To Pay agree", async () => {
     seed([line("l1", 1, 350)]);
     useCheckoutStore.setState({

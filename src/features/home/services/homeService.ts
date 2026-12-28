@@ -181,6 +181,10 @@ export const homeService = {
       };
     });
 
+    const degradedSections: Array<"banners" | "categories"> = [];
+    if (!banners.success) degradedSections.push("banners");
+    if (!firestoreCategories.success) degradedSections.push("categories");
+
     return ok({
       banners: banners.success ? banners.data : [],
       categories: mergedCategories,
@@ -190,6 +194,7 @@ export const homeService = {
       // Deprecated: Home never loads reorder history. Kept for bundle-shape
       // compatibility with persisted/consumer code, always empty.
       quickReorder: [],
+      ...(degradedSections.length > 0 ? { degradedSections } : {}),
     });
   },
 };

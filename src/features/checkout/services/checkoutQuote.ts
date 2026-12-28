@@ -75,6 +75,7 @@ export async function quoteCheckoutFees(
         packagingFee: res.data.packagingFee,
         reason: res.data.reason,
         message: res.data.message,
+        storeId: ctx.storeId,
       };
 
   const current = useCheckoutStore.getState();

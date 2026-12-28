@@ -249,7 +249,10 @@ export const offersService = {
               : "Could not load offers. Please try again.";
         return fail(code, message, status >= 500 || status === 429);
       }
-      const coupons: AvailableCouponDto[] = Array.isArray(payload?.coupons) ? payload.coupons : [];
+      if (!payload || typeof payload !== "object" || !Array.isArray(payload.coupons)) {
+        return fail("OFFERS_UNAVAILABLE", "Could not load offers. Please try again.", true);
+      }
+      const coupons: AvailableCouponDto[] = payload.coupons;
       return ok({
         offers: coupons.map(mapCoupon),
         fetchedAt: new Date().toISOString(),

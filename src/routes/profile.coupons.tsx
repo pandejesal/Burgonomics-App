@@ -59,6 +59,7 @@ function Body() {
   const fulfillment = useStoreSelection((s) => s.fulfillment);
   const status = useOffersStore((s) => s.status);
   const offers = useOffersStore((s) => s.offers);
+  const failure = useOffersStore((s) => s.failure);
   const load = useOffersStore((s) => s.load);
   // Promo code only; never trust it for eligibility (server decides at apply).
   const appliedCode = useCartStore((s) => s.promo?.code ?? null);
@@ -162,18 +163,34 @@ function Body() {
             Loading your coupons…
           </p>
         ) : status === "error" ? (
-          <section className="space-y-3 py-10 text-center">
-            <h2 className="type-title-large">We couldn't load your coupons</h2>
-            <button
-              type="button"
-              onClick={() =>
-                void load({ storeId, fulfillment: fulfillment ?? undefined }, { force: true })
-              }
-              className="min-h-11 rounded-xl bg-primary px-4 py-2 font-semibold text-primary-foreground"
-            >
-              Try again
-            </button>
-          </section>
+          failure?.requiresAuth ? (
+            <section role="alert" className="space-y-3 py-10 text-center">
+              <h2 className="type-title-large">Sign in to see your coupons</h2>
+              <p className="text-sm text-text-secondary">{failure.message}</p>
+              <a
+                href="/auth/login?redirect=%2Fprofile%2Fcoupons"
+                className="inline-flex min-h-11 items-center rounded-xl bg-primary px-4 py-2 font-semibold text-primary-foreground"
+              >
+                Sign in
+              </a>
+            </section>
+          ) : (
+            <section role="alert" className="space-y-3 py-10 text-center">
+              <h2 className="type-title-large">We couldn't load your coupons</h2>
+              {failure?.message && <p className="text-sm text-text-secondary">{failure.message}</p>}
+              {(!failure || failure.retryable) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void load({ storeId, fulfillment: fulfillment ?? undefined }, { force: true })
+                  }
+                  className="min-h-11 rounded-xl bg-primary px-4 py-2 font-semibold text-primary-foreground"
+                >
+                  Try again
+                </button>
+              )}
+            </section>
+          )
         ) : classified.length === 0 ? (
           <section className="space-y-3 py-10 text-center">
             <h2 className="type-title-large">No coupons yet</h2>

@@ -171,6 +171,7 @@ function OrderConfirmationContent() {
   const whatsappOptIn = current?.whatsappOptIn ?? false;
 
   const [reloadToken, setReloadToken] = React.useState(0);
+  const [liveSyncError, setLiveSyncError] = React.useState(false);
   const [waBusy, setWaBusy] = React.useState(false);
   const [cancellingUnpaid, setCancellingUnpaid] = React.useState(false);
   const [confirmCancelOpen, setConfirmCancelOpen] = React.useState(false);
@@ -273,12 +274,14 @@ function OrderConfirmationContent() {
       });
 
     // 2. Real-time Firestore document listener if db is initialized
+    setLiveSyncError(false);
     try {
       if (db) {
         const orderDocRef = doc(db, "orders", orderId);
         unsub = onSnapshot(
           orderDocRef,
           (docSnap) => {
+            if (!cancelled) setLiveSyncError(false);
             if (docSnap.exists() && !cancelled) {
               const liveData = docSnap.data();
               setScope((prev) => {
@@ -289,11 +292,12 @@ function OrderConfirmationContent() {
           },
           (err) => {
             console.warn("[Firestore onSnapshot] Order listener fell back to cached data:", err);
+            if (!cancelled) setLiveSyncError(true);
           },
         );
       }
     } catch {
-      // Offline or mock mode fallback
+      if (!cancelled) setLiveSyncError(true);
     }
 
     return () => {
@@ -632,6 +636,23 @@ function OrderConfirmationContent() {
   return (
     <AppShell title="Order Confirmed" showTabs={false} showTopBar={false}>
       <div className="mx-auto flex min-h-[100dvh] max-w-[560px] flex-col space-y-5 px-4 pb-12 pt-8 sm:px-6">
+        {liveSyncError && (
+          <div
+            role="status"
+            data-testid="confirmation-live-sync-notice"
+            className="flex items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm font-medium text-warning"
+          >
+            <span>Live updates paused — showing last known status.</span>
+            <button
+              type="button"
+              onClick={() => setReloadToken((t) => t + 1)}
+              className="min-h-11 shrink-0 font-semibold text-primary-text underline-offset-2 hover:underline"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
         {/* 1. Celebratory Animation & Mascot */}
         <OrderSuccessCelebration orderNumber={shortCode} petpoojaStatus={order.petpoojaStatus} />
 

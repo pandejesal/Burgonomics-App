@@ -12,9 +12,11 @@
  */
 import type { ApiResult } from "@/core/network/http";
 import { fail, ok } from "@/core/network/http";
-import { profileService } from "@/features/profile/services/profileService";
 import { useProfileStore } from "@/features/profile/state/profileStore";
 import type { ProfileInput, UserProfile } from "@/features/profile/models";
+
+const loadProfileService = () =>
+  import("@/features/profile/services/profileService").then((m) => m.profileService);
 
 export class ProfileRepository {
   readonly name = "ProfileRepository";
@@ -29,6 +31,7 @@ export class ProfileRepository {
 
   async refresh(): Promise<ApiResult<UserProfile | null>> {
     useProfileStore.getState().setStatus("refreshing");
+    const profileService = await loadProfileService();
     const res = await profileService.me();
     // Identity fence: this read is fire-and-forget from auth bootstrap, so it
     // can resolve after a logout+login. Applying A's profile over B's store
@@ -51,6 +54,7 @@ export class ProfileRepository {
       return fail("NO_PROFILE", "No profile is loaded for the current account.");
     }
     useProfileStore.getState().setUpdating(true);
+    const profileService = await loadProfileService();
     const res = await profileService.update(patch);
     if (!res.success) {
       useProfileStore.getState().setUpdating(false);
@@ -75,14 +79,17 @@ export class ProfileRepository {
   }
 
   async requestPhoneChange(phone: string) {
+    const profileService = await loadProfileService();
     return profileService.requestPhoneChange(phone);
   }
 
   async confirmPhoneChange(newPhone: string, idempotencyKey?: string) {
+    const profileService = await loadProfileService();
     return profileService.confirmPhoneChange(newPhone, idempotencyKey);
   }
 
   async requestAccountDeletion() {
+    const profileService = await loadProfileService();
     return profileService.requestDeleteAccount();
   }
 

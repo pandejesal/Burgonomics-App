@@ -75,4 +75,24 @@ describe("getTracking freshness flag", () => {
       expect((second.data as any)?.status?.code).toBe("PREPARING");
     }
   });
+
+  it("evicts the cached order and returns ok(null) when the server read confirms absence/revocation", async () => {
+    fixture.getDoc.mockResolvedValue({
+      exists: () => true,
+      id: ORDER_ID,
+      data: () => rawOrder(),
+    });
+    const first = await ordersService.getTracking(ORDER_ID);
+    expect(first.success).toBe(true);
+    if (first.success) expect(first.data).not.toBeNull();
+
+    fixture.getDoc.mockResolvedValue({
+      exists: () => false,
+      id: ORDER_ID,
+      data: () => undefined,
+    });
+    const second = await ordersService.getTracking(ORDER_ID);
+    expect(second.success).toBe(true);
+    if (second.success) expect(second.data).toBeNull();
+  });
 });

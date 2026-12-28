@@ -16,13 +16,21 @@ const profileB: UserProfile = { id: "user-b", fullName: "Bhanu", phone: "9000000
 
 function deferredUpdate() {
   let resolveUpdate!: (res: ApiResult<ProfileInput>) => void;
+  let markStarted!: () => void;
+  const started = new Promise<void>((resolve) => {
+    markStarted = resolve;
+  });
   mocks.update.mockImplementation(
     () =>
       new Promise<ApiResult<ProfileInput>>((resolve) => {
         resolveUpdate = resolve;
+        markStarted();
       }),
   );
-  return (res: ApiResult<ProfileInput>) => resolveUpdate(res);
+  return {
+    started,
+    resolve: (res: ApiResult<ProfileInput>) => resolveUpdate(res),
+  };
 }
 
 const repository = new ProfileRepository();
@@ -35,11 +43,12 @@ beforeEach(() => {
 describe("ProfileRepository.update identity fence", () => {
   it("does not apply A's patch to B when the account switches during the write", async () => {
     useProfileStore.setState({ profile: profileA });
-    const resolveUpdate = deferredUpdate();
+    const deferred = deferredUpdate();
 
     const pending = repository.update({ fullName: "Patched A" });
+    await deferred.started;
     useProfileStore.setState({ profile: profileB });
-    resolveUpdate(ok({ fullName: "Patched A" }));
+    deferred.resolve(ok({ fullName: "Patched A" }));
     const res = await pending;
 
     expect(res.success).toBe(false);
@@ -50,11 +59,12 @@ describe("ProfileRepository.update identity fence", () => {
 
   it("fails NO_PROFILE instead of ok(null) when signed out during the write", async () => {
     useProfileStore.setState({ profile: profileA });
-    const resolveUpdate = deferredUpdate();
+    const deferred = deferredUpdate();
 
     const pending = repository.update({ fullName: "Patched A" });
+    await deferred.started;
     useProfileStore.getState().clear();
-    resolveUpdate(ok({ fullName: "Patched A" }));
+    deferred.resolve(ok({ fullName: "Patched A" }));
     const res = await pending;
 
     expect(res.success).toBe(false);
