@@ -91,10 +91,16 @@ function Body() {
     let cancelled = false;
     void resolveNotificationRefNavigation(ref).then((target) => {
       if (cancelled) return;
+      // Replace the redirecting `?ref=` entry so Back does not return here and
+      // immediately redirect again.
       if (target.to === "/support") {
-        void navigate({ to: "/support", search: target.search });
+        void navigate({ to: "/support", search: target.search, replace: true });
       } else if (target.to === "/orders/$orderId/track") {
-        void navigate({ to: "/orders/$orderId/track", params: target.params });
+        void navigate({
+          to: "/orders/$orderId/track",
+          params: target.params,
+          replace: true,
+        });
       }
       // The centre fallback leaves the customer on this screen.
     });

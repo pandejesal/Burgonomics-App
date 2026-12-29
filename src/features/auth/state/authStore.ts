@@ -1,9 +1,11 @@
 import { create } from "zustand";
 import { authRepository, type AuthRepository } from "@/features/auth/repositories/AuthRepository";
 import type { AuthSessionRef } from "@/features/auth/services/authService";
+import { authService } from "@/features/auth/services/authService";
+import { authAttempts } from "@/features/auth/state/authAttempts";
 import { isJwtExpired } from "@/features/auth/utils/validators";
 import { DEFAULT_DELIVERY_METHOD } from "@/features/auth/utils/validators";
-import type { AuthFlowId } from "@/features/auth/utils/authErrors";
+import { authCopy, type AuthFlowId } from "@/features/auth/utils/authErrors";
 import { secureStorage, SECURE_KEYS, scrubLegacyWebTokens } from "@/core/storage/secureStorage";
 import { auth as firebaseAuth } from "@/core/config/firebase";
 import { logger } from "@/core/logging/logger";
@@ -166,7 +168,14 @@ export interface AuthUser {
 }
 
 interface OtpChallenge {
+  /** Kept for repository/legacy compatibility; handle-scoped callers use `handle`. */
   otpToken: string;
+  /** Opaque ChallengeHandle minted for this attempt (P-54); falls back to otpToken. */
+  handle?: string;
+  flow?: AuthFlowId;
+  hostId?: string;
+  /** `authAttempts` intent epoch captured when this attempt's request started. */
+  intentEpoch?: number;
   phone: string;
   requestedAt: number;
   resendAfterSec: number;
@@ -196,8 +205,15 @@ interface AuthState {
     /** Which mounted reCAPTCHA host owns this attempt (default: login). */
     flow?: AuthFlowId,
   ) => Promise<{ ok: boolean; error?: string }>;
-  verifyOtp: (code: string) => Promise<{ ok: boolean; error?: string }>;
-  resendOtp: () => Promise<{ ok: boolean; error?: string }>;
+  /** `verifyOtp(code)` or flow-scoped `verifyOtp(flow, handle, code)`. */
+  verifyOtp: (
+    codeOrFlow: string,
+    handle?: string,
+    otpCode?: string,
+  ) => Promise<{ ok: boolean; error?: string }>;
+  resendOtp: (flow?: AuthFlowId) => Promise<{ ok: boolean; error?: string }>;
+  /** Transfer the active challenge's flow ownership to a mounted screen (no SMS). */
+  adoptChallenge: (toFlow: AuthFlowId, handle: string) => { ok: boolean; code?: string };
   changePhone: () => void;
   logout: (options?: { purgeLocalCaches?: boolean }) => Promise<void>;
   /**
@@ -439,6 +455,15 @@ let identityEpoch = 0;
 /** Pure read-only view of the existing identity lifetime fence (no auth logic). */
 export function currentIdentityEpoch(): number {
   return identityEpoch;
+}
+
+/** Shared `authAttempts` intent epoch helpers for screens gating post-verify UI. */
+export function currentAuthIntentEpoch(): number {
+  return authAttempts.getIntentEpoch();
+}
+
+export function isAuthIntentEpochCurrent(epoch: number): boolean {
+  return authAttempts.isIntentEpochCurrent(epoch);
 }
 
 /**
@@ -739,6 +764,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
 
     const epoch = nextChallengeEpoch();
+    // Bump the shared intentEpoch at attempt start: any verify still running
+    // for an older phone/attempt immediately fails its intentEpoch re-checks.
+    authAttempts.invalidateAuthAttempts("userReset");
+    const intentEpoch = authAttempts.getIntentEpoch();
     const promise = (async () => {
       set({ status: "authenticating", error: null });
       let res: RequestOtpResult;
@@ -762,13 +791,20 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         return { ok: false, error: message };
       }
 
-      // Superseded by a newer request while this one was in flight.
-      if (epoch !== challengeEpoch) return { ok: false, error: "Superseded by a newer request." };
+      // Superseded by a newer request or invalidated (logout/changePhone) while
+      // this one was in flight.
+      if (epoch !== challengeEpoch || !authAttempts.isIntentEpochCurrent(intentEpoch)) {
+        return { ok: false, error: "Superseded by a newer request." };
+      }
 
       set({
         status: "otp_sent",
         challenge: {
           otpToken: res.data.otpToken,
+          handle: res.data.handle ?? res.data.otpToken,
+          flow: res.data.flow ?? flow ?? "login",
+          ...(res.data.hostId ? { hostId: res.data.hostId } : {}),
+          intentEpoch,
           phone,
           requestedAt: Date.now(),
           resendAfterSec: res.data.resendAfterSec,
@@ -787,15 +823,26 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  async verifyOtp(code) {
+  async verifyOtp(codeOrFlow, handleArg, otpCodeArg) {
+    // Two call shapes: `verifyOtp(code)` uses the active challenge's handle;
+    // `verifyOtp(flow, handle, code)` pins the caller's flow + handle explicitly.
+    const code = otpCodeArg ?? codeOrFlow;
+    const requestedHandle = otpCodeArg !== undefined ? handleArg : undefined;
+    const pinnedFlow: AuthFlowId | undefined =
+      otpCodeArg !== undefined ? (codeOrFlow as AuthFlowId) : undefined;
     // A second submit (auto-complete plus the Verify button, or a double tap)
     // must not confirm the same code twice.
     const { challenge } = get();
     if (!challenge) {
       return { ok: false, error: "Please request an OTP first." };
     }
+    const activeHandle = challenge.handle ?? challenge.otpToken;
+    if (requestedHandle !== undefined && requestedHandle !== activeHandle) {
+      return { ok: false, error: authCopy("CHALLENGE_MISMATCH") };
+    }
 
     const epoch = challengeEpoch;
+    const intentEpoch = challenge.intentEpoch ?? authAttempts.getIntentEpoch();
     // Only the current epoch blocks a new attempt; an orphaned verify from an
     // abandoned challenge is released in changePhone/logout below. A second
     // submit for the SAME challenge shares the in-flight verify instead of
@@ -809,7 +856,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({ status: "verifying", error: null });
       let res: VerifyOtpResult;
       try {
-        res = await repo().verifyOtp(challenge.otpToken, code);
+        res = await repo().verifyOtp(activeHandle, code, pinnedFlow);
       } catch (err) {
         res = fail("AUTH_OTP_VERIFY_FAILED", messageOf(err, "Verification failed."));
       }
@@ -823,7 +870,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       // Epoch fence: changePhone / logout / a new request happened while this
       // code was in flight. confirm() already minted a Firebase session, so
       // discard exactly that one before returning.
-      if (epoch !== challengeEpoch) {
+      if (epoch !== challengeEpoch || !authAttempts.isIntentEpochCurrent(intentEpoch)) {
         await discardFencedSession(res.data.sessionRef);
         return { ok: false, error: "Verification was cancelled." };
       }
@@ -839,7 +886,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         // Release only this attempt's tokens — an unconditional clear queued
         // behind the newer persist would delete the new login, and setting
         // otp_sent would clobber its authenticated status.
-        if (epoch !== challengeEpoch) {
+        if (epoch !== challengeEpoch || !authAttempts.isIntentEpochCurrent(intentEpoch)) {
           await releasePersistedTokensIfOwned(res.data.accessToken);
           await discardFencedSession(res.data.sessionRef);
           return { ok: false, error: "Verification was cancelled." };
@@ -850,9 +897,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         return { ok: false, error: message };
       }
 
-      // logout / changePhone can land during the storage await. Re-check before
-      // adopting, and release only the tokens this attempt wrote.
-      if (epoch !== challengeEpoch) {
+      // logout / changePhone / a newer attempt can land during the storage
+      // await. Re-check intentEpoch before adopting, and release only the
+      // tokens this attempt wrote.
+      if (epoch !== challengeEpoch || !authAttempts.isIntentEpochCurrent(intentEpoch)) {
         await releasePersistedTokensIfOwned(res.data.accessToken);
         await discardFencedSession(res.data.sessionRef);
         return { ok: false, error: "Verification was cancelled." };
@@ -896,7 +944,24 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  async resendOtp() {
+  adoptChallenge(toFlow, handle) {
+    const { challenge } = get();
+    if (!challenge) return { ok: false, code: "NO_CHALLENGE" };
+    const activeHandle = challenge.handle ?? challenge.otpToken;
+    if (activeHandle !== handle) return { ok: false, code: "CHALLENGE_MISMATCH" };
+    if (
+      challenge.intentEpoch !== undefined &&
+      !authAttempts.isIntentEpochCurrent(challenge.intentEpoch)
+    ) {
+      return { ok: false, code: "STALE_EPOCH" };
+    }
+    const adopted = authService.adoptChallenge(toFlow, handle);
+    if (!adopted.ok) return adopted;
+    if (challenge.flow !== toFlow) set({ challenge: { ...challenge, flow: toFlow } });
+    return { ok: true };
+  },
+
+  async resendOtp(flow) {
     const { challenge } = get();
     if (!challenge) return { ok: false, error: "No active OTP request." };
     // Store-enforced cooldown (the screen countdown is bypassable via direct
@@ -906,7 +971,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (remainingSec > 0) {
       return { ok: false, error: `Please wait ${remainingSec}s before requesting a new code.` };
     }
-    return get().requestOtp(challenge.phone, challenge.deliveryMethod || DEFAULT_DELIVERY_METHOD);
+    return get().requestOtp(
+      challenge.phone,
+      challenge.deliveryMethod || DEFAULT_DELIVERY_METHOD,
+      undefined,
+      flow ?? challenge.flow,
+    );
   },
 
   changePhone() {
@@ -914,6 +984,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // The send owner is released so the next request is not blocked by an
     // abandoned one that is still waiting on the network.
     nextChallengeEpoch();
+    authAttempts.invalidateAuthAttempts("changePhone");
     requestInFlight = null;
     verifyInFlight = null;
     repo().cancelChallenge();
@@ -926,7 +997,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   async logout(options) {
     // Fence first: a verify resolving after this call must not restore a session.
+    // intentEpoch bumps synchronously BEFORE the awaited device-token unlink.
     nextChallengeEpoch();
+    authAttempts.invalidateAuthAttempts("logout");
     identityEpoch += 1;
     requestInFlight = null;
     verifyInFlight = null;
@@ -982,6 +1055,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // Same fencing as logout: an in-flight verify/refresh must not restore the
     // session we are about to drop.
     nextChallengeEpoch();
+    authAttempts.invalidateAuthAttempts("userReset");
     identityEpoch += 1;
     requestInFlight = null;
     verifyInFlight = null;

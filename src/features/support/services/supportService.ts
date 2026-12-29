@@ -369,6 +369,153 @@ export function isSvgEvidenceFile(
   return /^image\/svg/i.test(type) || /\.svg$/i.test(name.trim());
 }
 
+const MAX_EVIDENCE_BYTES = 5 * 1024 * 1024;
+/** Fallback to unconverted original is allowed strictly below 1 MB. */
+const SMALL_IMAGE_FALLBACK_BYTES = 1024 * 1024;
+const WEBP_ENCODE_QUALITY = 0.82;
+const WEBP_SOURCE_MIMES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
+
+class EvidenceConversionError extends Error {}
+
+function canvasToWebpBlob(
+  width: number,
+  height: number,
+  draw: (ctx: CanvasRenderingContext2D) => void,
+): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    if (typeof document === "undefined" || width <= 0 || height <= 0) {
+      reject(new Error("Canvas unavailable"));
+      return;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx || typeof canvas.toBlob !== "function") {
+      reject(new Error("Canvas 2D unavailable"));
+      return;
+    }
+    try {
+      draw(ctx);
+      canvas.toBlob(
+        (blob) => {
+          // Browsers without a WebP encoder may silently hand back a PNG Blob;
+          // never upload those bytes under a .webp name or image/webp type.
+          if (!blob || blob.size === 0 || blob.type.toLowerCase() !== "image/webp") {
+            reject(new Error("WebP encoding unavailable"));
+            return;
+          }
+          resolve(blob);
+        },
+        "image/webp",
+        WEBP_ENCODE_QUALITY,
+      );
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+/** Decode JPEG/PNG/WebP with EXIF orientation applied and re-encode as WebP. */
+async function convertEvidenceToWebp(file: File): Promise<Blob> {
+  if (typeof Blob === "undefined" || !(file instanceof Blob)) {
+    throw new Error("Not a decodable Blob");
+  }
+  if (typeof globalThis.createImageBitmap === "function") {
+    const bitmap = await globalThis.createImageBitmap(file, { imageOrientation: "from-image" });
+    try {
+      return await canvasToWebpBlob(bitmap.width, bitmap.height, (ctx) => {
+        ctx.drawImage(bitmap, 0, 0);
+      });
+    } finally {
+      bitmap.close?.();
+    }
+  }
+  if (
+    typeof Image === "undefined" ||
+    typeof URL === "undefined" ||
+    typeof URL.createObjectURL !== "function" ||
+    typeof URL.revokeObjectURL !== "function"
+  ) {
+    throw new Error("Image decoder unavailable");
+  }
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("Image decode failed"));
+      img.src = objectUrl;
+    });
+    // Modern browsers apply EXIF orientation when decoding HTMLImageElement.
+    return await canvasToWebpBlob(
+      image.naturalWidth || image.width,
+      image.naturalHeight || image.height,
+      (ctx) => {
+        ctx.drawImage(image, 0, 0);
+      },
+    );
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+interface PreparedEvidence {
+  body: Blob | File;
+  name: string;
+  contentType: string;
+}
+
+function originalEvidenceName(name: string): string {
+  return name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 64) || "photo.jpg";
+}
+
+function webpEvidenceName(name: string): string {
+  const stem = name
+    .replace(/\.[^.]*$/, "")
+    .replace(/[^a-zA-Z0-9._-]/g, "_")
+    .slice(0, 58);
+  return `${stem || "photo"}.webp`;
+}
+
+/**
+ * Conversion policy (ledger P-65 / references/image_storage.md):
+ * - JPEG/PNG/WebP are converted to `.webp` (`image/webp`, quality 0.82) via
+ *   canvas, honouring EXIF orientation; the result must be <= 5 MB.
+ * - Chosen failure mode is an HONEST fallback, not silent relabelling: if
+ *   conversion fails and the untouched original is <1 MB and already allowed
+ *   by storage.rules (non-SVG image/*, <=5 MB), upload the original bytes under
+ *   their original filename and real contentType. Otherwise fail closed with a
+ *   retryable error BEFORE any Storage write (so multi-photo uploads never
+ *   partially commit because photo #2 failed to convert).
+ * - Other non-SVG images (e.g. animated GIF) and non-image types are NOT WebP
+ *   converted: non-images stay rejected by the gate; GIF keeps its original
+ *   bytes/extension because canvas flattening would destroy animation.
+ */
+async function prepareEvidenceUpload(file: File): Promise<PreparedEvidence> {
+  const mime = file.type.toLowerCase();
+  if (!WEBP_SOURCE_MIMES.has(mime)) {
+    return { body: file, name: originalEvidenceName(file.name), contentType: file.type };
+  }
+  try {
+    const webp = await convertEvidenceToWebp(file);
+    if (webp.size <= 0 || webp.size > MAX_EVIDENCE_BYTES) {
+      throw new EvidenceConversionError("Converted image exceeds storage cap");
+    }
+    return { body: webp, name: webpEvidenceName(file.name), contentType: "image/webp" };
+  } catch {
+    const rulesAllowOriginal =
+      file.size < SMALL_IMAGE_FALLBACK_BYTES &&
+      file.size <= MAX_EVIDENCE_BYTES &&
+      mime.startsWith("image/") &&
+      !isSvgEvidenceFile(file);
+    if (rulesAllowOriginal) {
+      return { body: file, name: originalEvidenceName(file.name), contentType: file.type };
+    }
+    throw new EvidenceConversionError("Photo conversion failed");
+  }
+}
+
 const supportServiceImpl = {
   /**
    * ROUTE AUDIT: no HTTP route lists a customer's tickets either.
@@ -408,6 +555,8 @@ const supportServiceImpl = {
    * Never resolves to base64 data-URLs. Gated before any Storage call:
    * signed-in only, images <= 5MB, at most 3 — so direct callers cannot
    * bypass the form/hook checks or stash non-image payloads as evidence.
+   * JPEG/PNG/WebP evidence is converted to `.webp` before upload (see
+   * prepareEvidenceUpload for the deterministic fallback/fail-closed policy).
    */
   async uploadEvidence(files: File[], ticketRef: string): Promise<ApiResult<string[]>> {
     if (files.length === 0) return ok([]);
@@ -428,16 +577,29 @@ const supportServiceImpl = {
     ) {
       return fail("EVIDENCE_UPLOAD_FAILED", "Photo upload failed. Please try again.", false);
     }
+    // Convert/prepare ALL files before touching Storage so a conversion failure
+    // cannot leave an unreferenced half-uploaded batch behind.
+    const prepared: PreparedEvidence[] = [];
+    try {
+      for (const file of files.slice(0, 3)) {
+        prepared.push(await prepareEvidenceUpload(file));
+      }
+    } catch {
+      return fail(
+        "EVIDENCE_UPLOAD_FAILED",
+        "We couldn't prepare your photo for upload. Please try again.",
+        true,
+      );
+    }
     try {
       const { getStorage, ref, uploadBytes, getDownloadURL } = await import("firebase/storage");
       const safeRef = ticketRef.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48) || "pending";
       const storage = getStorage();
       const urls: string[] = [];
-      for (const file of files.slice(0, 3)) {
-        const name = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 64) || "photo.jpg";
-        const path = `support-evidence/${uid}/${safeRef}/${Date.now()}_${name}`;
-        const snap = await uploadBytes(ref(storage, path), file, {
-          contentType: file.type || "image/jpeg",
+      for (const item of prepared) {
+        const path = `support-evidence/${uid}/${safeRef}/${Date.now()}_${item.name}`;
+        const snap = await uploadBytes(ref(storage, path), item.body, {
+          contentType: item.contentType,
         });
         urls.push(await getDownloadURL(snap.ref));
       }

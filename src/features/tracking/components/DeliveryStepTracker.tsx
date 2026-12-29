@@ -180,7 +180,13 @@ export function DeliveryStepTracker({ tracking, onAdvanceDevStatus }: DeliverySt
             <span className="block type-label-medium text-text-secondary">Estimated ETA</span>
             <span className="flex items-center gap-1 text-sm font-semibold tabular-nums text-accent-text">
               <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              <span>{etaMinutes > 0 ? `${etaMinutes} mins` : "Due now"}</span>
+              <span>
+                {etaMinutes > 0
+                  ? `${etaMinutes} mins`
+                  : etaMinutes < 0
+                    ? `Overdue by ${Math.abs(etaMinutes)} min`
+                    : "Due now"}
+              </span>
             </span>
           </div>
         )}

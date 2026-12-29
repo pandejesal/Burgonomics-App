@@ -5,7 +5,12 @@ import { AppButton } from "@/shared/components/common/AppButton";
 import { OTPInputGrid } from "@/features/auth/components/OTPInputGrid";
 import { Text } from "@/shared/components/common/Text";
 import { toast } from "@/shared/components/feedback/AppToaster";
-import { useAuthStore } from "@/features/auth/state/authStore";
+import {
+  currentAuthIntentEpoch,
+  isAuthIntentEpochCurrent,
+  useAuthStore,
+} from "@/features/auth/state/authStore";
+import { RecaptchaHost } from "@/features/auth/components/RecaptchaHost";
 import { useGuestOnly } from "@/features/auth/hooks/useAuthGuard";
 import { useCountdown } from "@/features/auth/hooks/useCountdown";
 import { OTP_LENGTH, validateOtp, COUNTRY_CODE } from "@/features/auth/utils/validators";
@@ -45,12 +50,14 @@ function OtpScreen() {
   const status = useAuthStore((s) => s.status);
   const verifyOtp = useAuthStore((s) => s.verifyOtp);
   const resendOtp = useAuthStore((s) => s.resendOtp);
+  const adoptChallenge = useAuthStore((s) => s.adoptChallenge);
   const changePhone = useAuthStore((s) => s.changePhone);
   const serverError = useAuthStore((s) => s.error);
 
   const [code, setCode] = useState("");
   const [isResending, setIsResending] = useState(false);
   const { remaining, isDone, reset } = useCountdown(challenge?.resendAfterSec ?? 30);
+  const challengeHandle = challenge ? (challenge.handle ?? challenge.otpToken) : undefined;
 
   const isVerifying = status === "verifying";
   // The grid now emits a positional value with a space placeholder for a hole
@@ -69,6 +76,14 @@ function OtpScreen() {
     }
   }, [challenge, status, navigate, search.redirect]);
 
+  // Route transfer (P-54): adopt the store's challenge handle onto this mounted
+  // `otp` flow so verification targets this attempt, never a module global.
+  useEffect(() => {
+    if (challengeHandle) {
+      adoptChallenge("otp", challengeHandle);
+    }
+  }, [adoptChallenge, challengeHandle]);
+
   // Setup reCAPTCHA container for SMS resends
   useEffect(() => {
     authService.initRecaptcha("recaptcha-container");
@@ -79,9 +94,16 @@ function OtpScreen() {
 
   const submit = async (value: string) => {
     const v = validateOtp(value);
-    if (!v.valid) return;
-    const res = await verifyOtp(value);
+    if (!v.valid || !challengeHandle) return;
+    const intentEpoch = currentAuthIntentEpoch();
+    const res = await verifyOtp("otp", challengeHandle, value);
     if (res.ok) {
+      // A newer phone request or logout while confirming must never redirect
+      // this stale screen into the wrong session.
+      if (!isAuthIntentEpochCurrent(intentEpoch)) {
+        setCode("");
+        return;
+      }
       toast.success("Signed in successfully");
       // Seamlessly preserve guest cart, selected branch, and fulfillment
       void navigate({ to: redirectTarget, replace: true });
@@ -96,7 +118,7 @@ function OtpScreen() {
   const handleResend = async () => {
     if (isResending || !isDone) return;
     setIsResending(true);
-    const res = await resendOtp();
+    const res = await resendOtp("otp");
     setIsResending(false);
 
     if (res.ok) {
@@ -202,7 +224,8 @@ function OtpScreen() {
           )}
         </div>
 
-        {/* reCAPTCHA container for SMS resends */}
+        {/* Flow-bound invisible host for `otp` resends; legacy div stays for fallback. */}
+        <RecaptchaHost flow="otp" />
         <div id="recaptcha-container" className="flex justify-center my-1" />
       </div>
     </AppShell>

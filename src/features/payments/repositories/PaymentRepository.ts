@@ -838,23 +838,62 @@ export class PaymentRepository {
     return orderRes;
   }
 
-  verifyPayment(result: PaymentResult): Promise<ApiResult<PaymentVerification>> {
+  async verifyPayment(result: PaymentResult): Promise<ApiResult<PaymentVerification>> {
     // checkout opens the gateway without stamping the pending internal order
     // id onto `PaymentResult`. Attach it centrally here (from the payment
     // store) so verification always binds to the internal order instead of
-    // the gateway id. Do not require every screen to remember this.
+    // the gateway id — but ONLY while store.gatewayOrderId still names this
+    // gateway order. After a draft is superseded (store.gatewayOrderId moved
+    // on), never stamp the NEW checkout's internal id onto the OLD gateway
+    // payment: post `result` as-is so the server resolves the internal order
+    // from the verified payment intent for `razorpayOrderId`.
     const uid = currentAuthUid() ?? undefined;
     const store = usePaymentStore.getState();
     const gatewayBound = !store.gatewayOrderId || store.gatewayOrderId === result.orderId;
+    const explicitInternal =
+      typeof result.internalOrderId === "string" && result.internalOrderId.trim()
+        ? result.internalOrderId
+        : undefined;
     const pendingInternal =
-      result.internalOrderId || !gatewayBound ? undefined : (store.internalOrderId ?? undefined);
+      explicitInternal || !gatewayBound ? undefined : (store.internalOrderId ?? undefined);
     const enriched: PaymentResult =
       result.internalOrderId || !pendingInternal
         ? result
         : { ...result, internalOrderId: pendingInternal };
-    return uid
-      ? this.service.verify(enriched, { expectedUid: uid })
-      : this.service.verify(enriched);
+
+    // Mirrors what `paymentsService.verify` is able to put in its `orderId` slot.
+    const sentInternal = gatewayBound
+      ? (explicitInternal ?? store.internalOrderId ?? undefined)
+      : undefined;
+    const res = uid
+      ? await this.service.verify(enriched, { expectedUid: uid })
+      : await this.service.verify(enriched);
+    if (!res.success || res.data.verified || sentInternal) return res;
+
+    // F3: with no internal id sent, `paymentsService` posts `orderId` = gateway
+    // id AND checks `confirmedOrderId === result.orderId` (the gateway id).
+    // Once the server resolves the real internal order from the verified
+    // intent, that string comparison fails even on a proven server capture.
+    // Recover ONLY this gateway-id-vs-internal-id mismatch (non-empty internal
+    // `confirmedOrderId` distinct from the gateway id, matching payment id);
+    // never override an explicit internal order id or a failed server verify.
+    const confirmedId = res.data.confirmedOrderId;
+    const paymentMatches = !res.data.paymentId || res.data.paymentId === result.paymentId;
+    const explicitMatches = explicitInternal ? confirmedId === explicitInternal : true;
+    if (
+      paymentMatches &&
+      explicitMatches &&
+      typeof confirmedId === "string" &&
+      confirmedId.trim().length > 0 &&
+      confirmedId !== result.orderId
+    ) {
+      // Note: `paymentsService` already withheld `deliveryOtp`/`transfer` when its
+      // local flag was false; callers consume `verified` + `confirmedOrderId`
+      // (resolveVerifyOutcome / finalizePaidOrder / deliveryCodeService), never
+      // `PaymentVerification.deliveryOtp`. Those fields are outside this file.
+      return ok({ ...res.data, confirmedOrderId: confirmedId, verified: true });
+    }
+    return res;
   }
 
   // -- Gateway-return recovery (reload safety) --------------------------

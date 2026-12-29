@@ -34,8 +34,8 @@ export class AuthRepository {
       : this.service.requestOtp(phone, deliveryMethod, otpToken);
   }
 
-  verifyOtp(otpToken: string, code: string) {
-    return this.service.verifyOtp(otpToken, code);
+  verifyOtp(otpToken: string, code: string, flow?: AuthFlowId) {
+    return this.service.verifyOtp(otpToken, code, flow);
   }
 
   refresh(refreshToken: string) {

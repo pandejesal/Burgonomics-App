@@ -5,6 +5,7 @@ const h = vi.hoisted(() => ({
   calculateTotals: vi.fn(),
   createDraft: vi.fn(),
   retireDraft: vi.fn(),
+  refreshOrderStrict: vi.fn(),
 }));
 vi.mock("../src/features/cart/repositories/CartRepository", () => ({
   cartRepository: { calculateTotals: h.calculateTotals },
@@ -42,7 +43,9 @@ vi.mock("../src/features/checkout/state/checkoutStore", () => ({
     }),
   },
 }));
-vi.mock("../src/features/orders/services/ordersService", () => ({ ordersService: {} }));
+vi.mock("../src/features/orders/services/ordersService", () => ({
+  ordersService: { refreshOrderStrict: h.refreshOrderStrict },
+}));
 
 import { configureAuthUidSource } from "../src/features/auth/utils/scopedPersistence";
 import { OrderRepository } from "../src/features/orders/repositories/OrderRepository";
@@ -77,6 +80,17 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ success: true, data: { subtotal: 100, grandTotal: 100 } });
   h.retireDraft.mockReset().mockResolvedValue({ success: true, data: undefined });
+  // Default fresh server read for refusal-recovery paths: a proven-unpaid
+  // (paymentStatus "failed", no capture markers) order.
+  h.refreshOrderStrict.mockReset().mockResolvedValue({
+    success: true,
+    data: {
+      id: "ord_server_unpaid",
+      paymentStatus: "failed",
+      payment: { method: "online", status: "failed" },
+      status: { code: "CANCELLED", label: "Cancelled", kind: "cancelled", terminal: true },
+    },
+  });
   h.createDraft
     .mockReset()
     .mockImplementation(async (request: { orderId: string; attemptId: string }) => ({
@@ -205,6 +219,14 @@ describe("server draft retry identity", () => {
 });
 
 it("discards a server-refused ORDER_DRAFT_INVALID draft so checkout is not blocked for ever", async () => {
+  // JUSTIFIED UPDATE (F1 fix): previously mocked `ordersService` as `{}` with no
+  // server order document, pinning UNCONDITIONAL local-draft deletion on any
+  // `ORDER_DRAFT_INVALID` — even when the order might be mid-payment. F1 now
+  // requires clearing only after fresh server truth proves the order is not
+  // paying (here the beforeEach `refreshOrderStrict` stub returns a
+  // proven-uncaptured `paymentStatus: "failed"` / CANCELLED server order).
+  // Cases where the order IS paying/ambiguous (and never cleared) are pinned in
+  // src/features/orders/repositories/order-online-draft-abandonment.test.ts.
   const repo = new OrderRepository();
   expect((await repo.createOnlineDraft()).success).toBe(true);
   const original = readPendingOnlineDraft();

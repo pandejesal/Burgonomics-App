@@ -228,6 +228,10 @@ function OrderDetailsPage() {
           : "We couldn't cancel this order. Please try again.";
         setCancelError(message);
         toast.error(message);
+        // A 409 refusal means the server's view of the order is ahead of ours
+        // (rider assigned, booking in flight, or already closed): reconcile
+        // the badge and cancel CTA in the background without blanking the page.
+        void loadDetails({ silent: true });
       }
     } catch (err) {
       // A thrown transport error must not strand the button in its busy
@@ -237,6 +241,7 @@ function OrderDetailsPage() {
       const message = "We couldn't cancel this order. Please try again.";
       setCancelError(message);
       toast.error(message);
+      void loadDetails({ silent: true });
     } finally {
       setCancelling(false);
     }

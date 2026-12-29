@@ -35,6 +35,18 @@ export interface UseOrderTrackingOptions {
 
 const LOADING_TRACKING: TrackingUiState = { status: "loading", snapshot: null, error: null };
 
+function isTerminalSnapshot(snap: OrderTrackingSnapshot): boolean {
+  return (
+    snap.status?.kind === "cancelled" ||
+    snap.status?.kind === "failed" ||
+    Boolean(snap.status?.terminal)
+  );
+}
+
+function isTerminalUiState(state: TrackingUiState): boolean {
+  return state.status === "completed" || state.status === "cancelled";
+}
+
 /** Terminal kinds map to their UI states; everything else is live tracking. */
 function liveStateFor(snap: OrderTrackingSnapshot): TrackingUiState {
   // A FAILED fresh read is not live tracking: keep the last known snapshot but
@@ -79,25 +91,41 @@ export function useOrderTracking(
   // account's snapshot, even before the effect below restarts the transport.
   const state = scope.uid === uid && scope.orderId === orderId ? scope.state : LOADING_TRACKING;
 
+  const subRef = React.useRef<ReturnType<typeof orderRepository.subscribeTracking> | null>(null);
+  const terminalRef = React.useRef(false);
+  const refreshSeqRef = React.useRef(0);
+
   React.useEffect(() => {
-    if (!orderId) return;
+    terminalRef.current = false;
+    // Invalidate any manual refresh still resolving from a prior subscription.
+    refreshSeqRef.current += 1;
+    if (!orderId) {
+      subRef.current = null;
+      return;
+    }
     setScope({ uid, orderId, state: LOADING_TRACKING });
 
     const sub = orderRepository.subscribeTracking(
       orderId,
       (snap) => {
+        terminalRef.current = isTerminalSnapshot(snap);
         setScope({ uid, orderId, state: liveStateFor(snap) });
       },
       {
         intervalMs: opts.intervalMs,
         onError: (e) => {
-          setScope((prev) => ({
-            ...prev,
-            state: { status: "error", snapshot: prev.state.snapshot, error: e.message },
-          }));
+          setScope((prev) =>
+            terminalRef.current || isTerminalUiState(prev.state)
+              ? prev
+              : {
+                  ...prev,
+                  state: { status: "error", snapshot: prev.state.snapshot, error: e.message },
+                },
+          );
         },
       },
     );
+    subRef.current = sub;
 
     // React to network status changes so the UI can show offline state.
     // A network blip must never rewrite a terminal state: once the order is
@@ -117,6 +145,8 @@ export function useOrderTracking(
     }
 
     return () => {
+      refreshSeqRef.current += 1;
+      if (subRef.current === sub) subRef.current = null;
       sub.stop();
       if (typeof window !== "undefined") {
         window.removeEventListener("offline", goOffline);
@@ -127,48 +157,79 @@ export function useOrderTracking(
 
   const refresh = React.useCallback(async () => {
     if (!orderId) return;
-    setScope((prev) => ({
-      ...prev,
-      state: prev.state.snapshot
-        ? { status: "refreshing", snapshot: prev.state.snapshot, error: null }
-        : prev.state,
-    }));
+    const seq = ++refreshSeqRef.current;
+    setScope((prev) => {
+      if (prev.uid !== uid || prev.orderId !== orderId || isTerminalUiState(prev.state)) {
+        return prev;
+      }
+      return prev.state.snapshot
+        ? { ...prev, state: { status: "refreshing", snapshot: prev.state.snapshot, error: null } }
+        : prev;
+    });
+
     try {
+      const activeSub = subRef.current;
+      if (activeSub && typeof activeSub.refresh === "function") {
+        // Coalesced repository refresh: the result arrives through the
+        // subscription's listener / onError above (which already carry the
+        // terminal guards), never through an independent getTracking race.
+        await activeSub.refresh();
+        if (seq !== refreshSeqRef.current) return;
+        // If refresh settled without emitting (e.g. it joined an already
+        // applied pull or a no-op handle), settle our own "refreshing" flag
+        // from the current snapshot without touching newer states.
+        setScope((prev) => {
+          if (prev.uid !== uid || prev.orderId !== orderId || prev.state.status !== "refreshing") {
+            return prev;
+          }
+          return prev.state.snapshot ? { ...prev, state: liveStateFor(prev.state.snapshot) } : prev;
+        });
+        return;
+      }
+
+      // Fallback only when a subscription handle exposes no refresh method.
       const res = await orderRepository.getTracking(orderId);
+      if (seq !== refreshSeqRef.current) return;
       if (res.success && res.data) {
+        terminalRef.current = isTerminalSnapshot(res.data);
         setScope({ uid, orderId, state: liveStateFor(res.data) });
       } else if (res.success && !res.data) {
         // Order not (or no longer) visible to this account: an honest
         // terminal state, not an endless spinner to keep re-refreshing.
-        setScope((prev) => ({
-          ...prev,
-          state: {
-            status: "error",
-            snapshot: prev.state.snapshot,
-            error: "Order not found.",
-          },
-        }));
+        setScope((prev) => {
+          if (terminalRef.current || isTerminalUiState(prev.state)) return prev;
+          return {
+            ...prev,
+            state: {
+              status: "error",
+              snapshot: prev.state.snapshot,
+              error: "Order not found.",
+            },
+          };
+        });
       } else if (!res.success) {
-        setScope((prev) => ({
-          ...prev,
-          state: {
-            status: "error",
-            snapshot: prev.state.snapshot,
-            error: res.error.message,
-          },
-        }));
+        const message = res.error.message;
+        setScope((prev) => {
+          if (terminalRef.current || isTerminalUiState(prev.state)) return prev;
+          return {
+            ...prev,
+            state: { status: "error", snapshot: prev.state.snapshot, error: message },
+          };
+        });
       }
     } catch (err) {
       // A thrown rejection must surface as an error state (with retry),
-      // never leave the hook stuck in "refreshing".
-      setScope((prev) => ({
-        ...prev,
-        state: {
-          status: "error",
-          snapshot: prev.state.snapshot,
-          error: err instanceof Error ? err.message : "Could not refresh tracking.",
-        },
-      }));
+      // never leave the hook stuck in "refreshing" — and never overwrite a
+      // completed/cancelled order or a newer refresh.
+      if (seq !== refreshSeqRef.current) return;
+      const message = err instanceof Error ? err.message : "Could not refresh tracking.";
+      setScope((prev) => {
+        if (terminalRef.current || isTerminalUiState(prev.state)) return prev;
+        return {
+          ...prev,
+          state: { status: "error", snapshot: prev.state.snapshot, error: message },
+        };
+      });
     }
   }, [orderId, uid]);
 

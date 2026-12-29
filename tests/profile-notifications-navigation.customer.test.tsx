@@ -121,6 +121,7 @@ describe("C-05 profile.notifications ref navigation", () => {
     expect(fixture.navigate).toHaveBeenCalledWith({
       to: "/support",
       search: { ticketId: "tkt_123" },
+      replace: true,
     });
     expect(fixture.navigate).not.toHaveBeenCalledWith(
       expect.objectContaining({ to: expect.stringContaining("?") }),
@@ -141,6 +142,7 @@ describe("C-05 profile.notifications ref navigation", () => {
     expect(fixture.navigate).toHaveBeenCalledWith({
       to: "/orders/$orderId/track",
       params: { orderId: "ord_42" },
+      replace: true,
     });
   });
 

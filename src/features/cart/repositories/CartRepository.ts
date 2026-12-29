@@ -16,7 +16,7 @@
 import type { ApiResult } from "@/core/network/http";
 import { ok } from "@/core/network/http";
 import { generateSecureId } from "@/shared/utils/cryptoUtils";
-import { useCartStore } from "@/features/cart/state/cartStore";
+import { useCartStore, signatureOf } from "@/features/cart/state/cartStore";
 import { useStoreSelection } from "@/features/stores/state/storeStore";
 import type {
   AppliedPromo,
@@ -154,7 +154,16 @@ export class CartRepository {
     s.addLine(line);
     this.markSyncState();
     await this.refreshPromoForBasket();
-    return ok(line);
+    // addLine may have merged into an existing row, which keeps its original
+    // lineId and accumulates quantity. Return the stored row, not the
+    // throwaway input line (unless the add was refused or nothing matched).
+    const currentLines = useCartStore.getState().lines;
+    const sig = signatureOf(line);
+    const storedLine =
+      currentLines.find((l) => l.lineId === line.lineId) ??
+      currentLines.find((l) => signatureOf(l) === sig) ??
+      line;
+    return ok(storedLine);
   }
 
   async updateQuantity(lineId: string, quantity: number): Promise<ApiResult<void>> {

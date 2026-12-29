@@ -7,7 +7,9 @@
  * repository call is authenticated from day one.
  *
  * - Request: injects a FRESH Firebase ID token per request (never the
- *   15-minute store copy, which may have expired mid-session).
+ *   15-minute store copy, which may have expired mid-session) plus the
+ *   `X-Firebase-AppCheck` token when App Check is available (monitor mode:
+ *   best-effort, never blocks the request when unconfigured).
  * - Error: on 401, force-refreshes the Firebase token once and retries.
  */
 import { auth } from "@/core/config/firebase";
@@ -75,19 +77,31 @@ export function setupHttpAuth(): void {
       // Off-origin: attach nothing, and strip any caller-supplied credential
       // so a token can never leave the configured API origins.
       const headers = Object.fromEntries(
-        Object.entries(req.headers).filter(([name]) => name.toLowerCase() !== "authorization"),
+        Object.entries(req.headers).filter(
+          ([name]) =>
+            name.toLowerCase() !== "authorization" && name.toLowerCase() !== "x-firebase-appcheck",
+        ),
       );
       return { ...req, headers };
+    }
+    const headers: Record<string, string> = { ...req.headers };
+    try {
+      const { getAppCheckToken } = await import("@/core/config/firebase");
+      const appCheckToken = await getAppCheckToken();
+      if (appCheckToken) headers["x-firebase-appcheck"] = appCheckToken;
+    } catch {
+      // App Check unconfigured/uninitialized (or mocked without it): never
+      // let attestation failure break an authenticated API call.
     }
     try {
       const token = await auth.currentUser?.getIdToken();
       if (token) {
-        return { ...req, headers: { ...req.headers, authorization: `Bearer ${token}` } };
+        headers.authorization = `Bearer ${token}`;
       }
     } catch {
       // Offline / token fetch failed — send unauthenticated, let 401 handle it.
     }
-    return req;
+    return { ...req, headers };
   });
 
   httpClient.useError(async (err, req) => {

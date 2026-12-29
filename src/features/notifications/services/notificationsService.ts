@@ -27,6 +27,25 @@ async function getIdToken(): Promise<string | null> {
   }
 }
 
+async function buildServerAuthHeaders(
+  idToken: string,
+  contentTypeJson = false,
+): Promise<Record<string, string>> {
+  let appCheckToken: string | null = null;
+  try {
+    const { getAppCheckToken } = await import("@/core/config/firebase");
+    appCheckToken = (await getAppCheckToken()) ?? null;
+  } catch {
+    // App Check unconfigured/uninitialized: send bearer-only rather than
+    // failing device linking or preference sync (monitor-mode contract).
+  }
+  return {
+    ...(contentTypeJson ? { "Content-Type": "application/json" } : {}),
+    Authorization: `Bearer ${idToken}`,
+    ...(appCheckToken ? { "X-Firebase-AppCheck": appCheckToken } : {}),
+  };
+}
+
 /**
  * Base URL for the server-owned notification routes (register/unregister/prefs).
  * Resolved through `functionsApiRoot()` so a deployment that only set
@@ -158,7 +177,7 @@ export async function getNotificationPreferences(
     const base = await resolveApiBase();
     const response = await fetchWithTimeout(`${base}${path}`, {
       method: "GET",
-      headers: { Authorization: `Bearer ${idToken}` },
+      headers: await buildServerAuthHeaders(idToken),
     });
     if (response.status === 401) return { status: "unauthorized" };
     if (response.status === 403) return { status: "forbidden" };
@@ -237,10 +256,7 @@ export async function updateNotificationPreferences(
     const base = await resolveApiBase();
     const response = await fetchWithTimeout(`${base}${path}`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${idToken}`,
-      },
+      headers: await buildServerAuthHeaders(idToken, true),
       body: JSON.stringify({
         installationId: input.installationId,
         notificationPrefs: input.prefs,
@@ -600,10 +616,7 @@ export const notificationsService = {
         await import("@/features/settings/state/notificationPrefsStore");
       const res = await fetchWithTimeout(`${base}/notifications/registerToken`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${idToken}`,
-        },
+        headers: await buildServerAuthHeaders(idToken, true),
         body: JSON.stringify({
           token,
           platform: getPlatform(),
@@ -688,10 +701,7 @@ export const notificationsService = {
       const base = await resolveApiBase();
       const res = await fetchWithTimeout(`${base}/notifications/unregisterToken`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${idToken}`,
-        },
+        headers: await buildServerAuthHeaders(idToken, true),
         body: JSON.stringify({ token }),
       });
       if (!res.ok) {

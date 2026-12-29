@@ -136,6 +136,109 @@ function withCookingNotes<T>(items: T[], lineNotes: ReadonlyArray<string | undef
   });
 }
 
+/** Mirrors server paymentGate.ts `PAYMENT_ATTEMPT_MARKER_TTL_MS`. */
+const LOCAL_DRAFT_VERIFY_MARKER_TTL_MS = 10 * 60_000;
+const DRAFT_MONEY_MOVED_OR_HELD = new Set([
+  "paid",
+  "completed",
+  "captured",
+  "authorized",
+  "awaiting_capture",
+  "authorized_pending_capture",
+  "processing",
+  "refunded",
+  "partially_refunded",
+]);
+const DRAFT_UNPAID_ONLY = new Set(["pending", "failed", "created", "initiated"]);
+
+function lowerDraftField(value: unknown): string {
+  return typeof value === "string" ? value.trim().toLowerCase() : "";
+}
+
+function hasLiveDraftVerifyMarker(order: Record<string, any>, nowMs = Date.now()): boolean {
+  const attempt = order.paymentAttempt;
+  if (!attempt || typeof attempt !== "object" || Array.isArray(attempt)) return false;
+  if (lowerDraftField((attempt as Record<string, unknown>).status) !== "verifying") return false;
+  const startedAt = Number((attempt as Record<string, unknown>).startedAt);
+  if (!Number.isFinite(startedAt) || startedAt <= 0) return true; // unreadable stamp: stay fail-closed
+  const ageMs = nowMs - startedAt;
+  return ageMs >= 0 && ageMs < LOCAL_DRAFT_VERIFY_MARKER_TTL_MS;
+}
+
+/**
+ * Server-truth proof that an order has NO payment in flight, so its local
+ * `pendingOnlineDraft` pointer is stale and safe to drop:
+ *  - proven uncaptured (pending/failed or terminal CANCELLED/EXPIRED/FAILED/
+ *    REFUNDED, with no money-moved status, gateway payment id, captured amount,
+ *    capture channel, reconciliation/late-capture marker or live verify); OR
+ *  - already settled/paid on the server (no payment left in progress).
+ * Anything ambiguous (read failure handled by caller, unknown status, live
+ * verifying marker, reconciliation park) returns false — never drop blind.
+ */
+function isServerOrderProvenNotPaying(order: Record<string, any> | null | undefined): boolean {
+  if (!order || typeof order !== "object") return false;
+  if (hasLiveDraftVerifyMarker(order)) return false;
+  const payment =
+    order.payment && typeof order.payment === "object" && !Array.isArray(order.payment)
+      ? (order.payment as Record<string, any>)
+      : {};
+  const topStatus = lowerDraftField(order.paymentStatus ?? order["payment.status"]);
+  if (["completed", "captured", "paid"].includes(topStatus)) return true;
+
+  const statuses = [payment.status, order["payment.status"], order.paymentStatus]
+    .map(lowerDraftField)
+    .filter(Boolean);
+  if (statuses.some((s) => DRAFT_MONEY_MOVED_OR_HELD.has(s))) return false;
+  if (statuses.some((s) => !DRAFT_UNPAID_ONLY.has(s))) return false;
+  const paymentIds = [
+    payment.transactionId,
+    payment.razorpayPaymentId,
+    payment.paymentId,
+    payment.gatewayPaymentId,
+    order["payment.transactionId"],
+    order["payment.razorpayPaymentId"],
+    order["payment.paymentId"],
+    order.transactionId,
+    order.razorpayPaymentId,
+    order.paymentId,
+  ];
+  if (paymentIds.some((id) => typeof id === "string" && id.trim() !== "")) return false;
+  const positiveAmount = (value: unknown): boolean =>
+    (typeof value === "number" || (typeof value === "string" && value.trim() !== "")) &&
+    Number.isFinite(Number(value)) &&
+    Number(value) > 0;
+  if (
+    [
+      payment.capturedAmountPaise,
+      order["payment.capturedAmountPaise"],
+      order.capturedAmountPaise,
+    ].some(positiveAmount)
+  ) {
+    return false;
+  }
+  if (lowerDraftField(order.paymentChannel) === "razorpay") return false;
+  if (order.reconciliation !== null && order.reconciliation !== undefined) return false;
+  if (order["reconciliation.state"] !== null && order["reconciliation.state"] !== undefined)
+    return false;
+  if (order.paymentLateCapture || order.unpaidExpiryBlockedCapture) return false;
+  if (statuses.includes("failed")) return true;
+
+  const rawStatus = order.status as unknown;
+  const meta =
+    rawStatus && typeof rawStatus === "object" && !Array.isArray(rawStatus)
+      ? (rawStatus as Record<string, unknown>)
+      : null;
+  const code = String((typeof rawStatus === "string" ? rawStatus : meta?.code) ?? "")
+    .trim()
+    .toUpperCase();
+  const kind = lowerDraftField(meta?.kind);
+  return (
+    ["CANCELLED", "CANCELED", "EXPIRED"].includes(code) ||
+    kind === "cancelled" ||
+    (meta?.terminal === true && ["FAILED", "REFUNDED"].includes(code))
+  );
+}
+
 export class OrderRepository {
   readonly name = "OrderRepository";
   private cashNotes?: {
@@ -949,24 +1052,61 @@ export class OrderRepository {
       // Clear only after the server fences the attempt and any never-payable doc.
       await this.retireOnlineAttempt(saved);
     }
-    if (!created.success && created.error.code === "ORDER_DRAFT_INVALID") {
-      // The server PROVED this draft unusable: request hash changed, the order
-      // was paid/cancelled, or it is not the owner's server draft. Replaying it
-      // always answers the same 409, so without this the durable record became a
-      // permanent checkout dead-end (retire is refused for the same order).
-      // The old order stays in My Orders; a fresh attempt fences it separately.
-      this.clearPendingOnlineOrder(saved.orderId);
+    if (
+      !created.success &&
+      (created.error.code === "ORDER_DRAFT_INVALID" || created.error.code === "DRAFT_NOT_OPEN")
+    ) {
+      // The server PROVED this draft cannot be replayed (order paid, cancelled
+      // by the expiry sweep, closed or hash-changed). Clear our local replay
+      // pointer ONLY after fresh server truth proves no payment is in flight
+      // (proven uncaptured or already settled/paid); a merely ambiguous read
+      // keeps the durable record rather than risk orphaning a live payment.
+      if (await this.canDiscardLocalDraftAfterRefusal(saved.orderId)) {
+        this.clearPendingOnlineOrder(saved.orderId);
+      }
     }
     // The pending draft remains durable until the gateway intent is safely
     // bound/reconciled; a second tab must reuse this same order and attempt.
     return created;
   }
 
+  private async canDiscardLocalDraftAfterRefusal(orderId: string): Promise<boolean> {
+    const service = this.service as {
+      refreshOrderStrict?: (id: string) => Promise<ApiResult<Order | null>>;
+    };
+    if (typeof service.refreshOrderStrict !== "function") return false;
+    let fresh: ApiResult<Order | null>;
+    try {
+      fresh = await service.refreshOrderStrict(orderId);
+    } catch {
+      return false;
+    }
+    if (!fresh || !fresh.success) return false;
+    // Proven absent on the server (or not visible to this account): no order
+    // exists that this checkout could pay. Otherwise require proven non-paying.
+    if (!fresh.data) return true;
+    return isServerOrderProvenNotPaying(fresh.data as unknown as Record<string, any>);
+  }
+
   private async retireOnlineAttempt(saved: PendingOnlineDraft): Promise<ApiResult<void>> {
     if (!ownsOnlineDraftAttempt(saved))
       return fail("ATTEMPT_CHANGED", "This checkout is no longer active.");
     const retired = await retireOnlineDraftOnServer(saved.orderId, saved.attemptId);
-    if (!retired.success) return retired;
+    if (!retired.success) {
+      // Server refused retirement as not-open/invalid. Only clear and continue
+      // when fresh server order truth proves this draft is NOT paying; NEVER
+      // clear on DRAFT_PAYMENT_IN_PROGRESS or unconfirmed/network failures.
+      if (
+        (retired.error.code === "ORDER_DRAFT_INVALID" || retired.error.code === "DRAFT_NOT_OPEN") &&
+        ownsOnlineDraftAttempt(saved) &&
+        (await this.canDiscardLocalDraftAfterRefusal(saved.orderId)) &&
+        ownsOnlineDraftAttempt(saved)
+      ) {
+        this.clearPendingOnlineOrder(saved.orderId);
+        return ok(undefined);
+      }
+      return retired;
+    }
     if (!ownsOnlineDraftAttempt(saved))
       return fail("ATTEMPT_CHANGED", "This checkout is no longer active.");
     this.clearPendingOnlineOrder(saved.orderId);

@@ -15,6 +15,7 @@ const boundary = vi.hoisted(() => ({
   navigate: vi.fn(),
   verifyOtp: vi.fn(async () => ({ ok: true })),
   resendOtp: vi.fn(async () => ({ ok: false })),
+  adoptChallenge: vi.fn(() => ({ ok: true })),
   changePhone: vi.fn(),
 }));
 
@@ -33,6 +34,8 @@ vi.mock("../src/features/auth/state/authStore", () => ({
     if (!boundary.state) throw new Error("state not initialized");
     return selector(boundary.state);
   },
+  currentAuthIntentEpoch: () => 1,
+  isAuthIntentEpochCurrent: () => true,
 }));
 vi.mock("../src/features/auth/hooks/useAuthGuard", () => ({ useGuestOnly: () => undefined }));
 vi.mock("../src/shared/components/feedback/AppToaster", () => ({
@@ -79,6 +82,7 @@ beforeEach(async () => {
     },
     verifyOtp: boundary.verifyOtp,
     resendOtp: boundary.resendOtp,
+    adoptChallenge: boundary.adoptChallenge,
     changePhone: boundary.changePhone,
   };
   host = document.createElement("div");

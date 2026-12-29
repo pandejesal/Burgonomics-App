@@ -713,10 +713,6 @@ export function CancellationGraceCard({ order, onOrderCancelled }: CancellationG
   const [busy, setBusy] = React.useState(false);
   const [confirmOpen, setConfirmOpen] = React.useState(false);
   const [cancelError, setCancelError] = React.useState<string | null>(null);
-  React.useEffect(() => {
-    const timer = setInterval(() => setTick((t) => t + 1), 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   const placedAtIso = order.placedAt || (order as Order & { createdAt?: string }).createdAt || "";
   const placedAtMs = new Date(placedAtIso).getTime();
@@ -742,6 +738,16 @@ export function CancellationGraceCard({ order, onOrderCancelled }: CancellationG
   const counterUpiPaid = isPaidCounterUpiOrder(order);
   const inGrace = CANCELLABLE_STATUS_CODES.has(statusCode) && remainingSec > 0;
   const showCallStore = !inGrace && CALL_STORE_STATUS_CODES.has(statusCode);
+
+  // Only the grace branch renders a live countdown. The call-store card is
+  // static and terminal/expired cards render nothing, so none of them may keep
+  // a 1 Hz interval running. Hook stays unconditional; cleanup clears the
+  // timer the moment `inGrace` flips false.
+  React.useEffect(() => {
+    if (!inGrace) return;
+    const timer = setInterval(() => setTick((t) => t + 1), 1000);
+    return () => clearInterval(timer);
+  }, [inGrace]);
 
   // Delivered / cancelled / out-for-delivery orders render no cancel UI.
   if (!inGrace && !showCallStore) return null;

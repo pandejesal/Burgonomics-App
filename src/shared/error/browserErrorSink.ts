@@ -9,10 +9,57 @@
  * or unavailable beacon degrades to the allowlisted logger, whose `safeLog`
  * serializer drops every non-allowlisted field by construction.
  */
+import { appConfig } from "@/core/config/env";
+import { functionsApiRoot } from "@/core/config/functionsBase";
 import { classifyError } from "@/core/errors/errorClassifier";
 import { templateRoutePath } from "@/core/errors/routeTemplate";
 import { logger } from "@/core/logging/logger";
 import { reportAppError } from "@/lib/error-reporting";
+import { isNative } from "@/shared/platform/platform";
+
+/** Backend mount path (`ERROR_REPORT_PATH` in functions) and Hosting rewrite source. */
+export const ERROR_REPORT_BEACON_PATH = "/api/error-report";
+
+/** Local WebView / loopback hosts whose relative `/api/error-report` is not Hosting. */
+const LOCAL_WEBVIEW_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+
+/**
+ * Target URL for the error-report beacon.
+ *
+ * - Web on a real (non-localhost) https origin and NOT native/capacitor keeps the
+ *   relative `/api/error-report` so Firebase Hosting's rewrite
+ *   (`/api/error-report` → function `api`) delivers path `/api/error-report`.
+ * - Native / Capacitor (`capacitor://`, `https://localhost`, `Capacitor.isNativePlatform()`)
+ *   resolves `${functionsApiRoot(...)}/api/error-report` from the configured
+ *   Functions base. `functionsApiRoot()` ends in `/api` (the Cloud Function
+ *   name); GFE strips that function-name segment, so Express receives
+ *   `/api/error-report` — matching `ERROR_REPORT_PATH`.
+ * - Returns `null` (never throws, never spams logs) when a native build has no
+ *   Functions base configured; the beacon is then skipped silently.
+ */
+export function resolveErrorReportBeaconUrl(overrides?: {
+  protocol?: string;
+  hostname?: string;
+  native?: boolean;
+}): string | null {
+  try {
+    const loc = typeof window !== "undefined" ? window.location : null;
+    const protocol = (overrides?.protocol ?? loc?.protocol ?? "").toLowerCase();
+    const hostname = (overrides?.hostname ?? loc?.hostname ?? "").toLowerCase();
+    const native = overrides?.native ?? isNative();
+    const isCapacitorScheme = protocol === "capacitor:";
+    const isLocalOrigin = isCapacitorScheme || LOCAL_WEBVIEW_HOSTNAMES.has(hostname);
+
+    if (!native && !isLocalOrigin && protocol === "https:") {
+      return ERROR_REPORT_BEACON_PATH;
+    }
+
+    const root = functionsApiRoot(appConfig.integrations.paymentsApiBaseUrl).replace(/\/+$/, "");
+    return `${root}${ERROR_REPORT_BEACON_PATH}`;
+  } catch {
+    return null;
+  }
+}
 
 export interface BrowserErrorPayload {
   type: "browser_error";
@@ -55,7 +102,8 @@ export function reportErrorToSink(error: unknown, routeContext: string): void {
   try {
     const payload = JSON.stringify(buildBrowserErrorPayload(error, routeContext));
     if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
-      navigator.sendBeacon("/api/error-report", payload);
+      const url = resolveErrorReportBeaconUrl();
+      if (url) navigator.sendBeacon(url, payload);
     }
   } catch {
     // Last resort is the sanitising logger, not the raw error.

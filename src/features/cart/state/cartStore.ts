@@ -110,7 +110,11 @@ export const useCartStore = create<CartState>()(
 
       addLine: (line) =>
         set((s) => {
-          if (s.storeId && s.storeId !== line.storeId) {
+          const firstLineStoreId = s.lines.length > 0 ? s.lines[0]?.storeId : undefined;
+          if (
+            (s.storeId && s.storeId !== line.storeId) ||
+            (s.lines.length > 0 && firstLineStoreId && firstLineStoreId !== line.storeId)
+          ) {
             return { error: "Cart belongs to a different store." };
           }
           // Clamp every entry path 1..99: the product page used to push
@@ -123,8 +127,20 @@ export const useCartStore = create<CartState>()(
           const existingIdx = s.lines.findIndex((l) => signatureOf(l) === key);
           let lines: CartLine[];
           if (existingIdx >= 0) {
+            // Identical signature means equivalent customizations; never
+            // replace or drop the stored line's customization snapshot.
+            const mergedCustomizations =
+              s.lines[existingIdx].customizations ?? clean.customizations;
             lines = s.lines.map((l, i) =>
-              i === existingIdx ? { ...l, quantity: Math.min(99, l.quantity + clean.quantity) } : l,
+              i === existingIdx
+                ? {
+                    ...l,
+                    quantity: Math.min(99, l.quantity + clean.quantity),
+                    ...(mergedCustomizations !== undefined
+                      ? { customizations: mergedCustomizations }
+                      : {}),
+                  }
+                : l,
             );
           } else {
             lines = [...s.lines, clean];
@@ -858,10 +874,46 @@ function buildLiveOptionMap(
   return map;
 }
 
-function signatureOf(line: CartLine): string {
+/**
+ * Stable per-entry token for `line.customizations`, which is a union of
+ * CartModifier-shaped entries (`groupId`/`optionId`/`priceDelta`) and legacy
+ * display entries (`{ groupName, optionName, name, price }`). Tolerates
+ * malformed runtime entries without throwing.
+ */
+function customizationToken(raw: unknown): string {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return JSON.stringify(["invalid", typeof raw]);
+  }
+  const c = raw as Record<string, unknown>;
+  const text = (v: unknown): string =>
+    typeof v === "string" || typeof v === "number" ? String(v) : "";
+  const groupId = text(c.groupId);
+  const groupName = text(c.groupName);
+  const optionId = text(c.optionId);
+  const name = text(c.name) || text(c.optionName);
+  const price =
+    typeof c.price === "number" && Number.isFinite(c.price)
+      ? `price:${c.price}`
+      : typeof c.priceDelta === "number" && Number.isFinite(c.priceDelta)
+        ? `delta:${c.priceDelta}`
+        : "";
+  return JSON.stringify([
+    groupId || groupName,
+    groupName,
+    optionId || text(c.optionName) || name,
+    name,
+    price,
+  ]);
+}
+
+export function signatureOf(line: CartLine): string {
   const mods = [...(line.modifiers ?? [])]
     .map((m) => `${m.groupId}:${m.optionId}`)
     .sort()
     .join("|");
-  return `${line.productId}#${mods}#${(line.notes ?? "").trim()}`;
+  const customs = (Array.isArray(line.customizations) ? line.customizations : [])
+    .map(customizationToken)
+    .sort()
+    .join("|");
+  return `${line.productId}#${mods}#${customs}#${(line.notes ?? "").trim()}`;
 }

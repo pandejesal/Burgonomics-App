@@ -11,6 +11,7 @@ import {
   isFlowSolved,
 } from "@/features/auth/state/authBinding";
 import { mapFirebaseAuthCode, authCopy, type AuthFlowId } from "@/features/auth/utils/authErrors";
+import { authAttempts } from "@/features/auth/state/authAttempts";
 
 export interface RequestOtpResponse {
   otpToken: string;
@@ -18,6 +19,12 @@ export interface RequestOtpResponse {
   resendAfterSec: number;
   code?: string;
   deliveryMethod?: "whatsapp" | "sms";
+  /** Opaque ChallengeHandle for this attempt (P-54); verify resolves it, not a global. */
+  handle?: string;
+  /** Flow that owned the attempt when the SMS was issued. */
+  flow?: AuthFlowId;
+  /** Bound host element id recorded for ownership diagnostics (verifier still by flow). */
+  hostId?: string;
 }
 
 export interface VerifyOtpResponse {
@@ -30,7 +37,25 @@ export interface VerifyOtpResponse {
 }
 
 let recaptchaVerifier: RecaptchaVerifier | null = null;
-let confirmationResult: ConfirmationResult | null = null;
+
+/**
+ * P-54: attempt-scoped challenges keyed by an opaque ChallengeHandle instead of
+ * one module-global `confirmationResult`. Each issued attempt keeps its own
+ * ConfirmationResult, FlowId, HostId and `intentEpoch`, so another phone-number
+ * request can never swap which confirmation a handle points to.
+ */
+interface OwnedChallenge {
+  handle: string;
+  flow: AuthFlowId;
+  hostId?: string;
+  phone: string;
+  confirmation: ConfirmationResult;
+  intentEpoch: number;
+}
+
+const challengesByHandle = new Map<string, OwnedChallenge>();
+/** Compatibility index for legacy direct service callers passing phone E164. */
+const handleByPhone = new Map<string, string>();
 
 /**
  * Hard deadline for the `signInWithPhoneNumber` round-trip. The reCAPTCHA
@@ -73,6 +98,27 @@ const normalizePhoneE164 = (phone: string): string => {
   if (cleaned.startsWith("91") && cleaned.length === 12) return `+${cleaned}`;
   return `+91${cleaned.replace(/^0+/, "")}`;
 };
+
+/** Same handle minting rule as authAttempts: cryptographic UUID, never a phone. */
+function createChallengeHandle(): string {
+  const cryptoApi = globalThis.crypto;
+  if (typeof cryptoApi?.randomUUID === "function") return cryptoApi.randomUUID();
+  if (typeof cryptoApi?.getRandomValues === "function") {
+    const bytes = new Uint8Array(16);
+    cryptoApi.getRandomValues(bytes);
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+  throw new Error("AUTH_RANDOM_UNAVAILABLE");
+}
+
+function clearIssuedChallenges(): void {
+  challengesByHandle.clear();
+  handleByPhone.clear();
+}
+
+function isIntentEpochCurrent(epoch: number): boolean {
+  return authAttempts.isIntentEpochCurrent(epoch);
+}
 
 function resetLegacyVerifier(verifier: RecaptchaVerifier): void {
   if (recaptchaVerifier !== verifier) return;
@@ -128,16 +174,51 @@ export const authService = {
   },
 
   /**
-   * Drops the in-flight Firebase phone challenge.
-   *
-   * `confirmationResult` is module-global, so without this a challenge issued
-   * for a previous number (or a previous session) can still be confirmed after
-   * the user changed number, logged out, or the request failed. Callers own the
-   * lifecycle: changePhone / logout / failed request all cancel here.
+   * Drops the issued Firebase phone challenges and bumps the shared intent
+   * epoch. An in-flight confirm that resolves afterwards sees the epoch
+   * mismatch and discards only the session it minted.
    */
   cancelChallenge() {
-    confirmationResult = null;
+    clearIssuedChallenges();
     challengeGeneration += 1;
+    authAttempts.invalidateAuthAttempts("userReset");
+  },
+
+  /**
+   * Route transfer (P-54): `/auth/otp` adopts a handle issued on `login` (or
+   * another flow) so the attempt's flow ownership follows the mounted screen,
+   * matching `authAttempts.adoptChallenge` semantics. Never mints a new SMS.
+   */
+  adoptChallenge(
+    toFlow: AuthFlowId,
+    handle: string,
+  ): { ok: true } | { ok: false; code: "CHALLENGE_MISMATCH" | "STALE_EPOCH" } {
+    const record = challengesByHandle.get(handle);
+    if (!record || verifyInFlight) return { ok: false, code: "CHALLENGE_MISMATCH" };
+    if (!isIntentEpochCurrent(record.intentEpoch)) return { ok: false, code: "STALE_EPOCH" };
+    if (!isFlowMounted(toFlow)) return { ok: false, code: "CHALLENGE_MISMATCH" };
+    if (record.flow !== toFlow) record.flow = toFlow;
+    return { ok: true };
+  },
+
+  /** Read-only resume of an issued handle already owned by `flow` (no network). */
+  resumeChallenge(flow: AuthFlowId): {
+    handle: string;
+    flow: AuthFlowId;
+    phone: string;
+    hostId?: string;
+  } | null {
+    for (const record of challengesByHandle.values()) {
+      if (record.flow === flow && isIntentEpochCurrent(record.intentEpoch)) {
+        return {
+          handle: record.handle,
+          flow: record.flow,
+          phone: record.phone,
+          ...(record.hostId ? { hostId: record.hostId } : {}),
+        };
+      }
+    }
+    return null;
   },
 
   clearRecaptcha() {
@@ -182,11 +263,13 @@ export const authService = {
     _otpToken?: string,
     flow: AuthFlowId = "login",
   ): Promise<ApiResult<RequestOtpResponse>> {
-    // Drop the previous challenge before the first await: a request that is
-    // superseded mid-flight must not leave an older code confirmable.
+    // Drop the previous challenge handles before the first await: a request
+    // that is superseded mid-flight must not leave an older code confirmable,
+    // and `intentEpoch` fences a cancel that landed during render/SMS.
     challengeGeneration += 1;
     const generation = challengeGeneration;
-    confirmationResult = null;
+    const intentEpoch = authAttempts.getIntentEpoch();
+    clearIssuedChallenges();
     try {
       const formattedPhone = normalizePhoneE164(phone);
 
@@ -223,6 +306,11 @@ export const authService = {
         if (renderTimer) clearTimeout(renderTimer);
       }
 
+      if (!isIntentEpochCurrent(intentEpoch)) {
+        if (isFlowMounted(flow)) dirtyFlow(flow);
+        return fail("STALE_EPOCH", authCopy("STALE_EPOCH"));
+      }
+
       // Firebase executes the invisible verifier.verify() challenge inside
       // signInWithPhoneNumber, so it starts only after Continue. No visible
       // checkbox, test number or App Check bypass is involved. Race the whole
@@ -249,7 +337,7 @@ export const authService = {
           // reCAPTCHA state so the customer can retry.
           sdkPromise.catch(() => {});
           challengeGeneration += 1;
-          confirmationResult = null;
+          clearIssuedChallenges();
           if (isFlowMounted(flow)) {
             dirtyFlow(flow);
             recaptchaVerifier = null;
@@ -273,14 +361,32 @@ export const authService = {
         if (deadlineTimer) clearTimeout(deadlineTimer);
       }
 
-      if (generation !== challengeGeneration) {
+      if (generation !== challengeGeneration || !isIntentEpochCurrent(intentEpoch)) {
         // Cancelled / superseded while the SMS was being dispatched.
         return fail("AUTH_OTP_SUPERSEDED", "This code request was cancelled. Please try again.");
       }
-      confirmationResult = result;
+      const handle = createChallengeHandle();
+      // Metadata only: the verifier itself is still acquired per-flow above.
+      const hostId =
+        typeof document !== "undefined"
+          ? document.querySelector<HTMLElement>(`[data-recaptcha-flow="${flow}"]`)?.id || undefined
+          : undefined;
+      const owned: OwnedChallenge = {
+        handle,
+        flow,
+        ...(hostId ? { hostId } : {}),
+        phone: formattedPhone,
+        confirmation: result,
+        intentEpoch,
+      };
+      challengesByHandle.set(handle, owned);
+      handleByPhone.set(formattedPhone, handle);
 
       return ok({
         otpToken: formattedPhone,
+        handle,
+        flow,
+        ...(hostId ? { hostId } : {}),
         expiresInSec: 300,
         resendAfterSec: 60,
         deliveryMethod,
@@ -311,21 +417,39 @@ export const authService = {
     }
   },
 
-  async verifyOtp(otpToken: string, code: string): Promise<ApiResult<VerifyOtpResponse>> {
+  async verifyOtp(
+    otpToken: string,
+    code: string,
+    flow?: AuthFlowId,
+  ): Promise<ApiResult<VerifyOtpResponse>> {
     // One confirm per service instance: two owned verifies for the same uid
     // would race each other and make "which session is mine" ambiguous.
     if (verifyInFlight) {
       return fail("VERIFY_IN_PROGRESS", "A verification is already in progress.");
     }
-    if (!confirmationResult) {
+    // Resolve by opaque ChallengeHandle first. Legacy direct service callers
+    // may pass phone E164, which is looked up through the current handle index
+    // (never an unscoped module-global ConfirmationResult).
+    const handle = challengesByHandle.has(otpToken)
+      ? otpToken
+      : handleByPhone.get(normalizePhoneE164(otpToken));
+    const record = handle ? challengesByHandle.get(handle) : undefined;
+    if (!record) {
       return fail(
         "NO_CHALLENGE",
         "No active verification session found. Please request a new code.",
       );
     }
+    if (!isIntentEpochCurrent(record.intentEpoch)) {
+      return fail("STALE_EPOCH", authCopy("STALE_EPOCH"));
+    }
+    if (flow && record.flow !== flow) {
+      return fail("CHALLENGE_MISMATCH", authCopy("CHALLENGE_MISMATCH"));
+    }
 
     const generation = challengeGeneration;
-    const challenge = confirmationResult;
+    const intentEpoch = record.intentEpoch;
+    const challenge = record.confirmation;
     verifyInFlight = true;
 
     try {
@@ -339,7 +463,7 @@ export const authService = {
 
       // Cancelled while the code was confirming. Firebase has already minted a
       // session, so discard exactly this one — never another identity.
-      if (generation !== challengeGeneration) {
+      if (generation !== challengeGeneration || !isIntentEpochCurrent(intentEpoch)) {
         await authService.discardConfirmedSession(sessionRef);
         return fail(
           "AUTH_VERIFY_CANCELLED",
@@ -350,7 +474,7 @@ export const authService = {
       // Firestore user profile sync
       const returnedUser: { id: string; phone: string; name?: string; email?: string } = {
         id: uid,
-        phone: user.phoneNumber || otpToken,
+        phone: user.phoneNumber || record.phone,
       };
 
       try {
@@ -378,6 +502,21 @@ export const authService = {
       } catch (dbError) {
         console.warn("[Auth] Firestore user profile sync warning:", dbError);
       }
+
+      // Re-check the intent epoch after the Firestore await as well: a logout or
+      // a newer phone request may have invalidated this attempt meanwhile.
+      if (!isIntentEpochCurrent(intentEpoch)) {
+        await authService.discardConfirmedSession(sessionRef);
+        return fail(
+          "AUTH_VERIFY_CANCELLED",
+          "Verification was cancelled. Please request a new code.",
+        );
+      }
+
+      // Consume the challenge handle on success: a used ConfirmationResult must
+      // never be confirm()-able again via resume/adopt or a replayed handle.
+      challengesByHandle.delete(record.handle);
+      if (handleByPhone.get(record.phone) === record.handle) handleByPhone.delete(record.phone);
 
       return ok({
         accessToken,

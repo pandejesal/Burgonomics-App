@@ -158,11 +158,13 @@ export async function createOnlineDraftOnServer(
       "ORDER_NOT_OWNED",
       "COUPON_INVALID",
       "COUPON_EXHAUSTED",
+      "ORDER_DRAFT_INVALID",
+      "DRAFT_NOT_OPEN",
     ].includes(code);
     const status = Number(error?.response?.status);
     const refused =
       [400, 409, 422].includes(status) &&
-      !["IDEMPOTENCY_CONFLICT", "ORDER_DRAFT_INVALID"].includes(code);
+      !["IDEMPOTENCY_CONFLICT", "ORDER_DRAFT_INVALID", "DRAFT_NOT_OPEN"].includes(code);
     return fail(code, message, retryable, refused ? { draftRefused: true } : undefined);
   }
 }
@@ -186,11 +188,19 @@ export async function retireOnlineDraftOnServer(
       return ok(undefined);
     }
   } catch (error: any) {
-    if (error?.response?.data?.code === "DRAFT_PAYMENT_IN_PROGRESS") {
+    const code = String(error?.response?.data?.code ?? "");
+    const message = String(error?.response?.data?.error ?? "");
+    if (code === "DRAFT_PAYMENT_IN_PROGRESS") {
       return fail(
         "DRAFT_PAYMENT_IN_PROGRESS",
         "Finish your previous online payment before changing checkout.",
       );
+    }
+    // Preserve deterministic server refusal codes so the repository can check
+    // fresh server order truth before discarding its local draft record.
+    // Ambiguous/network failures keep DRAFT_RETIRE_UNCONFIRMED (fail closed).
+    if (code === "ORDER_DRAFT_INVALID" || code === "DRAFT_NOT_OPEN") {
+      return fail(code, message || "This checkout draft is no longer open.");
     }
   }
   return fail(

@@ -6,6 +6,9 @@ import { cn } from "@/lib/utils";
 import { profileRepository } from "@/features/profile/repositories/ProfileRepository";
 import { toUserMessage } from "@/core/errors/userMessages";
 import { isSyntheticEmail } from "@/features/profile/state/profileStore";
+import { fetchWithTimeout } from "@/core/network/fetchWithTimeout";
+import { FunctionsBaseNotConfiguredError, functionsApiRoot } from "@/core/config/functionsBase";
+import { identityMismatch, IDENTITY_CHANGED_MESSAGE } from "@/features/auth/utils/identityFence";
 import type { Gender, UserProfile } from "@/features/profile/models";
 
 const GENDERS: Array<{ value: Gender; label: string }> = [
@@ -19,6 +22,94 @@ interface Props {
   profile: UserProfile;
   onCancel: () => void;
   onSaved: () => void;
+}
+
+/**
+ * P-74: `dateOfBirth` is server-owned and write-once (Firestore rules deny
+ * client writes on `users/{uid}` and `customers/{uid}`). The only write path is
+ * `POST /auth/dateOfBirth`; errors are surfaced honestly from the server.
+ */
+async function postDateOfBirthToServer(
+  dateOfBirth: string,
+): Promise<{ ok: true } | { ok: false; message: string; alreadySet?: boolean }> {
+  try {
+    const { auth, getAppCheckToken } = await import("@/core/config/firebase");
+    const { appConfig } = await import("@/core/config/env");
+    const user = auth.currentUser;
+    if (!user) {
+      return { ok: false, message: "Please sign in again to save your date of birth." };
+    }
+    if (identityMismatch(user.uid)) {
+      return { ok: false, message: IDENTITY_CHANGED_MESSAGE };
+    }
+
+    // Fail closed BEFORE App Check when this build has no Functions base URL.
+    const apiBase = functionsApiRoot(appConfig.integrations.paymentsApiBaseUrl);
+    const token = await user.getIdToken(true);
+    const appCheckToken = await getAppCheckToken();
+
+    const res = await fetchWithTimeout(`${apiBase}/auth/dateOfBirth`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+        ...(appCheckToken ? { "X-Firebase-AppCheck": appCheckToken } : {}),
+      },
+      body: JSON.stringify({ dateOfBirth }),
+    });
+
+    const text = await res.text().catch(() => "");
+    let body: { code?: string; error?: string; success?: unknown; dateOfBirth?: unknown } | null =
+      null;
+    try {
+      const parsed = JSON.parse(text);
+      body = parsed && typeof parsed === "object" ? parsed : null;
+    } catch {
+      body = null;
+    }
+
+    if (!res.ok) {
+      if (res.status === 409 || body?.code === "DOB_ALREADY_SET") {
+        return {
+          ok: false,
+          alreadySet: true,
+          message: body?.error || "Your date of birth is already set and can't be changed.",
+        };
+      }
+      if (res.status === 401) {
+        return { ok: false, message: "Please sign in again to save your date of birth." };
+      }
+      if (res.status === 429 || body?.code === "RATE_LIMITED") {
+        return { ok: false, message: "Too many attempts. Please wait a bit and try again." };
+      }
+      return {
+        ok: false,
+        message:
+          (typeof body?.error === "string" && body.error.trim()) ||
+          "We couldn't save your date of birth right now. Please try again.",
+      };
+    }
+
+    if (body?.success !== true || body.dateOfBirth !== dateOfBirth) {
+      return {
+        ok: false,
+        message: "Date of birth could not be confirmed by the server. Please try again.",
+      };
+    }
+    return { ok: true };
+  } catch (err: unknown) {
+    if (err instanceof FunctionsBaseNotConfiguredError) {
+      return {
+        ok: false,
+        message: "Saving a date of birth isn't available on this build. Please contact support.",
+      };
+    }
+    return {
+      ok: false,
+      message: "We couldn't reach the server to save your date of birth. Please try again.",
+    };
+  }
 }
 
 export function EditProfileForm({ profile, onCancel, onSaved }: Props) {
@@ -57,21 +148,45 @@ export function EditProfileForm({ profile, onCancel, onSaved }: Props) {
 
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
+  // Set after a successful server write in this mount, so the field becomes
+  // read-only immediately and a partial-retry never re-POSTs the DOB.
+  const [dobSavedLocally, setDobSavedLocally] = React.useState(false);
+  const isDobReadOnly = Boolean(profile.dateOfBirth?.trim()) || dobSavedLocally;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setBusy(true);
+    const trimmedDob = dateOfBirth.trim();
+
+    if (!isDobReadOnly && trimmedDob) {
+      const dobRes = await postDateOfBirthToServer(trimmedDob);
+      if (!dobRes.ok) {
+        if (dobRes.alreadySet) {
+          setDobSavedLocally(true);
+          await profileRepository.refresh();
+        }
+        setBusy(false);
+        setError(dobRes.message);
+        return;
+      }
+      setDobSavedLocally(true);
+      // Refresh the profile store so navigating back shows the persisted DOB.
+      await profileRepository.refresh();
+    }
+
     const typedEmail = email.trim();
     // Email tri-state — never "": a typed address sets it, a synthetic one
     // (typed or still stored) is erased with null, empty means untouched.
     let emailValue: string | null | undefined;
     if (typedEmail) emailValue = isSyntheticEmail(typedEmail) ? null : typedEmail;
     else emailValue = isSyntheticEmail(profile.email) ? null : undefined;
+    // DOB is NEVER sent through the Firestore profile update — it is
+    // server-owned and already persisted via /auth/dateOfBirth above.
     const res = await profileRepository.update({
       fullName: fullName.trim(),
       email: emailValue,
-      dateOfBirth: dateOfBirth || undefined,
+      dateOfBirth: undefined,
       gender,
     });
     setBusy(false);
@@ -137,10 +252,16 @@ export function EditProfileForm({ profile, onCancel, onSaved }: Props) {
       />
 
       <TextField
-        label="Date of birth (optional)"
+        label={isDobReadOnly ? "Date of birth" : "Date of birth (optional)"}
         type="date"
         value={dateOfBirth}
-        onChange={(e) => setDateOfBirth(e.target.value)}
+        readOnly={isDobReadOnly}
+        onChange={isDobReadOnly ? undefined : (e) => setDateOfBirth(e.target.value)}
+        helper={
+          isDobReadOnly
+            ? "Your date of birth can't be changed once it's set."
+            : "Once set, your date of birth can't be changed."
+        }
       />
 
       <fieldset>

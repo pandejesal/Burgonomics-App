@@ -1681,7 +1681,14 @@ export const ordersService = {
       const transport = err as {
         status?: number;
         code?: string;
-        response?: { data?: { code?: string; error?: { code?: string } } };
+        message?: string;
+        response?: {
+          data?: {
+            code?: string;
+            message?: string;
+            error?: { code?: string; message?: string } | string;
+          };
+        };
       } | null;
       const { logger } = await import("@/core/logging/logger");
       logger.warn("ordersService.cancel_server_refused", {
@@ -1689,24 +1696,45 @@ export const ordersService = {
         status: transport?.status,
         message: err instanceof Error ? err.message : String(err),
       });
-      const serverCode =
-        transport?.response?.data?.error?.code ??
-        transport?.response?.data?.code ??
-        transport?.code;
-      // The server's own refusal copy is deliberately NOT echoed: 403/409 bodies
-      // are stable enough to map, but an unexpected 5xx must read as a
-      // transport failure the customer can act on.
-      const message =
+      const body = transport?.response?.data;
+      const bodyError = body?.error;
+      const bodyErrorCode =
+        bodyError && typeof bodyError === "object" && typeof bodyError.code === "string"
+          ? bodyError.code
+          : undefined;
+      const serverCode = bodyErrorCode ?? body?.code ?? transport?.code;
+      // Server-authored 409 refusal copy: `bumpStatusErrorResponse` answers
+      // `{ error: "<sentence>", code }`, and nested `{ error: { message } }` /
+      // `{ message }` bodies are also accepted. Never fall back to err.message
+      // here — httpClient maps 409 to a NetworkError whose message is "HTTP 409".
+      const authoredCandidates: unknown[] = [
+        typeof bodyError === "string" ? bodyError : undefined,
+        bodyError && typeof bodyError === "object" ? bodyError.message : undefined,
+        body?.message,
+      ];
+      const authoredMessage = authoredCandidates
+        .find(
+          (value): value is string =>
+            typeof value === "string" &&
+            value.trim().length > 0 &&
+            !/^HTTP\s+\d{3}$/i.test(value.trim()),
+        )
+        ?.trim();
+      // Only a 409 echoes the server's own refusal verbatim: 5xx/transport
+      // failures must never leak raw backend internals and stay retryable.
+      const fallbackMessage =
         serverCode === "ORDER_NOT_OWNED"
           ? "This order belongs to a different account."
           : serverCode === "ORDER_NOT_CANCELLABLE"
             ? "This order can no longer be cancelled in the app - please contact the store."
             : "We couldn't cancel this order - the store wasn't notified. Please call the store.";
-      return fail(
-        serverCode ?? "CANCEL_REQUEST_FAILED",
-        message,
-        transport?.status === undefined || transport.status >= 500,
-      );
+      const message =
+        transport?.status === 409 && authoredMessage ? authoredMessage : fallbackMessage;
+      const retryable =
+        transport?.status === 409
+          ? serverCode === "DISPATCH_BOOKING_IN_PROGRESS"
+          : transport?.status === undefined || transport.status >= 500;
+      return fail(serverCode ?? "CANCEL_REQUEST_FAILED", message, retryable);
     }
     // Only a CONFIRMED server cancel may touch the cache. If the account
     // changed mid-flight the result belongs to the previous session (R03):

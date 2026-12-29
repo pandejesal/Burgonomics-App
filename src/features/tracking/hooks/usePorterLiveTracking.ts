@@ -21,7 +21,7 @@ export interface PorterTrackingState {
   currentStage: 1 | 2 | 3 | 4;
   stageName: string;
   stageDescription: string;
-  /** Minutes until order.estimatedAt — null when no estimate was provided. */
+  /** Minutes until order.estimatedAt — negative when past estimate, null when none. */
   etaMinutes: number | null;
   /** Real outlet coordinates — null when the order carries none. */
   storeLocation: GeoCoordinates | null;
@@ -68,12 +68,15 @@ function toCoords(lat: unknown, lng: unknown): GeoCoordinates | null {
 /**
  * ETA is derived from the only real source: order.estimatedAt (written at
  * placement). No stage constants — an order without an estimate has no ETA.
+ * Signed value: negative minutes mean the estimate has passed (overdue).
  */
 function minutesUntilEstimate(estimatedAt?: string): number | null {
   if (!estimatedAt) return null;
   const ts = Date.parse(estimatedAt);
   if (!Number.isFinite(ts)) return null;
-  return Math.max(0, Math.round((ts - Date.now()) / 60_000));
+  const minutes = Math.round((ts - Date.now()) / 60_000);
+  // Normalize -0 so exact-zero estimates compare equal to +0 everywhere.
+  return minutes === 0 ? 0 : minutes;
 }
 
 /**
