@@ -1,11 +1,13 @@
 import * as React from "react";
+import { toast } from "sonner";
 import { AppButton } from "@/shared/components/common/AppButton";
 import { TextField } from "@/shared/components/common/TextField";
 import { Text } from "@/shared/components/common/Text";
 import { cn } from "@/lib/utils";
 import { profileRepository } from "@/features/profile/repositories/ProfileRepository";
 import { toUserMessage } from "@/core/errors/userMessages";
-import { isSyntheticEmail } from "@/features/profile/state/profileStore";
+import { isSyntheticEmail, useProfileStore } from "@/features/profile/state/profileStore";
+import { PhoneChangeModal } from "@/features/profile/components/PhoneChangeModal";
 import { fetchWithTimeout } from "@/core/network/fetchWithTimeout";
 import { FunctionsBaseNotConfiguredError, functionsApiRoot } from "@/core/config/functionsBase";
 import { identityMismatch, IDENTITY_CHANGED_MESSAGE } from "@/features/auth/utils/identityFence";
@@ -112,8 +114,21 @@ async function postDateOfBirthToServer(
   }
 }
 
+function formatPhoneDisplay(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  const local =
+    digits.length === 12 && digits.startsWith("91")
+      ? digits.slice(2)
+      : digits.length === 11 && digits.startsWith("0")
+        ? digits.slice(1)
+        : digits;
+  return local.length === 10 ? `+91 ${local}` : raw;
+}
+
 export function EditProfileForm({ profile, onCancel, onSaved }: Props) {
   const [fullName, setFullName] = React.useState(profile.fullName ?? "");
+  const [phone, setPhone] = React.useState(profile.phone);
+  const [phoneModalOpen, setPhoneModalOpen] = React.useState(false);
   // Prefill only a real, customer-visible address (`?? ""` covers null and
   // absent); a synthetic `<phone>@burgonomics.in` value is never shown as
   // if the customer entered it.
@@ -135,7 +150,8 @@ export function EditProfileForm({ profile, onCancel, onSaved }: Props) {
       previous.fullName === profile.fullName &&
       previous.email === profile.email &&
       previous.dateOfBirth === profile.dateOfBirth &&
-      previous.gender === profile.gender
+      previous.gender === profile.gender &&
+      previous.phone === profile.phone
     ) {
       return;
     }
@@ -144,6 +160,7 @@ export function EditProfileForm({ profile, onCancel, onSaved }: Props) {
     setEmail(profile.email && !isSyntheticEmail(profile.email) ? profile.email : "");
     setDateOfBirth(profile.dateOfBirth ?? "");
     setGender(profile.gender);
+    setPhone(profile.phone);
   }, [profile]);
 
   const [error, setError] = React.useState<string | null>(null);
@@ -203,109 +220,154 @@ export function EditProfileForm({ profile, onCancel, onSaved }: Props) {
     onSaved();
   };
 
-  return (
-    <form onSubmit={submit} className="space-y-4">
-      {/* Photo placeholder — honest static note (no fake upload affordance) */}
-      <div className="flex items-center gap-3">
-        <div
-          aria-hidden
-          className="grid h-16 w-16 place-items-center rounded-full bg-primary/10 text-primary-text type-headline-medium font-semibold"
-        >
-          {(fullName || profile.phone)
-            .split(" ")
-            .map((s) => s[0])
-            .filter(Boolean)
-            .slice(0, 2)
-            .join("")
-            .toUpperCase()}
-        </div>
-        <div className="flex-1">
-          <Text variant="titleMedium">Profile photo</Text>
-          <Text variant="caption" tone="secondary">
-            Profile photo upload isn't available in the app.
-          </Text>
-        </div>
-      </div>
-
-      <TextField
-        label="Full name"
-        value={fullName}
-        onChange={(e) => setFullName(e.target.value)}
-        autoComplete="name"
-        required
-      />
-
-      <TextField
-        label="Mobile number"
-        value={`+91 ${profile.phone}`}
-        readOnly
-        helper="Registered numbers can't be changed in the app."
-      />
-
-      <TextField
-        label="Email"
-        type="email"
-        value={email}
-        onChange={(e) => setEmail(e.target.value)}
-        autoComplete="email"
-        placeholder="you@example.com"
-      />
-
-      <TextField
-        label={isDobReadOnly ? "Date of birth" : "Date of birth (optional)"}
-        type="date"
-        value={dateOfBirth}
-        readOnly={isDobReadOnly}
-        onChange={isDobReadOnly ? undefined : (e) => setDateOfBirth(e.target.value)}
-        helper={
-          isDobReadOnly
-            ? "Your date of birth can't be changed once it's set."
-            : "Once set, your date of birth can't be changed."
+  const handlePhoneChangeSuccess = (newPhoneE164: string) => {
+    setPhone(newPhoneE164);
+    setPhoneModalOpen(false);
+    // Server already committed `users/{uid}.phone`; mirror it locally so the
+    // edit field, profile store and auth snapshot all show it immediately
+    // without writing `users/{uid}.phone` from the client.
+    const profileStore = useProfileStore.getState();
+    if (profileStore.profile && profileStore.profile.id === profile.id) {
+      useProfileStore.setState({
+        profile: { ...profileStore.profile, phone: newPhoneE164 },
+      });
+    }
+    void import("@/features/auth/state/authStore")
+      .then(({ useAuthStore }) => {
+        const authState = useAuthStore.getState();
+        if (authState.user && authState.user.id === profile.id) {
+          useAuthStore.setState({ user: { ...authState.user, phone: newPhoneE164 } });
         }
+      })
+      .catch(() => {});
+    toast.success("Mobile number updated");
+  };
+
+  return (
+    <>
+      <form onSubmit={submit} className="space-y-4">
+        {/* Photo placeholder — honest static note (no fake upload affordance) */}
+        <div className="flex items-center gap-3">
+          <div
+            aria-hidden
+            className="grid h-16 w-16 place-items-center rounded-full bg-primary/10 text-primary-text type-headline-medium font-semibold"
+          >
+            {(fullName || profile.phone)
+              .split(" ")
+              .map((s) => s[0])
+              .filter(Boolean)
+              .slice(0, 2)
+              .join("")
+              .toUpperCase()}
+          </div>
+          <div className="flex-1">
+            <Text variant="titleMedium">Profile photo</Text>
+            <Text variant="caption" tone="secondary">
+              Profile photo upload isn't available in the app.
+            </Text>
+          </div>
+        </div>
+
+        <TextField
+          label="Full name"
+          value={fullName}
+          onChange={(e) => setFullName(e.target.value)}
+          autoComplete="name"
+          required
+        />
+
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <TextField
+              label="Mobile number"
+              value={formatPhoneDisplay(phone)}
+              readOnly
+              helper="Verify a new number with an OTP to change it."
+            />
+          </div>
+          <AppButton
+            type="button"
+            variant="outlined"
+            size="sm"
+            className="mt-7 shrink-0"
+            disabled={busy}
+            onClick={() => setPhoneModalOpen(true)}
+          >
+            Change
+          </AppButton>
+        </div>
+
+        <TextField
+          label="Email"
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          autoComplete="email"
+          placeholder="you@example.com"
+        />
+
+        <TextField
+          label={isDobReadOnly ? "Date of birth" : "Date of birth (optional)"}
+          type="date"
+          value={dateOfBirth}
+          readOnly={isDobReadOnly}
+          onChange={isDobReadOnly ? undefined : (e) => setDateOfBirth(e.target.value)}
+          helper={
+            isDobReadOnly
+              ? "Your date of birth can't be changed once it's set."
+              : "Once set, your date of birth can't be changed."
+          }
+        />
+
+        <fieldset>
+          <legend className="type-label-large mb-2 text-text-secondary">Gender (optional)</legend>
+          <div className="grid grid-cols-2 gap-2">
+            {GENDERS.map((opt) => {
+              const active = gender === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setGender(active ? undefined : opt.value)}
+                  aria-pressed={active}
+                  className={cn(
+                    "min-h-11 rounded-full border px-3 type-label-large transition-colors",
+                    active
+                      ? "border-primary bg-primary/10 text-primary-text"
+                      : "border-divider text-text-secondary hover:border-primary/40",
+                  )}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
+
+        {error && (
+          <div role="alert">
+            <Text variant="bodyMedium" tone="error">
+              {error}
+            </Text>
+          </div>
+        )}
+
+        {/* Thumb-reach action bar: Save stays visible while editing. */}
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sticky bottom-0 bg-background/95 backdrop-blur-sm pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
+          <AppButton type="button" variant="outlined" fullWidth onClick={onCancel}>
+            Cancel
+          </AppButton>
+          <AppButton type="submit" fullWidth loading={busy}>
+            Save changes
+          </AppButton>
+        </div>
+      </form>
+      <PhoneChangeModal
+        isOpen={phoneModalOpen}
+        currentPhone={phone}
+        onClose={() => setPhoneModalOpen(false)}
+        onSuccess={handlePhoneChangeSuccess}
       />
-
-      <fieldset>
-        <legend className="type-label-large mb-2 text-text-secondary">Gender (optional)</legend>
-        <div className="grid grid-cols-2 gap-2">
-          {GENDERS.map((opt) => {
-            const active = gender === opt.value;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => setGender(active ? undefined : opt.value)}
-                aria-pressed={active}
-                className={cn(
-                  "min-h-11 rounded-full border px-3 type-label-large transition-colors",
-                  active
-                    ? "border-primary bg-primary/10 text-primary-text"
-                    : "border-divider text-text-secondary hover:border-primary/40",
-                )}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
-        </div>
-      </fieldset>
-
-      {error && (
-        <div role="alert">
-          <Text variant="bodyMedium" tone="error">
-            {error}
-          </Text>
-        </div>
-      )}
-
-      {/* Thumb-reach action bar: Save stays visible while editing. */}
-      <div className="flex flex-col-reverse gap-2 sm:flex-row sticky bottom-0 bg-background/95 backdrop-blur-sm pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
-        <AppButton type="button" variant="outlined" fullWidth onClick={onCancel}>
-          Cancel
-        </AppButton>
-        <AppButton type="submit" fullWidth loading={busy}>
-          Save changes
-        </AppButton>
-      </div>
-    </form>
+    </>
   );
 }

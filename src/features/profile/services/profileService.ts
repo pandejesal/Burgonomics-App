@@ -3,7 +3,9 @@
  *
  *   read    → Firestore `users/{uid}` (me)
  *   write   → Firestore `users/{uid}` merge (update)
- *   phone   → POST {functionsApiRoot}/auth/phoneChange/{request,confirm}
+ *   phone   → Firebase Phone OTP (`PhoneAuthProvider` + `updatePhoneNumber`) to verify the
+ *             new number on the live Auth user, then POST {functionsApiRoot}/auth/phoneChange/confirm
+ *             with an idempotency key (the legacy server-SMS `/request` route is never called).
  *   erase   → POST {functionsApiRoot}/auth/deleteAccount (requestDeleteAccount)
  *
  * There is no `/v1/profile` REST route; the old header described a backend
@@ -88,6 +90,22 @@ function parseJsonBody(text: string): { code?: string; error?: string } | null {
   }
 }
 
+/** URL-safe idempotency key accepted by `idempotencyKeySchema` (8..128 chars). */
+export function createPhoneChangeIdempotencyKey(): string {
+  const cryptoApi = globalThis.crypto;
+  if (typeof cryptoApi?.randomUUID === "function") {
+    return `pc_${cryptoApi.randomUUID()}`;
+  }
+  if (typeof cryptoApi?.getRandomValues === "function") {
+    const bytes = new Uint8Array(16);
+    cryptoApi.getRandomValues(bytes);
+    return `pc_${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+  }
+  return `pc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 14)}`;
+}
+
+const PHONE_CHANGE_IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9._:-]{8,128}$/;
+
 function mapPhoneChangeError(status: number, body: { code?: string } | null): ApiResult<never> {
   switch (body?.code) {
     case "REAUTH_REQUIRED":
@@ -98,12 +116,6 @@ function mapPhoneChangeError(status: number, body: { code?: string } | null): Ap
       );
     case "PHONE_UNCHANGED":
       return fail("PHONE_UNCHANGED", "That phone number is already linked to your account.", false);
-    case "PHONE_CHANGE_PROVIDER_UNCONFIGURED":
-      return fail(
-        "PHONE_CHANGE_PROVIDER_UNCONFIGURED",
-        "Changing your phone number requires SMS verification, which isn't enabled yet. Please contact support.",
-        false,
-      );
     case "PHONE_NOT_VERIFIED":
       return fail(
         "PHONE_NOT_VERIFIED",
@@ -138,9 +150,9 @@ function mapPhoneChangeError(status: number, body: { code?: string } | null): Ap
       }
       if (status === 503) {
         return fail(
-          "PHONE_CHANGE_PROVIDER_UNCONFIGURED",
-          "Phone verification is currently unavailable. Please try again later.",
-          false,
+          "PHONE_CHANGE_UNAVAILABLE",
+          "Phone update service is temporarily unavailable. Please try again later.",
+          true,
         );
       }
       return fail("SERVER_ERROR", "We couldn't update your phone number. Please try again.");
@@ -185,64 +197,13 @@ export const profileService = {
     }
   },
 
-  async requestPhoneChange(phone: string): Promise<ApiResult<{ challengeId: string }>> {
-    const normalizedPhone = normalizeCustomerPhoneInput(phone);
-    if (!normalizedPhone) {
-      return fail("INVALID_PHONE", "Enter a valid 10-digit Indian mobile number.", false);
-    }
-
-    try {
-      const { auth } = await import("@/core/config/firebase");
-      const { appConfig } = await import("@/core/config/env");
-      const user = auth.currentUser;
-      if (!user) return fail("UNAUTHORIZED", "Not logged in", false);
-      if (identityMismatch(user.uid)) return fail("AUTH_CHANGED", IDENTITY_CHANGED_MESSAGE, false);
-
-      // Fail closed BEFORE App Check if this build has no Functions base URL.
-      const apiBase = functionsApiRoot(appConfig.integrations.paymentsApiBaseUrl);
-      const token = await user.getIdToken(true);
-      const { getAppCheckToken } = await import("@/core/config/firebase");
-      const appCheckToken = await getAppCheckToken();
-
-      const res = await fetchWithTimeout(`${apiBase}/auth/phoneChange/request`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-          Authorization: `Bearer ${token}`,
-          ...(appCheckToken ? { "X-Firebase-AppCheck": appCheckToken } : {}),
-        },
-        body: JSON.stringify({ newPhone: normalizedPhone }),
-      });
-
-      const text = await res.text().catch(() => "");
-      const body = parseJsonBody(text);
-      if (!res.ok) {
-        return mapPhoneChangeError(res.status, body);
-      }
-      const challengeId = (body as { challengeId?: unknown } | null)?.challengeId;
-      if (typeof challengeId !== "string" || !challengeId.trim()) {
-        return fail(
-          "SERVER_ERROR",
-          "Phone verification could not be started. Please try again.",
-          false,
-        );
-      }
-      return ok({ challengeId: challengeId.trim() });
-    } catch (err: unknown) {
-      if (err instanceof FunctionsBaseNotConfiguredError) {
-        logger.warn("profile.phone_change_base_unconfigured");
-        return fail(
-          "PROFILE_NOT_CONFIGURED",
-          "Phone changes aren't available on this build. Please contact support.",
-          false,
-        );
-      }
-      logger.warn("profile.phone_change_request_failed");
-      return fail("SERVER_ERROR", "We couldn't reach the phone verification service.");
-    }
-  },
-
+  /**
+   * Syncs a phone number ALREADY verified and written to Firebase Auth by the
+   * client Firebase Phone OTP flow (`phoneOtpChangeService`). The server checks
+   * both the fresh ID token's `phone_number` claim and the live Auth record, then
+   * updates `users/{uid}.phone` atomically with an audit row. Never writes
+   * Firestore directly and never calls the legacy `/auth/phoneChange/request` stub.
+   */
   async confirmPhoneChange(
     newPhone: string,
     idempotencyKey?: string,
@@ -251,6 +212,11 @@ export const profileService = {
     if (!normalizedPhone) {
       return fail("INVALID_PHONE", "Enter a valid 10-digit Indian mobile number.", false);
     }
+    const trimmedKey = idempotencyKey?.trim();
+    const key =
+      trimmedKey && PHONE_CHANGE_IDEMPOTENCY_KEY_RE.test(trimmedKey)
+        ? trimmedKey
+        : createPhoneChangeIdempotencyKey();
 
     try {
       const { auth } = await import("@/core/config/firebase");
@@ -275,7 +241,7 @@ export const profileService = {
         },
         body: JSON.stringify({
           newPhone: normalizedPhone,
-          ...(idempotencyKey ? { idempotencyKey } : {}),
+          idempotencyKey: key,
         }),
       });
 
