@@ -48,6 +48,13 @@ function checkPaymentIdentityPin(expectedUid?: string): ApiResult<never> | null 
 /** PAYMENTS_CONTRACT_SPEC §1 enum. The app's `Fulfillment` maps 1:1. */
 export type PaymentOrderType = "delivery" | "takeaway" | "dinein";
 
+export type PaymentRecheckOutcome = "paid" | "pending" | "uncaptured";
+
+export interface PaymentRecheckStatus {
+  outcome: PaymentRecheckOutcome;
+  orderId: string;
+}
+
 export interface CreateOrderInput {
   amount: number;
   currency: "INR";
@@ -680,6 +687,67 @@ export const paymentsService = {
       "Live payment status isn't available in the app yet.",
       false,
     );
+  },
+
+  /**
+   * Server-side payment recheck (`POST /payments/recheckPayment`). Unlike
+   * `getStatus` (which never had a backend route), this asks the server to
+   * reconcile the payment attempt against live gateway truth.
+   *
+   * The response is exactly `{ outcome: "paid" | "pending" | "uncaptured", orderId }`.
+   * Any malformed body or non-2xx surfaces as an `ApiResult` failure so callers
+   * stay fail-closed (keep the do-not-pay guard) unless non-capture is proven.
+   */
+  async recheckPaymentStatus(
+    input: { orderId: string },
+    opts?: { expectedUid?: string },
+  ): Promise<ApiResult<PaymentRecheckStatus>> {
+    const identityErr = checkPaymentIdentityPin(opts?.expectedUid);
+    if (identityErr) return identityErr;
+    const orderId = typeof input?.orderId === "string" ? input.orderId.trim() : "";
+    if (!orderId) {
+      return fail(
+        "MISSING_CONTEXT",
+        "An order reference is required to check payment status.",
+        false,
+      );
+    }
+
+    try {
+      const raw = await backendPost<Record<string, unknown>>(
+        "/recheckPayment",
+        { orderId },
+        { expectedUid: opts?.expectedUid },
+      );
+      const outcome = raw.outcome;
+      const responseOrderId = typeof raw.orderId === "string" ? raw.orderId : "";
+      if (
+        (outcome !== "paid" && outcome !== "pending" && outcome !== "uncaptured") ||
+        !responseOrderId
+      ) {
+        logger.warn("payments.recheck_invalid_response");
+        return fail(
+          "PAYMENT_RECHECK_INVALID_RESPONSE",
+          "We could not confirm the payment status response.",
+          true,
+        );
+      }
+      return ok({ outcome, orderId: responseOrderId });
+    } catch (err) {
+      if (err instanceof FunctionsBaseNotConfiguredError) {
+        logger.warn("payments.recheck_base_unconfigured");
+        return notConfigured();
+      }
+      const code = (err as { code?: unknown })?.code;
+      const serverCode = typeof code === "string" && code.trim() ? code : "PAYMENT_RECHECK_FAILED";
+      const statusCode = (err as { statusCode?: unknown })?.statusCode;
+      const message =
+        err instanceof Error ? err.message : "We could not check the payment status right now.";
+      const retryable =
+        statusCode === 502 || statusCode === 503 || statusCode === 429 || statusCode === undefined;
+      logger.warn("payments.recheck_failed", { code: serverCode });
+      return fail(serverCode, message, retryable);
+    }
   },
 };
 

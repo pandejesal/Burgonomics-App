@@ -53,13 +53,13 @@ describe("customer native config pins", () => {
   });
 
   it("declares the camera usage string the support photo upload needs (H5)", () => {
-    // CreateTicketForm renders <input type="file" accept="image/*">. In
-    // WKWebView that opens a sheet offering "Take Photo"; choosing it without
+    // CreateTicketForm renders <input type="file" accept="image/jpeg,image/png,image/webp">.
+    // In WKWebView that opens a sheet offering "Take Photo"; choosing it without
     // NSCameraUsageDescription is a hard crash (privacy-sensitive data accessed
     // without a usage description). The library/file options need no string on
     // current iOS, so only the camera key is required - no unused strings.
     const form = read("src/features/support/components/CreateTicketForm.tsx");
-    expect(form).toMatch(/type="file"[\s\S]{0,80}accept="image\/\*"/);
+    expect(form).toMatch(/type="file"[\s\S]{0,80}accept="image\/jpeg,image\/png,image\/webp"/);
     const plist = read("ios/App/App/Info.plist");
     expect(plist).toMatch(/<key>NSCameraUsageDescription<\/key>\s*<string>[^<]{20,}<\/string>/);
     expect(plist).not.toContain("<key>NSPhotoLibraryUsageDescription</key>");

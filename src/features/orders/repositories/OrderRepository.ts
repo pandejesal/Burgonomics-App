@@ -1292,8 +1292,14 @@ export class OrderRepository {
     // service is captured once (it never changes for a repository instance).
     const trackingService = this.service;
     let stopped = false;
+    // Once the order reaches a terminal status, no trigger (timer, Firestore
+    // snapshot, visibility, `refresh()`) may issue further `getTracking`
+    // server reads. Unlike `stopped` alone, terminal latching also tears down
+    // the snapshot listener and visibility listener immediately.
+    let terminalLatched = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let fsUnsubscribe: (() => void) | null = null;
+    let visibilityListening = false;
     // W10-R1-F5: ONE pull at a time per subscription. The poll timer, a manual
     // `refresh()` and a Firestore snapshot event used to start three
     // independent `getTracking` chains, so two responses could settle out of
@@ -1301,19 +1307,77 @@ export class OrderRepository {
     // callers now JOIN the in-flight pull (coalescing) instead of adding one.
     let inFlight: Promise<void> | null = null;
 
-    function armTimer(): void {
-      if (stopped) return;
+    function isDocumentHidden(): boolean {
+      return typeof document !== "undefined" && document.visibilityState === "hidden";
+    }
+
+    function clearTimer(): void {
       if (timer) clearTimeout(timer);
-      timer = setTimeout(() => void pull(), intervalMs);
+      timer = null;
+    }
+
+    function isTerminalTrackingSnapshot(snap: OrderTrackingSnapshot): boolean {
+      return Boolean(
+        snap.status?.terminal ||
+        snap.status?.kind === "cancelled" ||
+        snap.status?.kind === "failed",
+      );
+    }
+
+    function armTimer(): void {
+      clearTimer();
+      if (stopped || terminalLatched) return;
+      timer = setTimeout(() => {
+        timer = null;
+        if (stopped || terminalLatched) return;
+        if (isDocumentHidden()) {
+          // Background tab: skip the server round-trip and re-arm so polling
+          // resumes on cadence (or immediately on `visibilitychange`).
+          armTimer();
+          return;
+        }
+        void pull();
+      }, intervalMs);
+    }
+
+    function removeVisibilityListener(): void {
+      if (!visibilityListening || typeof document === "undefined") return;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      visibilityListening = false;
+    }
+
+    function latchTerminal(): void {
+      if (terminalLatched) return;
+      terminalLatched = true;
+      clearTimer();
+      if (fsUnsubscribe) {
+        fsUnsubscribe();
+        fsUnsubscribe = null;
+      }
+      removeVisibilityListener();
+    }
+
+    function onVisibilityChange(): void {
+      if (stopped || terminalLatched) return;
+      if (typeof document === "undefined" || document.visibilityState !== "visible") {
+        return;
+      }
+      // Immediate catch-up read on returning to the tab, plus a freshly armed
+      // fallback timer (both paths clear any prior timer, never double-arm).
+      armTimer();
+      void pull();
     }
 
     async function pullOnce(): Promise<void> {
-      if (stopped) return;
+      if (stopped || terminalLatched) return;
       const res = await trackingService.getTracking(id);
-      if (stopped) return;
+      if (stopped || terminalLatched) return;
       if (res.success && res.data) {
         listener(res.data);
-        if (res.data.status?.terminal) return; // stop polling
+        if (isTerminalTrackingSnapshot(res.data)) {
+          latchTerminal();
+          return;
+        }
       } else if (!res.success) {
         options.onError?.(res.error);
       } else {
@@ -1333,7 +1397,7 @@ export class OrderRepository {
     }
 
     function pull(): Promise<void> {
-      if (stopped) return Promise.resolve();
+      if (stopped || terminalLatched) return Promise.resolve();
       if (inFlight) return inFlight;
       const started = (async () => {
         try {
@@ -1365,18 +1429,22 @@ export class OrderRepository {
       try {
         const { db } = await import("@/core/config/firebase");
         const { doc, onSnapshot } = await import("firebase/firestore");
-        if (stopped) return;
+        if (stopped || terminalLatched) return;
 
-        fsUnsubscribe = onSnapshot(
+        const unsub = onSnapshot(
           doc(db, "orders", id),
           (snapshot) => {
-            if (stopped || !snapshot.exists()) return;
+            if (stopped || terminalLatched || !snapshot.exists()) return;
+            // Hidden tab: the live listener stays bound for cache/UI freshness,
+            // but we do not issue a server `getTracking` read per hidden write.
+            if (isDocumentHidden()) return;
             // A snapshot is a refresh trigger, not a second chain: it joins an
             // in-flight pull or starts the single one (which also re-arms the
             // fallback poll, so the cadence survives an event burst).
             void pull();
           },
           (err) => {
+            if (stopped || terminalLatched) return;
             logger.warn("orders.tracking_snapshot_failed", {
               id,
               message: err?.message,
@@ -1387,6 +1455,12 @@ export class OrderRepository {
             });
           },
         );
+        if (typeof unsub !== "function") return;
+        if (stopped || terminalLatched) {
+          unsub();
+          return;
+        }
+        fsUnsubscribe = unsub;
       } catch (err: unknown) {
         logger.warn("orders.tracking_bind_failed", {
           id,
@@ -1395,23 +1469,33 @@ export class OrderRepository {
       }
     })();
 
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+      visibilityListening = true;
+    }
+
     void pull();
 
     // `refresh` is a manual/window-event re-fetch. It drops the pending timer
     // (so the joined pull is the only chain) and awaits that same coalesced
-    // pull: overlapping refreshes share one request instead of racing.
+    // pull: overlapping refreshes share one request instead of racing. Once
+    // terminal, an order's tracking state no longer changes, so `refresh()`
+    // (including `online`-triggered refreshes) is a no-op rather than a read.
     const refresh = async () => {
-      if (timer) clearTimeout(timer);
-      timer = null;
+      if (stopped || terminalLatched) return;
+      clearTimer();
       await pull();
     };
 
     return {
       stop: () => {
         stopped = true;
-        if (timer) clearTimeout(timer);
-        timer = null;
-        if (fsUnsubscribe) fsUnsubscribe();
+        clearTimer();
+        if (fsUnsubscribe) {
+          fsUnsubscribe();
+          fsUnsubscribe = null;
+        }
+        removeVisibilityListener();
       },
       refresh,
     };

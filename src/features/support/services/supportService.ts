@@ -369,6 +369,23 @@ export function isSvgEvidenceFile(
   return /^image\/svg/i.test(type) || /\.svg$/i.test(name.trim());
 }
 
+export const HEIC_EVIDENCE_ERROR_MESSAGE =
+  "That photo is in HEIC format. Please choose a JPG, PNG or WebP photo.";
+
+/**
+ * HEIC/HEIF (iPhone's default camera format) is not converted by our WebP
+ * pipeline and Chrome/Windows staff consoles cannot render it. Reject by
+ * declared MIME (including sequences) OR filename extension, since iOS/Android
+ * pickers frequently hand over HEIC files with an empty `type`.
+ */
+export function isHeicEvidenceFile(
+  file: { type?: unknown; name?: unknown } | null | undefined,
+): boolean {
+  const type = typeof file?.type === "string" ? file.type.split(";")[0].trim() : "";
+  const name = typeof file?.name === "string" ? file.name : "";
+  return /^image\/hei[cf](?:-sequence)?$/i.test(type) || /\.hei[cf]$/i.test(name.trim());
+}
+
 const MAX_EVIDENCE_BYTES = 5 * 1024 * 1024;
 /** Fallback to unconverted original is allowed strictly below 1 MB. */
 const SMALL_IMAGE_FALLBACK_BYTES = 1024 * 1024;
@@ -493,6 +510,9 @@ function webpEvidenceName(name: string): string {
  *   bytes/extension because canvas flattening would destroy animation.
  */
 async function prepareEvidenceUpload(file: File): Promise<PreparedEvidence> {
+  if (isHeicEvidenceFile(file)) {
+    throw new EvidenceConversionError("HEIC evidence is not supported");
+  }
   const mime = file.type.toLowerCase();
   if (!WEBP_SOURCE_MIMES.has(mime)) {
     return { body: file, name: originalEvidenceName(file.name), contentType: file.type };
@@ -508,7 +528,8 @@ async function prepareEvidenceUpload(file: File): Promise<PreparedEvidence> {
       file.size < SMALL_IMAGE_FALLBACK_BYTES &&
       file.size <= MAX_EVIDENCE_BYTES &&
       mime.startsWith("image/") &&
-      !isSvgEvidenceFile(file);
+      !isSvgEvidenceFile(file) &&
+      !isHeicEvidenceFile(file);
     if (rulesAllowOriginal) {
       return { body: file, name: originalEvidenceName(file.name), contentType: file.type };
     }
@@ -560,6 +581,9 @@ const supportServiceImpl = {
    */
   async uploadEvidence(files: File[], ticketRef: string): Promise<ApiResult<string[]>> {
     if (files.length === 0) return ok([]);
+    if (files.some(isHeicEvidenceFile)) {
+      return fail("EVIDENCE_UPLOAD_FAILED", HEIC_EVIDENCE_ERROR_MESSAGE, false);
+    }
     const uid = auth.currentUser?.uid ?? "";
     if (
       !uid ||

@@ -139,7 +139,18 @@ try {
 
 export { app, auth, db };
 
-let persistentFirestoreCacheClear: Promise<boolean> | null = null;
+export interface PersistentFirestoreCacheClearResult {
+  /** IndexedDB persistent cache was successfully cleared. */
+  cleared: boolean;
+  /**
+   * `terminate(db)` succeeded, so the module-level `db` instance is DEAD and
+   * cannot serve another read — callers must reload a fresh JS context even
+   * when `cleared` is false.
+   */
+  terminated: boolean;
+}
+
+let persistentFirestoreCacheClear: Promise<PersistentFirestoreCacheClearResult> | null = null;
 
 /**
  * Terminate the Firestore client and clear the IndexedDB persistent cache.
@@ -147,31 +158,50 @@ let persistentFirestoreCacheClear: Promise<boolean> | null = null;
  * Firebase requires `terminate(db)` before `clearIndexedDbPersistence(db)` (the
  * latter rejects with failed-precondition while the instance is running) and,
  * once cleared/terminated, the module-level `db` instance cannot be reused —
- * callers must reload the page (sign-out / expiry / error-boundary reset).
- * Memory-cache environments (Node, jsdom, locked-down WebViews) no-op.
+ * callers must reload the page whenever `terminated` is true (sign-out /
+ * expiry / error-boundary reset). `clearIndexedDbPersistence` can still reject
+ * after `terminate` succeeded (with `persistentMultipleTabManager()` another
+ * same-origin tab holding IndexedDB open rejects with `failed-precondition`);
+ * that case resolves `{ cleared: false, terminated: true }` rather than
+ * pretending `db` is still usable. Memory-cache environments no-op.
  */
-export async function clearPersistentFirestoreCache(): Promise<boolean> {
-  if (firestoreCacheKind !== "persistent" || typeof window === "undefined") return false;
+export async function clearPersistentFirestoreCache(): Promise<PersistentFirestoreCacheClearResult> {
+  if (firestoreCacheKind !== "persistent" || typeof window === "undefined") {
+    return { cleared: false, terminated: false };
+  }
   if (!persistentFirestoreCacheClear) {
     persistentFirestoreCacheClear = (async () => {
+      let terminated = false;
       try {
         const fs: any = await import("firebase/firestore");
         if (
           typeof fs.terminate !== "function" ||
           typeof fs.clearIndexedDbPersistence !== "function"
         ) {
-          return false;
+          return { cleared: false, terminated: false };
         }
         await fs.terminate(db);
-        await fs.clearIndexedDbPersistence(db);
-        return true;
+        terminated = true;
+        try {
+          await fs.clearIndexedDbPersistence(db);
+          return { cleared: true, terminated: true };
+        } catch (err: any) {
+          // Another tab holding IndexedDB open must not strand this page on a
+          // terminated client: report terminated so callers reload into a
+          // fresh client (cold-boot guest recovery retries the disk clear).
+          console.warn(
+            "[Firebase] persistent Firestore IndexedDB clear failed (client terminated):",
+            err?.message || String(err),
+          );
+          return { cleared: false, terminated: true };
+        }
       } catch (err: any) {
-        persistentFirestoreCacheClear = null;
+        if (!terminated) persistentFirestoreCacheClear = null;
         console.warn(
           "[Firebase] persistent Firestore cache clear failed:",
           err?.message || String(err),
         );
-        return false;
+        return { cleared: false, terminated };
       }
     })();
   }

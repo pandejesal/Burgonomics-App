@@ -358,7 +358,7 @@ test("AndroidManifest excludes backup/transfer and segments App Link paths to th
   const prefixes = [
     ...new Set([...manifest.matchAll(/android:pathPrefix="([^"]+)"/g)].map((m) => m[1])),
   ].sort();
-  assert.deepEqual(prefixes, ["/menu/", "/orders/", "/profile/"]);
+  assert.deepEqual(prefixes, ["/menu/", "/orders/", "/profile/", "/support"]);
 });
 
 test("generated capacitor.config.json files (when generated) do not drift from capacitor.config.ts", () => {

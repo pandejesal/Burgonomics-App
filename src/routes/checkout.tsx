@@ -23,6 +23,7 @@ import { AppShell } from "@/shared/layouts/AppShell";
 import { EmptyState } from "@/shared/components/feedback/EmptyState";
 import { Skeleton } from "@/shared/components/feedback/Skeleton";
 import { useHydrated } from "@/shared/hooks/useHydrated";
+import { useCartPersistHydrated } from "@/features/cart/hooks/useCartPersistHydrated";
 import { useKitchenHours } from "@/shared/hooks/useKitchenHours";
 import { KitchenClosedBanner } from "@/shared/components/feedback/KitchenClosedBanner";
 import { kitchenClosedMessage } from "@/core/constants/operatingHours";
@@ -85,12 +86,13 @@ import { usePaymentStore, paymentRepository, razorpayAdapter } from "@/features/
 import type { PaymentMethod, PaymentResult } from "@/features/payments/models";
 import {
   describePaymentRecovery,
+  isPreModalCheckoutError,
   isProvenGatewayDecline,
   isRecoveryReason,
-  isServerOrderProvenUncaptured,
   resolveVerifyOutcome,
   type RecoveryReason,
 } from "@/features/payments/utils/paymentRecovery";
+import { recheckDraftPayment } from "@/features/payments/utils/recheckDraftPayment";
 import { acquireGatewayTabLock, gatewayTabLockKey } from "@/features/payments/utils/gatewayTabLock";
 import {
   acquirePaymentVerifyClaim,
@@ -207,6 +209,7 @@ export const Route = createFileRoute("/checkout")({
 function CheckoutPage() {
   const navigate = useNavigate();
   const hydrated = useHydrated();
+  const persistHydrated = useCartPersistHydrated();
 
   const lines = useCartStore((s) => s.lines);
   const promo = useCartStore((s) => s.promo);
@@ -431,8 +434,12 @@ function CheckoutPage() {
   // A duplicate gateway success callback must not verify/finalize twice. Set
   // synchronously at onSuccess entry, keyed by the submitted scope.
   const verifyStartedFor = React.useRef<CompletionScope | null>(null);
-  // One in-flight server recheck per account (dismissal / reload recovery).
+  // One in-flight AUTO server recheck per account (dismissal / reload / stall).
+  // Kept separate from the manual panel action's guard so a slow background
+  // recheck never swallows an explicit "Check payment status" tap (or keeps
+  // that button disabled while the user is actively asking for an answer).
   const recheckInFlight = React.useRef<string | null>(null);
+  const manualRecheckInFlight = React.useRef<string | null>(null);
   // Visible progress for the recovery panel's "Check payment status" action;
   // the ref above is the synchronous no-double-fire guard.
   const [recheckingPayment, setRecheckingPayment] = React.useState(false);
@@ -596,6 +603,7 @@ function CheckoutPage() {
   linesRef.current = lines;
   React.useEffect(() => {
     if (!hydrated) return;
+    if (linesRef.current.length === 0 && !persistHydrated) return;
     let active = true;
     const verifyPrices = (
       cartRepository as {
@@ -638,7 +646,7 @@ function CheckoutPage() {
     return () => {
       active = false;
     };
-  }, [hydrated, repriceAttempt]);
+  }, [hydrated, persistHydrated, lines.length, repriceAttempt]);
 
   const recompute = React.useCallback(async () => {
     const res = await cartRepository.calculateTotals();
@@ -938,13 +946,19 @@ function CheckoutPage() {
    *    capture, authorization, payment id or reconciliation marker.
    *
    * Unknown, unreadable, pending, authorized or paid outcomes keep the guard.
-   * Also used by the recovery panel's "Check payment status" action; the
-   * `recheckInFlight` ref makes a second tap a no-op.
+   * Also used by the recovery panel's "Check payment status" action; manual
+   * and background runs have separate no-double-fire refs so a slow background
+   * recheck never blocks the customer's explicit check button.
    */
-  async function recheckInterruptedPayment(recheckUid: string): Promise<void> {
-    if (recheckInFlight.current === recheckUid) return;
-    recheckInFlight.current = recheckUid;
-    setRecheckingPayment(true);
+  async function recheckInterruptedPayment(
+    recheckUid: string,
+    opts?: { manual?: boolean },
+  ): Promise<void> {
+    const isManual = opts?.manual === true;
+    const inFlightRef = isManual ? manualRecheckInFlight : recheckInFlight;
+    if (inFlightRef.current === recheckUid) return;
+    inFlightRef.current = recheckUid;
+    if (isManual) setRecheckingPayment(true);
     const scope = captureCompletionScope();
     const liveCart =
       typeof useCartStore.getState === "function" ? useCartStore.getState() : { lines, promo };
@@ -1111,47 +1125,109 @@ function CheckoutPage() {
         }
       }
 
-      // No gateway proof survived: ask the SERVER order. The shared proof
-      // releases only when the server shows no money moved (failed payment, or
-      // a terminal order with no capture/authorization/id/reconciliation).
+      // No gateway proof survived: ask the shared recheck. A strict fresh
+      // server order read runs first; only when it does not already prove
+      // non-capture (or paid) does the server gateway recheck
+      // (`/payments/recheckPayment`) run. `uncaptured` still requires a second
+      // strict fresh order read proving `isServerOrderProvenUncaptured`.
       const internalId = record.internalOrderId ?? usePaymentStore.getState().internalOrderId;
       if (!internalId) return;
-      let res: Awaited<ReturnType<typeof orderRepository.getOrder>> | undefined;
-      try {
-        // SERVER-fresh: `getOrder` serves the session cache (and `getDoc` the
-        // Firestore local cache offline), so a stale "failed" document could
-        // release the do-not-pay guard while capture was still in flight.
-        const freshRepo = orderRepository as typeof orderRepository & {
-          getOrderFresh?: (id: string) => ReturnType<typeof orderRepository.getOrder>;
-        };
-        // A partially-mocked harness may not expose the fresh read; production
-        // always does, and the throw/catch below still keeps the guard.
-        res =
-          typeof freshRepo.getOrderFresh === "function"
-            ? await freshRepo.getOrderFresh(internalId)
-            : await orderRepository.getOrder(internalId);
-      } catch {
-        res = undefined;
-      }
-      if (!isSameAccountIdentity(scope)) return;
-      const serverOrder = res?.success ? res.data : null;
-      const provenUncaptured = isServerOrderProvenUncaptured(serverOrder as any);
-      if (!provenUncaptured) return;
-      clearPaymentReconciliation(recheckUid);
-      usePaymentStore.getState().clearReconciliation();
-      setPaymentStatus("failed");
-      setPaymentFailure({
-        code: "USER_CANCELLED",
-        message:
-          "No amount was charged to your account. Your cart items and discounts have been preserved.",
-        retryable: true,
+      const recheckResult = await recheckDraftPayment({
+        internalOrderId: internalId,
+        shouldContinue: () => isSameAccountIdentity(scope),
       });
+      if (!isSameAccountIdentity(scope)) return;
+
+      if (recheckResult.kind === "uncaptured") {
+        clearPaymentReconciliation(recheckUid);
+        usePaymentStore.getState().clearReconciliation();
+        // Re-arm Pay cleanly: release a same-account in-flight submission so
+        // `busy` and the synchronous `placeOrderInFlight` ref both drop.
+        const activeAtRelease = activeSubmission.current;
+        if (activeAtRelease && activeAtRelease.uid === recheckUid) {
+          releaseGuard(activeAtRelease);
+        } else {
+          setBusy(false);
+        }
+        setPaymentStatus("failed");
+        setPaymentFailure({
+          code: "USER_CANCELLED",
+          message: "Payment not completed — you can try again.",
+          retryable: true,
+        });
+        toast.info("Payment not completed — you can try again.");
+        return;
+      }
+
+      if (recheckResult.kind === "paid") {
+        // Server confirmed capture: finalize against server truth and follow
+        // the existing paid-recovery handling (never re-offer the paid basket).
+        let created: Awaited<ReturnType<typeof orderRepository.finalizePaidOrder>> | undefined;
+        try {
+          created = await orderRepository.finalizePaidOrder({
+            confirmedOrderId: recheckResult.orderId,
+          });
+        } catch {
+          created = undefined;
+        }
+        if (!isSameAccountIdentity(scope)) return;
+        // Paid but not finalized yet: keep the guard, reconciliation retries.
+        if (!created?.success) return;
+
+        const finalizedOrderId = created.data.id;
+        const paidBasketHash = record.basketHash ?? liveBasketHash;
+        const samePaidBasket =
+          !liveCartEmpty && (record.basketHash == null || liveBasketHash === record.basketHash);
+        const activeAtPaid = activeSubmission.current;
+        if (activeAtPaid && activeAtPaid.uid === recheckUid) releaseGuard(activeAtPaid);
+        else setBusy(false);
+        if (samePaidBasket) {
+          persistPaymentReconciliation(recheckUid, {
+            internalOrderId: finalizedOrderId,
+            gatewayOrderId: record.gatewayOrderId,
+            reason,
+            basketHash: paidBasketHash,
+            finalizedOrderId,
+            paymentId: record.paymentId ?? null,
+          });
+          usePaymentStore
+            .getState()
+            .setReconciliation(
+              true,
+              reason,
+              finalizedOrderId,
+              record.gatewayOrderId,
+              paidBasketHash,
+              finalizedOrderId,
+            );
+          setTerminalOrderId(finalizedOrderId);
+          setPaymentStatus("success");
+          return;
+        }
+        clearPaymentReconciliation(recheckUid);
+        usePaymentStore.getState().clearReconciliation();
+        setPaymentStatus("success");
+        if (!liveCartEmpty) {
+          setTerminalOrderId(finalizedOrderId);
+          const message = `Order ${finalizedOrderId} was paid. Your cart is kept unchanged — open your orders, then start a fresh checkout.`;
+          setValidationError(message);
+          toast.success("Earlier order paid", { description: message });
+          return;
+        }
+        void cartRepository.clear();
+        void navigate({
+          to: "/orders/$orderId/track",
+          params: { orderId: finalizedOrderId },
+          replace: true,
+        });
+      }
+      // kind === "pending": keep the guard and the recovery panel.
     } finally {
       // Only this run may retire its own guard: a newer account's recheck must
       // not be released (or its spinner hidden) by an older run settling late.
-      if (recheckInFlight.current === recheckUid) {
-        recheckInFlight.current = null;
-        setRecheckingPayment(false);
+      if (inFlightRef.current === recheckUid) {
+        inFlightRef.current = null;
+        if (isManual) setRecheckingPayment(false);
       }
     }
   }
@@ -2290,6 +2366,43 @@ function CheckoutPage() {
               ((!!candidate.gatewayOrderId && candidate.gatewayOrderId === failureGatewayId) ||
                 (!!candidate.internalOrderId && candidate.internalOrderId === failureInternalId));
 
+            // Pre-modal script load failure: Razorpay never opened, so there
+            // was no payment attempt. Do NOT write a new reconciliation
+            // record (and NEVER clear an older session's durable record —
+            // that older payment is still unresolved until proven uncaptured).
+            if (isPreModalCheckoutError(failureCode)) {
+              const durable = loadPaymentReconciliation(failureUid);
+              if (durable && !durable.finalizedOrderId) {
+                store.setReconciliation(
+                  true,
+                  durable.reason,
+                  durable.internalOrderId,
+                  durable.gatewayOrderId,
+                  durable.basketHash,
+                  durable.finalizedOrderId,
+                );
+                setPaymentStatus("waiting");
+                const priorCopy = describePaymentRecovery("PAYMENT_SYNC_PENDING");
+                setPaymentFailure({
+                  code: "PAYMENT_SYNC_PENDING",
+                  message: priorCopy.body,
+                  retryable: false,
+                });
+                return;
+              }
+              const message =
+                "Checkout could not load — check your connection and tap Pay to try again.";
+              setPaymentStatus("failed");
+              setPaymentFailure({
+                code: failureCode,
+                message,
+                retryable: true,
+              });
+              setValidationError(message);
+              toast.error("Checkout could not load", { description: message });
+              return;
+            }
+
             // A gateway failure event does NOT prove non-capture, but a
             // PROVEN decline does: a stale guard from an earlier uncertain
             // attempt on this same basket/ids may be released.
@@ -2443,6 +2556,61 @@ function CheckoutPage() {
             setPaymentStatus("cancelled");
             toast.info("Payment cancelled. You can retry when ready.");
           },
+          onBridgeStalled: () => {
+            // UPI app-switch / bridge hang: money MAY be moving even though no
+            // callback arrived. Surface the do-not-pay recovery panel + run
+            // the server recheck, WITHOUT releasing `activeSubmission` so a
+            // late genuine `onSuccess` signature still passes `ownsGuard` and
+            // verifies normally. Pay stays disabled via `reconciliationPending`.
+            if (successSeenFor.current === submittedScope) return;
+            if (!ownsGuard(submittedScope)) return;
+            if (!submittedScope?.uid) return;
+            releaseGatewayLock();
+            const bridgeUid = submittedScope.uid;
+            const bridgeStore = usePaymentStore.getState();
+            const bridgeInternalId = bridgeStore.internalOrderId ?? null;
+            const bridgeGatewayId =
+              bridgeStore.gatewayOrderId ??
+              orderRes.data.razorpayOrderId ??
+              orderRes.data.orderId ??
+              null;
+            const bridgeCart =
+              typeof useCartStore.getState === "function"
+                ? useCartStore.getState()
+                : { lines, promo };
+            const bridgeBasketHash = isCompletionScopeValid(submittedScope)
+              ? computeBasketHash(bridgeCart.lines, bridgeCart.promo?.code ?? null)
+              : null;
+            try {
+              persistPaymentReconciliation(bridgeUid, {
+                internalOrderId: bridgeInternalId,
+                gatewayOrderId: bridgeGatewayId,
+                reason: "PAYMENT_SYNC_PENDING",
+                basketHash: bridgeBasketHash,
+              });
+            } catch {
+              // Storage unavailable: in-memory guard below still blocks PAY.
+            }
+            bridgeStore.setReconciliation(
+              true,
+              "PAYMENT_SYNC_PENDING",
+              bridgeInternalId,
+              bridgeGatewayId,
+              bridgeBasketHash,
+            );
+            // Release the visual busy spinner (`!busy` gates panel render) while
+            // keeping `activeSubmission.current` alive for late verification.
+            setBusy(false);
+            setPaymentStatus("waiting");
+            const bridgeCopy = describePaymentRecovery("PAYMENT_SYNC_PENDING");
+            setPaymentFailure({
+              code: "PAYMENT_SYNC_PENDING",
+              message: bridgeCopy.body,
+              retryable: false,
+            });
+            toast.info("Payment not confirmed yet", { description: bridgeCopy.body });
+            void recheckInterruptedPayment(bridgeUid);
+          },
         },
         paymentMethod,
       );
@@ -2592,7 +2760,7 @@ function CheckoutPage() {
             paymentId={paymentFailure?.paymentId ?? null}
             orderId={paymentGatewayOrderId}
             onCheckPaymentStatus={
-              user?.id ? () => void recheckInterruptedPayment(user.id) : undefined
+              user?.id ? () => void recheckInterruptedPayment(user.id, { manual: true }) : undefined
             }
             checkingPaymentStatus={recheckingPayment}
             onContactSupport={() =>

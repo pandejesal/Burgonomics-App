@@ -86,7 +86,15 @@ export function decideBackAction(input: BackDecisionInput): BackAction {
  *
  * Radix Dialog / AlertDialog / Drawer (and vaul) all mark themselves with
  * `data-state="open"` and a dismissable layer; `aria-modal` is checked too so a
- * custom sheet that only declares semantics still counts.
+ * custom sheet that only declares semantics still counts. Inline confirm panels
+ * (such as AddressFormModal's discard confirm) render a bare `role="alertdialog"`
+ * nested inside their parent `role="dialog"` with neither `data-state` nor
+ * `aria-modal`, so bare dialog roles are matched and hidden/closed ones filtered
+ * out below.
+ *
+ * When several overlays are open (a nested alertdialog over a parent modal),
+ * the TOPMOST one is returned: a descendant beats its ancestor, and between
+ * sibling overlays the later one in DOM order wins.
  *
  * `[data-vaul-drawer]` alone is not enough: vaul keeps that attribute on the
  * closed drawer container, so a merely-mounted drawer would swallow BACK.
@@ -94,17 +102,26 @@ export function decideBackAction(input: BackDecisionInput): BackAction {
 export function findOpenOverlay(doc: Document): Element | null {
   const candidates = Array.from(
     doc.querySelectorAll(
-      '[data-state="open"][role="dialog"], [data-state="open"][role="alertdialog"], [data-state="open"][role="menu"], [aria-modal="true"], [data-vaul-drawer][data-state="open"]',
+      '[data-state="open"][role="dialog"], [data-state="open"][role="alertdialog"], [data-state="open"][role="menu"], [aria-modal="true"], [role="alertdialog"], [role="dialog"], [data-vaul-drawer][data-state="open"]',
     ),
   );
+  let topmost: Element | null = null;
   for (const candidate of candidates) {
     const closed =
       candidate.getAttribute("aria-hidden") === "true" ||
+      candidate.getAttribute("data-state") === "closed" ||
       candidate.hasAttribute("hidden") ||
       (candidate as HTMLElement).style?.display === "none";
-    if (!closed) return candidate;
+    if (closed) continue;
+    if (!topmost) topmost = candidate;
+    else if (topmost.contains(candidate) || !candidate.contains(topmost)) {
+      // `topmost.contains(candidate)` (nodes in the list are unique) means
+      // candidate is nested deeper inside the current pick. Otherwise
+      // candidate is a sibling or unrelated portal: the later node wins.
+      topmost = candidate;
+    }
   }
-  return null;
+  return topmost;
 }
 
 /** Typed access to the window's own event constructors (jsdom provides them). */
@@ -129,9 +146,10 @@ function escapeEvent(win: Window): KeyboardEvent {
  * Asks the open overlay to close.
  *
  * Order: (1) a component that opted into the hardware-back contract by
- * cancelling `burg:hardware-back`; (2) the overlay's own close button when it
- * declares one; (3) an Escape keydown, which Radix DismissableLayer and vaul
- * both honour.
+ * cancelling `burg:hardware-back`; (2) for an alertdialog, Escape (its
+ * non-destructive cancel — never a close/discard button that could drop form
+ * state); (3) the overlay's own close button scoped INSIDE `overlay`; (4) an
+ * Escape keydown, which Radix DismissableLayer and vaul both honour.
  *
  * Returns true when something was asked to close. It cannot prove the overlay
  * actually unmounted — the next BACK press simply re-evaluates.
@@ -145,12 +163,14 @@ export function dismissOpenOverlay(win: Window, overlay: Element): boolean {
   overlay.dispatchEvent(backEvent);
   if (backEvent.defaultPrevented) return true;
 
-  const closeButton = overlay.querySelector<HTMLElement>(
-    'button[aria-label*="close" i], button[data-testid*="close" i], [data-dialog-close], [data-drawer-close]',
-  );
-  if (closeButton) {
-    closeButton.click();
-    return true;
+  if (overlay.getAttribute("role") !== "alertdialog") {
+    const closeButton = overlay.querySelector<HTMLElement>(
+      'button[aria-label*="close" i], button[data-testid*="close" i], [data-dialog-close], [data-drawer-close]',
+    );
+    if (closeButton) {
+      closeButton.click();
+      return true;
+    }
   }
 
   (overlay.ownerDocument || win.document).dispatchEvent(escapeEvent(win));

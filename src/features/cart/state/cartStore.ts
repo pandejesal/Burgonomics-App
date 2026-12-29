@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { toast } from "sonner";
 import type { AppliedPromo, CartLine, CartModifier, CartStatus } from "@/features/cart/models";
 import type { Product } from "@/features/menu/models";
 import {
@@ -11,6 +12,10 @@ import { round2 } from "@/core/utils/format";
 import { CART_STORAGE_KEY, readPersistedAuthoringUid } from "./cartPersistence";
 
 export const PRICE_LOCK_DURATION_MS = 10 * 60 * 1000; // 10 minutes
+/** Server draft (`createOnlineDraft`) and coupon quote cap `items` at 100. */
+export const MAX_CART_LINES = 100;
+export const CART_FULL_MESSAGE =
+  "Cart is full (100 items max) — remove an item before adding another.";
 
 /**
  * Optional scope for `revalidateWithProducts`. When supplied, ONLY lines
@@ -108,7 +113,8 @@ export const useCartStore = create<CartState>()(
       basketEpoch: 0,
       syncPending: false,
 
-      addLine: (line) =>
+      addLine: (line) => {
+        let refusedFull = false;
         set((s) => {
           const firstLineStoreId = s.lines.length > 0 ? s.lines[0]?.storeId : undefined;
           if (
@@ -129,6 +135,8 @@ export const useCartStore = create<CartState>()(
           if (existingIdx >= 0) {
             // Identical signature means equivalent customizations; never
             // replace or drop the stored line's customization snapshot.
+            // Merging into an existing line never adds a distinct line, so
+            // it stays allowed even when the cart holds MAX_CART_LINES rows.
             const mergedCustomizations =
               s.lines[existingIdx].customizations ?? clean.customizations;
             lines = s.lines.map((l, i) =>
@@ -143,6 +151,12 @@ export const useCartStore = create<CartState>()(
                 : l,
             );
           } else {
+            // Server caps draft/coupon `items` at 100 distinct lines; never
+            // append a 101st locally and fail later with a server 400.
+            if (s.lines.length >= MAX_CART_LINES) {
+              refusedFull = true;
+              return { error: CART_FULL_MESSAGE };
+            }
             lines = [...s.lines, clean];
           }
           return {
@@ -162,7 +176,14 @@ export const useCartStore = create<CartState>()(
             status: "ready",
             error: null,
           };
-        }),
+        });
+        if (refusedFull) {
+          // `addLine` returns void, so callers that only inspect the store
+          // or repository success envelope still need honest user feedback.
+          // Fixed toast id coalesces repeated taps / batch reorders into one.
+          toast.error(CART_FULL_MESSAGE, { id: "cart-line-limit" });
+        }
+      },
 
       removeLine: (lineId) =>
         set((s) => {

@@ -27,7 +27,16 @@ test("this host's OWN app comes first, because Apple resolves details in order",
   // must resolve to the customer app first; the partner repo keeps its own
   // app first for the same reason on its host.
   assert.equal(details[0].appID, "AB12CD34EF.com.burgonomics");
-  assert.deepEqual(details[0].paths, ["/orders/*", "/menu/*", "/profile/*"]);
+  assert.deepEqual(details[0].paths, [
+    "/orders",
+    "/orders/*",
+    "/menu",
+    "/menu/*",
+    "/profile",
+    "/profile/*",
+    "/support",
+    "/support/*",
+  ]);
   assert.equal(details[1].appID, "AB12CD34EF.com.burgonomics.partner");
   assert.deepEqual(details[1].paths, ["/orders/*", "/tickets/*"]);
 });

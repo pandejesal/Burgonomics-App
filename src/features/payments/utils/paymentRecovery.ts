@@ -85,6 +85,60 @@ export function isProvenGatewayDecline(code: unknown): boolean {
   return typeof code === "string" && PROVEN_GATEWAY_DECLINE_CODES.has(code.trim().toUpperCase());
 }
 
+/**
+ * Pre-modal checkout failures: the Razorpay modal never opened, so NO payment
+ * attempt, UPI authorization or signature callback could exist beyond the
+ * draft order intent. Deliberately ONLY `SDK_LOAD_FAILED` — generic network
+ * or gateway codes after a modal opened still prove nothing about capture and
+ * must continue through reconciliation.
+ */
+export function isPreModalCheckoutError(code: unknown): boolean {
+  return code === "SDK_LOAD_FAILED";
+}
+
+/** sessionStorage key shared with the adapter's pre-open marker write. */
+const OPEN_MODAL_MARKER_KEY = "burg.rzp.openModal";
+
+export interface OpenModalMarker {
+  gatewayOrderId: string;
+  at: number;
+}
+
+/**
+ * Best-effort WebView OS-kill breadcrumb. The adapter writes this before
+ * `rzp.open()` and removes it on first settle (`handler`, `payment.failed`,
+ * `ondismiss`), so a surviving record after a process restart means the app
+ * died while the modal was open. Stale/unreadable entries are removed here and
+ * never returned as live evidence. (Not wired into route hydration yet.)
+ */
+export function consumeStaleOpenModalMarker(maxAgeMs = 30 * 60 * 1000): OpenModalMarker | null {
+  if (typeof sessionStorage === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(OPEN_MODAL_MARKER_KEY);
+    if (!raw) return null;
+    let parsed: Partial<OpenModalMarker> | null = null;
+    try {
+      parsed = JSON.parse(raw) as Partial<OpenModalMarker> | null;
+    } catch {
+      parsed = null;
+    }
+    const at = typeof parsed?.at === "number" && Number.isFinite(parsed.at) ? parsed.at : 0;
+    if (
+      !parsed ||
+      typeof parsed.gatewayOrderId !== "string" ||
+      !parsed.gatewayOrderId ||
+      at <= 0 ||
+      Date.now() - at > maxAgeMs
+    ) {
+      sessionStorage.removeItem(OPEN_MODAL_MARKER_KEY);
+      return null;
+    }
+    return { gatewayOrderId: parsed.gatewayOrderId, at };
+  } catch {
+    return null;
+  }
+}
+
 export function isRecoveryReason(code: unknown): code is RecoveryReason {
   return (
     code === "PAYMENT_SYNC_PENDING" ||

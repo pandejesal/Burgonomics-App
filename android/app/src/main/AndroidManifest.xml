@@ -75,6 +75,34 @@
                 <data android:scheme="https" android:host="burgonomics.web.app" android:pathPrefix="/menu/" />
                 <data android:scheme="https" android:host="burgonomics.web.app" android:pathPrefix="/profile/" />
             </intent-filter>
+            <!-- Bare index routes and /support: kept in separate autoVerify
+                 filters so exact path and pathPrefix rules never cross-merge
+                 with the trailing-slash prefixes above (Android merges all
+                 <data> attributes within one intent-filter as a union). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="burgonomics.web.app" android:path="/orders" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="burgonomics.web.app" android:path="/menu" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="burgonomics.web.app" android:path="/profile" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="burgonomics.web.app" android:pathPrefix="/support" />
+            </intent-filter>
         </activity>
 
         <provider

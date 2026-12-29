@@ -32,6 +32,11 @@ let detachStatusBarChrome: (() => void) | null = null;
 let disposeBackButton: (() => void) | null = null;
 const pluginListenerHandles: Array<{ remove: () => void }> = [];
 let disposed = false;
+/**
+ * Monotonic token so an in-flight async bootstrap that lost its listeners to a
+ * teardown or a newer bootstrap cannot register duplicates when it resumes.
+ */
+let bootstrapGeneration = 0;
 
 function keepListener(pending: unknown): void {
   void Promise.resolve(pending)
@@ -44,9 +49,13 @@ function keepListener(pending: unknown): void {
     .catch(() => undefined);
 }
 
-/** Root teardown: release every native listener registered by this module. */
-export function disposeNativePlatform(): void {
+/**
+ * Releases native resources while keeping the page lifecycle listeners
+ * attached so a bfcache `pageshow` can bring them back.
+ */
+function releaseNativeResources(): void {
   disposed = true;
+  bootstrapGeneration += 1;
   detachStatusBarChrome?.();
   detachStatusBarChrome = null;
   disposeBackButton?.();
@@ -58,7 +67,21 @@ export function disposeNativePlatform(): void {
       /* best effort: one plugin failure must not strand the other disposers */
     }
   }
-  window.removeEventListener("pagehide", disposeNativePlatform);
+}
+
+function handlePageHide(): void {
+  releaseNativeResources();
+}
+
+function handlePageShow(): void {
+  if (disposed) void bootstrapNativePlatform();
+}
+
+/** Root teardown: release every native listener registered by this module. */
+export function disposeNativePlatform(): void {
+  releaseNativeResources();
+  window.removeEventListener("pagehide", handlePageHide);
+  window.removeEventListener("pageshow", handlePageShow);
 }
 
 /**
@@ -130,7 +153,15 @@ export function resolveAppUrl(rawUrl: string): string | null {
 export async function bootstrapNativePlatform(): Promise<void> {
   if (!isNative()) return;
 
-  window.addEventListener("pagehide", disposeNativePlatform, { once: true });
+  // Re-bootstrap (explicit remount or bfcache `pageshow`) replaces any previous
+  // registration instead of stacking duplicate listeners, and clears a prior
+  // pagehide teardown latch. Same-reference addEventListener calls are
+  // deduplicated by the DOM.
+  disposeNativePlatform();
+  disposed = false;
+  const generation = bootstrapGeneration;
+  window.addEventListener("pagehide", handlePageHide);
+  window.addEventListener("pageshow", handlePageShow);
 
   const platform = getPlatform();
   document.documentElement.classList.add(`platform-${platform}`);
@@ -186,11 +217,13 @@ export async function bootstrapNativePlatform(): Promise<void> {
       const detach = watchStatusBarChrome(window, (theme) => {
         void applyChrome(theme);
       });
-      if (disposed) detach();
+      if (disposed || generation !== bootstrapGeneration) detach();
       else detachStatusBarChrome = detach;
     } catch {
       /* system bars unavailable on this shell */
     }
+
+    if (disposed || generation !== bootstrapGeneration) return;
 
     // Splash release: after the first PAINTED frame, not a fixed 50 ms timer.
     // On a saturated host (EMULATOR audit: 20-23 s cold start) the timer fired
@@ -203,13 +236,19 @@ export async function bootstrapNativePlatform(): Promise<void> {
     });
 
     // Keyboard — let the WebView resize naturally so inputs stay visible.
+    // Routed through keepListener so teardown removes them too (and removes
+    // handles that resolve after teardown).
     try {
-      Keyboard.addListener("keyboardWillShow", () => {
-        document.documentElement.classList.add("kb-open");
-      });
-      Keyboard.addListener("keyboardWillHide", () => {
-        document.documentElement.classList.remove("kb-open");
-      });
+      keepListener(
+        Keyboard.addListener("keyboardWillShow", () => {
+          document.documentElement.classList.add("kb-open");
+        }),
+      );
+      keepListener(
+        Keyboard.addListener("keyboardWillHide", () => {
+          document.documentElement.classList.remove("kb-open");
+        }),
+      );
     } catch {
       /* keyboard plugin not registered */
     }
@@ -255,7 +294,7 @@ export async function bootstrapNativePlatform(): Promise<void> {
         toast("Press back again to exit", { duration: 2000 });
       },
     });
-    if (disposed) dispose();
+    if (disposed || generation !== bootstrapGeneration) dispose();
     else disposeBackButton = dispose;
   } catch (err) {
     console.warn("[burgonomics] native bootstrap failed", err);

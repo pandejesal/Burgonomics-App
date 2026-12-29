@@ -50,6 +50,13 @@ export interface RazorpayHandlers {
   onFailure: (err: { code: string; description: string; source?: string }) => void;
   onCancel: () => void;
   onExternalWallet?: (walletName: string) => void;
+  /**
+   * Soft bridge-stall signal: fired ONCE when an app-switch return shows no
+   * gateway callback within the grace window, or the absolute modal timeout
+   * elapses with no callback. Never fired after onSuccess/onFailure/onCancel,
+   * never closes the modal, and NEVER suppresses a later genuine callback.
+   */
+  onBridgeStalled?: () => void;
 }
 
 export interface RazorpayAdapter {
@@ -357,11 +364,91 @@ export const razorpayAdapter: RazorpayAdapter = {
       // must not fire (and downgrade) a real failure — the caller's failure
       // copy/CTA is the honest surface.
       let failureReported = false;
+      // `succeededRef` semantics: onSuccess is delivered at most once, and a
+      // late genuine `handler` with a signature is STILL delivered after a
+      // bridge-stall notification.
+      let succeeded = false;
+      let settled = false;
+      let stalledNotified = false;
+      let hiddenAt: number | null = null;
+      let lastHiddenDurationMs = 0;
+      let returnStallTimer: ReturnType<typeof setTimeout> | null = null;
+      let absoluteStallTimer: ReturnType<typeof setTimeout> | null = null;
+
+      const MIN_APP_SWITCH_HIDDEN_MS = 3_000;
+      const RETURN_CALLBACK_GRACE_MS = 8_000;
+      const ABSOLUTE_MODAL_TIMEOUT_MS = 180_000;
+      // Best-effort WebView OS-kill marker (mirrors OPEN_MODAL_MARKER_KEY in
+      // paymentRecovery.ts; kept inline so the adapter pulls in no store/service
+      // dependency graph). Removed on first settle.
+      const OPEN_MODAL_MARKER_KEY = "burg.rzp.openModal";
+
+      const clearOpenModalMarker = () => {
+        try {
+          sessionStorage.removeItem(OPEN_MODAL_MARKER_KEY);
+        } catch {
+          // Storage unavailable (WebView policy / private mode) — non-fatal.
+        }
+      };
+
+      const stopBridgeWatch = () => {
+        if (returnStallTimer !== null) {
+          clearTimeout(returnStallTimer);
+          returnStallTimer = null;
+        }
+        if (absoluteStallTimer !== null) {
+          clearTimeout(absoluteStallTimer);
+          absoluteStallTimer = null;
+        }
+        if (hasBrowser()) {
+          document.removeEventListener("visibilitychange", onVisibilityChange);
+        }
+      };
+
+      const notifyBridgeStalled = () => {
+        // Once per modal, and never after a terminal gateway callback.
+        if (stalledNotified || settled || succeeded || failureReported) return;
+        stalledNotified = true;
+        stopBridgeWatch();
+        // Deliberately do NOT call rzp.close(): the user may still be mid-flow
+        // in the modal, and a late genuine `handler` must still reach us.
+        handlers.onBridgeStalled?.();
+      };
+
+      const onVisibilityChange = () => {
+        if (stalledNotified || settled || succeeded || failureReported) return;
+        if (document.visibilityState === "hidden") {
+          hiddenAt = Date.now();
+          if (returnStallTimer !== null) {
+            clearTimeout(returnStallTimer);
+            returnStallTimer = null;
+          }
+          return;
+        }
+        if (hiddenAt !== null) {
+          lastHiddenDurationMs = Date.now() - hiddenAt;
+          hiddenAt = null;
+          if (lastHiddenDurationMs >= MIN_APP_SWITCH_HIDDEN_MS && returnStallTimer === null) {
+            returnStallTimer = setTimeout(() => {
+              returnStallTimer = null;
+              notifyBridgeStalled();
+            }, RETURN_CALLBACK_GRACE_MS);
+          }
+        }
+      };
+
+      if (hasBrowser()) {
+        document.addEventListener("visibilitychange", onVisibilityChange);
+      }
+
       const options: Record<string, unknown> = {
         ...buildCheckoutOptions(init),
         modal: {
           ondismiss: () => {
-            if (!failureReported) handlers.onCancel();
+            clearOpenModalMarker();
+            settled = true;
+            stopBridgeWatch();
+            if (!failureReported && !succeeded) handlers.onCancel();
           },
         },
         handler: (resp: {
@@ -369,10 +456,15 @@ export const razorpayAdapter: RazorpayAdapter = {
           razorpay_payment_id: string;
           razorpay_signature?: string;
         }) => {
+          clearOpenModalMarker();
+          settled = true;
+          stopBridgeWatch();
+          if (succeeded) return;
           // A gateway success with no signature cannot be verified by the
           // server. Fail closed here instead of forwarding a sentinel that
           // turns a gateway anomaly into a backend auth error.
           if (!resp.razorpay_signature) {
+            if (failureReported) return;
             failureReported = true;
             handlers.onFailure({
               code: "SIGNATURE_MISSING",
@@ -382,6 +474,7 @@ export const razorpayAdapter: RazorpayAdapter = {
             });
             return;
           }
+          succeeded = true;
           const orderId = resp.razorpay_order_id ?? init.order.orderId;
           handlers.onSuccess({
             orderId,
@@ -396,6 +489,11 @@ export const razorpayAdapter: RazorpayAdapter = {
         on?: (event: string, cb: (payload: unknown) => void) => void;
       };
       rzp.on?.("payment.failed", (payload: unknown) => {
+        clearOpenModalMarker();
+        if (failureReported || succeeded) return;
+        failureReported = true;
+        settled = true;
+        stopBridgeWatch();
         const err =
           (
             payload as {
@@ -404,10 +502,27 @@ export const razorpayAdapter: RazorpayAdapter = {
           )?.error ?? {};
         const code = err.code ?? "PAYMENT_FAILED";
         const description = err.description ?? err.reason ?? "Payment could not be completed.";
-        failureReported = true;
         handlers.onFailure({ code, description, source: err.source });
       });
-      rzp.open();
+      try {
+        sessionStorage.setItem(
+          OPEN_MODAL_MARKER_KEY,
+          JSON.stringify({ gatewayOrderId: init.order.orderId, at: Date.now() }),
+        );
+      } catch {
+        // Storage unavailable — marker is best-effort only.
+      }
+      absoluteStallTimer = setTimeout(() => {
+        absoluteStallTimer = null;
+        notifyBridgeStalled();
+      }, ABSOLUTE_MODAL_TIMEOUT_MS);
+      try {
+        rzp.open();
+      } catch (err) {
+        stopBridgeWatch();
+        clearOpenModalMarker();
+        throw err;
+      }
       return;
     }
 

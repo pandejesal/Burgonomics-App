@@ -12,7 +12,12 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type { TicketCategory, CreateTicketResult } from "../hooks/useCustomerTickets";
-import { createSupportIdempotencyKey, isSvgEvidenceFile } from "../services/supportService";
+import {
+  createSupportIdempotencyKey,
+  isHeicEvidenceFile,
+  isSvgEvidenceFile,
+  HEIC_EVIDENCE_ERROR_MESSAGE,
+} from "../services/supportService";
 import type { Order } from "@/features/orders";
 import { resolveOrderStatus } from "@/features/orders/utils/orderStatusMeta";
 
@@ -160,6 +165,10 @@ export function CreateTicketForm({
     for (const file of Array.from(files)) {
       if (file.size > 5 * 1024 * 1024) {
         toast.error(`File ${file.name} exceeds 5MB limit`);
+        continue;
+      }
+      if (isHeicEvidenceFile(file)) {
+        toast.error(HEIC_EVIDENCE_ERROR_MESSAGE);
         continue;
       }
       if (!file.type.startsWith("image/") || isSvgEvidenceFile(file)) {
@@ -461,7 +470,7 @@ export function CreateTicketForm({
               <input
                 id="support-ticket-photos"
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp"
                 multiple
                 aria-label="Add photo"
                 onChange={handleFileChange}

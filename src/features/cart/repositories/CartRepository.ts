@@ -14,9 +14,9 @@
  * `prepareCheckout` snapshots this basket for the checkout flow.
  */
 import type { ApiResult } from "@/core/network/http";
-import { ok } from "@/core/network/http";
+import { ok, fail } from "@/core/network/http";
 import { generateSecureId } from "@/shared/utils/cryptoUtils";
-import { useCartStore, signatureOf } from "@/features/cart/state/cartStore";
+import { CART_FULL_MESSAGE, useCartStore, signatureOf } from "@/features/cart/state/cartStore";
 import { useStoreSelection } from "@/features/stores/state/storeStore";
 import type {
   AppliedPromo,
@@ -172,12 +172,17 @@ export class CartRepository {
     };
     s.addLine(line);
     this.markSyncState();
+    const currentLines = useCartStore.getState().lines;
+    const sig = signatureOf(line);
+    // A new distinct line beyond MAX_CART_LINES is refused by cartStore;
+    // do not report a false ok() (which would toast 'Added' alongside the cap error).
+    if (!currentLines.some((l) => signatureOf(l) === sig)) {
+      return fail("CART_FULL", CART_FULL_MESSAGE, false);
+    }
     await this.refreshPromoForBasket();
     // addLine may have merged into an existing row, which keeps its original
     // lineId and accumulates quantity. Return the stored row, not the
-    // throwaway input line (unless the add was refused or nothing matched).
-    const currentLines = useCartStore.getState().lines;
-    const sig = signatureOf(line);
+    // throwaway input line.
     const storedLine =
       currentLines.find((l) => l.lineId === line.lineId) ??
       currentLines.find((l) => signatureOf(l) === sig) ??

@@ -40,7 +40,7 @@ export interface PaymentRecoveryPanelProps {
    * guard and the normal checkout/resume flow continues. Omitted where the
    * panel has no recheck to offer (e.g. an order detail page).
    */
-  onCheckPaymentStatus?: () => void;
+  onCheckPaymentStatus?: () => void | Promise<void>;
   /** Progress for {@link onCheckPaymentStatus}; also disables the action. */
   checkingPaymentStatus?: boolean;
 }
@@ -94,7 +94,9 @@ export function PaymentRecoveryPanel({
               <AppButton
                 size="sm"
                 variant="secondary"
-                onClick={onCheckPaymentStatus}
+                onClick={() => {
+                  void onCheckPaymentStatus();
+                }}
                 loading={checkingPaymentStatus}
                 loadingLabel="Checking payment status…"
                 iconLeft={<RefreshCw className="h-3.5 w-3.5" aria-hidden />}

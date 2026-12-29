@@ -34,6 +34,7 @@ import { AudioService } from "@/core/services/audio";
 import { Skeleton } from "@/shared/components/feedback/Skeleton";
 import { Spinner } from "@/shared/components/feedback/Spinner";
 import { useHydrated } from "@/shared/hooks/useHydrated";
+import { useCartPersistHydrated } from "@/features/cart/hooks/useCartPersistHydrated";
 import { formatINR, round2 } from "@/core/utils/format";
 import { PayableLiveTotal } from "@/shared/components/common/PayableLiveTotal";
 import { logger } from "@/core/logging/logger";
@@ -97,13 +98,14 @@ import {
 } from "@/features/payments/utils/gatewayTabLock";
 import {
   describePaymentRecovery,
+  isPreModalCheckoutError,
   isProvenGatewayDecline,
   isRecoveryReason,
-  isServerOrderProvenUncaptured,
   isServerPaidRecoveryOrder,
   resolveVerifyOutcome,
   type RecoveryReason,
 } from "@/features/payments/utils/paymentRecovery";
+import { recheckDraftPayment } from "@/features/payments/utils/recheckDraftPayment";
 import { PaymentRecoveryPanel } from "@/features/payments/components/PaymentRecoveryPanel";
 import { orderRepository, type PaymentDisplayStatus } from "@/features/orders";
 import {
@@ -130,28 +132,6 @@ import {
   computeBasketHash,
   isBasketEmpty,
 } from "@/features/payments/state/paymentStore";
-
-/**
- * SERVER-fresh order read for money decisions (recovery rechecks).
- *
- * `orderRepository.getOrder` serves the session cache first and `getDoc` can
- * serve the Firestore LOCAL CACHE offline, so a stale "failed/uncaptured"
- * document could release the do-not-pay guard while a capture was still in
- * flight. The fresh read fails (throws or returns a failure) rather than
- * pretending "no money moved"; callers keep the guard on any failure.
- */
-async function readFreshOrder(
-  id: string,
-): Promise<Awaited<ReturnType<typeof orderRepository.getOrder>>> {
-  const repo = orderRepository as typeof orderRepository & {
-    getOrderFresh?: typeof orderRepository.getOrder;
-  };
-  // Production always exposes the fresh read; a partially-mocked harness may
-  // not, and the caller's try/catch still keeps the guard on a throw.
-  return typeof repo.getOrderFresh === "function"
-    ? repo.getOrderFresh(id)
-    : orderRepository.getOrder(id);
-}
 
 /**
  * P1-14: order/payment failures arrive in two flavours. `ordersService` and
@@ -255,6 +235,7 @@ export const Route = createFileRoute("/payment")({
 function PaymentPage() {
   const navigate = useNavigate();
   const hydrated = useHydrated();
+  const persistHydrated = useCartPersistHydrated();
   // Test harnesses may mount this component without a router context; the
   // resume id is optional, so a missing hook simply means a normal checkout.
   const search =
@@ -798,54 +779,65 @@ function PaymentPage() {
         return;
       }
 
-      // No surviving gateway proof (legacy record): re-read the SERVER order.
-      // Only a server-PAID order with no reconciliation marker may clear the
-      // guard; anything else keeps it and offers support. Paid truth is read
-      // from server-owned markers (order-level completed/captured +
-      // capturedAmountPaise, or the shared orderPaymentState reader) — never
-      // from a bare nested `payment.status: "paid"`, which the client writes.
-      let serverPaymentId: string | null = null;
+      // No surviving gateway proof (legacy record or dismissal/stall guard):
+      // run the shared recheck. It reads the STRICT fresh server order first,
+      // and only when that document alone proves neither paid nor uncaptured
+      // does it consult the server gateway recheck endpoint (`recheckPayment`).
+      // `uncaptured` still requires a second fresh order read proving
+      // non-capture; pending/errors keep the guard via keepRecovery.
       if (internalId) {
-        let res: Awaited<ReturnType<typeof orderRepository.getOrder>> | undefined;
-        try {
-          // SERVER-fresh on purpose: a cached "failed/uncaptured" copy must
-          // never release a do-not-pay guard while capture is unproven.
-          res = await readFreshOrder(internalId);
-        } catch {
-          res = undefined;
-        }
+        const recheckResult = await recheckDraftPayment({
+          internalOrderId: internalId,
+          shouldContinue: () => !cancelled && isSameAccountIdentity(scope),
+        });
         if (cancelled || !isSameAccountIdentity(scope)) return;
-        const serverOrder = res?.success ? res.data : null;
-        serverPaymentId = serverOrder?.payment?.transactionId ?? null;
-        if (
-          serverOrder &&
-          isServerPaidRecoveryOrder(serverOrder as any) &&
-          !serverOrder.reconciliation
-        ) {
-          clearGuardAndSucceed(serverOrder.id);
+        const recheckOrder = recheckResult.kind === "pending" ? null : recheckResult.order;
+        const recheckPaymentId =
+          (recheckOrder as { payment?: { transactionId?: string | null } } | null)?.payment
+            ?.transactionId ?? null;
+
+        if (recheckResult.kind === "paid") {
+          const docProvenPaid =
+            recheckOrder &&
+            isServerPaidRecoveryOrder(recheckOrder as any) &&
+            !recheckOrder.reconciliation;
+          if (docProvenPaid) {
+            clearGuardAndSucceed(recheckOrder.id ?? recheckResult.orderId);
+            return;
+          }
+          let created: Awaited<ReturnType<typeof orderRepository.finalizePaidOrder>> | undefined;
+          try {
+            created = await orderRepository.finalizePaidOrder({
+              confirmedOrderId: recheckResult.orderId,
+              transactionId: recheckPaymentId ?? undefined,
+            });
+          } catch {
+            created = undefined;
+          }
+          if (cancelled || !isSameAccountIdentity(scope)) return;
+          if (created?.success) {
+            clearGuardAndSucceed(created.data.id);
+            return;
+          }
+          keepRecovery("PAYMENT_SYNC_PENDING", recheckPaymentId);
           return;
         }
-        // Proven non-capture (shared rule): a failed payment with no money
-        // marker, or a terminal/cancelled order whose payment carries no
-        // capture, authorization, payment id or reconciliation marker. This is
-        // the ONLY server outcome that releases a record-only guard; paid
-        // (handled above, record re-scoped by clearGuardAndSucceed), missing,
-        // pending, authorized or unreadable orders keep it via keepRecovery.
-        const provenUncaptured = isServerOrderProvenUncaptured(serverOrder as any);
-        if (provenUncaptured) {
+
+        if (recheckResult.kind === "uncaptured") {
           clearPaymentReconciliation(uid);
           usePaymentStore.getState().clearReconciliation();
           setStatus("idle");
           setFailure({
             code: "USER_CANCELLED",
-            message:
-              "No amount was charged to your account. Your cart items and discounts have been preserved.",
+            message: "Payment not completed — you can try again.",
             retryable: true,
           });
           return;
         }
+        keepRecovery(reason0, recheckPaymentId);
+        return;
       }
-      keepRecovery(reason0, serverPaymentId);
+      keepRecovery(reason0, null);
     })().finally(() => {
       // A manual run owns the panel progress until it settles: every exit
       // above (release, keep, early return) passes through here.
@@ -1059,6 +1051,7 @@ function PaymentPage() {
       setRepriceFailed(false);
       return;
     }
+    if (linesRef.current.length === 0 && !persistHydrated) return;
     let active = true;
     const verifyPrices = (
       cartRepository as {
@@ -1102,7 +1095,7 @@ function PaymentPage() {
     return () => {
       active = false;
     };
-  }, [hydrated, repriceAttempt, resumeOrderId]);
+  }, [hydrated, persistHydrated, lines.length, repriceAttempt, resumeOrderId]);
 
   React.useEffect(() => {
     if (!hydrated || !pricesVerified) return;
@@ -1303,6 +1296,43 @@ function PaymentPage() {
             // customer gets the curated mapper output instead.
             logger.warn("payments.gateway_failure", { code: failureCode });
             const message = toUserMessage(err);
+            if (isPreModalCheckoutError(failureCode)) {
+              // Pre-modal script load failure: Razorpay never opened and no
+              // payment attempt started. Never write a new reconciliation
+              // record, and NEVER clear an older session's durable record
+              // (that older payment still has an unresolved outcome).
+              const uid = submission.scope.uid;
+              const durable = uid ? loadPaymentReconciliation(uid) : null;
+              if (durable && !durable.finalizedOrderId) {
+                usePaymentStore
+                  .getState()
+                  .setReconciliation(
+                    true,
+                    durable.reason,
+                    durable.internalOrderId,
+                    durable.gatewayOrderId,
+                    durable.basketHash,
+                    durable.finalizedOrderId,
+                  );
+                setStatus("waiting");
+                setFailure({
+                  code: "PAYMENT_SYNC_PENDING",
+                  message: describePaymentRecovery("PAYMENT_SYNC_PENDING").body,
+                  retryable: false,
+                });
+                return;
+              }
+              const sdkMessage =
+                "Checkout could not load — check your connection and tap Pay to try again.";
+              setStatus("failed");
+              setFailure({
+                code: failureCode ?? "SDK_LOAD_FAILED",
+                message: sdkMessage,
+                retryable: true,
+              });
+              toast.error("Checkout could not load", { description: sdkMessage });
+              return;
+            }
             if (isProvenGatewayDecline(failureCode)) {
               const uid = submission.scope.uid;
               const durable = uid ? loadPaymentReconciliation(uid) : null;
@@ -1458,48 +1488,136 @@ function PaymentPage() {
               retryable: false,
             });
             setAbandonmentOpen(true);
-            // Ask the SERVER order (never the dismissal) whether this
-            // attempt is proved uncaptured: the order service only marks
-            // `payment.status: "failed"` after a proven non-capture, and
-            // only with no transaction id and no reconciliation marker is
-            // a fresh attempt safe. Anything else (pending, paid, missing,
-            // unreadable) keeps the unknown outcome and the hidden Retry.
+            // Ask the SERVER once after dismissal via the shared recheck (strict
+            // fresh order read first, then `/payments/recheckPayment` when the
+            // document alone does not prove the outcome). Anything except a
+            // server-corroborated non-capture keeps the durable do-not-pay
+            // record persisted above.
             void (async () => {
               const internalId = dismissalInternalId;
-              // No internal order to ask about: the durable record above
-              // stays (unreadable/unprovable keeps do-not-pay).
               if (!internalId) return;
-              let res: Awaited<ReturnType<typeof orderRepository.getOrder>> | undefined;
-              try {
-                // SERVER-fresh: a cached copy must not release the guard.
-                res = await readFreshOrder(internalId);
-              } catch {
-                return;
-              }
+              const recheckResult = await recheckDraftPayment({
+                internalOrderId: internalId,
+                shouldContinue: () =>
+                  ownsBoundSubmission(submission) && isSameAccountIdentity(submission.scope),
+              });
               if (!ownsBoundSubmission(submission)) return;
               if (!isSameAccountIdentity(submission.scope)) return;
               if (usePaymentStore.getState().status !== "cancelled") return;
-              const serverOrder = res?.success ? res.data : null;
-              // Shared proof: failed payment with no money marker, or a
-              // terminal/cancelled order whose payment carries no capture,
-              // authorization, payment id or reconciliation marker.
-              const provenUncaptured = isServerOrderProvenUncaptured(serverOrder as any);
-              // Paid, missing, pending or otherwise unprovable: KEEP the
-              // durable record persisted above — it is the only thing
-              // stopping a reload//checkout second charge.
-              if (!provenUncaptured) return;
-              // Proven non-capture is the ONLY outcome that releases the
-              // durable do-not-pay record for this dismissal.
-              clearPaymentReconciliation(dismissalUid);
-              usePaymentStore.getState().clearReconciliation();
-              setAbandonmentUncapturedProven(true);
-              setFailure({
-                code: "USER_CANCELLED",
-                message:
-                  "No amount was charged to your account. Your cart items and discounts have been preserved.",
-                retryable: true,
-              });
+
+              if (recheckResult.kind === "uncaptured") {
+                // Proven non-capture is the ONLY outcome that releases the
+                // durable do-not-pay record for this dismissal.
+                clearPaymentReconciliation(dismissalUid);
+                usePaymentStore.getState().clearReconciliation();
+                setAbandonmentUncapturedProven(true);
+                setFailure({
+                  code: "USER_CANCELLED",
+                  message: "Payment not completed — you can try again.",
+                  retryable: true,
+                });
+                return;
+              }
+
+              if (recheckResult.kind === "paid") {
+                // Money moved: finalize against server truth. Only a
+                // server-verified finalization may end the guard.
+                let created:
+                  Awaited<ReturnType<typeof orderRepository.finalizePaidOrder>> | undefined;
+                try {
+                  created = await orderRepository.finalizePaidOrder({
+                    confirmedOrderId: recheckResult.orderId,
+                  });
+                } catch {
+                  created = undefined;
+                }
+                if (!ownsBoundSubmission(submission)) return;
+                if (!isSameAccountIdentity(submission.scope)) return;
+                if (usePaymentStore.getState().status !== "cancelled") return;
+                if (!created?.success) return;
+                clearPaymentReconciliation(dismissalUid);
+                paymentRepository.clearPendingGatewayResult?.(dismissalUid);
+                usePaymentStore.getState().clearReconciliation();
+                setAbandonmentOpen(false);
+                setAbandonmentUncapturedProven(false);
+                setStatus("success");
+                if (!resumeOrderId) void cartRepository.clear();
+                void navigate({
+                  to: "/order-confirmation/$orderId",
+                  params: { orderId: created.data.id },
+                  replace: true,
+                });
+              }
+              // kind === "pending": guard + non-retryable USER_CANCELLED stay.
             })();
+          },
+          onBridgeStalled: () => {
+            // Bridge stalled without callback (e.g. UPI app switch). Money may
+            // have moved: surface the do-not-pay recovery panel + manual Check
+            // button and run the shared recheck — while keeping
+            // `boundSubmission.current` alive so a late `handleSuccess` with a
+            // genuine signature still verifies and finalizes.
+            if (!ownsBoundSubmission(submission)) return;
+            if (!submission) return;
+            if (!isLiveSubmission(submission)) {
+              releaseStale();
+              return;
+            }
+            const pendingProofRepo = paymentRepository as typeof paymentRepository & {
+              loadPendingGatewayResult?: typeof paymentRepository.loadPendingGatewayResult;
+            };
+            const pendingProof =
+              typeof pendingProofRepo.loadPendingGatewayResult === "function"
+                ? pendingProofRepo.loadPendingGatewayResult(submission.scope.uid)
+                : null;
+            if (pendingProof) return;
+            releaseGatewayTabLock();
+            const stallUid = submission.scope.uid;
+            const stallStore = usePaymentStore.getState();
+            const stallInternalId = stallStore.internalOrderId ?? resumeOrderId ?? null;
+            const stallGatewayId =
+              serverOrder.orderId ??
+              serverOrder.razorpayOrderId ??
+              stallStore.gatewayOrderId ??
+              null;
+            const stallCart =
+              typeof useCartStore.getState === "function"
+                ? useCartStore.getState()
+                : { lines: billingLines, promo: billingPromo };
+            const stallBasketHash = resumeOrderId
+              ? null
+              : computeBasketHash(
+                  stallCart.lines,
+                  stallCart.promo?.code ?? billingPromo?.code ?? null,
+                );
+            try {
+              persistPaymentReconciliation(stallUid, {
+                internalOrderId: stallInternalId,
+                gatewayOrderId: stallGatewayId,
+                reason: "PAYMENT_SYNC_PENDING",
+                basketHash: stallBasketHash,
+              });
+            } catch {
+              // Storage unavailable: in-memory reconciliation still blocks Pay.
+            }
+            stallStore.setReconciliation(
+              true,
+              "PAYMENT_SYNC_PENDING",
+              stallInternalId,
+              stallGatewayId,
+              stallBasketHash,
+            );
+            setAbandonmentOpen(false);
+            setAbandonmentUncapturedProven(false);
+            setStatus("waiting");
+            const stallCopy = describePaymentRecovery("PAYMENT_SYNC_PENDING");
+            setFailure({
+              code: "PAYMENT_SYNC_PENDING",
+              message: stallCopy.body,
+              retryable: false,
+            });
+            toast.info("Payment not confirmed yet", { description: stallCopy.body });
+            requestRecoveryRecheck();
           },
           onExternalWallet: (walletName) => {
             logger.info("payment.externalWallet", { walletName });

@@ -71,10 +71,72 @@ function restoreSessionExpiredNotice(): string | null {
 }
 
 /**
+ * Module-level latch so concurrent logout/expiry calls (or guest-boot recovery
+ * racing an exit) cannot fire `window.location.reload()` more than once in one
+ * JS context. Reset by `__resetFirestoreCacheReloadGuardForTests` in tests.
+ */
+let reloadTriggered = false;
+
+/**
+ * sessionStorage guard (survives a same-tab reload, unlike module state) that
+ * caps cold-boot guest cache-recovery reloads at ONE per tab session when
+ * `terminate` succeeded but another tab still blocks the IndexedDB clear.
+ */
+const GUEST_CACHE_RELOAD_GUARD_KEY = "burgonomics.fs_guest_cache_reload";
+
+export function __resetFirestoreCacheReloadGuardForTests(): void {
+  // Module-scoped latch only: the sessionStorage guard intentionally models a
+  // same-tab session so tests simulating a reload keep it (tests install a
+  // fresh sessionStorage stub per test for isolation).
+  reloadTriggered = false;
+}
+
+function reloadPageOnce(): void {
+  if (reloadTriggered) return;
+  if (typeof window !== "undefined" && typeof window.location?.reload === "function") {
+    reloadTriggered = true;
+    window.location.reload();
+  }
+}
+
+function parseCacheClearResult(result: unknown): { cleared: boolean; terminated: boolean } {
+  if (result && typeof result === "object") {
+    const r = result as { cleared?: unknown; terminated?: unknown };
+    return { cleared: r.cleared === true, terminated: r.terminated === true };
+  }
+  // Backward compatibility with boolean-returning test doubles / wrappers.
+  const legacyCleared = result === true;
+  return { cleared: legacyCleared, terminated: legacyCleared };
+}
+
+function readGuestCacheReloadGuard(): boolean {
+  try {
+    return (
+      typeof sessionStorage !== "undefined" &&
+      sessionStorage.getItem(GUEST_CACHE_RELOAD_GUARD_KEY) === "1"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function writeGuestCacheReloadGuard(value: boolean): void {
+  try {
+    if (typeof sessionStorage === "undefined") return;
+    if (value) sessionStorage.setItem(GUEST_CACHE_RELOAD_GUARD_KEY, "1");
+    else sessionStorage.removeItem(GUEST_CACHE_RELOAD_GUARD_KEY);
+  } catch {
+    /* best-effort */
+  }
+}
+
+/**
  * Purge the per-device Firestore persistent cache when a signed-in identity
  * ends (logout, expiry, deletion). Terminating the client makes the module
- * `db` unusable, so a real clear reloads the page; memory-cache/test
- * environments return false and keep the current SPA session untouched.
+ * `db` unusable, so ANY termination reloads the page (even when another tab
+ * blocks the IndexedDB clear — cold-boot guest recovery retries that on the
+ * next boot); memory-cache/test environments do not terminate and keep the
+ * current SPA session untouched.
  */
 async function clearPersistentFirestoreCacheAfterIdentityExit(options?: {
   expiredNotice?: boolean;
@@ -93,14 +155,19 @@ async function clearPersistentFirestoreCacheAfterIdentityExit(options?: {
       writeLastAuthUid(null);
       return;
     }
-    const cleared = await clear();
+    const { cleared, terminated } = parseCacheClearResult(await clear());
     if (cleared) {
       // The persistent cache is gone: drop the marker so the reload's guest
       // boot does not start ANOTHER recovery pass (and never loops).
       writeLastAuthUid(null);
-      if (typeof window !== "undefined" && typeof window.location?.reload === "function") {
-        window.location.reload();
-      }
+      writeGuestCacheReloadGuard(false);
+      reloadPageOnce();
+    } else if (terminated) {
+      // `terminate(db)` ran but IndexedDB clear failed (another same-origin tab
+      // holds it open): leaving this SPA alive leaves `db` dead. Reload into a
+      // fresh Firestore client and KEEP `burg.last_auth_uid` so guest boot runs
+      // `recoverPreviousAccountCacheOnGuestBoot` for the on-disk cache.
+      reloadPageOnce();
     } else if (mod?.firestoreCacheKind !== "persistent") {
       // Nothing to clear on this device (memory cache / non-browser): the
       // marker has no meaning any more.
@@ -132,11 +199,19 @@ async function recoverPreviousAccountCacheOnGuestBoot(): Promise<void> {
       writeLastAuthUid(null);
       return;
     }
-    const cleared = await clear();
-    if (!cleared) return; // keep the marker and retry on the next boot
-    writeLastAuthUid(null);
-    if (typeof window !== "undefined" && typeof window.location?.reload === "function") {
-      window.location.reload();
+    const { cleared, terminated } = parseCacheClearResult(await clear());
+    if (cleared) {
+      writeLastAuthUid(null);
+      writeGuestCacheReloadGuard(false);
+      reloadPageOnce();
+      return;
+    }
+    if (terminated && !readGuestCacheReloadGuard()) {
+      // This fresh page's client was just terminated, so reload once for a
+      // live `db`; the sessionStorage guard prevents an infinite reload loop
+      // while another tab keeps IndexedDB locked. Marker stays for next boot.
+      writeGuestCacheReloadGuard(true);
+      reloadPageOnce();
     }
   } catch {
     // Keep the marker: the next boot retries the clear.

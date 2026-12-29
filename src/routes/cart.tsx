@@ -17,6 +17,7 @@ import { PayableLiveTotal } from "@/shared/components/common/PayableLiveTotal";
 import type { ApiResult } from "@/core/network/http";
 import { toUserMessage } from "@/core/errors/userMessages";
 import { cartBillView } from "@/features/cart/utils/cartBill";
+import { useCartPersistHydrated } from "@/features/cart/hooks/useCartPersistHydrated";
 
 import {
   cartRepository,
@@ -51,6 +52,7 @@ export const Route = createFileRoute("/cart")({
 function CartPage() {
   const navigate = useNavigate();
   const hydrated = useHydrated();
+  const persistHydrated = useCartPersistHydrated();
 
   const lines = useCartStore((s) => s.lines);
   const cartStoreId = useCartStore((s) => s.storeId);
@@ -325,13 +327,20 @@ function CartPage() {
   // cached figure.
   //
   // The ref keeps the line snapshot readable without re-running the check on
-  // every quantity tap (the effect must fire once per mount / retry).
+  // every quantity tap (the effect fires per mount / retry / line-count change
+  // AFTER cart persist has hydrated).
   const linesRef = React.useRef(lines);
   linesRef.current = lines;
   promoRef.current = promo;
   fulfillmentRef.current = fulfillment;
   React.useEffect(() => {
-    if (!hydrated) return;
+    // `cartStore` has `skipHydration: true` and rehydrates only after async
+    // auth bootstrap in `__root.tsx` — AFTER `useHydrated()` turns true. If we
+    // ran (and marked prices verified) on the pre-hydration `lines: []`, the
+    // persisted lines would then land with stale cached `unitPrice` and a
+    // permanently true `pricesVerified` (deps never fired again). Wait for
+    // persist hydration, then run on the actual rehydrated lines.
+    if (!hydrated || !persistHydrated) return;
     let active = true;
     const verifyPrices = (
       cartRepository as {
@@ -340,12 +349,15 @@ function CartPage() {
         >;
       }
     ).validateAndRefreshPriceLock;
-    // Empty cart / a partial repository double: nothing to verify, so the
-    // empty state and existing route tests keep their behaviour.
+    // Genuinely empty AFTER persist hydration / partial repository double:
+    // nothing to verify, so the empty-cart UX keeps its behaviour.
     if (linesRef.current.length === 0 || typeof verifyPrices !== "function") {
       setPricesVerified(true);
       return;
     }
+    // `validateAndRefreshPriceLock` re-reads the live menu, refreshes each
+    // line's `unitPrice` via `revalidateWithProducts`, and only THEN resolves
+    // `revalidated: true` — never mark verified before that resolves.
     setPricesVerified(false);
     setRepriceFailed(false);
     const failReprice = (reason: unknown) => {
@@ -370,7 +382,7 @@ function CartPage() {
     return () => {
       active = false;
     };
-  }, [hydrated, repriceAttempt]);
+  }, [hydrated, persistHydrated, lines.length, repriceAttempt]);
 
   // A fulfillment change from anywhere re-quotes the applied coupon first.
   // Declared before the recompute effect so its synchronous claim

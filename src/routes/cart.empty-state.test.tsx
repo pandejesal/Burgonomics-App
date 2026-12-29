@@ -239,7 +239,7 @@ async function mountCart() {
   await flush();
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.clearAllMocks();
   fixture.activeStore = { id: "store-A", name: "Surat Vesu" };
   fixture.fulfillment = "delivery";
@@ -273,6 +273,10 @@ beforeEach(() => {
     error: null,
     syncPending: false,
   });
+  // `cartStore` has `skipHydration: true`; the route now waits for cart persist
+  // rehydration before marking prices verified. Hydrate here like `__root.tsx`
+  // does at boot instead of seeding lines into an unhydrated store.
+  await useCartStore.persist.rehydrate();
   useCheckoutStore.setState({
     orderNotes: "",
     legacyOrderNotes: "",

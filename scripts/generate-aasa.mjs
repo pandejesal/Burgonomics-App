@@ -14,7 +14,19 @@ export function generateAasa(teamId) {
       // host, where /orders/* would otherwise always resolve to the customer
       // app when both are installed).
       details: [
-        { appID: `${teamId}.com.burgonomics`, paths: ["/orders/*", "/menu/*", "/profile/*"] },
+        {
+          appID: `${teamId}.com.burgonomics`,
+          paths: [
+            "/orders",
+            "/orders/*",
+            "/menu",
+            "/menu/*",
+            "/profile",
+            "/profile/*",
+            "/support",
+            "/support/*",
+          ],
+        },
         { appID: `${teamId}.com.burgonomics.partner`, paths: ["/orders/*", "/tickets/*"] },
       ],
     },

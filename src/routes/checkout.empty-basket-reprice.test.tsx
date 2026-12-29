@@ -334,7 +334,12 @@ describe("checkout mount-time price gate — empty basket", () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(container.textContent).not.toContain("Couldn't re-check today's prices");
 
-    // A line arrives without a remount (store update).
+    // A line arrives without a remount (store update). For a non-empty basket the
+    // real repository returns revalidated: true after refreshing live prices.
+    fixture.cart.validateAndRefreshPriceLock.mockResolvedValue({
+      success: true,
+      data: { revalidated: true, messages: [] },
+    });
     await act(async () => {
       cartDouble.cartState.lines = [
         {
@@ -350,9 +355,12 @@ describe("checkout mount-time price gate — empty basket", () => {
       ];
       emitCartChange();
     });
-    await act(async () => {});
-
-    // The bill computes straight away: no re-check alert, no Retry needed.
+    // The arriving line goes through the live price re-check and then bills —
+    // give its async validateAndRefreshPriceLock().then chain room to settle.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    // The bill computes after re-check: no re-check alert, no Retry needed.
     expect(fixture.cart.calculateTotals).toHaveBeenCalled();
     expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(stickyBar()).toContain("500.00");
