@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { ChevronDown, Plus, Send } from "lucide-react";
 import { AppBadge } from "@/shared/components/common/AppBadge";
 import { EmptyState } from "@/shared/components/feedback/EmptyState";
@@ -245,6 +245,10 @@ function TicketReplyComposer({
  * always fail. There is no guest reply endpoint.
  */
 function GuestReplyPrompt() {
+  const location = useLocation();
+  // Router-serialised search (`?ticketId=…&orderId=…`) so sign-in returns to
+  // the same expanded ticket instead of dropping back to bare `/support`.
+  const redirect = location.searchStr ? `/support${location.searchStr}` : "/support";
   return (
     <div className="space-y-1 border-t border-divider pt-3">
       <p className="font-medium text-text">Sign in to reply</p>
@@ -253,7 +257,7 @@ function GuestReplyPrompt() {
       </p>
       <Link
         to="/auth/login"
-        search={{ redirect: "/support" }}
+        search={{ redirect }}
         className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline-offset-2 hover:underline"
       >
         Sign in with your mobile number

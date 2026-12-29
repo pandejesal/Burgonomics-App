@@ -260,7 +260,7 @@ describe("OrderDetailsPage — fresh read after tracking refresh", () => {
     expect(container.textContent).not.toContain("Order not found");
     const notice = container.querySelector('[data-testid="order-refresh-notice"]');
     expect(notice).not.toBeNull();
-    expect(notice!.textContent).toContain("Live status couldn't be refreshed");
+    expect(notice!.textContent).toContain("We couldn't reach our servers. Please try again.");
     await unmount();
   });
 

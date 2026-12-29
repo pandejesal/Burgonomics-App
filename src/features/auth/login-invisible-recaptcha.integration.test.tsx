@@ -219,7 +219,11 @@ describe("login route — invisible reCAPTCHA", () => {
     expect(sdk.sendSms.mock.calls[0][2]).toBe(verifiers[0]);
     expect(useAuthStore.getState().status).toBe("otp_sent");
     expect(useAuthStore.getState().challenge?.otpToken).toBe("+919876543210");
-    expect(sdk.navigate).toHaveBeenCalledWith({ to: "/auth/otp", search: { redirect: undefined } });
+    expect(sdk.navigate).toHaveBeenCalledWith({
+      to: "/auth/otp",
+      search: { redirect: undefined },
+      replace: true,
+    });
     expect(sdk.toastError).not.toHaveBeenCalled();
   });
 

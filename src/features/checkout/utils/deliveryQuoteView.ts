@@ -86,15 +86,47 @@ export function isClosedStoreView(view: DeliveryQuoteView): boolean {
  * priced by the server from the store, and order creation reuses the quote's
  * branch (branchIdForQuotedFees), so it stays consistent.
  */
+/**
+ * ~11m at the equator: absorbs sub-metre GPS rounding jitter without letting a
+ * different address's pin pass as the quoted one.
+ */
+const DROP_PIN_TOLERANCE_DEG = 0.0001;
+
+const isFiniteCoord = (v: number | null | undefined): v is number =>
+  typeof v === "number" && Number.isFinite(v);
+
 function quoteMatchesContext(
   state: CheckoutFeesState,
   storeId: string | null | undefined,
   branchId: string | null | undefined,
+  dropLat?: number | null,
+  dropLng?: number | null,
 ): boolean {
   if (state.status !== "ready") return false;
   if (storeId != null && state.storeId != null && state.storeId !== storeId) return false;
   if (branchId != null && state.branchId != null && state.branchId !== branchId) {
     return false;
+  }
+  // Drop pin binds a courier fare and its deliveryQuoteId to ONE delivery
+  // address. Every quote minted by quoteCheckoutFees records dropLat/dropLng;
+  // useCheckoutFees supplies the live context pin. When both sides state a
+  // pin, a mismatch (e.g. an address switch before the re-quote lands) proves
+  // the fare belongs to another drop and must not unlock PAY. Like pre-binding
+  // storeId/branchId above, a pin-less pre-binding quote records no conflict
+  // (and checkoutFees is never persisted across sessions).
+  if (
+    state.orderType === "delivery" &&
+    isFiniteCoord(dropLat) &&
+    isFiniteCoord(dropLng) &&
+    isFiniteCoord(state.dropLat) &&
+    isFiniteCoord(state.dropLng)
+  ) {
+    if (
+      Math.abs(state.dropLat - dropLat) > DROP_PIN_TOLERANCE_DEG ||
+      Math.abs(state.dropLng - dropLng) > DROP_PIN_TOLERANCE_DEG
+    ) {
+      return false;
+    }
   }
   return true;
 }
@@ -117,6 +149,12 @@ export function deliveryQuoteView(input: {
    * the comparison to run (a branchless quote is resolved by the server).
    */
   branchId?: string | null;
+  /**
+   * Current drop pin for this delivery context (useCheckoutFees supplies it).
+   * Supplying it binds a delivery fare to this exact drop pin.
+   */
+  dropLat?: number | null;
+  dropLng?: number | null;
   now?: number;
 }): DeliveryQuoteView {
   const now = input.now ?? Date.now();
@@ -253,7 +291,7 @@ export function deliveryQuoteView(input: {
   const quoteIsForDelivery =
     state.status === "ready" &&
     state.orderType === "delivery" &&
-    quoteMatchesContext(state, input.storeId, input.branchId);
+    quoteMatchesContext(state, input.storeId, input.branchId, input.dropLat, input.dropLng);
   if (!quoteIsForDelivery || !isCheckoutFeesUsable(state, now)) {
     return {
       status: "loading",

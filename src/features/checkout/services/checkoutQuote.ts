@@ -69,6 +69,10 @@ export async function quoteCheckoutFees(
         // order creation reuses this branch instead of resolving another.
         storeId: ctx.storeId,
         branchId: ctx.branchId,
+        // Drop pin too: switching address must immediately invalidate a
+        // previous drop's fare and deliveryQuoteId (see quoteMatchesContext).
+        dropLat: ctx.dropLat,
+        dropLng: ctx.dropLng,
       }
     : {
         status: "unserviceable",

@@ -11,6 +11,7 @@ import {
   resolveInboxNavigation,
 } from "../src/features/notifications/utils/notificationRouting";
 vi.mock("@tanstack/react-router", () => ({
+  useLocation: () => ({ pathname: "/support", search: {}, searchStr: "" }),
   Link: ({
     to,
     search,

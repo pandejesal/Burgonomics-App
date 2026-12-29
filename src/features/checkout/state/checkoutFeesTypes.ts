@@ -63,6 +63,13 @@ export interface CheckoutFeesReady {
    * Absent on quotes minted before this binding existed — those are unbound.
    */
   branchId?: string | null;
+  /**
+   * The exact drop-off pin (6-decimal rounded, same as CheckoutFeesContext)
+   * this delivery quote was priced for. A fare/quoteId for one drop must never
+   * unlock payment for another drop while a re-quote is in flight.
+   */
+  dropLat?: number | null;
+  dropLng?: number | null;
 }
 
 export interface CheckoutFeesUnserviceable {

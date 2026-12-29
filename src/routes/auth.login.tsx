@@ -51,9 +51,13 @@ function LoginScreen() {
     const res = await requestOtp(sanitized, "sms");
     if (res.ok) {
       toast.success(`OTP sent via SMS to +91 ${sanitized}`);
+      // Replace Login so post-OTP `replace` lands on `[prev, target]` — Back
+      // from target never returns to a guest-only Login screen that bounces
+      // forward again. OTP's Edit Number / no-challenge paths replace back here.
       void navigate({
         to: "/auth/otp",
         search: { redirect: search.redirect },
+        replace: true,
       });
     } else {
       // P1-13: `requestOtp` failures carry raw Firebase text in `error`.

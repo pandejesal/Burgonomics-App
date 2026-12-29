@@ -21,6 +21,7 @@ import {
   type CustomerTicket,
 } from "./useCustomerTickets";
 vi.mock("@tanstack/react-router", () => ({
+  useLocation: () => ({ pathname: "/support", search: {}, searchStr: "" }),
   Link: ({ children }: { children: ReactNode }) => <span>{children}</span>,
 }));
 

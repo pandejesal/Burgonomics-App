@@ -367,7 +367,9 @@ function OrderDetailsPage() {
               className="flex items-center justify-between gap-3 rounded-[var(--radius-large)] border border-divider bg-bg-secondary p-3.5 text-sm font-medium text-text-secondary"
             >
               <span>
-                {loadError ?? "Live status couldn't be refreshed. Showing the last saved details."}
+                {loadError ??
+                  trackingError ??
+                  "Live status couldn't be refreshed. Showing the last saved details."}
               </span>
               <button
                 type="button"

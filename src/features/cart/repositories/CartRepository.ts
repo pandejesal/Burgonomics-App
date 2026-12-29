@@ -52,6 +52,25 @@ export interface AddItemInput {
   meta?: Record<string, unknown>;
 }
 
+/**
+ * Auth session hiccups (AUTH_REQUIRED) and throttling (HTTP 429) are failures
+ * to CHECK a coupon, never proof the coupon itself is dead — even though the
+ * transport marks AUTH_REQUIRED non-retryable (retrying cannot sign the user
+ * in). Never delete an applied coupon on these.
+ */
+function isCouponAuthOrThrottleError(error: {
+  code: string;
+  statusCode?: unknown;
+  details?: Record<string, unknown>;
+}): boolean {
+  return (
+    error.code === "AUTH_REQUIRED" ||
+    error.statusCode === 429 ||
+    error.details?.statusCode === 429 ||
+    error.details?.status === 429
+  );
+}
+
 export class CartRepository {
   readonly name = "CartRepository";
 
@@ -425,7 +444,7 @@ export class CartRepository {
     const identity = this.promoIdentity(promo);
     const res = await this.applyPromo({ code: promo.code, offerId: promo.offerId });
     if (res.success) return; // applyPromo already fenced its own commit
-    if (!res.error.retryable) {
+    if (!res.error.retryable && !isCouponAuthOrThrottleError(res.error)) {
       // Definitive refusal clears the coupon — but only the very promo this
       // refresh quoted, and only if the basket/store has not changed since
       // (applyPromo reports a changed basket as a retryable stale quote,
@@ -568,17 +587,20 @@ export class CartRepository {
         });
       }
       if (!recheck.success) {
-        if (recheck.error.retryable) {
-          // The authority could not be reached. That does NOT prove the code is
-          // bad, so the coupon is kept and checkout is blocked pending a retry
-          // rather than silently deleting a discount the customer chose.
+        if (recheck.error.retryable || isCouponAuthOrThrottleError(recheck.error)) {
+          // The authority could not be reached (or auth/throttling refused the
+          // CHECK). That does NOT prove the code is bad, so the coupon is kept
+          // and checkout is blocked pending a retry rather than deleting a
+          // discount the customer chose.
           return ok({
             valid: false,
             issues: [
               {
                 code: "other",
                 message:
-                  "We couldn't verify your coupon just now. Check your connection and try again.",
+                  recheck.error.code === "AUTH_REQUIRED"
+                    ? `We couldn't verify your coupon ${promo.code} because your session needs to be refreshed. Please sign in again — your coupon is still saved.`
+                    : "We couldn't verify your coupon just now. Check your connection and try again.",
               },
             ],
           });

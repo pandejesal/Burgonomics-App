@@ -72,7 +72,6 @@ const COUPON_DEATH_CODES = new Set([
   "COUPON_PER_CUSTOMER_LIMIT",
   "COUPON_EXHAUSTED",
   "COUPON_NO_DISCOUNT",
-  "COUPON_USAGE_UNAVAILABLE",
   "COUPON_REJECTED",
   "COUPON_SLOT_EXPIRED",
   "COUPON_SLOT_WRONG_INTENT",
@@ -98,12 +97,16 @@ const PROMO_AUTH_CODES = new Set([
  */
 export function promoRevalidationOutcome(
   appliedCode: string,
-  error: { code: string; retryable?: boolean },
+  error: { code: string; retryable?: boolean; statusCode?: number },
 ): { action: "keep" | "remove"; message: string } {
-  if (COUPON_DEATH_CODES.has(error.code)) {
+  // A transient/retryable check failure NEVER proves the coupon died — check it
+  // before COUPON_DEATH_CODES so even a retryable response carrying a listed
+  // code cannot delete a still-valid promo. Throttling (429) is likewise a
+  // check failure, not a coupon refusal.
+  if (error.retryable === true || error.statusCode === 429) {
     return {
-      action: "remove",
-      message: `Coupon ${appliedCode} is no longer valid and was removed.`,
+      action: "keep",
+      message: `Couldn't re-check coupon ${appliedCode}. Check your connection — it will be checked again at checkout.`,
     };
   }
   if (PROMO_AUTH_CODES.has(error.code)) {
@@ -118,10 +121,10 @@ export function promoRevalidationOutcome(
       message: `Coupon checks aren't available on this build. Coupon ${appliedCode} is saved and will be checked at checkout.`,
     };
   }
-  if (error.retryable === true) {
+  if (COUPON_DEATH_CODES.has(error.code)) {
     return {
-      action: "keep",
-      message: `Couldn't re-check coupon ${appliedCode}. Check your connection — it will be checked again at checkout.`,
+      action: "remove",
+      message: `Coupon ${appliedCode} is no longer valid and was removed.`,
     };
   }
   return {

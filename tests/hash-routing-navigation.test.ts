@@ -22,7 +22,10 @@ describe("internal navigation is router-based, never a raw pathname anchor", () 
     const source = read("../src/features/support/components/TicketListAccordion.tsx");
 
     expect(source).toContain('to="/auth/login"');
-    expect(source).toContain('search={{ redirect: "/support" }}');
+    // Redirect carries the live search params (ticketId etc.), not a hardcoded
+    // bare `/support` that drops the expanded ticket.
+    expect(source).toContain("search={{ redirect }}");
+    expect(source).not.toContain('search={{ redirect: "/support" }}');
     expect(source).not.toContain('href="/auth/login');
   });
 

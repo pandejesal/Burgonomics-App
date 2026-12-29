@@ -333,7 +333,7 @@ export const offersService = {
       return fail(
         payload?.reason || payload?.code || "COUPON_REJECTED",
         payload?.error || payload?.message || "This coupon can't be used right now.",
-        status >= 500,
+        status >= 500 || status === 429,
       );
     } catch (error) {
       if (error instanceof FunctionsBaseNotConfiguredError) {

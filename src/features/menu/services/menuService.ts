@@ -302,7 +302,12 @@ export function mapProductDoc(data: any, docId: string): Product | null {
       data.inStock === true &&
       data.isAvailable !== false &&
       data.available !== false &&
-      data.priceAvailable !== false,
+      data.priceAvailable !== false &&
+      // POS tombstone flags win over a stale `inStock: true` left by menuSyncWebhook
+      // (canonical parity: soldOutTimer.scheduler isPosDelisted).
+      data.delistedFromPos !== true &&
+      data.ghostRetired !== true &&
+      data.deleted !== true,
     customizable: customizations.length > 0 || Boolean(data.customizable),
     customizations,
     prepTimeMinutes: toPrepMinutes(data.prepTimeMinutes),

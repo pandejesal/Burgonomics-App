@@ -20,6 +20,7 @@ import { fail, ok, type ApiResult } from "@/core/network/http";
 import type { TicketMessage } from "@/features/support/services/ticketReads";
 import type { CustomerTicket } from "@/features/support/hooks/useCustomerTickets";
 vi.mock("@tanstack/react-router", () => ({
+  useLocation: () => ({ pathname: "/support", search: {}, searchStr: "" }),
   Link: ({
     to,
     search,

@@ -167,6 +167,8 @@ export function useCheckoutFees(override?: CheckoutFeesContextOverride): UseChec
     // the selected one.
     storeId,
     branchId,
+    dropLat,
+    dropLng,
   });
 
   return {
