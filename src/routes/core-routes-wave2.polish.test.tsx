@@ -143,7 +143,7 @@ describe("M6 - support content is local, so it can never fail or spin", () => {
     const mailHrefs = Array.from(container.querySelectorAll("a")).map((a) =>
       a.getAttribute("href"),
     );
-    expect(mailHrefs).toContain("mailto:support@burgonomics.com");
+    expect(mailHrefs).toContain("mailto:tech@burgonomics.com");
     // Owner decision 2026-12-16: privacy/grievance requests route to the
     // monitored support mailbox; a dedicated privacy@ address is not created
     // and must not be exposed as a contact channel.

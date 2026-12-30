@@ -51,14 +51,14 @@ _No missing facts — every statutory placeholder has been supplied and the page
 
 ## Part 2 — printed but unverified (no mark on the page; 1 release-blocking)
 
-### C1. Privacy / grievance / nodal contact (temporary support mailbox) — printed today as: support@burgonomics.com (temporary legal contact; dedicated privacy@ and nodal@ mailboxes not printed)
+### C1. Privacy / grievance / nodal contact (temporary support mailbox) — printed today as: tech@burgonomics.com (temporary legal contact; dedicated support@, privacy@ and nodal@ mailboxes not printed)
 
 - **Token id:** `grievance-mailbox`
 - **Release impact:** Operational monitoring note — not a release blocker.
 - **Who confirms it:** Owner / Burgonomics team
-- **Why it is needed:** Owner decision 2026-12-16: while dedicated privacy@ and nodal@ mailboxes do not exist, every printed privacy, grievance and nodal request routes to the monitored support mailbox. A data-deletion or grievance request that quietly bounces is the exact failure the DPDP Act penalises, so support@ must stay monitored and answer within the printed timelines. This is an operational check, not the FSSAI release blocker.
-- **Where it lands in code:** src/core/constants/app.ts — grievanceEmail and nodalEmail both currently point at support@burgonomics.com
-- **Done when:** support@burgonomics.com is monitored and answers privacy, grievance and nodal email within the printed timelines (acknowledge within 24 hours, resolve within 15 days), recorded with its date; dedicated privacy@ and nodal@ mailboxes are created later and the constants/pages updated.
+- **Why it is needed:** Owner instruction 2026-12-28 (Aditya Dave, WhatsApp): the company does not have a support mailbox yet, so every printed privacy, grievance and nodal request routes to tech@burgonomics.com until dedicated support@/privacy@/nodal@ mailboxes exist and are monitored. A data-deletion or grievance request that quietly bounces is the exact failure the DPDP Act penalises, so tech@ must stay monitored and answer within the printed timelines. This is an operational check, not the FSSAI release blocker.
+- **Where it lands in code:** src/core/constants/app.ts — grievanceEmail and nodalEmail both currently point at tech@burgonomics.com
+- **Done when:** tech@burgonomics.com is monitored and answers privacy, grievance and nodal email within the printed timelines (acknowledge within 24 hours, resolve within 15 days), recorded with its date; dedicated support@, privacy@ and nodal@ mailboxes are created later and the constants/pages updated.
 
 ### C2. FSSAI licence number for each outlet — printed today as: Not configured (masked 1072XXXXXXXXXX is held in source, never rendered on customer legal pages)
 
@@ -84,7 +84,7 @@ _No missing facts — every statutory placeholder has been supplied and the page
   is not required (owner decision 2026-12-10): complaints route through the monitored mailbox printed
   on the page.
 - **Privacy / grievance / nodal contact (owner decision 2026-12-16):** the pages print the temporary
-  monitored `support@burgonomics.com` address because dedicated privacy/nodal mailboxes do not
+  monitored `tech@burgonomics.com` address because dedicated privacy/nodal mailboxes do not
   exist yet. Keep it monitored and answer within the printed timelines; create the dedicated
   mailboxes later and regenerate this file and the pages. This is an operational note, not the
   FSSAI release blocker.

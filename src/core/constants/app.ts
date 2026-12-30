@@ -1,5 +1,5 @@
-/** The monitored customer support mailbox. */
-const SUPPORT_EMAIL = "support@burgonomics.com";
+/** The monitored customer support mailbox (owner instruction 2026-12-28). */
+const SUPPORT_EMAIL = "tech@burgonomics.com";
 
 export const APP = {
   name: "BURGONOMICS",
@@ -12,11 +12,13 @@ export const APP = {
   // Official franchise-deck WhatsApp line (+91 63576 80401). It is NOT an
   // order-support channel; the support screen labels it "Franchise enquiries".
   supportWhatsApp: "+91 63576 80401",
-  // Owner decision 2026-12-16: dedicated privacy@/nodal@ mailboxes do not
-  // exist yet, so every printed privacy, grievance and nodal request routes
-  // to the monitored support mailbox. Keep the keys distinct here — legal
-  // surfaces read them by role — and swap the values when the dedicated
-  // mailboxes are created. Never print an unmonitored address.
+  // Owner instruction 2026-12-28 (Aditya Dave, WhatsApp): the company does not
+  // have a support mailbox yet and asked us to use tech@burgonomics.com until
+  // it exists (supersedes the 2026-12-16 support@burgonomics.com placeholder).
+  // Every printed privacy, grievance and nodal request routes here until
+  // dedicated support@/privacy@/nodal@ mailboxes are created and monitored.
+  // Keep the keys distinct here — legal surfaces read them by role — and swap
+  // the values when real mailboxes exist. Never print an unmonitored address.
   grievanceEmail: SUPPORT_EMAIL,
   nodalEmail: SUPPORT_EMAIL,
   currency: "INR",

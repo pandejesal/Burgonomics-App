@@ -122,7 +122,7 @@ describe("FAQ answers are grounded in the app's own statements", () => {
 
   it("customer-facing support copy never names a Data Protection Officer", () => {
     // Owner decision 2026-12-16: no DPO is appointed and the temporary contact
-    // is support@burgonomics.com. Any "Data Protection Officer" phrasing would
+    // is tech@burgonomics.com. Any "Data Protection Officer" phrasing would
     // point a reviewer at a role that does not exist.
     const customerFacing = [
       ...LOCAL_FAQS.map((f) => `${f.question} ${f.answer}`),

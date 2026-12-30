@@ -16,7 +16,7 @@ describe("public account-deletion web page (Google Play requirement)", () => {
   it("documents both in-app deletion and the email request channel", () => {
     expect(html).toContain("Profile → Settings → Delete Account");
     expect(html).toContain("Account Deletion Request");
-    expect(html).toContain("support@burgonomics.com");
+    expect(html).toContain("tech@burgonomics.com");
     // Owner decision 2026-12-16: support@ is the temporary legal contact; the
     // dedicated privacy mailbox does not exist and must not be printed.
     expect(html).not.toContain("privacy@burgonomics.com");

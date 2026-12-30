@@ -118,21 +118,22 @@ export interface LegalConfirmation {
  * Facts the app DOES print but nobody has verified. These are not marked as
  * placeholders on the page (a value exists), yet the release checklist blocks
  * on every `blocking` item until the owner confirms it against the underlying
- * document. Owner decision 2026-12-16: the privacy/grievance/nodal contact is
- * the monitored support mailbox; its monitoring is an operational note, not a
- * submission blocker. The FSSAI licence stays the open blocker.
+ * document. Owner instruction 2026-12-28: the temporary privacy/grievance/nodal
+ * contact is tech@burgonomics.com (support@burgonomics.com mailbox does not
+ * exist yet); its monitoring is an operational note, not a submission blocker.
+ * The FSSAI licence stays the open blocker.
  */
 export const LEGAL_FACTS_TO_CONFIRM: LegalConfirmation[] = [
   {
     id: "grievance-mailbox",
     label: "Privacy / grievance / nodal contact (temporary support mailbox)",
-    currentValue: `${APP.grievanceEmail} (temporary legal contact; dedicated privacy@ and nodal@ mailboxes not printed)`,
+    currentValue: `${APP.grievanceEmail} (temporary legal contact; dedicated support@, privacy@ and nodal@ mailboxes not printed)`,
     owner: "Owner / Burgonomics team",
-    why: "Owner decision 2026-12-16: while dedicated privacy@ and nodal@ mailboxes do not exist, every printed privacy, grievance and nodal request routes to the monitored support mailbox. A data-deletion or grievance request that quietly bounces is the exact failure the DPDP Act penalises, so support@ must stay monitored and answer within the printed timelines. This is an operational check, not the FSSAI release blocker.",
+    why: "Owner instruction 2026-12-28 (Aditya Dave, WhatsApp): the company does not have a support mailbox yet, so every printed privacy, grievance and nodal request routes to tech@burgonomics.com until dedicated support@/privacy@/nodal@ mailboxes exist and are monitored. A data-deletion or grievance request that quietly bounces is the exact failure the DPDP Act penalises, so tech@ must stay monitored and answer within the printed timelines. This is an operational check, not the FSSAI release blocker.",
     codeLocation:
-      "src/core/constants/app.ts — grievanceEmail and nodalEmail both currently point at support@burgonomics.com",
+      "src/core/constants/app.ts — grievanceEmail and nodalEmail both currently point at tech@burgonomics.com",
     doneWhen:
-      "support@burgonomics.com is monitored and answers privacy, grievance and nodal email within the printed timelines (acknowledge within 24 hours, resolve within 15 days), recorded with its date; dedicated privacy@ and nodal@ mailboxes are created later and the constants/pages updated.",
+      "tech@burgonomics.com is monitored and answers privacy, grievance and nodal email within the printed timelines (acknowledge within 24 hours, resolve within 15 days), recorded with its date; dedicated support@, privacy@ and nodal@ mailboxes are created later and the constants/pages updated.",
     blocking: false,
   },
   {

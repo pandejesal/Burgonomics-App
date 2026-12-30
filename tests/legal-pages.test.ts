@@ -106,7 +106,7 @@ describe("2. placeholders are declared, used, and visibly marked", () => {
     const privacy = renderedText(rendered[0]);
     const grievance = renderedText(rendered[3]);
     for (const text of [privacy, grievance]) {
-      expect(text).toContain("support@burgonomics.com");
+      expect(text).toContain("tech@burgonomics.com");
       expect(text).not.toContain("privacy@burgonomics.com");
       expect(text).not.toContain("nodal@burgonomics.com");
       expect(text).not.toContain("[TO BE SUPPLIED:");
@@ -387,7 +387,7 @@ describe("4. the public HTML is generated and matches the app", () => {
       "../public/legal/delete-account/index.html",
     ]) {
       const html = read(path);
-      expect(html, `${path} must carry the support mailbox`).toContain("support@burgonomics.com");
+      expect(html, `${path} must carry the support mailbox`).toContain("tech@burgonomics.com");
       expect(html, `${path} must not print privacy@`).not.toContain("privacy@burgonomics.com");
       expect(html, `${path} must not print nodal@`).not.toContain("nodal@burgonomics.com");
     }
@@ -494,7 +494,7 @@ describe("6. LEGAL-FACTS-NEEDED.md is generated from the same module", () => {
     // C1 is the temporary support mailbox (operational), C2 the FSSAI blocker.
     expect(markdown).toContain("Operational monitoring note — not a release blocker.");
     expect(markdown).toContain("**BLOCKS store submission until confirmed.**");
-    expect(markdown).toContain("support@burgonomics.com");
+    expect(markdown).toContain("tech@burgonomics.com");
     expect(markdown).not.toContain("privacy@burgonomics.com");
     expect(markdown).not.toContain("nodal@burgonomics.com");
   });
