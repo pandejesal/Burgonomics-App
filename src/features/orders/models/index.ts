@@ -326,6 +326,12 @@ export interface OrderListQuery {
   page?: number;
   pageSize?: number;
   /**
+   * Upper bound on server order documents read into the session history
+   * window per listOrders cache fill (default 200). Pagination (page,
+   * pageSize, hasMore) still pages honestly within the loaded window.
+   */
+  limitCount?: number;
+  /**
    * Explicit user refresh (header button / retry after a degraded read):
    * bypass the once-per-session history cache AND its 30s failure cooldown.
    * Ordinary bucket/sort/search calls leave it unset and keep the cache.

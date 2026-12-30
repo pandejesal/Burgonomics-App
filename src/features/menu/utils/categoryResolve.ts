@@ -61,3 +61,52 @@ export function resolveCategoryParam(
   }
   return { status: "unknown", param: raw };
 }
+
+export interface CategoryListResolution {
+  /** True when `?category=` carries a comma-separated list of 2+ distinct tokens. */
+  isMulti: boolean;
+  /** Resolved real category ids in the store's category order (deduplicated). */
+  ids: string[];
+  /** List tokens that matched no category on this store. */
+  unknownTokens: string[];
+}
+
+/**
+ * Multi-category shortcut resolution for `?category=a,b,c`.
+ *
+ * Single-token values (`?category=b1`) return `isMulti: false` so callers keep
+ * using `resolveCategoryParam` (name matching, ambiguity notice, id canonicalise)
+ * unchanged. Multi-token lists resolve every token with the same exact rules —
+ * never fuzzy matching — and keep only real category ids in store order.
+ */
+export function resolveCategoryListParam(
+  param: string | undefined | null,
+  categories: ReadonlyArray<Pick<MenuCategoryModel, "id" | "name">>,
+): CategoryListResolution {
+  if (typeof param !== "string" || !param.trim()) {
+    return { isMulti: false, ids: [], unknownTokens: [] };
+  }
+  const tokens = Array.from(
+    new Set(
+      param
+        .split(",")
+        .map((token) => token.trim())
+        .filter(Boolean),
+    ),
+  );
+  if (tokens.length <= 1) {
+    return { isMulti: false, ids: [], unknownTokens: [] };
+  }
+
+  const matchedIds = new Set<string>();
+  const unknownTokens: string[] = [];
+  for (const token of tokens) {
+    const resolved = resolveCategoryParam(token, categories);
+    if (resolved.status === "resolved") matchedIds.add(resolved.id);
+    else unknownTokens.push(token);
+  }
+  const ids = categories
+    .map((category) => category.id)
+    .filter((id, index, all) => matchedIds.has(id) && all.indexOf(id) === index);
+  return { isMulti: true, ids, unknownTokens };
+}

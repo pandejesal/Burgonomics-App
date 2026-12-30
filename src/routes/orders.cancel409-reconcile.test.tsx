@@ -5,9 +5,8 @@
  *     (never the generic "store wasn't notified" line and never "HTTP 409"),
  *     marks `DISPATCH_BOOKING_IN_PROGRESS` retryable, and keeps other 409s
  *     non-retryable.
- *  2. `CancellationGraceCard` only runs a 1 Hz interval while the grace
- *     countdown is live — no timer on delivered/cancelled or expired cards,
- *     and an active timer is cleared when grace closes.
+ *  2. `CancellationGraceCard` runs no 1 Hz countdown interval at all (owner
+ *     policy 2026-11-18: stage + rider based cancellation, no 60s timer).
  *  3. `OrderDetailsPage` best-effort reloads order details after a failed
  *     cancel so a 409-refused order reconciles its state without losing the
  *     server's refusal message.
@@ -337,7 +336,7 @@ describe("ordersService.cancelOrder 409 refusal mapping", () => {
   });
 });
 
-describe("CancellationGraceCard countdown timer lifecycle", () => {
+describe("CancellationGraceCard timer lifecycle (no countdown under owner policy 2026-11-18)", () => {
   afterEach(() => {
     vi.useRealTimers();
     document.body.innerHTML = "";
@@ -383,21 +382,19 @@ describe("CancellationGraceCard countdown timer lifecycle", () => {
     }
   });
 
-  it("creates NO timer on the static grace-expired call-store card, and starts one only in grace", async () => {
+  it("runs NO 1 Hz interval on either the call-store card or a live cancellable card", async () => {
+    // Owner policy 2026-11-18: self-serve cancel is stage + rider based, not a
+    // 60-second countdown, so neither branch needs a per-second re-render timer.
     vi.useFakeTimers();
-    const expired = await mountCard(
-      buildOrder({ placedAt: new Date(Date.now() - 120_000).toISOString() }),
-    );
-    expect(expired.container.querySelector('[data-testid="grace-expired-card"]')).not.toBeNull();
+    const callStore = await mountCard(buildOrder({ riderName: "Rider One" } as Partial<Order>));
+    expect(callStore.container.querySelector('[data-testid="grace-expired-card"]')).not.toBeNull();
     expect(vi.getTimerCount()).toBe(0);
-    await expired.unmount();
+    await callStore.unmount();
 
     const live = await mountCard(buildOrder());
     expect(live.container.querySelector('[data-testid="cancellation-grace-card"]')).not.toBeNull();
-    expect(vi.getTimerCount()).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
 
-    // Once the order transitions to delivered, the effect cleanup clears the
-    // interval and the card returns null (still no conditional hook calls).
     await live.update(
       buildOrder({
         status: { code: "DELIVERED", label: "Delivered", kind: "completed", terminal: true },

@@ -17,7 +17,10 @@ import { useMenuStore } from "@/features/menu/state/menuStore";
 import { menuRepository } from "@/features/menu/repositories/MenuRepository";
 import { CategoryNavRail } from "@/features/menu/components/CategoryNavRail";
 import { MenuCategorySection } from "@/features/menu/components/MenuCategorySection";
-import { resolveCategoryParam } from "@/features/menu/utils/categoryResolve";
+import {
+  resolveCategoryListParam,
+  resolveCategoryParam,
+} from "@/features/menu/utils/categoryResolve";
 import { afterNextPaint } from "@/features/menu/utils/afterPaint";
 import {
   pickActiveSection,
@@ -310,10 +313,34 @@ function MenuPage() {
     [ensureSectionLoaded],
   );
 
+  const listResolution = React.useMemo(
+    () => resolveCategoryListParam(searchParams.category, categories),
+    [searchParams.category, categories],
+  );
+  const isShortcutFilter = listResolution.isMulti && listResolution.ids.length > 0;
+  const shortcutFilterKey = isShortcutFilter ? listResolution.ids.join(",") : null;
+
+  // Multi-category param (`?category=shakes,coolers,cold-coffee`) scopes the
+  // page to items in those categories (`categoryId` IN list). Single-category
+  // `?category=<id>` keeps the continuous page and jumps to its section.
+  const visibleCategories = React.useMemo(
+    () =>
+      isShortcutFilter
+        ? categories.filter((category) => listResolution.ids.includes(category.id))
+        : categories,
+    [categories, isShortcutFilter, listResolution],
+  );
+
   const handleCategorySelect = React.useCallback(
     (categoryId: string) => {
-      appliedParamRef.current = categoryId;
       setDeepLinkNotice(null);
+      if (isShortcutFilter && listResolution.ids.includes(categoryId)) {
+        // Inside a grouped shortcut filter, rail taps jump within the group and
+        // never drop the other member categories. Always re-jumps on repeat tap.
+        void revealCategory(categoryId, { focusHeading: true });
+        return;
+      }
+      appliedParamRef.current = categoryId;
       void navigate({
         to: "/menu",
         search: (prev: MenuSearchSchema) => ({ ...prev, category: categoryId }),
@@ -321,7 +348,7 @@ function MenuPage() {
       });
       void revealCategory(categoryId, { focusHeading: true });
     },
-    [navigate, revealCategory],
+    [navigate, revealCategory, isShortcutFilter, listResolution],
   );
 
   const handleViewModeToggle = React.useCallback(
@@ -344,15 +371,25 @@ function MenuPage() {
   }, [searchParams.view, viewMode, setViewMode]);
 
   const resolution = React.useMemo(
-    () => resolveCategoryParam(searchParams.category, categories),
-    [searchParams.category, categories],
+    () =>
+      listResolution.isMulti
+        ? ({ status: "none" } as const)
+        : resolveCategoryParam(searchParams.category, categories),
+    [listResolution.isMulti, searchParams, categories],
   );
 
-  /**
-   * URL → position. Runs on deep link and on back/forward only: it never writes
-   * the active section back into the URL, so scrolling cannot rewrite history
-   * and the observer cannot feed itself.
-   */
+  const clearShortcutFilter = React.useCallback(() => {
+    appliedParamRef.current = null;
+    void navigate({
+      to: "/menu",
+      search: (prev: MenuSearchSchema) => ({ ...prev, category: undefined }),
+      replace: true,
+    });
+  }, [navigate]);
+
+  // URL → position. Runs on deep link and on back/forward only: it never writes
+  // the active section back into the URL, so scrolling cannot rewrite history
+  // and the observer cannot feed itself.
   React.useEffect(() => {
     if (resolution.status === "none") {
       setDeepLinkNotice(null);
@@ -391,9 +428,35 @@ function MenuPage() {
     }
   }, [resolution, categories.length, revealCategory, navigate]);
 
+  // Multi-category shortcut URL → filtered sections + prime every member page.
+  React.useEffect(() => {
+    if (listResolution.isMulti && listResolution.ids.length === 0) {
+      if (categories.length === 0) return;
+      appliedParamRef.current = null;
+      setDeepLinkNotice(
+        `We couldn't find a category called “${searchParams.category}”. Here is the full menu instead.`,
+      );
+      return;
+    }
+    if (!shortcutFilterKey || categories.length === 0) return;
+    if (appliedParamRef.current === shortcutFilterKey) return;
+    appliedParamRef.current = shortcutFilterKey;
+    setDeepLinkNotice(null);
+    for (const id of listResolution.ids) void ensureSectionLoaded(id);
+    const firstId = listResolution.ids[0];
+    if (firstId) void revealCategory(firstId, { focusHeading: false });
+  }, [
+    listResolution,
+    shortcutFilterKey,
+    searchParams.category,
+    categories.length,
+    ensureSectionLoaded,
+    revealCategory,
+  ]);
+
   // Active heading follows the viewport. Reads layout only — never the URL.
   React.useEffect(() => {
-    if (categories.length === 0) return;
+    if (visibleCategories.length === 0) return;
     let frame = 0;
 
     const measure = () => {
@@ -411,7 +474,7 @@ function MenuPage() {
       }
 
       const sections: SectionViewportPosition[] = [];
-      for (const category of categories) {
+      for (const category of visibleCategories) {
         const element = sectionRefs.current.get(category.id);
         if (!element) continue;
         const rect = element.getBoundingClientRect();
@@ -422,6 +485,16 @@ function MenuPage() {
       }
       const next = pickActiveSection(sections, stickyOffset);
       if (next && next !== useMenuStore.getState().activeCategoryId) setActiveCategory(next);
+      if (
+        !isShortcutFilter &&
+        next &&
+        appliedParamRef.current !== null &&
+        next !== appliedParamRef.current
+      ) {
+        // User scrolled away from the URL's section: re-applying the same
+        // ?category= URL later must jump again, not hit the dedupe no-op.
+        appliedParamRef.current = null;
+      }
     };
 
     const schedule = () => {
@@ -443,7 +516,7 @@ function MenuPage() {
         window.cancelAnimationFrame(frame);
       }
     };
-  }, [categories, stickyOffset, setActiveCategory]);
+  }, [visibleCategories, isShortcutFilter, stickyOffset, setActiveCategory]);
 
   /**
    * Open the customizer only with REAL details. A customizable product needs
@@ -667,7 +740,7 @@ function MenuPage() {
               )}
             >
               <CategoryNavRail
-                categories={categories}
+                categories={visibleCategories}
                 activeCategoryId={activeCategoryId}
                 onSelectCategory={handleCategorySelect}
                 className={
@@ -682,14 +755,31 @@ function MenuPage() {
                     : "gap-3 px-4 py-2 border-t border-divider/40",
                 )}
               >
-                <Text
-                  variant="bodyMedium"
-                  tone="secondary"
-                  className={cn("font-medium text-sm", viewMode === "grid" && "sr-only")}
-                >
-                  {categories.length} {categories.length === 1 ? "category" : "categories"}
-                  {typeof totalItems === "number" ? ` • ${totalItems} items` : ""}
-                </Text>
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2">
+                  <Text
+                    variant="bodyMedium"
+                    tone="secondary"
+                    className={cn("font-medium text-sm", viewMode === "grid" && "sr-only")}
+                  >
+                    {visibleCategories.length}{" "}
+                    {visibleCategories.length === 1 ? "category" : "categories"}
+                    {isShortcutFilter
+                      ? " in selection"
+                      : typeof totalItems === "number"
+                        ? ` • ${totalItems} items`
+                        : ""}
+                  </Text>
+                  {isShortcutFilter && (
+                    <button
+                      type="button"
+                      data-testid="clear-category-filter"
+                      onClick={clearShortcutFilter}
+                      className="min-h-11 shrink-0 px-1 text-xs font-bold text-primary underline cursor-pointer"
+                    >
+                      Show full menu
+                    </button>
+                  )}
+                </div>
                 <div className="flex items-center gap-1" role="group" aria-label="View mode">
                   <button
                     type="button"
@@ -725,7 +815,7 @@ function MenuPage() {
 
             {/* Every real category, in the store's order, in one natural flow. */}
             <div className="pb-4">
-              {categories.map((category) => (
+              {visibleCategories.map((category) => (
                 <MenuCategorySection
                   key={category.id}
                   category={category}

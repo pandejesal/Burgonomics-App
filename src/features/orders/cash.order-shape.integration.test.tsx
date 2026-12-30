@@ -93,6 +93,7 @@ vi.mock("firebase/firestore", () => ({
   doc: (_db: unknown, path: string, id: string) => ({ path: `${path}/${id}`, id }),
   query: (ref: unknown, ...constraints: unknown[]) => ({ ...(ref as object), constraints }),
   where: (field: string, op: string, value: unknown) => ({ field, op, value }),
+  limit: (count: number) => ({ limit: count }),
   getDocs: (q: unknown) => fixture.getDocs(q),
   getDoc: (ref: unknown) => fixture.getDoc(ref),
   onSnapshot: (...args: unknown[]) => fixture.onSnapshot(...args),

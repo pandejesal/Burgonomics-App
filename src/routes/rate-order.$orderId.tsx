@@ -27,7 +27,7 @@ export const Route = createFileRoute("/rate-order/$orderId")({
 const RATING_TAGS = ["Hot & Fresh", "Crispy Buns", "Fast Delivery", "Great Packaging"] as const;
 const STARS = [1, 2, 3, 4, 5] as const;
 
-export function RateOrderPage() {
+function RateOrderPage() {
   const { orderId } = Route.useParams();
   const navigate = useNavigate();
   const hydrated = useHydrated();

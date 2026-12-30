@@ -90,12 +90,12 @@ describe("Home's available photographed menu shortcuts", () => {
     expect(document.activeElement).toBe(burgers);
   });
 
-  it("uses the first actual member's real ID and never eagerly fetches in menuStore", async () => {
+  it("navigates grouped shortcuts to ALL member category ids and single-member shortcuts to their single id, without touching menuStore", async () => {
     await mount();
     for (const [label, id] of [
-      ["Burgers", "pp-burger-first"],
+      ["Burgers", ["pp-burger-first", "pp-burger-second"].join(",")],
       ["Sides", "pp-sides"],
-      ["Shakes & Drinks", "pp-drink-first"],
+      ["Shakes & Drinks", ["pp-drink-first", "pp-drink-second"].join(",")],
     ]) {
       await act(async () => shortcut(label).click());
       expect(effects.navigate).toHaveBeenLastCalledWith({
@@ -106,6 +106,29 @@ describe("Home's available photographed menu shortcuts", () => {
     expect(effects.navigate).toHaveBeenCalledTimes(3);
     expect(effects.setActiveCategory).not.toHaveBeenCalled();
     expect(effects.menuStoreRead).not.toHaveBeenCalled();
+  });
+
+  it("includes ufo-burgers in Burgers and cold-coffee/coolers in Shakes & Drinks using HL Road ids", async () => {
+    await mount([
+      category("ufo-burgers", "UFO Burgers", 1),
+      category("classic-burgers", "Classic Burgers", 2),
+      category("cold-coffee", "Cold Coffee", 3),
+      category("coolers", "Coolers", 4),
+      category("shakes", "Shakes", 5),
+    ]);
+    await act(async () => shortcut("Burgers").click());
+    const burgersParam = (
+      effects.navigate.mock.calls.at(-1)?.[0] as { search: { category: string } }
+    ).search.category.split(",");
+    expect(burgersParam).toContain("ufo-burgers");
+    expect(burgersParam).toContain("classic-burgers");
+
+    await act(async () => shortcut("Shakes & Drinks").click());
+    const drinksParam = (
+      effects.navigate.mock.calls.at(-1)?.[0] as { search: { category: string } }
+    ).search.category.split(",");
+    expect(drinksParam).toEqual(expect.arrayContaining(["shakes", "coolers", "cold-coffee"]));
+    expect(drinksParam).toHaveLength(3);
   });
 
   it("hides unlisted Wraps rather than showing an empty primary card or substituting burger art", async () => {

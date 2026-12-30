@@ -576,7 +576,7 @@ describe("Prompt 26: Live Order Tracking & Porter GPS Map Suite", () => {
   });
 });
 
-describe("7. 60-Second Cancellation Grace Flow", () => {
+describe("7. Customer Self-Serve Cancellation Window (owner policy 2026-11-18)", () => {
   const buildOrder = (overrides: Record<string, unknown> = {}) =>
     ({
       id: "ord_grace_1",
@@ -626,11 +626,14 @@ describe("7. 60-Second Cancellation Grace Flow", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders the live countdown while the order is still inside the 60s window", async () => {
+  it("renders stage-based cancellation copy (no countdown bar) on a PLACED order", async () => {
+    // Owner policy 2026-11-18: replaces the 60s countdown heading/bar with the
+    // stage-based rider-assignment window.
     const { container, unmount } = await mount(<CancellationGraceCard order={buildOrder()} />);
 
-    // placedAt is 10s old → 50s of grace remaining.
-    expect(container.textContent).toContain("Cancellation Grace Period: 50s remaining");
+    expect(container.textContent).toContain("You can cancel this order until a rider is assigned.");
+    expect(container.textContent).not.toContain("Cancellation Grace Period");
+    expect(container.querySelector('[role="progressbar"]')).toBeNull();
     expect(container.querySelector('[data-testid="cancel-order-button"]')).toBeTruthy();
     expect(container.querySelector('[data-testid="call-store-link"]')).toBeNull();
     await unmount();
@@ -729,11 +732,23 @@ describe("7. 60-Second Cancellation Grace Flow", () => {
     await unmount();
   });
 
-  it("switches to 'Call Store' once the 60s window has expired", async () => {
+  it("keeps Cancel available on a PLACED order even after 61 seconds", async () => {
+    // Owner policy 2026-11-18: the 60s timer no longer closes the window.
     const { container, unmount } = await mount(
       <CancellationGraceCard
         order={buildOrder({ placedAt: new Date(Date.now() - 61_000).toISOString() })}
       />,
+    );
+    expect(container.querySelector('[data-testid="cancel-order-button"]')).toBeTruthy();
+    expect(container.querySelector('[data-testid="call-store-link"]')).toBeNull();
+    await unmount();
+  });
+
+  it("switches to 'Call Store' once a delivery rider is assigned", async () => {
+    // Owner policy 2026-11-18: rider assignment — not elapsed seconds — closes
+    // self-serve cancellation.
+    const { container, unmount } = await mount(
+      <CancellationGraceCard order={buildOrder({ riderName: "Asha Patel" })} />,
     );
 
     expect(container.querySelector('[data-testid="cancel-order-button"]')).toBeNull();
@@ -749,10 +764,9 @@ describe("7. 60-Second Cancellation Grace Flow", () => {
   });
 
   it("offers the in-app ticket and the monitored mailbox once the window closes (W5-R1-F1)", async () => {
+    // Closed via rider assignment (owner policy 2026-11-18), not a 60s clock.
     const { container, unmount } = await mount(
-      <CancellationGraceCard
-        order={buildOrder({ placedAt: new Date(Date.now() - 61_000).toISOString() })}
-      />,
+      <CancellationGraceCard order={buildOrder({ deliveryStatus: "rider_assigned" })} />,
     );
 
     const ticket = container.querySelector('[data-testid="raise-ticket-link"]');
@@ -775,7 +789,7 @@ describe("7. 60-Second Cancellation Grace Flow", () => {
       <CancellationGraceCard
         order={buildOrder({
           shortCode: "",
-          placedAt: new Date(Date.now() - 61_000).toISOString(),
+          deliveryStatus: "driver_allocated",
         })}
       />,
     );
@@ -786,22 +800,21 @@ describe("7. 60-Second Cancellation Grace Flow", () => {
     await unmount();
   });
 
-  it("grants no countdown or self-cancel when the placement time is unreadable", async () => {
-    // W5-R1-F4 port: the dead duplicate component pinned this fail-closed rule;
-    // the live card must keep it. A missing timestamp cannot verify a 60s
-    // window, so the only honest affordance is calling the store.
+  it("does not depend on the placement timestamp to offer Cancel on a PLACED order", async () => {
+    // Owner policy 2026-11-18 replaces the 60s placement-time window, so a
+    // missing/unreadable placedAt no longer strips self-cancel on a PLACED
+    // order; the server checks status + rider assignment, never placedAt.
     const { container, unmount } = await mount(
       <CancellationGraceCard order={buildOrder({ placedAt: undefined })} />,
     );
 
     expect(container.textContent).not.toContain("Cancellation Grace Period");
-    expect(container.querySelector('[data-testid="cancel-order-button"]')).toBeNull();
-    expect(container.querySelector('[data-testid="grace-expired-card"]')).toBeTruthy();
-    expect(container.querySelector('[data-testid="call-store-link"]')).toBeTruthy();
+    expect(container.querySelector('[data-testid="cancel-order-button"]')).toBeTruthy();
+    expect(container.querySelector('[data-testid="grace-expired-card"]')).toBeNull();
     await unmount();
   });
 
-  it("switches to 'Call Store' as soon as the kitchen starts (PREPARING)", async () => {
+  it("still offers self-cancel during PREPARING when no rider is assigned (owner policy 2026-11-18)", async () => {
     const { container, unmount } = await mount(
       <CancellationGraceCard
         order={buildOrder({
@@ -810,9 +823,11 @@ describe("7. 60-Second Cancellation Grace Flow", () => {
       />,
     );
 
-    // Still inside 60s, but the kitchen already accepted — no self-cancel.
-    expect(container.querySelector('[data-testid="cancel-order-button"]')).toBeNull();
-    expect(container.querySelector('[data-testid="call-store-link"]')).toBeTruthy();
+    expect(container.querySelector('[data-testid="cancel-order-button"]')).toBeTruthy();
+    expect(container.textContent).toContain(
+      "Kitchen is preparing your order — you can still cancel before a rider is assigned.",
+    );
+    expect(container.querySelector('[data-testid="call-store-link"]')).toBeNull();
     await unmount();
   });
 
@@ -834,7 +849,9 @@ describe("7. 60-Second Cancellation Grace Flow", () => {
       <CancellationGraceCard
         order={buildOrder({
           store: { id: "s1", name: "Burgonomics CG Road", phone: "12345" },
-          placedAt: new Date(Date.now() - 61_000).toISOString(),
+          // Rider assigned closes self-cancel (owner policy 2026-11-18) so the
+          // call-store card is the branch under test.
+          riderPhone: "+919800000001",
         })}
       />,
     );

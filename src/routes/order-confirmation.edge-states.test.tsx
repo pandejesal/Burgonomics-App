@@ -182,6 +182,24 @@ describe("order-confirmation edge states", () => {
     expect(fixture.toastSuccess).not.toHaveBeenCalled();
   });
 
+  it("keeps the WhatsApp switch off and never toasts success when the server returns success:false", async () => {
+    fixture.setWhatsappOptIn.mockResolvedValue({
+      success: false,
+      error: { code: "WRITE_FAILED", message: "We couldn't save your WhatsApp preference." },
+    });
+    await mount();
+    const toggle = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Send updates via WhatsApp"]',
+    );
+    expect(toggle).toBeTruthy();
+    await act(async () => toggle?.click());
+    await act(async () => {});
+    expect(toggle?.disabled).toBe(false);
+    expect(toggle?.getAttribute("aria-checked")).toBe("false");
+    expect(fixture.toastError).toHaveBeenCalled();
+    expect(fixture.toastSuccess).not.toHaveBeenCalled();
+  });
+
   it("re-enables Cancel order and reports the error when cancellation throws", async () => {
     fixture.paymentState = "unpaid";
     fixture.cancelOrder.mockRejectedValue(new Error("network down"));

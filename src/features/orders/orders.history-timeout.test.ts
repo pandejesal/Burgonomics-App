@@ -38,6 +38,7 @@ vi.mock("firebase/firestore", () => ({
     return { ref, constraints };
   },
   where: (field: string, op: string, value: unknown) => ({ field, op, value }),
+  limit: (count: number) => ({ limit: count }),
   getDocs: (q: unknown) => fixture.getDocs(q),
   getDoc: (ref: unknown) => fixture.getDoc(ref),
 }));

@@ -1,8 +1,8 @@
 /** @vitest-environment jsdom */
 /**
  * Regression: (1) a refunded payment marker must outrank a stale snapshot
- * "paid" in the track-route merge; (2) a future placedAt (clock skew) must
- * clamp the cancellation grace countdown to the real 60s window.
+ * "paid" in the track-route merge; (2) cancellation eligibility is governed by
+ * stage + rider assignment (owner policy 2026-11-18), never a placement clock.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import * as React from "react";
@@ -154,7 +154,10 @@ describe("track regression: payment precedence + grace clamp", () => {
     await unmount();
   });
 
-  it("future placedAt clamps grace to 60s remaining (aria + bar within max)", async () => {
+  it("future placedAt renders stage-based cancel copy without a clock countdown", async () => {
+    // Owner policy 2026-11-18: replaces the 60s clock-skew countdown clamp.
+    // Cancellation no longer depends on placedAt at all, so clock skew cannot
+    // stretch or shrink a countdown bar (and none is rendered).
     const order = {
       id: "ord_regression_1",
       shortCode: "BG-REG1",
@@ -168,11 +171,10 @@ describe("track regression: payment precedence + grace clamp", () => {
     } as unknown as Order;
 
     const { container, unmount } = await mount(<CancellationGraceCard order={order} />);
-    expect(container.textContent).toContain("Cancellation Grace Period: 60s remaining");
-    const bar = container.querySelector('[role="progressbar"]');
-    expect(bar?.getAttribute("aria-valuenow")).toBe("60");
-    expect(bar?.getAttribute("aria-valuemax")).toBe("60");
-    expect((bar?.firstElementChild as HTMLElement | null)?.style.width).toBe("100%");
+    expect(container.querySelector('[data-testid="cancel-order-button"]')).not.toBeNull();
+    expect(container.textContent).toContain("You can cancel this order until a rider is assigned.");
+    expect(container.textContent).not.toContain("Cancellation Grace Period");
+    expect(container.querySelector('[role="progressbar"]')).toBeNull();
     await unmount();
   });
 });

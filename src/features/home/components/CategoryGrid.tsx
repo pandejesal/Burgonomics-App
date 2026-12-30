@@ -183,19 +183,23 @@ export function CategoryGrid({ categories, className }: Props) {
     <div className={cn("px-4", className)}>
       <div className="grid w-full grid-cols-2 gap-2.5 sm:gap-3">
         {shortcuts.map((shortcut, index) => {
-          const target = shortcut.members[0];
+          const memberIds = shortcut.members.map((member) => member.id);
           return (
             <button
               key={shortcut.key}
               type="button"
-              disabled={!target}
+              disabled={memberIds.length === 0}
               aria-label={shortcut.label}
               onClick={() => {
-                if (!target) return;
+                if (memberIds.length === 0) return;
                 void HapticService.selection();
                 void navigate({
                   to: "/menu",
-                  search: { category: target.id },
+                  // Single-member shortcuts keep the plain category deep link;
+                  // grouped shortcuts open menu filtered to every member id.
+                  search: {
+                    category: memberIds.length === 1 ? memberIds[0] : memberIds.join(","),
+                  },
                 });
               }}
               className={cn(

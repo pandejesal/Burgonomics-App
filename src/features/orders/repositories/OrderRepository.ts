@@ -1192,8 +1192,9 @@ export class OrderRepository {
   // -- Actions ---------------------------------------------------------
 
   /**
-   * Persist the WhatsApp order-alert opt-in (P0-3). Upserts the store on
-   * success so readers converge without a refetch.
+   * Persist the WhatsApp order-alert opt-in via POST /orders/whatsappOptIn
+   * (server-stamped consent timestamp). Upserts the store ONLY on a confirmed
+   * server success so readers never claim an unstamped/failed opt-in.
    */
   async setWhatsappOptIn(id: string, optIn: boolean): Promise<ApiResult<Order>> {
     const res = await this.service.setWhatsappOptIn(id, optIn);

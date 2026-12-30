@@ -32,6 +32,9 @@ vi.mock("@/features/orders", () => ({
   selectOrderById: (id: string) => (s: { byId: Record<string, Order> }) => s.byId[id] ?? null,
   orderRepository: { getOrder: async () => ({ success: true, data: fixture.order }) },
   useOrderTracking: () => ({ status: "tracking", snapshot: fixture.snapshot, refresh: vi.fn() }),
+  // PLACED orders now render the self-serve Cancel card (owner policy
+  // 2026-11-18: stage + rider window, no 60s expiry); dialog is out of scope here.
+  CancelOrderDialog: () => null,
 }));
 vi.mock("@/features/tracking", () => ({
   DeliveryStepTracker: () => null,

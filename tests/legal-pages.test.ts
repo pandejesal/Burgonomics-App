@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
-  CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS,
   LEGAL_DOCUMENTS,
   LEGAL_DOCUMENTS_BY_SLUG,
   LEGAL_FACTS_TO_CONFIRM,
@@ -31,8 +30,9 @@ import {
  *   3. a missing statutory fact is visibly MARKED, never a plausible-looking
  *      number or a bare role title (that was the original defect: the Grievance
  *      Officer rendered as "Manager — Legal" and the FSSAI line vanished);
- *   4. the cancellation copy matches exactly what the app offers (the 60-second
- *      self-serve button) and never promises more than the server accepts;
+ *   4. the cancellation copy matches exactly what the app offers (owner policy
+ *      2026-11-18: self-serve while being prepared or earlier and no rider
+ *      assigned) and never promises more than the server accepts;
  *   5. retention separates our own 8-year policy from the GST statutory floor
  *      (at least 6 years from the annual-return due date);
  *   6. the published HTML carries the same text as the app, has no BOM, and
@@ -165,23 +165,16 @@ describe("3. the cancellation copy matches the app and the server", () => {
   );
   const cancelServer = existsSync(cancelServerPath) ? readFileSync(cancelServerPath, "utf8") : "";
 
-  it("advertises exactly the 60-second window the order screen implements", () => {
-    // W9-R1-F6: the screen must DERIVE the window from the shared constant.
-    // The old bare `60` (countdown, aria-valuemax and progress width) could
-    // drift from the legal copy without any test noticing a divergence.
-    const routeWindow = trackRoute.match(/Math\.max\(0,\s*([A-Z][A-Z0-9_]*)\s*-\s*elapsed\)/);
-    expect(routeWindow, "order screen countdown constant").not.toBeNull();
-    expect(routeWindow?.[1]).toBe("CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS");
-    expect(trackRoute).toContain(
-      'import { CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS } from "@/features/legal/content/legalContent"',
-    );
-    expect(trackRoute, "no bare 60-second countdown literal").not.toMatch(/Math\.max\(0,\s*60\s*-/);
-    expect(trackRoute, "aria-valuemax must use the constant").not.toMatch(/aria-valuemax=\{60\}/);
-    expect(trackRoute, "progress width must use the constant").not.toMatch(
-      /remainingSec\s*\/\s*60\b/,
-    );
-    expect(refund).toContain(`${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS} seconds`);
-    expect(terms).toContain(`${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS} seconds`);
+  it("advertises the stage-and-rider window the order screen implements, never a 60-second timer", () => {
+    // Owner policy 2026-11-18: replaces the old 60-second grace cutoff. The
+    // order screen derives eligibility from status + rider assignment, not a
+    // placement-age countdown, and legal copy must say the same.
+    expect(trackRoute).toContain("isOrderCancellableOnClient(order)");
+    expect(trackRoute).toContain("!hasOrderRiderAssigned(order)");
+    expect(trackRoute).not.toContain("CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS");
+    expect(trackRoute).not.toMatch(/remainingSec/);
+    expect(refund).not.toMatch(/60[- ]second/i);
+    expect(terms).not.toMatch(/60[- ]second/i);
   });
 
   it("names only the statuses the order screen keeps cancellable", () => {
@@ -193,13 +186,20 @@ describe("3. the cancellation copy matches the app and the server", () => {
     const cancellableStatuses = [...(cancelSet?.[1] ?? "").matchAll(/"([A-Z_]+)"/g)].map(
       (match) => match[1],
     );
-    expect(cancellableStatuses).toEqual(["PLACED", "ORDER_PLACED", "PENDING", "CONFIRMED"]);
-    expect(refund).toMatch(/placed, pending or confirmed/i);
-    // The old copy promised cancellation "while your order is being prepared or
-    // earlier". The app's button closes after 60 seconds, so that promise is
-    // withdrawn rather than left standing over a button the customer never sees.
-    expect(refund).not.toMatch(/being prepared or earlier/i);
-    expect(terms).not.toMatch(/being prepared or earlier/i);
+    // Owner policy 2026-11-18 + server STATUS_RANK (max rank 2 = PREPARING):
+    // ACCEPTED (rank 1) and PREPARING (rank 2) are included; KITCHEN_PREPARING
+    // is unranked on the server (409) and stays excluded.
+    expect(cancellableStatuses).toEqual([
+      "PLACED",
+      "ORDER_PLACED",
+      "PENDING",
+      "CONFIRMED",
+      "ACCEPTED",
+      "PREPARING",
+    ]);
+    expect(cancellableStatuses).not.toContain("KITCHEN_PREPARING");
+    expect(refund).toMatch(/being prepared or earlier/i);
+    expect(terms).toMatch(/being prepared or earlier/i);
     expect(refund).not.toMatch(/cancel any time/i);
     expect(refund).not.toMatch(/any time before delivery/i);
     expect(terms).not.toMatch(/cancel any time/i);
@@ -225,7 +225,7 @@ describe("3. the cancellation copy matches the app and the server", () => {
 
   it("states the unpaid-order cancel route honestly", () => {
     // W7-R1-F2: Order Details offers Cancel order on an unpaid order for as
-    // long as it stays unpaid, which the 60-second window alone contradicted.
+    // long as it stays unpaid, subject to the same stage/rider limits.
     // The copy must name that screen, say no money moved and no refund is due,
     // and never promise an unbounded window on a PAID order.
     expect(detailRoute).toMatch(/paymentState === "unpaid"/);

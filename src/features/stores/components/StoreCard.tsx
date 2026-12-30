@@ -26,7 +26,11 @@ import {
   OUT_OF_AREA_MESSAGE,
   PICKUP_TOO_FAR_MESSAGE,
 } from "@/features/stores/utils/serviceArea";
-import { getPermanentMapUrl, openDirections } from "@/features/stores/utils/navigation";
+import {
+  getPermanentMapUrl,
+  openDirections,
+  openGoogleMapsUrl,
+} from "@/features/stores/utils/navigation";
 import { useStoreSelection, resolveDeliveryCoords } from "@/features/stores/state/storeStore";
 import { toast } from "sonner";
 import { HapticService } from "@/core/services/haptics";
@@ -188,7 +192,7 @@ export function StoreCard({
   const handleOpenInMaps = (e?: React.MouseEvent) => {
     e?.stopPropagation();
     const url = getPermanentMapUrl(store.lat, store.lng);
-    window.open(url, "_blank");
+    openGoogleMapsUrl(url);
   };
 
   /**

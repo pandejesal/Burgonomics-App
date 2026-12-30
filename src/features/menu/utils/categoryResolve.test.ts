@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { normalizeCategoryToken, resolveCategoryParam } from "./categoryResolve";
+import {
+  normalizeCategoryToken,
+  resolveCategoryListParam,
+  resolveCategoryParam,
+} from "./categoryResolve";
 
 const categories = [
   { id: "cat_burgers", name: "Burgers" },
@@ -65,5 +69,41 @@ describe("resolveCategoryParam", () => {
       status: "unknown",
       param: "home_shortcut_beverages",
     });
+  });
+});
+
+describe("resolveCategoryListParam", () => {
+  it("leaves single-token values on the legacy single-category resolver", () => {
+    expect(resolveCategoryListParam("cat_burgers", categories)).toEqual({
+      isMulti: false,
+      ids: [],
+      unknownTokens: [],
+    });
+    expect(resolveCategoryListParam("cat_burgers,", categories).isMulti).toBe(false);
+    expect(resolveCategoryListParam(undefined, categories).isMulti).toBe(false);
+  });
+
+  it("resolves comma-separated category ids in store order and dedupes", () => {
+    const result = resolveCategoryListParam(
+      " cat_beverages,cat_burgers,cat_beverages ",
+      categories,
+    );
+    expect(result).toEqual({
+      isMulti: true,
+      ids: ["cat_burgers", "cat_beverages"],
+      unknownTokens: [],
+    });
+  });
+
+  it("drops unknown tokens without failing the known ones and reports them", () => {
+    const result = resolveCategoryListParam("cat_burgers,not-a-category", categories);
+    expect(result.isMulti).toBe(true);
+    expect(result.ids).toEqual(["cat_burgers"]);
+    expect(result.unknownTokens).toEqual(["not-a-category"]);
+  });
+
+  it("returns empty ids when none of the listed categories exist", () => {
+    const result = resolveCategoryListParam("nope1,nope2", categories);
+    expect(result).toEqual({ isMulti: true, ids: [], unknownTokens: ["nope1", "nope2"] });
   });
 });

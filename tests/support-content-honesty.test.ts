@@ -85,23 +85,24 @@ describe("FAQ answers are grounded in the app's own statements", () => {
     expect(a).toContain("Razorpay");
   });
 
-  it("cancellation answer restates the legal 60-second self-serve window", () => {
-    // The legal content (and the screen it describes) allows self-serve
-    // cancellation for 60 seconds while the order is placed/pending/confirmed.
-    // The old FAQ promised "free cancellation while being prepared", which was
-    // wider than the window customers actually get.
+  it("cancellation answer restates the legal stage-and-rider self-serve window", () => {
+    // Owner policy 2026-11-18: the legal content (and the track screen it
+    // describes) allows self-serve cancellation while being prepared or earlier
+    // and before a rider is assigned — no 60-second timer. FAQ must not promise
+    // more than that (and must keep naming Help & Support / store contact once
+    // the window closes).
     expect(refundSrc).toMatch(/before a rider has been assigned/);
-    expect(refundSrc).toContain("CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS");
+    expect(refundSrc).toMatch(/being prepared or earlier/i);
+    expect(refundSrc).not.toContain("CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS");
     const a = byId("faq-cancel").answer;
-    expect(a).toContain("60 seconds");
-    expect(a).toMatch(/placed, pending or confirmed/);
+    expect(a).not.toMatch(/60[- ]second/i);
+    expect(a).toMatch(/being prepared or earlier/i);
     expect(a).toMatch(/support ticket/i);
     expect(a).toMatch(/rider has been assigned/i);
-    expect(a).not.toMatch(/being prepared or earlier/i);
     expect(a).not.toMatch(/kitchen confirms/i);
     // W7-R1-F2: the Order Details screen offers Cancel order on an UNPAID order
-    // indefinitely (paymentState === "unpaid"), so the Help answer and the legal
-    // copy must state that route instead of implying the 60s button is all.
+    // while unpaid (paymentState === "unpaid"), so the Help answer and the legal
+    // copy must state that route explicitly.
     expect(a).toMatch(/Order Details/i);
     expect(a).toMatch(/unpaid/i);
     expect(a).toMatch(/no refund|nothing was charged/i);

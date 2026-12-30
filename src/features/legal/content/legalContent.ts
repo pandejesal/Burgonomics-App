@@ -16,21 +16,23 @@
  *
  * FACTS come only from the app's own constants (`src/core/constants/app.ts`)
  * and from behaviour the code actually implements:
- *   - cancellation window: the customer-facing one is the app's 60-second
- *     self-serve grace on the order screen
- *     (`src/routes/orders.$orderId.track.tsx`), offered only while the order is
- *     still placed / pending / confirmed. Behind it,
- *     `functions/src/modules/orders/customerCancel.ts` accepts a customer
- *     cancellation up to PREPARING and refuses once a rider is assigned or the
- *     order is ready or later. The server accepts everything the button offers
- *     (and more), so the copy below describes the button the customer actually
- *     gets and never promises a window the app does not show. An order whose
- *     payment has NOT completed additionally keeps a Cancel order action on
- *     its Order Details screen (`src/routes/orders.$orderId.index.tsx`, gated on
- *     `paymentState === "unpaid"`) for as long as it stays unpaid: no money
- *     moved, so no refund is involved. The copy names that route explicitly so
- *     a reviewer never sees the 60-second window contradict a button that is
- *     still on screen;
+ *   - cancellation window: under the owner product decision of 18 Nov 2026,
+ *     the customer self-serve window on the order screen
+ *     (`src/routes/orders.$orderId.track.tsx`) is stage-based, not a 60-second
+ *     timer: the customer can cancel in the app while the order is being
+ *     prepared or earlier (placed / pending / confirmed / accepted / preparing)
+ *     and before a delivery rider has been assigned. That mirrors
+ *     `functions/src/modules/orders/customerCancel.ts`, which accepts up to
+ *     PREPARING and refuses once a rider is assigned or the order is ready,
+ *     picked up or out for delivery. Once a rider is assigned or the order is
+ *     ready, the screen offers the outlet's phone number, a support ticket and
+ *     email support (Help & Support) instead. An order whose payment has NOT
+ *     completed additionally keeps a Cancel order action on its Order Details
+ *     screen (`src/routes/orders.$orderId.index.tsx`, gated on
+ *     `paymentState === "unpaid"`) for as long as it stays unpaid (and has not
+ *     moved past preparation or had a rider assigned): no money moved, so no
+ *     refund is involved. The copy names that route explicitly so a reviewer
+ *     never sees a stated window contradict a button that is still on screen;
  *   - refund routing: a cancelled PAID order queues one refund row for human
  *     approval, then Razorpay returns the money to the original method
  *     (`functions/src/modules/orders/cancelRefundObligation.ts`);
@@ -58,17 +60,6 @@ import {
 
 /** Effective date of these documents. */
 export const LEGAL_EFFECTIVE_DATE = "20 November 2026";
-
-/**
- * The in-app self-serve cancellation window, in seconds.
- *
- * The Customer order screen (`src/routes/orders.$orderId.track.tsx`) shows its
- * Cancel button for exactly this long after placement, and only while the order
- * is still PLACED / ORDER_PLACED / PENDING / CONFIRMED. The legal copy is built
- * from this value and `tests/legal-pages.test.ts` pins it against the route, so
- * a page can never advertise a grace period the app does not give.
- */
-export const CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS = 60;
 
 /** Inline token syntax used inside the document text below. */
 export const PLACEHOLDER_TOKEN = /\[\[PLACEHOLDER:([a-z0-9-]+)\]\]/g;
@@ -431,7 +422,7 @@ export const TERMS_OF_USE: LegalDocument = {
       blocks: [
         {
           kind: "paragraph",
-          text: `You can cancel an order yourself from its order screen for the first ${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS} seconds after you place it, while the order is still waiting for the kitchen (the placed, pending or confirmed stage). No cancellation fee applies inside that window. When the ${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS} seconds run out, or the kitchen accepts the order, the screen stops offering the Cancel button and gives you the outlet's phone number and a support ticket instead; the store then decides what can still be done. Behind the app, our server refuses a customer cancellation once a rider has been assigned to the order, or once the order is ready, picked up or out for delivery. Any payment you made comes back under the Refund & Cancellation Policy, which forms part of these terms. An order whose payment has not completed is not bound by that ${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS}-second window: its Order Details screen keeps offering Cancel order for as long as the order stays unpaid, and cancelling it involves no refund because nothing was charged. Once the payment completes, the window and status rules above apply to that order.`,
+          text: "You can cancel an order yourself from its order screen while the order is being prepared or earlier (placed, pending, confirmed, accepted or preparing — before it is marked ready) and before a delivery rider has been assigned to it, however much time has passed since you placed it. No cancellation fee applies inside that window. Once a delivery rider has been assigned, or once the order is ready, the screen stops offering the Cancel button and gives you the outlet's phone number and Help & Support options (a support ticket or email) instead; contact the store or Help & Support and the store then decides what can still be done. Our server enforces the same rule and refuses a customer cancellation once a rider has been assigned to the order, or once the order is ready, picked up or out for delivery. If the order was paid online, cancelling queues a refund request that is released once the store confirms it, as set out in the Refund & Cancellation Policy, which forms part of these terms. An order whose payment has not completed is not bound by those payment terms, but follows the same stage and rider limits: its Order Details screen keeps offering Cancel order for as long as the order stays unpaid and has not moved past preparation or had a delivery partner assigned, and cancelling it involves no refund because nothing was charged. Once the payment completes, the status and rider rules above apply to that order.",
         },
         {
           kind: "note",
@@ -489,24 +480,25 @@ export const REFUND_POLICY: LegalDocument = {
       blocks: [
         {
           kind: "paragraph",
-          text: `Your order screen shows a Cancel button for the first ${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS} seconds after you place the order, while it is still waiting for the kitchen (the placed, pending or confirmed stage). Tap it inside that window and the order is cancelled on the server, not only on your phone, so the kitchen and the courier see the same state. The button works before a rider has been assigned to the order: if a delivery partner was assigned inside those ${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS} seconds, the server refuses the cancellation and tells you to contact the store.`,
+          text: "Your order screen shows a Cancel button while the order is being prepared or earlier (placed, pending, confirmed, accepted or preparing — before it is marked ready) and before a rider has been assigned to the order. The button stays available as long as those stage and rider conditions hold, however many minutes have passed since you placed the order. Tap it and the order is cancelled on the server, not only on your phone, so the kitchen and the courier see the same state. If a delivery partner was assigned or the order moved past preparation before your tap reached the server, the server refuses the cancellation and tells you to contact the store.",
         },
         {
           kind: "paragraph",
-          text: "An order whose payment never completed is separate from that window: its Order Details screen keeps offering Cancel order for as long as the order stays unpaid — and, like any order, only until the store has moved it past preparation or assigned a delivery partner. Cancelling an unpaid order involves no refund because nothing was charged. Once the payment completes, the window and status rules above apply to that order.",
+          text: "An order whose payment never completed is separate from that rule: its Order Details screen keeps offering Cancel order for as long as the order stays unpaid — and, like any order, only until the store has moved it past preparation or assigned a delivery partner. Cancelling an unpaid order involves no refund because nothing was charged. Once the payment completes, the status and rider rules above apply to that order.",
         },
         {
           kind: "list",
           items: [
-            "No fee is charged for a cancellation inside that window.",
-            `When the ${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS} seconds end, or the kitchen accepts the order, the app refuses further self-serve cancellation and says so: the Cancel button is replaced by the outlet's phone number and a support ticket. The store then decides what can still be done.`,
+            "No fee is charged for a cancellation inside this window.",
+            "Once a delivery rider has been assigned, or once the order is marked ready, the app stops offering self-serve cancellation: the Cancel button is replaced by the outlet's phone number and Help & Support options (a support ticket and email support). Contact the store or Help & Support; the store then decides what can still be done.",
             "Behind the app, the server also refuses a customer cancellation once the order is ready, picked up or out for delivery, or once a rider has been assigned.",
             "A cancelled order is cancelled on the server, not only on your phone, so the kitchen and the courier see the same state.",
+            "For a cancelled paid order, a refund request is queued and is released only after the store confirms and approves it — it is not an instant automatic payout.",
           ],
         },
         {
           kind: "note",
-          text: `The countdown is measured from the placement time the app recorded, not an in-memory timer. The server makes the final decision when you tap: it re-checks ownership, the order's current status and whether a rider is assigned.`,
+          text: "The app shows the Cancel button from the order's current status and rider-assignment fields, never from an in-memory timer. The server makes the final decision when you tap: it re-checks ownership, the order's current status and whether a rider is assigned.",
         },
       ],
     },

@@ -49,7 +49,6 @@ import {
   RiderContactCard,
   usePorterLiveTracking,
 } from "@/features/tracking";
-import { CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS } from "@/features/legal/content/legalContent";
 
 export const Route = createFileRoute("/orders/$orderId/track")({
   head: () => ({
@@ -473,8 +472,19 @@ function TrackOrderPage() {
               onOrderCancelled={adoptServerOrder}
             />
           ) : (
-            // 60-second cancellation grace — self-serve before the kitchen starts
-            <CancellationGraceCard order={order} onOrderCancelled={adoptServerOrder} />
+            // Owner policy 2026-11-18: self-serve cancel up to PREPARING and
+            // before a rider is assigned (no 60-second timer).
+            <CancellationGraceCard
+              order={order}
+              onOrderCancelled={adoptServerOrder}
+              onCancelRefused={() => {
+                // A 409 (rider just assigned / order moved on) leaves our local
+                // copy stale: reload the order and tracking snapshot so the
+                // Cancel button reconciles to what the server sees.
+                retryLoad();
+                void trackingHook.refresh();
+              }}
+            />
           )}
 
           {/* 4. Expandable Order Receipt Accordion. This is the customer-facing
@@ -679,78 +689,140 @@ function UnpaidOrderCard({
   );
 }
 
-// -- 60-second cancellation grace -----------------------------------
+// -- Customer self-serve cancellation (owner policy 2026-11-18) ---------------
 
-/** Statuses that may still be cancelled by the customer themselves. */
-const CANCELLABLE_STATUS_CODES = new Set(["PLACED", "ORDER_PLACED", "PENDING", "CONFIRMED"]);
-/** Statuses where only the store can still cancel (kitchen accepted / prepping). */
-const CALL_STORE_STATUS_CODES = new Set([
-  ...CANCELLABLE_STATUS_CODES,
+/**
+ * Statuses the server ranks <= PREPARING (`customerCancel.ts` STATUS_RANK):
+ * PLACED / ORDER_PLACED / PENDING (0), CONFIRMED / ACCEPTED (1), PREPARING (2).
+ * KITCHEN_PREPARING is deliberately excluded: it is unranked on the server and
+ * refused with 409.
+ */
+export const CANCELLABLE_STATUS_CODES = new Set([
+  "PLACED",
+  "ORDER_PLACED",
+  "PENDING",
+  "CONFIRMED",
   "ACCEPTED",
   "PREPARING",
-  "KITCHEN_PREPARING",
 ]);
+
+/**
+ * Delivery legs that mean a rider is committed to the order, mirroring server
+ * `RIDER_ASSIGNED_LEGS` (`customerCancel.ts`). A bare `dispatched` leg is a
+ * booking without an assigned rider and stays cancellable.
+ */
+const RIDER_ASSIGNED_DELIVERY_LEGS = new Set(["driver_allocated", "rider_assigned", "in_transit"]);
+
+/**
+ * Statuses where the customer can no longer self-serve cancel but the store can
+ * still help: rider-assigned pre-ready orders, unranked KITCHEN_PREPARING, and
+ * READY / READY_FOR_PICKUP. Picked-up / out-for-delivery and terminal orders
+ * render no card here (the rider contact card already owns the road leg).
+ */
+const CALL_STORE_STATUS_CODES = new Set([
+  ...CANCELLABLE_STATUS_CODES,
+  "KITCHEN_PREPARING",
+  "READY",
+  "READY_FOR_PICKUP",
+]);
+
+function hasNonEmptyText(value: unknown): boolean {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+/**
+ * Client mirror of server `hasAssignedRider`, extended to the rider fields this
+ * client also reads: non-empty rider name/phone (top-level or on `delivery`),
+ * or a `deliveryStatus` in an assigned/in-transit leg. `deliveryPartner.name`
+ * is intentionally NOT treated as a rider — it carries the courier brand name
+ * (e.g. "Shadowfax") before any rider is assigned.
+ */
+export function hasOrderRiderAssigned(order: Order): boolean {
+  const doc = order as Order & {
+    riderName?: unknown;
+    riderPhone?: unknown;
+    delivery?: { riderName?: unknown; riderPhone?: unknown; status?: unknown };
+  };
+  if (hasNonEmptyText(doc.riderName) || hasNonEmptyText(doc.riderPhone)) return true;
+  if (hasNonEmptyText(doc.delivery?.riderName) || hasNonEmptyText(doc.delivery?.riderPhone)) {
+    return true;
+  }
+  const leg = String(doc.deliveryStatus || doc.delivery?.status || "").toLowerCase();
+  return RIDER_ASSIGNED_DELIVERY_LEGS.has(leg);
+}
+
+/**
+ * Owner product decision (18 Nov 2026): self-serve cancellation stays open
+ * while the order is non-terminal, no later than PREPARING, and before a rider
+ * is assigned — NOT for a fixed 60-second timer. The server still re-checks
+ * ownership, status and rider assignment in its transaction and can refuse
+ * with 409 (surfaced verbatim by `handleCancel` below).
+ */
+export function isOrderCancellableOnClient(order: Order): boolean {
+  const status = resolveOrderStatus(order);
+  if (
+    status.terminal ||
+    status.kind === "cancelled" ||
+    status.kind === "failed" ||
+    status.kind === "completed"
+  ) {
+    return false;
+  }
+  return CANCELLABLE_STATUS_CODES.has(status.code.toUpperCase()) && !hasOrderRiderAssigned(order);
+}
 
 interface CancellationGraceCardProps {
   order: Order;
   /** Route reloads its state with the cancelled order the service returns. */
   onOrderCancelled?: (order: Order) => void;
+  /** Route reloads fresh order/tracking truth after a server refusal. */
+  onCancelRefused?: () => void;
 }
 
 /**
- * Cancellation grace card rendered beneath the tracker.
+ * Cancellation card rendered beneath the tracker for non-unpaid orders.
  *
- * For the first 60 seconds after placement the customer can cancel the order
- * themselves. The countdown is measured from the real placement timestamp —
- * never a synthetic in-memory timer — and once it closes (or the kitchen
- * accepts / starts prepping) the only honest affordance left is contacting the
- * store.
+ * Owner policy 2026-11-18: the customer can cancel themselves until a rider is
+ * assigned and while the order is PREPARING or earlier — there is no 60-second
+ * countdown. When the window closes by status or rider assignment, the only
+ * honest affordance left is contacting the store / support.
  */
-export function CancellationGraceCard({ order, onOrderCancelled }: CancellationGraceCardProps) {
+export function CancellationGraceCard({
+  order,
+  onOrderCancelled,
+  onCancelRefused,
+}: CancellationGraceCardProps) {
   const storePhone = useStorePhone(order);
-  // Live countdown: re-render every second while the card is mounted.
-  const [, setTick] = React.useState(0);
   const [busy, setBusy] = React.useState(false);
   const [confirmOpen, setConfirmOpen] = React.useState(false);
   const [cancelError, setCancelError] = React.useState<string | null>(null);
 
-  const placedAtIso = order.placedAt || (order as Order & { createdAt?: string }).createdAt || "";
-  const placedAtMs = new Date(placedAtIso).getTime();
-  // A missing / unparsable placement timestamp must never grant an
-  // unverifiable grace window — it lands in the call-the-store branch.
-  // Clock skew (placedAt in the future) clamps to the full 60s: an unclamped
-  // negative elapsed promised e.g. "90s remaining" past the server's window,
-  // with aria-valuenow above its max and a >100% progress bar.
-  const elapsed = Number.isFinite(placedAtMs)
-    ? Math.max(0, Math.floor((Date.now() - placedAtMs) / 1000))
-    : Number.MAX_SAFE_INTEGER;
-  const remainingSec = Math.max(0, CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS - elapsed);
-
-  const statusCode = resolveOrderStatus(order).code.toUpperCase();
-  // A captured online payment changes what the grace card may promise: the
-  // server queues a PENDING refund that staff must approve, so a paid order
-  // must never read "free of charge" without naming the store confirmation.
+  const statusMeta = resolveOrderStatus(order);
+  const statusCode = statusMeta.code.toUpperCase();
+  // A captured online payment changes what the card may promise: the server
+  // queues a PENDING refund that staff must approve, so a paid order must
+  // never read "free of charge" without naming the store confirmation.
   // Unpaid / cash orders keep today's copy — no money is at stake.
   const isPaidOnline = orderPaymentState(order) === "paid";
   // Counter UPI is paid at the till (no gateway): it needs the "returned at the
   // counter" copy instead of an in-app/gateway refund promise. Unpaid and cash
   // orders keep their existing wording.
   const counterUpiPaid = isPaidCounterUpiOrder(order);
-  const inGrace = CANCELLABLE_STATUS_CODES.has(statusCode) && remainingSec > 0;
-  const showCallStore = !inGrace && CALL_STORE_STATUS_CODES.has(statusCode);
+  const canCancel = isOrderCancellableOnClient(order);
+  const showCallStore =
+    !canCancel &&
+    !statusMeta.terminal &&
+    statusMeta.kind !== "cancelled" &&
+    statusMeta.kind !== "failed" &&
+    CALL_STORE_STATUS_CODES.has(statusCode);
 
-  // Only the grace branch renders a live countdown. The call-store card is
-  // static and terminal/expired cards render nothing, so none of them may keep
-  // a 1 Hz interval running. Hook stays unconditional; cleanup clears the
-  // timer the moment `inGrace` flips false.
-  React.useEffect(() => {
-    if (!inGrace) return;
-    const timer = setInterval(() => setTick((t) => t + 1), 1000);
-    return () => clearInterval(timer);
-  }, [inGrace]);
+  // Copy-only stage explanation: nothing ticks once per second because the
+  // window no longer closes on a clock countdown.
+  const isPlacedStage =
+    statusCode === "PLACED" || statusCode === "ORDER_PLACED" || statusCode === "PENDING";
 
   // Delivered / cancelled / out-for-delivery orders render no cancel UI.
-  if (!inGrace && !showCallStore) return null;
+  if (!canCancel && !showCallStore) return null;
 
   // Loop: staff-entered store phones must never become one-tap dial links.
   const safeStorePhone = storePhone && isSafeTelNumber(storePhone) ? storePhone : undefined;
@@ -816,10 +888,24 @@ export function CancellationGraceCard({ order, onOrderCancelled }: CancellationG
       const message = failureMessage || "We couldn't cancel this order. Please call the store.";
       setCancelError(message);
       toast.error(message);
+      // Server refused (e.g. 409 rider just assigned or order moved past
+      // PREPARING): refresh route state so our button matches server truth.
+      onCancelRefused?.();
     }
   };
 
-  if (inGrace) {
+  if (canCancel) {
+    const stageWindowCopy = isPlacedStage
+      ? "You can cancel this order until a rider is assigned."
+      : "Kitchen is preparing your order — you can still cancel before a rider is assigned.";
+    const refundOrFeeCopy = counterUpiPaid
+      ? `You can still cancel. ${COUNTER_UPI_RETURN_PENDING_COPY}`
+      : isPaidOnline
+        ? "You can still cancel. Any payment will be refunded once the store confirms."
+        : isPlacedStage
+          ? "Cancel free of charge before the kitchen starts grilling."
+          : "Cancel free of charge before a rider is assigned.";
+
     return (
       <div
         data-testid="cancellation-grace-card"
@@ -827,37 +913,13 @@ export function CancellationGraceCard({ order, onOrderCancelled }: CancellationG
       >
         <div className="flex items-center gap-3">
           <span className="rounded-2xl bg-warning/10 p-2 text-warning">
-            <Clock className="h-4 w-4 animate-pulse" aria-hidden />
+            <Clock className="h-4 w-4" aria-hidden />
           </span>
-          <div className="min-w-0">
-            <h3 className="type-title-large text-text">
-              Cancellation Grace Period: {remainingSec}s remaining
-            </h3>
-            <p className="text-sm leading-relaxed text-text-secondary">
-              {counterUpiPaid
-                ? `You can still cancel. ${COUNTER_UPI_RETURN_PENDING_COPY}`
-                : isPaidOnline
-                  ? "You can still cancel. Any payment will be refunded once the store confirms."
-                  : "Cancel free of charge before the kitchen starts grilling."}
-            </p>
+          <div className="min-w-0 space-y-1">
+            <h3 className="type-title-large text-text">Cancel your order</h3>
+            <p className="text-sm leading-relaxed text-text-secondary">{stageWindowCopy}</p>
+            <p className="text-sm leading-relaxed text-text-secondary">{refundOrFeeCopy}</p>
           </div>
-        </div>
-
-        {/* Countdown bar — width mirrors the real seconds left, never a fake ease. */}
-        <div
-          role="progressbar"
-          aria-label="Cancellation grace period"
-          aria-valuemin={0}
-          aria-valuemax={CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS}
-          aria-valuenow={remainingSec}
-          className="h-1.5 w-full overflow-hidden rounded-full bg-bg-secondary"
-        >
-          <div
-            className="h-full rounded-full bg-warning transition-all duration-1000 ease-linear"
-            style={{
-              width: `${(remainingSec / CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS) * 100}%`,
-            }}
-          />
         </div>
 
         <button
@@ -897,7 +959,9 @@ export function CancellationGraceCard({ order, onOrderCancelled }: CancellationG
         <div className="min-w-0">
           <h3 className="type-title-large text-text">Cancellation window closed</h3>
           <p className="text-sm leading-relaxed text-text-secondary">
-            The kitchen has your order — the store can still help with changes or a cancellation.
+            {hasOrderRiderAssigned(order)
+              ? "A rider is assigned to this order — contact the store or use Help & Support below and the store will decide what can still be done."
+              : "The kitchen has your order — contact the store or use Help & Support below for any change or cancellation."}
           </p>
         </div>
       </div>
@@ -941,6 +1005,11 @@ export function CancellationGraceCard({ order, onOrderCancelled }: CancellationG
           <span>Email Support</span>
         </a>
       </div>
+      {cancelError ? (
+        <p data-testid="cancel-error" role="alert" className="text-sm leading-relaxed text-error">
+          {cancelError}
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -2,7 +2,7 @@ import React, { useMemo, useEffect, useState } from "react";
 import { MapPin, Bike, Store, Navigation, ExternalLink, WifiOff } from "lucide-react";
 import type { PorterTrackingState } from "../hooks/usePorterLiveTracking";
 import { isSafeTrackingUrl } from "@/shared/utils/urlSafety";
-import { getDirectionsUrl } from "@/features/stores/utils/navigation";
+import { getDirectionsUrl, openGoogleMapsUrl } from "@/features/stores/utils/navigation";
 
 // Leaflet styles and components
 import "leaflet/dist/leaflet.css";
@@ -301,6 +301,10 @@ export function LiveOrderMap({
             href={googleMapsUrl}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={(e) => {
+              e.preventDefault();
+              openGoogleMapsUrl(googleMapsUrl);
+            }}
             className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-primary-text transition-colors hover:text-primary-hover"
           >
             <Navigation className="h-3.5 w-3.5" aria-hidden />

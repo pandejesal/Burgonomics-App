@@ -18,7 +18,6 @@
  */
 import type { FaqItem } from "@/features/support/models";
 import { APP } from "@/core/constants/app";
-import { CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS } from "@/features/legal/content/legalContent";
 import {
   CGST_RATE_PERCENT,
   GST_RATE_PERCENT,
@@ -97,22 +96,25 @@ export const LOCAL_FAQS: FaqItem[] = [
     category: "Orders",
     question: "Can I cancel my order?",
     // Source: Terms §cancellation + the Refund & Cancellation Policy
-    // (legalContent.ts), which restate the window the app enforces: the first
-    // 60 seconds from the order screen while the order is placed/pending/
-    // confirmed. After that the screen offers the store's phone + a ticket;
-    // the server still refuses self-serve cancellation once a rider is
+    // (legalContent.ts), which restate the window the app and server both
+    // enforce under the owner product decision of 18 Nov 2026: self-serve
+    // cancel while the order is being prepared or earlier and before a rider
+    // is assigned (no 60-second cutoff). Once a rider is assigned or the order
+    // is ready, the screen offers the store's phone, a support ticket and
+    // email; the server refuses self-serve cancellation once a rider is
     // assigned or the order is ready/picked up/out for delivery. An order whose
     // payment never completed keeps the Cancel order action on its Order
     // Details screen for as long as it stays unpaid (no refund involved).
     answer:
-      `Yes — cancel it yourself from the order screen for the first ${CUSTOMER_SELF_SERVE_CANCEL_WINDOW_SECONDS} seconds ` +
-      "after you place it, while the order is still placed, pending or confirmed. No cancellation fee applies " +
-      "inside that window. After that, or once the kitchen accepts the order, the app stops offering the Cancel " +
-      "button and gives you the store's phone number and a support ticket instead; the store then decides what " +
-      "can still be done. Our server also refuses a customer cancellation once a rider has been assigned, or " +
-      "once the order is ready, picked up or out for delivery. An order whose payment never completed is " +
-      "different: its Order Details screen keeps offering Cancel order while it stays unpaid, and cancelling " +
-      "it involves no refund because nothing was charged.",
+      "Yes — you can cancel it yourself from the order screen while the order is being prepared or earlier " +
+      "and before a rider has been assigned to it, however long ago you placed it. No cancellation fee " +
+      "applies inside that window, and for a paid order a refund request is queued and released once the store " +
+      "confirms it. Once a rider has been assigned or the order is marked ready, the app stops offering the " +
+      "Cancel button and gives you the store's phone number and Help & Support options (a support ticket and " +
+      "email support) instead; the store then decides what can still be done. Our server refuses a customer " +
+      "cancellation once a rider has been assigned, or once the order is ready, picked up or out for delivery. " +
+      "An order whose payment never completed is different: its Order Details screen keeps offering Cancel " +
+      "order while it stays unpaid, and cancelling it involves no refund because nothing was charged.",
   },
   {
     id: "faq-refund",

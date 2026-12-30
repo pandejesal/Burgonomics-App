@@ -17,6 +17,7 @@ import {
   MENU_THUMB_VARIANT_WIDTHS,
   menuImageSrcSet,
 } from "@/features/menu/services/menuImageMap";
+import { lookupMenuDescription } from "@/features/menu/services/menuDescriptions";
 
 import { useCartStore } from "@/features/cart/state/cartStore";
 import { cartRepository } from "@/features/cart/repositories/CartRepository";
@@ -109,7 +110,7 @@ export const MenuProductCard = React.memo(function MenuProductCard({
   const {
     id,
     name,
-    description,
+    description: rawDescription,
     price,
     compareAtPrice,
     discountPercentage,
@@ -122,6 +123,10 @@ export const MenuProductCard = React.memo(function MenuProductCard({
     badges,
     unavailableReason,
   } = product;
+
+  // POS descriptions are frequently "" on Petpooja pushes; fill those from the
+  // owner-reviewed xlsx copy on the card surface (keeps the map off boot path).
+  const description = rawDescription || lookupMenuDescription(name);
 
   const isGrid = layout === "grid";
   const to = "/menu/product/$productId";

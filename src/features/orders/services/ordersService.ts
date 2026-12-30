@@ -27,6 +27,9 @@
  *                                            rateable window re-checked
  *                                            server-side; 409 when already
  *                                            rated or no longer rateable)
+ *   POST /orders/whatsappOptIn (server)    → setWhatsappOptIn (server-stamped
+ *                                            whatsappOptInAt + consent_state
+ *                                            sync; client never writes flag)
  *   Firestore `orders` (read-only observe)→ finalizePaidOrder /
  *                                            markPaymentFailed (server-truth
  *                                            observation; never writes —
@@ -154,6 +157,13 @@ export const HISTORY_READ_TIMEOUT_MS = 10_000;
 
 /** After a failed history read, do not re-hang the UI on every keystroke. */
 export const HISTORY_RETRY_COOLDOWN_MS = 30_000;
+
+/**
+ * Default bound on a single Firestore order-history read into the session
+ * cache (200 orders covers far more than the 10-per-page Orders screen's
+ * typical browsing depth while never pulling an all-time lifetime history).
+ */
+export const DEFAULT_ORDER_HISTORY_READ_LIMIT = 200;
 
 /** Epoch ms before which a retry of the failed history read is pointless. */
 let historyRetryAfterMs = 0;
@@ -796,7 +806,13 @@ export const ordersService = {
 
     try {
       const { auth, db } = await import("@/core/config/firebase");
-      const { collection, getDocs, query: fsQuery, where } = await import("firebase/firestore");
+      const {
+        collection,
+        getDocs,
+        query: fsQuery,
+        where,
+        limit: fsLimit,
+      } = await import("firebase/firestore");
       // Live incident (75cf5f4): on a fresh page load the route read ran
       // before Firebase Auth finished restoring the persisted session, so
       // `currentUser` was null, no query was issued, and the customer saw
@@ -822,13 +838,26 @@ export const ordersService = {
       ) {
         const startedUid = user.uid;
         const ordersRef = collection(db, "orders");
+        // Bounded session window (default 200, overridable via query.limitCount).
+        // `limit` WITHOUT a new `orderBy` deliberately keeps single-field
+        // equality (`customerId == uid` or legacy `userId == uid`) so no new
+        // composite index is required and rules `orderBelongsToCaller` still
+        // proves from `customerId == uid` (or absent `customerId` + `userId`).
+        // In-memory page/pageSize/hasMore then paginate within the window, so
+        // "load more" never claims rows beyond it.
+        const historyLimit =
+          typeof query.limitCount === "number" &&
+          Number.isFinite(query.limitCount) &&
+          query.limitCount > 0
+            ? Math.floor(query.limitCount)
+            : DEFAULT_ORDER_HISTORY_READ_LIMIT;
         // F3 (W22-R5): `customerId` is the canonical owner and the only alias
         // the orders read rule treats as ownership on its own (`userId` is a
         // legacy fallback only while `customerId` is absent). Querying the
         // legacy alias listed nothing for a guest-migrated order - migration
         // rewrites `customerId` to the permanent uid - and under the tightened
         // rule a `userId` query cannot prove canonical ownership at all.
-        const q = fsQuery(ordersRef, where("customerId", "==", startedUid));
+        const q = fsQuery(ordersRef, where("customerId", "==", startedUid), fsLimit(historyLimit));
         const snapshot = await Promise.race([
           getDocs(q),
           new Promise<never>((_, reject) =>
@@ -861,7 +890,9 @@ export const ordersService = {
           if (historyDocs.length === 0) {
             try {
               const legacySnap = await Promise.race([
-                getDocs(fsQuery(ordersRef, where("userId", "==", startedUid))),
+                getDocs(
+                  fsQuery(ordersRef, where("userId", "==", startedUid), fsLimit(historyLimit)),
+                ),
                 new Promise<never>((_, reject) =>
                   setTimeout(() => reject(new Error("Firestore timeout")), HISTORY_READ_TIMEOUT_MS),
                 ),
@@ -1288,43 +1319,46 @@ export const ordersService = {
   },
 
   /**
-   * Persist the WhatsApp order-alert opt-in on the order document
-   * (P0-3). Merge-writes only the consent flag so status/payment/totals
-   * are untouched. Returns fail (no toast-worthy success) when the write
-   * does not land — the caller must keep the prior toggle state.
+   * Persist the WhatsApp order-alert opt-in — SERVER-FIRST
+   * (POST /orders/whatsappOptIn).
+   *
+   * The sender gate (`hasWhatsappConsent` / `checkWhatsappConsent`) requires
+   * BOTH `whatsappOptIn === true` AND a SERVER-written `whatsappOptInAt`
+   * stamp, plus a non-withdrawn account `consent_state` row. A direct client
+   * `setDoc({ whatsappOptIn })` left the order unstamped and therefore never
+   * effective. Success is reported ONLY on a real 200 from the server route;
+   * failures NEVER fall back to an unstamped client write, so the caller keeps
+   * the prior toggle state and never toasts a false success.
    */
   async setWhatsappOptIn(id: string, optIn: boolean): Promise<ApiResult<Order>> {
+    const cleanId = typeof id === "string" ? id.trim() : "";
+    const msg = "We couldn't save your WhatsApp preference. Please try again.";
+    if (!cleanId || typeof optIn !== "boolean") {
+      return fail("INVALID_WHATSAPP_OPT_IN", msg, false);
+    }
     const { auth } = await import("@/core/config/firebase");
     // Per-account cache (R03): re-anchor before the read below.
     syncCacheScope(auth.currentUser);
     const startedUid = auth.currentUser?.uid ?? null;
-    let existing = orders.get(id);
+    let existing = orders.get(cleanId);
     if (!existing) {
-      const loaded = await this.getOrder(id);
+      const loaded = await this.getOrder(cleanId);
       if (!loaded.success) return loaded;
       if (!loaded.data) return fail("NOT_FOUND", "Order not found.");
       existing = loaded.data;
     }
+    let base: string;
     try {
-      const { db } = await import("@/core/config/firebase");
-      const { doc, setDoc } = await import("firebase/firestore");
-      await setDoc(
-        doc(db, "orders", id),
-        { whatsappOptIn: optIn, updatedAt: new Date().toISOString() },
-        { merge: true },
-      );
-    } catch (err) {
-      const { logger } = await import("@/core/logging/logger");
-      logger.warn("ordersService.whatsapp_optin_persist_failed", {
-        id,
-        message: err instanceof Error ? err.message : String(err),
-      });
-      return fail(
-        "WRITE_FAILED",
-        "We couldn't save your WhatsApp preference. Please try again.",
-        true,
-      );
+      base = (await import("@/core/config/functionsBase")).defaultFunctionsBase();
+    } catch {
+      return fail("WHATSAPP_NOT_CONFIGURED", msg, false);
     }
+    // Lazy chunk: the network call + error mapping never ride the boot path.
+    // Auth + App Check: `authSetup` injects the Firebase ID token and
+    // X-Firebase-AppCheck on httpClient calls to the Functions origin.
+    const { requestWhatsappOptIn } = await import("./whatsappOptInRequest");
+    const posted = await requestWhatsappOptIn(base, cleanId, optIn);
+    if (!posted.success) return posted;
     // The write landed, but if the account changed mid-flight the result
     // must not be committed into (or toasted to) the new session (R03).
     if ((auth.currentUser?.uid ?? null) !== startedUid) {
@@ -1336,7 +1370,7 @@ export const ordersService = {
       );
     }
     const updated: Order = { ...existing, whatsappOptIn: optIn };
-    orders.set(id, updated);
+    orders.set(cleanId, updated);
     return ok(updated);
   },
 
