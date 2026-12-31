@@ -23,7 +23,7 @@ import { QuickAuthSheet } from "./QuickAuthSheet";
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
-const auth = vi.hoisted(() => ({ requestOtp: vi.fn(), verifyOtp: vi.fn() }));
+const auth = vi.hoisted(() => ({ requestOtp: vi.fn(), verifyOtp: vi.fn(), resendOtp: vi.fn() }));
 
 vi.mock("@/features/auth/state/authStore", () => ({
   useAuthStore: (selector: (s: Record<string, unknown>) => unknown) => selector(auth),
@@ -133,6 +133,9 @@ beforeEach(() => {
     mountedAtRequest.push(isFlowMounted("checkout"));
     return { ok: true };
   });
+  auth.resendOtp.mockImplementation(async (flow: string) =>
+    auth.requestOtp("+919876543210", "sms", undefined, flow),
+  );
   auth.verifyOtp.mockResolvedValue({ ok: true });
   vi.useFakeTimers();
 });
@@ -173,6 +176,7 @@ describe("QuickAuthSheet reCAPTCHA host lifetime", () => {
     expect(resend.disabled).toBe(false);
     await act(async () => resend.click());
 
+    expect(auth.resendOtp).toHaveBeenCalledWith("checkout");
     expect(auth.requestOtp).toHaveBeenCalledTimes(2);
     expect(mountedAtRequest).toEqual([true, true]);
     expect(hosts()).toHaveLength(1);

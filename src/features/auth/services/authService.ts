@@ -10,7 +10,12 @@ import {
   isFlowMounted,
   isFlowSolved,
 } from "@/features/auth/state/authBinding";
-import { mapFirebaseAuthCode, authCopy, type AuthFlowId } from "@/features/auth/utils/authErrors";
+import {
+  firebaseAuthCode,
+  mapFirebaseAuthCode,
+  authCopy,
+  type AuthFlowId,
+} from "@/features/auth/utils/authErrors";
 import { authAttempts } from "@/features/auth/state/authAttempts";
 
 export interface RequestOtpResponse {
@@ -169,7 +174,7 @@ export const authService = {
       recaptchaVerifier = verifier;
       window.recaptchaVerifier = verifier;
     } catch (err) {
-      console.error("[Auth] Failed to initialize RecaptchaVerifier:", err);
+      logger.warn("auth.recaptcha_render_failed", { code: firebaseAuthCode(err) ?? "unknown" });
     }
   },
 
@@ -500,7 +505,9 @@ export const authService = {
           }
         }
       } catch (dbError) {
-        console.warn("[Auth] Firestore user profile sync warning:", dbError);
+        logger.warn("auth.profile_refresh_failed", {
+          code: firebaseAuthCode(dbError) ?? "unknown",
+        });
       }
 
       // Re-check the intent epoch after the Firestore await as well: a logout or
@@ -565,16 +572,20 @@ export const authService = {
     try {
       await auth.authStateReady();
       const user = auth.currentUser;
+      // Lazy-load error copy table so userMessages.ts stays out of authStore chunk.
+      const { toUserMessage } = await import("@/core/errors/userMessages");
       if (!user) {
-        return fail("AUTH_REFRESH_FAILED", "No active firebase session.");
+        return fail("AUTH_REFRESH_FAILED", toUserMessage({ code: "AUTH_REFRESH_FAILED" }));
       }
       const accessToken = await user.getIdToken(true);
       return ok({
         accessToken,
         refreshToken: user.refreshToken,
       });
-    } catch (error: any) {
-      return fail("AUTH_REFRESH_FAILED", error.message || "Session refresh failed.");
+    } catch (error: unknown) {
+      logger.warn("auth.token_read_failed", { code: firebaseAuthCode(error) ?? "unknown" });
+      const { toUserMessage } = await import("@/core/errors/userMessages");
+      return fail("AUTH_REFRESH_FAILED", toUserMessage({ code: "AUTH_REFRESH_FAILED" }));
     }
   },
 

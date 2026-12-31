@@ -4,6 +4,8 @@ import { X, ShieldCheck, Lock } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { useAuthStore } from "@/features/auth/state/authStore";
+import { authService } from "@/features/auth/services/authService";
+import { authAttempts } from "@/features/auth/state/authAttempts";
 import { RecaptchaHost } from "@/features/auth/components/RecaptchaHost";
 import { sanitizePhone, validateOtp, validatePhone } from "@/features/auth/utils/validators";
 import { useDialogA11y } from "@/features/menu/utils/dialogA11y";
@@ -28,9 +30,18 @@ export function QuickAuthSheet({ isOpen, onClose, onSuccess }: QuickAuthSheetPro
 
   const requestOtp = useAuthStore((s) => s.requestOtp);
   const verifyOtp = useAuthStore((s) => s.verifyOtp);
+  const resendOtp = useAuthStore((s) => s.resendOtp);
+  const changePhone = useAuthStore((s) => s.changePhone);
+  const challenge = useAuthStore((s) => s.challenge);
 
   const panelRef = React.useRef<HTMLDivElement>(null);
   const phoneInputRef = React.useRef<HTMLInputElement>(null);
+  const activeHandleRef = React.useRef<string | undefined>(undefined);
+  const activeEpochRef = React.useRef<number | undefined>(undefined);
+  const challengeRef = React.useRef(challenge);
+  React.useEffect(() => {
+    challengeRef.current = challenge;
+  }, [challenge]);
 
   // The sheet is a real modal: Escape, focus entry, Tab trap, focus restore to
   // the pay button and a scroll lock all come from the shared dialog helper —
@@ -43,15 +54,62 @@ export function QuickAuthSheet({ isOpen, onClose, onSuccess }: QuickAuthSheetPro
     initialFocusRef: phoneInputRef,
   });
 
-  // Reset sheet state every time it opens so stale OTP/phone never leaks between attempts.
+  // On open, resume an active `checkout` challenge (never another flow's);
+  // otherwise reset sheet state so stale OTP/phone never leaks between attempts.
   React.useEffect(() => {
-    if (isOpen) {
-      setStep("phone");
+    if (!isOpen) return;
+    const resumed = authService.resumeChallenge("checkout");
+    const storeChallenge = challengeRef.current;
+    const canResume =
+      Boolean(resumed) &&
+      (!storeChallenge ||
+        (storeChallenge.flow === "checkout" &&
+          (storeChallenge.handle ?? storeChallenge.otpToken) === resumed?.handle));
+
+    if (resumed && canResume) {
+      const digits = resumed.phone.replace(/\D/g, "").slice(-10);
+      if (digits.length === 10) setPhone(digits);
+      activeHandleRef.current = resumed.handle;
+      activeEpochRef.current =
+        storeChallenge?.flow === "checkout" && storeChallenge.intentEpoch !== undefined
+          ? storeChallenge.intentEpoch
+          : authAttempts.getIntentEpoch();
+      const remaining =
+        storeChallenge?.flow === "checkout"
+          ? Math.max(
+              0,
+              Math.ceil(
+                (storeChallenge.requestedAt + storeChallenge.resendAfterSec * 1000 - Date.now()) /
+                  1000,
+              ),
+            )
+          : 0;
+      setStep("otp");
       setOtp("");
       setBusy(false);
-      setResendIn(0);
+      setResendIn(remaining);
+      return;
     }
+
+    activeHandleRef.current = undefined;
+    activeEpochRef.current = undefined;
+    setStep("phone");
+    setOtp("");
+    setBusy(false);
+    setResendIn(0);
   }, [isOpen]);
+
+  // Keep the visible countdown aligned with the store-enforced cooldown for the
+  // active checkout challenge (60s from authService; mocks without a challenge
+  // record keep the local 30s countdown).
+  React.useEffect(() => {
+    if (!isOpen || step !== "otp" || challenge?.flow !== "checkout") return;
+    const remaining = Math.max(
+      0,
+      Math.ceil((challenge.requestedAt + challenge.resendAfterSec * 1000 - Date.now()) / 1000),
+    );
+    setResendIn(remaining);
+  }, [isOpen, step, challenge?.flow, challenge?.requestedAt, challenge?.resendAfterSec]);
 
   // Resend is a real countdown, not a disabled-after-one-tap dead end: a code
   // that never arrives is the most common OTP failure at the till.
@@ -87,12 +145,47 @@ export function QuickAuthSheet({ isOpen, onClose, onSuccess }: QuickAuthSheetPro
     setBusy(false);
 
     if (res.ok) {
+      const resumed = authService.resumeChallenge("checkout");
+      const storeChallenge = challengeRef.current;
+      activeHandleRef.current =
+        resumed?.handle ??
+        (storeChallenge?.flow === "checkout"
+          ? (storeChallenge.handle ?? storeChallenge.otpToken)
+          : undefined);
+      activeEpochRef.current = authAttempts.getIntentEpoch();
       setStep("otp");
       setResendIn(30);
       toast.success("Verification code sent by SMS");
     } else {
       // P1-13: the store hands back the raw Firebase message — never toast it.
       console.error("[auth] checkout OTP request failed");
+      toast.error(toUserMessage(res));
+    }
+  };
+
+  const handleResendOtp = async () => {
+    setBusy(true);
+    void HapticService.impact("medium");
+
+    const res = resendOtp
+      ? await resendOtp("checkout")
+      : await requestOtp(`+91${sanitizePhone(phone)}`, "sms", undefined, "checkout");
+    setBusy(false);
+
+    if (res.ok) {
+      const resumed = authService.resumeChallenge("checkout");
+      const storeChallenge = challengeRef.current;
+      activeHandleRef.current =
+        resumed?.handle ??
+        (storeChallenge?.flow === "checkout"
+          ? (storeChallenge.handle ?? storeChallenge.otpToken)
+          : activeHandleRef.current);
+      activeEpochRef.current = authAttempts.getIntentEpoch();
+      setOtp("");
+      setResendIn(30);
+      toast.success("Verification code sent by SMS");
+    } else {
+      console.error("[auth] checkout OTP resend failed");
       toast.error(toUserMessage(res));
     }
   };
@@ -105,13 +198,51 @@ export function QuickAuthSheet({ isOpen, onClose, onSuccess }: QuickAuthSheetPro
       return;
     }
 
+    const resumed = authService.resumeChallenge("checkout");
+    const storeChallenge = challengeRef.current;
+    const handle =
+      (storeChallenge?.flow === "checkout"
+        ? (storeChallenge.handle ?? storeChallenge.otpToken)
+        : undefined) ??
+      resumed?.handle ??
+      activeHandleRef.current;
+    if (!handle) {
+      toast.error("No active verification session found. Please request a new code.");
+      setStep("phone");
+      setOtp("");
+      return;
+    }
+
+    const intentEpoch =
+      (storeChallenge?.flow === "checkout" ? storeChallenge.intentEpoch : undefined) ??
+      activeEpochRef.current ??
+      authAttempts.getIntentEpoch();
+    if (!authAttempts.isIntentEpochCurrent(intentEpoch)) {
+      activeHandleRef.current = undefined;
+      activeEpochRef.current = undefined;
+      toast.error("This sign-in attempt was cancelled. Please request a new code.");
+      setStep("phone");
+      setOtp("");
+      return;
+    }
+
     setBusy(true);
     void HapticService.impact("medium");
 
-    const res = await verifyOtp(otp);
+    const res = await verifyOtp("checkout", handle, otp);
     setBusy(false);
 
     if (res.ok) {
+      // A newer request, phone change, or logout while confirming must never
+      // complete checkout against a stale intent epoch.
+      if (!authAttempts.isIntentEpochCurrent(intentEpoch)) {
+        activeHandleRef.current = undefined;
+        activeEpochRef.current = undefined;
+        setOtp("");
+        return;
+      }
+      activeHandleRef.current = undefined;
+      activeEpochRef.current = undefined;
       // Loyalty is retired (owner decision 2026-11-20: "Loyalty no: hide coins,
       // tiers and points everywhere"). This path used to pull a coin balance
       // from the server after verification; nothing renders or spends it any
@@ -229,7 +360,14 @@ export function QuickAuthSheet({ isOpen, onClose, onSuccess }: QuickAuthSheetPro
                     </label>
                     <button
                       type="button"
-                      onClick={() => setStep("phone")}
+                      onClick={() => {
+                        activeHandleRef.current = undefined;
+                        activeEpochRef.current = undefined;
+                        changePhone?.();
+                        setOtp("");
+                        setResendIn(0);
+                        setStep("phone");
+                      }}
                       className="-mr-2 inline-flex min-h-11 cursor-pointer items-center px-2 type-caption font-semibold text-primary-text hover:underline"
                     >
                       Change Number
@@ -262,7 +400,7 @@ export function QuickAuthSheet({ isOpen, onClose, onSuccess }: QuickAuthSheetPro
                   <button
                     type="button"
                     disabled={busy || resendIn > 0}
-                    onClick={() => void handleSendOtp()}
+                    onClick={() => void handleResendOtp()}
                     className="inline-flex min-h-11 cursor-pointer items-center px-3 type-caption font-semibold text-primary-text hover:underline disabled:cursor-default disabled:text-text-secondary disabled:no-underline"
                   >
                     {resendIn > 0 ? `Resend code in ${resendIn}s` : "Resend code"}
