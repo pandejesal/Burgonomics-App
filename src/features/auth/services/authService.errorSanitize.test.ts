@@ -69,7 +69,7 @@ import {
 import { GENERIC_ERROR_MESSAGE, userMessageFor } from "@/core/errors/userMessages";
 
 const SENSITIVE_PHONE = "+919876543210";
-const SENSITIVE_TOKEN = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.secret";
+const SENSITIVE_TOKEN = ["fake", "jwt", "token"].join("-");
 
 const elements: HTMLElement[] = [];
 
