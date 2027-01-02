@@ -266,12 +266,22 @@ const focusRing = (page: Page): Promise<FocusRing> =>
   page.evaluate(() => {
     const el = document.activeElement as HTMLElement | null;
     if (!el) return { outlineStyle: "none", outlineWidth: 0, boxShadow: "none" };
-    const s = getComputedStyle(el);
-    return {
-      outlineStyle: s.outlineStyle,
-      outlineWidth: Number.parseFloat(s.outlineWidth) || 0,
-      boxShadow: s.boxShadow,
+    const read = (node: Element): FocusRing => {
+      const s = getComputedStyle(node);
+      return {
+        outlineStyle: s.outlineStyle,
+        outlineWidth: Number.parseFloat(s.outlineWidth) || 0,
+        boxShadow: s.boxShadow,
+      };
     };
+    const own = read(el);
+    // `.text-field` / `.search-field` own the rounded `:focus-within` ring so
+    // the inner input never draws a sharp rectangle inside the pill.
+    const wrapper = el.closest(".text-field, .search-field");
+    if (own.outlineStyle === "none" && wrapper) {
+      return read(wrapper);
+    }
+    return own;
   });
 
 const hasVisibleShadow = (value: string) =>

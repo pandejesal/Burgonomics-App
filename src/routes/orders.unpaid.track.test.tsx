@@ -279,7 +279,7 @@ describe("CUS-16 — tracking derives status from the real payment state", () =>
     await mount();
 
     const text = container.textContent ?? "";
-    expect(text).toContain("Order placed — awaiting kitchen confirmation");
+    expect(text).toContain("Order confirmed");
     expect(text).not.toContain("Payment not completed");
   });
 

@@ -44,7 +44,7 @@ export const TextField = React.forwardRef<HTMLInputElement, TextFieldProps>(
       success: "border-success",
     }[state];
     return (
-      <div className={cn("flex flex-col gap-1 w-full min-w-0", className)}>
+      <div className={cn("flex flex-col gap-1.5 w-full min-w-0", className)}>
         <label htmlFor={inputId} className="type-label-large text-text-secondary">
           {label}
         </label>

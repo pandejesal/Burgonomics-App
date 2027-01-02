@@ -123,6 +123,31 @@ describe("OrderRepository failed/stale draft abandonment (F1)", () => {
     expect(current.request.items).toEqual([{ productId: "p1", quantity: 2 }]);
   });
 
+  it("never sends local-only notesDigest or unknown keys to createOnlineDraftOnServer", async () => {
+    const ALLOWED_KEYS = new Set([
+      "orderId",
+      "attemptId",
+      "storeId",
+      "branchId",
+      "orderType",
+      "items",
+      "deliveryQuoteId",
+      "addressId",
+      "couponCode",
+      "tipAmount",
+      "notes",
+      "fulfillmentInstructions",
+      "tableNumber",
+      "whatsappOptIn",
+    ]);
+    const repo = new OrderRepository();
+    expect((await repo.createOnlineDraft()).success).toBe(true);
+    const wireBody = h.createDraft.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(wireBody).toBeTruthy();
+    expect("notesDigest" in wireBody).toBe(false);
+    expect(Object.keys(wireBody).filter((key) => !ALLOWED_KEYS.has(key))).toEqual([]);
+  });
+
   it("NEVER clears local draft or proceeds to a new draft on DRAFT_PAYMENT_IN_PROGRESS", async () => {
     const repo = new OrderRepository();
     expect((await repo.createOnlineDraft()).success).toBe(true);
