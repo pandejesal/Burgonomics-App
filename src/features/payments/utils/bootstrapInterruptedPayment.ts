@@ -98,7 +98,11 @@ export function bootstrapInterruptedPayment(
   if (marker.uid && marker.uid !== uid) return null;
 
   const internalOrderId =
-    marker.internalOrderId || resumeOrderId || pendingInternalOrderId || storeInternalOrderId || null;
+    marker.internalOrderId ||
+    resumeOrderId ||
+    pendingInternalOrderId ||
+    storeInternalOrderId ||
+    null;
   if (!internalOrderId) return null;
 
   clearOpenModalMarker();

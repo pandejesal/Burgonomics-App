@@ -63,7 +63,8 @@ export async function searchPlacesNominatim(
     if (response && typeof response === "object" && "ok" in response && response.ok === false) {
       return {
         status: "error",
-        message: "Couldn't search places right now. You can tap the map or enter coordinates below.",
+        message:
+          "Couldn't search places right now. You can tap the map or enter coordinates below.",
       };
     }
     const raw = (await response.json()) as unknown;

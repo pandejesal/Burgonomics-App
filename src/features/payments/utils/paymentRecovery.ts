@@ -193,8 +193,7 @@ export function consumeStaleOpenModalMarker(maxAgeMs = 30 * 60 * 1000): OpenModa
       typeof parsed.internalOrderId === "string" && parsed.internalOrderId.trim()
         ? parsed.internalOrderId.trim()
         : undefined;
-    const uid =
-      typeof parsed.uid === "string" && parsed.uid.trim() ? parsed.uid.trim() : undefined;
+    const uid = typeof parsed.uid === "string" && parsed.uid.trim() ? parsed.uid.trim() : undefined;
     return {
       gatewayOrderId: parsed.gatewayOrderId,
       at,

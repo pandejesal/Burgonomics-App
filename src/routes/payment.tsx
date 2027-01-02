@@ -599,8 +599,7 @@ function PaymentPage() {
         repo.persistPendingGatewayResult?.(targetUid, result, hash);
       },
     });
-    const pending =
-      promoted?.kind === "redirect" ? promoted.paymentResult : existingPending;
+    const pending = promoted?.kind === "redirect" ? promoted.paymentResult : existingPending;
     const record =
       loadPaymentReconciliation(uid) ??
       (promoted

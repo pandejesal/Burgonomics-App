@@ -574,7 +574,8 @@ it("lets a customer search a landmark without submitting the modal and sets the 
           json: async () => [
             {
               place_id: 802,
-              display_name: "Unicus Shyamal, Shyamal Cross Road, Satellite, Ahmedabad, Gujarat, 380015",
+              display_name:
+                "Unicus Shyamal, Shyamal Cross Road, Satellite, Ahmedabad, Gujarat, 380015",
               lat: "23.0265",
               lon: "72.5230",
               address: {
@@ -625,7 +626,10 @@ it("lets a customer search a landmark without submitting the modal and sets the 
 
   // Type flat/building and verify Tab wrap contract + Save sends pinned Shyamal coords.
   await act(async () => {
-    typeInto(dialog.querySelector<HTMLInputElement>("#address-modal-line1")!, "A-802, Unicus Shyamal");
+    typeInto(
+      dialog.querySelector<HTMLInputElement>("#address-modal-line1")!,
+      "A-802, Unicus Shyamal",
+    );
   });
   const save = dialog.querySelector<HTMLButtonElement>("button[type=submit]")!;
   await act(async () => save.click());

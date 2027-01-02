@@ -1119,8 +1119,7 @@ function CheckoutPage() {
           }
           if (!finalizedOrderId) return;
           paymentRepository.clearPendingGatewayResult?.(recheckUid);
-          const pendingBasketHash =
-            "basketHash" in pending ? (pending.basketHash ?? null) : null;
+          const pendingBasketHash = "basketHash" in pending ? (pending.basketHash ?? null) : null;
           const paidBasketHash = pendingBasketHash ?? record.basketHash ?? liveBasketHash;
           const samePaidBasket =
             !liveCartEmpty && (pendingBasketHash == null || liveBasketHash === pendingBasketHash);

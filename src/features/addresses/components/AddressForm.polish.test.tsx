@@ -568,7 +568,8 @@ it("falls back to authenticated user.phone when profile.phone is empty and pins 
           json: async () => [
             {
               place_id: 991,
-              display_name: "Unicus Shyamal, Shyamal Cross Road, Satellite, Ahmedabad, Gujarat, 380015",
+              display_name:
+                "Unicus Shyamal, Shyamal Cross Road, Satellite, Ahmedabad, Gujarat, 380015",
               lat: "23.0265",
               lon: "72.5230",
               address: {
@@ -597,9 +598,7 @@ it("falls back to authenticated user.phone when profile.phone is empty and pins 
     typeInto(searchInput, "Shyamal Cross Road");
   });
   await act(async () => {
-    document
-      .querySelector<HTMLButtonElement>('button[aria-label="Search delivery area"]')!
-      .click();
+    document.querySelector<HTMLButtonElement>('button[aria-label="Search delivery area"]')!.click();
   });
   await vi.waitFor(() =>
     expect(document.body.textContent).toContain("Unicus Shyamal, Shyamal Cross Road"),

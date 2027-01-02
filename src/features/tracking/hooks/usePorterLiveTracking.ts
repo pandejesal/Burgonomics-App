@@ -366,8 +366,7 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
     statusCode === "COMPLETED" ||
     statusCode.endsWith("_COMPLETED") ||
     statusCode.endsWith("_DELIVERED") ||
-    (!isTakeaway &&
-      (deliveryStatusLower === "delivered" || Boolean((order as any)?.deliveredAt)));
+    (!isTakeaway && (deliveryStatusLower === "delivered" || Boolean((order as any)?.deliveredAt)));
   const isCourierInTransit = !isTakeaway && deliveryStatusLower === "in_transit";
   if (isCompletedStatus) {
     stage = 4;
