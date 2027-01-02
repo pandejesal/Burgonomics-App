@@ -51,12 +51,15 @@ export function DeliveryStepTracker({ tracking, onAdvanceDevStatus }: DeliverySt
   // the kitchen had never received it. While the payment is unconfirmed the
   // stepper names the payment itself and marks NO stage done or current.
   const paymentUnresolved = paymentState === "unpaid" || paymentState === "confirming";
+  const isConfirmedAtKitchen = stageName === "Order confirmed" || currentStage >= 2;
   const stepOneTitle = paymentUnresolved ? "Payment" : "Placed";
   const stepOneSub = paymentUnresolved
     ? paymentState === "confirming"
       ? "Confirming"
       : "Pending"
-    : "Awaiting kitchen";
+    : isConfirmedAtKitchen
+      ? "Confirmed"
+      : "Awaiting kitchen";
   // 0 means "no stage is current": the progress fill stays empty and every
   // step renders as future until the server records the payment.
   const displayStage = paymentUnresolved ? 0 : currentStage;
@@ -150,8 +153,8 @@ export function DeliveryStepTracker({ tracking, onAdvanceDevStatus }: DeliverySt
   return (
     <div className="space-y-5 rounded-3xl border border-divider bg-surface p-5 shadow-lg">
       {/* Tracker Status Banner & ETA */}
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-[12rem]">
           <span className="mb-1 block type-label-medium text-primary-text">Order progress</span>
           <h2 className="type-headline-medium flex flex-wrap items-center gap-2 text-text">
             <span>{stageName}</span>

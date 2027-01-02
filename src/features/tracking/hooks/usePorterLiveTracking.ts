@@ -431,6 +431,10 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
           : "Your food is packed warm. Show this screen's order reference at the counter."
         : "Ready at outlet; courier not dispatched.";
     }
+  } else if (statusCode === "CONFIRMED" || statusCode === "ACCEPTED") {
+    stage = 1;
+    stageName = "Order confirmed";
+    stageDescription = "The kitchen accepted your order and will start preparing it shortly.";
   }
 
   // Rider coordinates — only when the backend actually provides live GPS.

@@ -1030,15 +1030,18 @@ export class OrderRepository {
   ): Promise<ApiResult<OnlineDraftReceipt>> {
     if (!ownsOnlineDraftAttempt(saved))
       return fail("ATTEMPT_CHANGED", "This checkout is no longer active.");
+    // `notesDigest` is a local-only change detector on saved.request; the
+    // server's createOnlineDraftSchema is `.strict()` and rejects it with 400.
+    const { notesDigest: _notesDigest, ...wireRequest } = saved.request;
     const created = await createOnlineDraftOnServer(
       {
-        ...saved.request,
+        ...wireRequest,
         ...(verified.notes ? { notes: verified.notes } : {}),
         ...(verified.fulfillmentInstructions
           ? { fulfillmentInstructions: verified.fulfillmentInstructions }
           : {}),
         items: withCookingNotes(
-          saved.request.items,
+          wireRequest.items,
           verified.items.map((item) => item.notes),
         ),
         attemptId: saved.attemptId,

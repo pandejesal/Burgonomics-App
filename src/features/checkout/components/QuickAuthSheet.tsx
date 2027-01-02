@@ -321,7 +321,7 @@ export function QuickAuthSheet({ isOpen, onClose, onSuccess }: QuickAuthSheetPro
                   >
                     Mobile Number
                   </label>
-                  <div className="flex min-h-12 items-center rounded-[var(--radius-medium)] border border-border bg-bg-secondary px-3 transition-colors focus-within:border-primary">
+                  <div className="text-field flex min-h-12 items-center rounded-[var(--radius-medium)] border border-border bg-bg-secondary px-3 transition-colors focus-within:border-primary">
                     <span className="mr-2 shrink-0 border-r border-border pr-2 type-caption font-semibold text-text-primary">
                       +91
                     </span>
@@ -335,7 +335,7 @@ export function QuickAuthSheet({ isOpen, onClose, onSuccess }: QuickAuthSheetPro
                       placeholder="98765 43210"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
-                      className="min-h-11 w-full bg-transparent text-base font-semibold text-text-primary outline-none"
+                      className="min-h-11 w-full bg-transparent text-base font-semibold text-text-primary outline-none focus:outline-none focus-visible:outline-none"
                     />
                   </div>
                 </div>
@@ -373,18 +373,20 @@ export function QuickAuthSheet({ isOpen, onClose, onSuccess }: QuickAuthSheetPro
                       Change Number
                     </button>
                   </div>
-                  <input
-                    id="checkout-otp"
-                    type="text"
-                    required
-                    maxLength={6}
-                    inputMode="numeric"
-                    placeholder="••••••"
-                    value={otp}
-                    onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
-                    className="min-h-[52px] w-full rounded-[var(--radius-medium)] border border-border bg-bg-secondary py-3 text-center text-lg font-semibold tracking-[0.4em] text-text-primary outline-none transition-colors focus:border-primary"
-                    autoFocus
-                  />
+                  <div className="text-field rounded-[var(--radius-medium)] border border-border bg-bg-secondary transition-colors focus-within:border-primary">
+                    <input
+                      id="checkout-otp"
+                      type="text"
+                      required
+                      maxLength={6}
+                      inputMode="numeric"
+                      placeholder="••••••"
+                      value={otp}
+                      onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
+                      className="min-h-[52px] w-full bg-transparent py-3 text-center text-lg font-semibold tracking-[0.4em] text-text-primary outline-none focus:outline-none focus-visible:outline-none"
+                      autoFocus
+                    />
+                  </div>
                 </div>
 
                 <button
