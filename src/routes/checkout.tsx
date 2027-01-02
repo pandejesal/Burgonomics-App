@@ -9,7 +9,6 @@ import {
   ChevronRight,
   ArrowLeft,
   CheckCircle2,
-  Bike,
   Store as StoreIcon,
   Utensils,
   ShieldCheck,
@@ -2980,6 +2979,7 @@ function CheckoutPage() {
             // failed read is not an empty list either (CUS-18) — the address
             // block below owns that error copy and its retry.
             addressPending={isDelivery && !addressSettled}
+            showAddAddressAction={false}
             tableNumber={tableNumber}
             onTableNumberChange={(t) => setTableNumber(t)}
           />
@@ -3062,24 +3062,6 @@ function CheckoutPage() {
                 />
               </>
             )}
-            <div className="pt-2 border-t border-divider">
-              <div className="flex flex-wrap items-start gap-2.5 rounded-[var(--radius-medium)] border border-primary/30 bg-primary/5 p-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-medium)] bg-primary text-primary-foreground">
-                  <Bike className="h-4 w-4" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="type-body font-semibold text-text-primary">Standard Delivery</p>
-                  <p className="type-caption text-text-secondary">
-                    {activeStore?.etaMinutes != null
-                      ? `Delivery ETA ~${activeStore.etaMinutes} mins • No scheduling needed`
-                      : "Delivery time is confirmed at checkout • No scheduling needed"}
-                  </p>
-                </div>
-                <span className="shrink-0 rounded-full bg-primary/10 px-2.5 py-1 type-caption font-semibold text-primary-text">
-                  ASAP
-                </span>
-              </div>
-            </div>
           </div>
         )}
 

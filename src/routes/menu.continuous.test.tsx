@@ -136,7 +136,6 @@ vi.mock("@/core/services/haptics", () => ({
 
 import { toast } from "sonner";
 import { useMenuStore } from "@/features/menu/state/menuStore";
-import { GST_EXCLUSIVE_PRICE_NOTE } from "@/shared/pricing/gstDisclosure";
 import { Route } from "./menu.index";
 
 const Page = (Route as unknown as { options: { component: React.ComponentType } }).options
@@ -321,13 +320,9 @@ afterEach(async () => {
 });
 
 describe("continuous all-category menu", () => {
-  it("states the GST-exclusive price model on the menu header", async () => {
+  it("omits the upper GST disclaimer banner on the menu header", async () => {
     await renderPage();
-    // F10: a listed ₹X excludes GST; 5% is added at checkout. The note is
-    // single-sourced from the shared constant.
-    expect(container.querySelector('[data-testid="menu-gst-note"]')?.textContent).toBe(
-      GST_EXCLUSIVE_PRICE_NOTE,
-    );
+    expect(container.querySelector('[data-testid="menu-gst-note"]')).toBeNull();
   });
 
   it("renders every real category heading in one natural flow, 20 items per loaded section", async () => {
@@ -504,16 +499,17 @@ describe("continuous all-category menu", () => {
     expect(
       container.querySelector<HTMLElement>('[data-testid="menu-cart-summary"]')!.dataset.compact,
     ).toBe("true");
+    // Sticky header layout stays identical between list and grid modes.
     expect(
       container
         .querySelector('[aria-label="View mode"]')!
-        .parentElement!.classList.contains("py-1"),
+        .parentElement!.classList.contains("py-2"),
     ).toBe(true);
     expect(
       container
         .querySelector('[aria-label="View mode"]')!
         .parentElement!.parentElement!.classList.contains("flex"),
-    ).toBe(true);
+    ).toBe(false);
     expect(fixture.addItem).not.toHaveBeenCalled();
   });
 

@@ -70,43 +70,33 @@ export function PhoneLoginForm({
 
         {/* Phone Input with +91 Country Badge */}
         <div className="flex flex-col gap-2 w-full min-w-0 mx-auto">
-          <div className="flex items-stretch gap-2 w-full min-w-0">
-            {/*
-              The badge is decorative layout, not a landmark: `aria-label` on a
-              generic div has no role to attach a name to, so assistive tech
-              drops it (axe `aria-prohibited-attr`/incomplete). The label is
-              real text instead, visually hidden and announced before the code.
-              `sr-only` is absolutely positioned, so the badge's rendered box is
-              unchanged.
-            */}
-            <div className="flex min-h-[56px] shrink-0 items-center justify-center rounded-[var(--radius-medium)] border-[1.5px] border-divider bg-surface px-3.5 type-body-large font-medium text-text-primary shadow-low">
-              <span className="sr-only">Country code</span>
-              <span>{COUNTRY_CODE}</span>
-            </div>
-            <div className="flex-1 min-w-0">
-              <TextField
-                className="w-full min-w-0"
-                label="Mobile number"
-                type="tel"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                autoComplete="tel-national"
-                aria-label="Mobile number, 10 digits"
-                placeholder="98XXXXXXXX"
-                value={phone}
-                onChange={(e) => {
-                  setPhone(e.target.value);
-                  if (serverError && onClearError) {
-                    onClearError();
-                  }
-                }}
-                onBlur={() => setTouched(true)}
-                error={inlineError}
-                helper={!inlineError ? `${phone.length}/${PHONE_LENGTH} digits` : undefined}
-                autoFocus
-              />
-            </div>
-          </div>
+          <TextField
+            className="w-full min-w-0"
+            label="Mobile number"
+            type="tel"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            autoComplete="tel-national"
+            aria-label="Mobile number, 10 digits"
+            placeholder="98XXXXXXXX"
+            iconLeft={
+              <span className="flex shrink-0 items-center border-r border-divider pr-3 type-body-large font-medium text-text-primary">
+                <span className="sr-only">Country code</span>
+                <span>{COUNTRY_CODE}</span>
+              </span>
+            }
+            value={phone}
+            onChange={(e) => {
+              setPhone(e.target.value);
+              if (serverError && onClearError) {
+                onClearError();
+              }
+            }}
+            onBlur={() => setTouched(true)}
+            error={inlineError}
+            helper={!inlineError ? `${phone.length}/${PHONE_LENGTH} digits` : undefined}
+            autoFocus
+          />
 
           {serverError && (
             <div
@@ -140,20 +130,20 @@ export function PhoneLoginForm({
         <Text
           variant="caption"
           tone="secondary"
-          className="flex flex-wrap items-center justify-center gap-x-1 text-center leading-relaxed"
+          className="flex flex-wrap items-center justify-center text-center leading-relaxed"
         >
-          <span>By continuing, you agree to our</span>
+          <span>By continuing, you agree to our&nbsp;</span>
           <Link
             to="/terms"
-            className="inline-flex min-h-11 items-center px-1 font-medium text-primary underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="inline-flex min-h-11 items-center px-0.5 font-medium text-primary underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             Terms of Service
           </Link>
-          <span>and</span>
+          <span>&nbsp;and&nbsp;</span>
           <span className="inline-flex items-center">
             <Link
               to="/privacy"
-              className="inline-flex min-h-11 items-center px-1 font-medium text-primary underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="inline-flex min-h-11 items-center px-0.5 font-medium text-primary underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               Privacy Policy
             </Link>

@@ -320,7 +320,8 @@
   }
 
   /* Same layer as the important fallback: the rounded parent owns focus here. */
-  .search-field input:focus-visible {
+  .search-field input:focus-visible,
+  .text-field input:focus-visible {
     outline: none !important;
     outline-offset: 0 !important;
   }
@@ -679,9 +680,10 @@
   letter-spacing: -0.01em;
 }
 
-/* The rounded search field owns its focus outline, not its rectangular input.
+/* The rounded search/text field owns its focus outline, not its rectangular input.
    Other controls retain the global keyboard-focus fallback. */
-.search-field:focus-within {
+.search-field:focus-within,
+.text-field:focus-within {
   outline: 2px solid var(--color-ring);
   outline-offset: 2px;
 }

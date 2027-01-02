@@ -1,6 +1,6 @@
 import type { MenuCategory } from "@/features/menu/services/menuService";
 
-type ShortcutKey = "burgers" | "wraps" | "sides" | "drinks";
+type ShortcutKey = "burgers" | "meals" | "wraps" | "sides" | "drinks";
 
 interface ShortcutDefinition {
   readonly key: ShortcutKey;
@@ -33,6 +33,13 @@ const SHORTCUTS: readonly ShortcutDefinition[] = [
     ],
     imageUrl: "/images/menu/classic-burgers/hero-burger.jpg",
     alternateImageUrl: "/images/menu/classic-burgers/mexican-mafia-burger.jpg",
+  },
+  {
+    key: "meals",
+    label: "Meals",
+    categoryKeys: ["meals", "combos", "burger-combos"],
+    imageUrl: "/images/menu/combos/big-bang-meal.jpg",
+    alternateImageUrl: "/images/menu/combos/2-jr-hero-burger.jpg",
   },
   {
     key: "wraps",

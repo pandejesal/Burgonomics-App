@@ -45,15 +45,22 @@ export function HomeAnnouncements({
           {ceremonyPhotos.length > 0 && (
             <div className="mt-3">
               {ceremonyPhotos.slice(0, 1).map((award) => (
-                <img
+                <div
                   key={award.id}
-                  src={award.imageUrl}
-                  alt=""
-                  loading="lazy"
-                  decoding="async"
-                  style={{ objectPosition: "50% 20%" }}
-                  className="aspect-[3/1] w-full rounded-[var(--radius-medium)] object-cover ring-1 ring-primary-foreground/15"
-                />
+                  className="overflow-hidden rounded-[var(--radius-medium)] ring-1 ring-primary-foreground/15"
+                >
+                  <img
+                    src={award.imageUrl}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    style={{
+                      objectPosition: "50% 20%",
+                      transform: "scale(1.09) translateX(-4%)",
+                    }}
+                    className="aspect-[3/1] w-full object-cover"
+                  />
+                </div>
               ))}
             </div>
           )}

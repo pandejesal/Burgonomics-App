@@ -105,16 +105,12 @@ export function CategoryNavRail({
     container.scrollTo({ left: target, behavior: reduced ? "instant" : behavior });
   }, []);
 
-  // Selection changed → bring the active chip to the middle of the rail.
+  // Selection changed → bring the active chip into view in the rail.
   // The first alignment (mount / `?category=` deep link) jumps; later taps glide.
   React.useLayoutEffect(() => {
     if (!activeCategoryId) return;
     const container = scrollRef.current;
     if (!container) return;
-    const chips = Array.from(container.children) as HTMLButtonElement[];
-    // Space at both ends lets even the first/last category reach the middle.
-    container.style.paddingLeft = `${Math.max(0, (container.clientWidth - (chips[0]?.offsetWidth ?? 0)) / 2)}px`;
-    container.style.paddingRight = `${Math.max(0, (container.clientWidth - (chips.at(-1)?.offsetWidth ?? 0)) / 2)}px`;
     const chip = findChip(container, activeCategoryId);
     const aligned = alignedRef.current;
     if (
@@ -136,9 +132,6 @@ export function CategoryNavRail({
     if (!container || !activeCategoryId) return;
 
     const reconcile = () => {
-      const chips = Array.from(container.children) as HTMLButtonElement[];
-      container.style.paddingLeft = `${Math.max(0, (container.clientWidth - (chips[0]?.offsetWidth ?? 0)) / 2)}px`;
-      container.style.paddingRight = `${Math.max(0, (container.clientWidth - (chips.at(-1)?.offsetWidth ?? 0)) / 2)}px`;
       const chip = findChip(container, activeCategoryId);
       if (!chip) return;
       const aligned = alignedRef.current;
@@ -171,7 +164,7 @@ export function CategoryNavRail({
   return (
     <div
       className={cn(
-        "sticky top-0 z-20 w-full bg-surface/95 backdrop-blur-md border-b border-divider py-2 px-3 sm:px-4 shadow-xs",
+        "sticky top-0 z-20 w-full bg-surface/95 backdrop-blur-md border-b border-divider py-1.5 shadow-xs",
         className,
       )}
     >
@@ -179,7 +172,7 @@ export function CategoryNavRail({
         ref={scrollRef}
         aria-label="Menu categories"
         onFocusCapture={revealFocusedChip}
-        className="relative flex items-center gap-2 overflow-x-auto no-scrollbar select-none py-1 overscroll-x-contain"
+        className="relative flex items-center gap-1.5 overflow-x-auto no-scrollbar select-none px-3 py-0.5 sm:px-4 overscroll-x-contain"
         style={{
           WebkitOverflowScrolling: "touch",
           // Two separate causes trapped a vertical swipe that started on the
@@ -209,7 +202,7 @@ export function CategoryNavRail({
               aria-label={`${isSelected ? "Current category: " : "Jump to "}${cat.name}${countLabel}`}
               onClick={() => handleSelect(cat.id)}
               className={cn(
-                "group relative flex-none shrink-0 flex items-center gap-2 px-4 py-2.5 rounded-full text-sm font-bold whitespace-nowrap transition-all duration-150 ease-out select-none active:scale-[0.96] active:opacity-85 cursor-pointer min-h-[44px] border",
+                "group relative flex-none shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all duration-150 ease-out select-none active:scale-[0.96] active:opacity-85 cursor-pointer min-h-[36px] border",
                 isSelected
                   ? "bg-primary text-primary-foreground border-primary shadow-sm font-extrabold"
                   : "bg-surface text-text-secondary border-divider hover:text-text hover:border-primary/40",
@@ -218,7 +211,7 @@ export function CategoryNavRail({
               {/* Veg Indicator dot for 100% Pure Veg menu */}
               <span
                 className={cn(
-                  "w-3.5 h-3.5 rounded-[3px] border flex items-center justify-center shrink-0",
+                  "w-3 h-3 rounded-[3px] border flex items-center justify-center shrink-0",
                   isSelected
                     ? "border-primary-foreground/70 bg-primary-foreground/15"
                     : "border-primary/50 bg-primary/5",
@@ -233,12 +226,12 @@ export function CategoryNavRail({
                 />
               </span>
 
-              <span>{cat.name}</span>
+              <span className="max-w-[190px] truncate">{cat.name}</span>
 
               {typeof cat.itemCount === "number" && cat.itemCount > 0 && (
                 <span
                   className={cn(
-                    "text-[11px] px-2 py-0.5 rounded-full font-mono font-bold leading-none",
+                    "text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold leading-none shrink-0",
                     isSelected
                       ? "bg-primary-foreground/20 text-primary-foreground"
                       : "bg-bg-secondary text-text-secondary group-hover:text-text",

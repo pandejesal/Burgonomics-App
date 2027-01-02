@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 describe("category rail alignment", () => {
-  it("centres only the rail, provides end space, and does not fight manual scrolling on re-render", async () => {
+  it("aligns chips naturally from the left without end-padding clipping, and does not fight manual scrolling on re-render", async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(360);
     vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(100);
@@ -45,8 +45,8 @@ describe("category rail alignment", () => {
     );
     const rail = container.querySelector<HTMLElement>('nav[aria-label="Menu categories"]')!;
     expect(rail).not.toBeNull();
-    expect(rail.style.paddingLeft).toBe("130px");
-    expect(rail.style.paddingRight).toBe("130px");
+    expect(rail.style.paddingLeft).toBe("");
+    expect(rail.style.paddingRight).toBe("");
     expect(scroll).toHaveBeenLastCalledWith({ left: 110, behavior: "instant" });
     scroll.mockClear();
     rail.scrollLeft = 20;

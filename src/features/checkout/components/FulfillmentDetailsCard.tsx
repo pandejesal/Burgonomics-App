@@ -20,6 +20,9 @@ interface FulfillmentDetailsCardProps {
    * failure copy; this card only declines to guess.
    */
   addressPending?: boolean;
+  /** Render the empty-state "+ Add Address" pill inside this card. Checkout
+   *  passes false because AddressSelector immediately below already owns it. */
+  showAddAddressAction?: boolean;
   tableNumber?: string;
   onTableNumberChange?: (table: string) => void;
   className?: string;
@@ -30,6 +33,7 @@ export function FulfillmentDetailsCard({
   store,
   selectedAddress,
   addressPending = false,
+  showAddAddressAction = true,
   tableNumber = "",
   onTableNumberChange,
   className,
@@ -121,12 +125,14 @@ export function FulfillmentDetailsCard({
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-2 py-1">
               <p className="type-body-medium text-text-secondary">No delivery address selected</p>
-              <Link
-                to="/profile/addresses"
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-full bg-primary px-4 type-button-sm text-primary-foreground"
-              >
-                + Add Address
-              </Link>
+              {showAddAddressAction && (
+                <Link
+                  to="/profile/addresses"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-full bg-primary px-4 type-button-sm text-primary-foreground"
+                >
+                  + Add Address
+                </Link>
+              )}
             </div>
           )}
         </div>

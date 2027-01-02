@@ -14,7 +14,7 @@ describe("Home presentation shortcuts", () => {
     expect(resolveHomeMenuShortcuts([])).toEqual([]);
   });
 
-  it("returns exactly four presentation labels in the approved order, not the whole taxonomy", () => {
+  it("returns the presentation labels in the approved order, not the whole taxonomy", () => {
     const shortcuts = resolveHomeMenuShortcuts([
       category("classic-burgers", "Classic Burgers"),
       category("combos", "Combos"),
@@ -25,11 +25,13 @@ describe("Home presentation shortcuts", () => {
     ]);
     expect(shortcuts.map(({ label }) => label)).toEqual([
       "Burgers",
+      "Meals",
       "Wraps",
       "Sides",
       "Shakes & Drinks",
     ]);
-    expect(shortcuts[2].members.map(({ id }) => id)).toEqual(["sides"]);
+    expect(shortcuts[1].members.map(({ id }) => id)).toEqual(["combos"]);
+    expect(shortcuts[3].members.map(({ id }) => id)).toEqual(["sides"]);
   });
 
   it("preserves opaque IDs, original category objects, and the provided menu order", () => {
@@ -43,8 +45,8 @@ describe("Home presentation shortcuts", () => {
     const shortcuts = resolveHomeMenuShortcuts(categories);
     expect(shortcuts[0].members).toEqual([categories[0], categories[2]]);
     expect(shortcuts[0].members[0]).toBe(categories[0]);
-    expect(shortcuts[3].members).toEqual([categories[1], categories[3], categories[4]]);
-    expect(shortcuts[3].members[0]).toBe(categories[1]);
+    expect(shortcuts[4].members).toEqual([categories[1], categories[3], categories[4]]);
+    expect(shortcuts[4].members[0]).toBe(categories[1]);
     expect(categories.map(({ order }) => order)).toEqual([20, 15, 1, 2, 3]);
   });
 
@@ -72,7 +74,6 @@ describe("Home presentation shortcuts", () => {
 
   it("does not misclassify unknown categories or sweep other foods into Sides", () => {
     const shortcuts = resolveHomeMenuShortcuts([
-      category("combos", "Burger Combos"),
       category("pizza", "Pizza"),
       category("pasta", "Pasta"),
       category("momos", "Momos"),
@@ -87,11 +88,11 @@ describe("Home presentation shortcuts", () => {
 
   it("requires a loaded Wraps name, not an assumed Wraps ID, and never supplies a photo", () => {
     const noWraps = resolveHomeMenuShortcuts([category("wraps", "Unrecognized")]);
-    expect(noWraps[1]).toMatchObject({ members: [], imageUrl: null });
+    expect(noWraps[2]).toMatchObject({ members: [], imageUrl: null });
 
     const loadedWraps = category("pp-5618", "Wraps");
     const withWraps = resolveHomeMenuShortcuts([loadedWraps]);
-    expect(withWraps[1]).toMatchObject({ members: [loadedWraps], imageUrl: null });
+    expect(withWraps[2]).toMatchObject({ members: [loadedWraps], imageUrl: null });
   });
 
   it("does not enable a recognized name without a usable real ID", () => {
@@ -118,5 +119,8 @@ describe("Home presentation shortcuts", () => {
     const burgers = shortcuts.find((shortcut) => shortcut.key === "burgers");
     expect(burgers?.members).toEqual([classic, bigBang, sydney]);
     expect(burgers?.imageUrl).toBe("/images/menu/classic-burgers/hero-burger.jpg");
+    const meals = shortcuts.find((shortcut) => shortcut.key === "meals");
+    expect(meals?.members).toEqual([combos]);
+    expect(meals?.imageUrl).toBe("/images/menu/combos/big-bang-meal.jpg");
   });
 });

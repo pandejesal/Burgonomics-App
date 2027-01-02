@@ -173,9 +173,9 @@ function ShortcutPhoto({
 
 export function CategoryGrid({ categories, className }: Props) {
   const navigate = useNavigate();
-  const shortcuts = resolveHomeMenuShortcuts(categories).filter(
-    (shortcut) => shortcut.members.length > 0 && shortcut.imageUrl,
-  );
+  const shortcuts = resolveHomeMenuShortcuts(categories)
+    .filter((shortcut) => shortcut.members.length > 0 && shortcut.imageUrl)
+    .slice(0, 4);
 
   if (shortcuts.length === 0) return null;
 

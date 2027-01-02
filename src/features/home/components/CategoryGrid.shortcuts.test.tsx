@@ -69,12 +69,12 @@ afterEach(async () => {
 });
 
 describe("Home's available photographed menu shortcuts", () => {
-  it("renders the available photographed labels, not empty primary cards or unverified counts", async () => {
+  it("renders the four available photographed labels, not empty primary cards or unverified counts", async () => {
     await mount();
     expect(
       Array.from(host!.querySelectorAll("span.type-subheading"), (label) => label.textContent),
-    ).toEqual(["Burgers", "Sides", "Shakes & Drinks"]);
-    expect(host!.querySelectorAll("button")).toHaveLength(3);
+    ).toEqual(["Burgers", "Meals", "Sides", "Shakes & Drinks"]);
+    expect(host!.querySelectorAll("button")).toHaveLength(4);
     expect(host!.textContent).not.toMatch(/Combos|Pizza|UFO Burgers|Cold Coffee|17 items/);
     for (const button of host!.querySelectorAll("button")) {
       expect(button.classList.contains("min-h-11")).toBe(true);
@@ -94,6 +94,7 @@ describe("Home's available photographed menu shortcuts", () => {
     await mount();
     for (const [label, id] of [
       ["Burgers", ["pp-burger-first", "pp-burger-second"].join(",")],
+      ["Meals", "pp-combos"],
       ["Sides", "pp-sides"],
       ["Shakes & Drinks", ["pp-drink-first", "pp-drink-second"].join(",")],
     ]) {
@@ -103,7 +104,7 @@ describe("Home's available photographed menu shortcuts", () => {
         search: { category: id },
       });
     }
-    expect(effects.navigate).toHaveBeenCalledTimes(3);
+    expect(effects.navigate).toHaveBeenCalledTimes(4);
     expect(effects.setActiveCategory).not.toHaveBeenCalled();
     expect(effects.menuStoreRead).not.toHaveBeenCalled();
   });
@@ -144,6 +145,9 @@ describe("Home's available photographed menu shortcuts", () => {
     expect(shortcut("Burgers").querySelector("img")?.getAttribute("src")).toBe(
       "/images/menu/classic-burgers/hero-burger.jpg",
     );
+    expect(shortcut("Meals").querySelector("img")?.getAttribute("src")).toBe(
+      "/images/menu/combos/big-bang-meal.jpg",
+    );
     expect(shortcut("Sides").querySelector("img")?.getAttribute("src")).toBe(
       "/images/menu/fries/salted-fries.jpg",
     );
@@ -156,7 +160,7 @@ describe("Home's available photographed menu shortcuts", () => {
     await act(async () => {
       for (const image of host!.querySelectorAll("img")) image.dispatchEvent(new Event("error"));
     });
-    expect(host!.querySelectorAll("img")).toHaveLength(6);
+    expect(host!.querySelectorAll("img")).toHaveLength(8);
     for (const image of host!.querySelectorAll("img")) {
       expect(image.hasAttribute("srcset")).toBe(false);
       expect(image.hasAttribute("sizes")).toBe(false);
@@ -167,7 +171,7 @@ describe("Home's available photographed menu shortcuts", () => {
     });
     expect(host!.querySelector("img, svg")).toBeNull();
     // Photo tiles that failed say so; the unavailable category never had a photo.
-    for (const label of ["Burgers", "Sides", "Shakes & Drinks"]) {
+    for (const label of ["Burgers", "Meals", "Sides", "Shakes & Drinks"]) {
       expect(shortcut(label).textContent).toContain("Photo unavailable");
     }
     expect(host!.querySelector('[aria-label="Wraps"]')).toBeNull();
@@ -177,7 +181,7 @@ describe("Home's available photographed menu shortcuts", () => {
     await mount();
     // Two faces per photographed tile (the flip pair), each carries its own
     // candidate set. 96px row thumbnails would be wrong for a ~240px tile.
-    expect(host!.querySelectorAll("img")).toHaveLength(6);
+    expect(host!.querySelectorAll("img")).toHaveLength(8);
     for (const image of host!.querySelectorAll("img")) {
       const src = image.getAttribute("src") ?? "";
       const srcSet = image.getAttribute("srcset") ?? "";
@@ -206,7 +210,7 @@ describe("Home's available photographed menu shortcuts", () => {
   });
 
   it("hides the primary grid when only unrelated categories are loaded", async () => {
-    await mount([category("pp-combos", "Combos"), category("pp-pasta", "Pasta")]);
+    await mount([category("pp-pasta", "Pasta"), category("pp-pizza", "Pizza")]);
     expect(host!.querySelectorAll("button")).toHaveLength(0);
     expect(host!.querySelector("img")).toBeNull();
     expect(effects.navigate).not.toHaveBeenCalled();

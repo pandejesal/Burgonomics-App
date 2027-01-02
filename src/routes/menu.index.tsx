@@ -33,7 +33,6 @@ import { ProductCustomizerModal } from "@/features/menu/components/ProductCustom
 import { useRootHeightVar } from "@/shared/hooks/useRootHeightVar";
 import { KitchenClosedBanner } from "@/shared/components/feedback/KitchenClosedBanner";
 import { selectObservedOffline, useAppConfig } from "@/core/state/appConfigStore";
-import { GST_EXCLUSIVE_PRICE_NOTE } from "@/shared/pricing/gstDisclosure";
 import { cn } from "@/lib/utils";
 
 interface MenuSearchSchema {
@@ -684,11 +683,6 @@ function MenuPage() {
             cart/checkout gates do the ordering. Renders nothing while open. */}
         <KitchenClosedBanner className="mx-4 mt-3" />
 
-        {/* GST is exclusive: the listed price is never the final payable. */}
-        <p data-testid="menu-gst-note" className="px-4 pt-3 text-sm text-text-secondary">
-          {GST_EXCLUSIVE_PRICE_NOTE}
-        </p>
-
         {deepLinkNotice && (
           <div className="px-4 pt-3">
             <div
@@ -734,33 +728,16 @@ function MenuPage() {
                 is the scroll margin for every section jump. */}
             <div
               ref={attachStickyChrome}
-              className={cn(
-                "sticky top-[var(--top-chrome-height,calc(3.5rem+env(safe-area-inset-top,0px)))] z-20 bg-surface/95 backdrop-blur-md shadow-sm border-b border-divider",
-                viewMode === "grid" && "flex items-center",
-              )}
+              className="sticky top-[var(--top-chrome-height,calc(3.5rem+env(safe-area-inset-top,0px)))] z-20 bg-surface/95 backdrop-blur-md shadow-sm border-b border-divider"
             >
               <CategoryNavRail
                 categories={visibleCategories}
                 activeCategoryId={activeCategoryId}
                 onSelectCategory={handleCategorySelect}
-                className={
-                  viewMode === "grid" ? "min-w-0 flex-1 border-b-0 shadow-none" : undefined
-                }
               />
-              <div
-                className={cn(
-                  "flex items-center justify-between",
-                  viewMode === "grid"
-                    ? "shrink-0 gap-0 px-1 py-1"
-                    : "gap-3 px-4 py-2 border-t border-divider/40",
-                )}
-              >
+              <div className="flex items-center justify-between gap-3 px-4 py-2 border-t border-divider/40">
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2">
-                  <Text
-                    variant="bodyMedium"
-                    tone="secondary"
-                    className={cn("font-medium text-sm", viewMode === "grid" && "sr-only")}
-                  >
+                  <Text variant="bodyMedium" tone="secondary" className="font-medium text-sm">
                     {visibleCategories.length}{" "}
                     {visibleCategories.length === 1 ? "category" : "categories"}
                     {isShortcutFilter

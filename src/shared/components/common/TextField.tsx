@@ -50,7 +50,7 @@ export const TextField = React.forwardRef<HTMLInputElement, TextFieldProps>(
         </label>
         <div
           className={cn(
-            "flex items-center gap-2 min-h-[56px] rounded-[var(--radius-medium)] border-[1.5px] bg-surface px-4 cursor-text shadow-low float-interactive",
+            "text-field flex items-center gap-2 min-h-[56px] rounded-[var(--radius-medium)] border-[1.5px] bg-surface px-4 cursor-text shadow-low float-interactive",
             "transition-colors",
             borderColor,
           )}
@@ -66,7 +66,7 @@ export const TextField = React.forwardRef<HTMLInputElement, TextFieldProps>(
             ref={ref}
             id={inputId}
             className={cn(
-              "flex-1 bg-transparent outline-none type-body-large text-text-primary placeholder:text-text-placeholder min-w-0 font-medium h-full py-4",
+              "flex-1 bg-transparent outline-none focus:outline-none focus-visible:outline-none type-body-large text-text-primary placeholder:text-text-placeholder min-w-0 font-medium h-full py-4",
             )}
             {...rest}
             aria-describedby={describedBy}
