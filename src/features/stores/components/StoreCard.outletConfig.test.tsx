@@ -76,32 +76,116 @@ afterEach(async () => {
 });
 
 describe("StoreCard unavailable state from checkout-config", () => {
-  it("shows unavailable when the fetched acceptsOnline is false", async () => {
+  it("shows unavailable when the fetched acceptsOnline is false and blocks selection", async () => {
     outlet.getCheckoutConfig.mockResolvedValue(configResult(false));
+    const onSelect = vi.fn();
 
     await act(async () => {
-      root.render(<StoreCard store={makeStore("store_fetch_false")} fulfillment="delivery" />);
+      root.render(
+        <StoreCard
+          store={makeStore("store_fetch_false")}
+          fulfillment="delivery"
+          onSelect={onSelect}
+        />,
+      );
     });
 
     await vi.waitFor(() => {
       expect(container.textContent).toContain("Online ordering unavailable");
     });
     expect(outlet.getCheckoutConfig).toHaveBeenCalledWith("store_fetch_false");
+
+    const rowButton = container.querySelector<HTMLButtonElement>("button.flex-1");
+    expect(rowButton?.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => rowButton?.click());
+    expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it("shows unavailable on STORE_NOT_LINKED from checkout-config", async () => {
+  it("shows unavailable on STORE_NOT_LINKED from checkout-config and blocks selection", async () => {
     outlet.getCheckoutConfig.mockResolvedValue({
       success: false,
       error: { code: "STORE_NOT_LINKED", message: "not linked", retryable: false },
     });
+    const onSelect = vi.fn();
 
     await act(async () => {
-      root.render(<StoreCard store={makeStore("store_fetch_unlinked")} fulfillment="delivery" />);
+      root.render(
+        <StoreCard
+          store={makeStore("store_fetch_unlinked")}
+          fulfillment="delivery"
+          onSelect={onSelect}
+        />,
+      );
     });
 
     await vi.waitFor(() => {
       expect(container.textContent).toContain("Online ordering unavailable");
     });
+
+    const rowButton = container.querySelector<HTMLButtonElement>("button.flex-1");
+    expect(rowButton?.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => rowButton?.click());
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("keeps out-of-area delivery stores non-selectable even when open", async () => {
+    const onSelect = vi.fn();
+    const store = { ...makeStore("store_far"), acceptsOnline: true };
+    await act(async () => {
+      root.render(<StoreCard store={store} fulfillment="delivery" outOfArea onSelect={onSelect} />);
+    });
+
+    const rowButton = container.querySelector<HTMLButtonElement>("button.flex-1");
+    expect(rowButton?.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => rowButton?.click());
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("allows selecting a closed store with configured hours but blocks hours-unavailable stores", async () => {
+    vi.useFakeTimers();
+    // 08:00 AM IST = 02:30 UTC (before 11:00 AM IST open)
+    vi.setSystemTime(new Date("2027-01-02T02:30:00.000Z"));
+    try {
+      const onSelectClosed = vi.fn();
+      const closedStore: Store = {
+        ...makeStore("str_001"),
+        name: "Burgonomics HL Road",
+        hours: { open: "11:00", close: "23:00" },
+        acceptsOnline: true,
+      };
+      await act(async () => {
+        root.render(
+          <StoreCard store={closedStore} fulfillment="delivery" onSelect={onSelectClosed} />,
+        );
+      });
+
+      expect(container.textContent).toContain("Closed");
+      const closedBtn = container.querySelector<HTMLButtonElement>("button.flex-1");
+      expect(closedBtn?.getAttribute("aria-disabled")).toBe("false");
+      await act(async () => closedBtn?.click());
+      expect(onSelectClosed).toHaveBeenCalledWith(closedStore);
+
+      const onSelectNoHours = vi.fn();
+      const noHoursStore: Store = {
+        ...makeStore("str_002"),
+        name: "Burgonomics Unconfigured",
+        hours: null,
+        acceptsOnline: true,
+      };
+      await act(async () => {
+        root.render(
+          <StoreCard store={noHoursStore} fulfillment="delivery" onSelect={onSelectNoHours} />,
+        );
+      });
+
+      expect(container.textContent).toContain("Hours unavailable");
+      const noHoursBtn = container.querySelector<HTMLButtonElement>("button.flex-1");
+      expect(noHoursBtn?.getAttribute("aria-disabled")).toBe("true");
+      await act(async () => noHoursBtn?.click());
+      expect(onSelectNoHours).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("guesses nothing on a transient failure: no badge, store still listed", async () => {

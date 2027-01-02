@@ -102,6 +102,62 @@ const OPEN_MODAL_MARKER_KEY = "burg.rzp.openModal";
 export interface OpenModalMarker {
   gatewayOrderId: string;
   at: number;
+  internalOrderId?: string;
+  uid?: string;
+}
+
+export interface RazorpayRedirectParams {
+  orderId: string;
+  paymentId: string;
+  signature: string;
+}
+
+/**
+ * Removes the WebView OS-kill breadcrumb after an interrupted modal session has
+ * settled or been promoted to durable reconciliation.
+ */
+export function clearOpenModalMarker(): void {
+  if (typeof sessionStorage === "undefined") return;
+  try {
+    sessionStorage.removeItem(OPEN_MODAL_MARKER_KEY);
+  } catch {
+    // Storage unavailable — best-effort cleanup.
+  }
+}
+
+/**
+ * Extracts and consumes signed Razorpay redirect callback query parameters
+ * (`razorpay_payment_id`, `razorpay_order_id`, `razorpay_signature`) left by
+ * mobile browser / UPI / 3DS redirect flows, stripping only those gateway params
+ * from the URL while preserving route search parameters like `orderId`.
+ */
+export function consumeRazorpayRedirectParams(): RazorpayRedirectParams | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const search = window.location?.search ?? "";
+    if (!search) return null;
+    const params = new URLSearchParams(search);
+    const paymentId = params.get("razorpay_payment_id")?.trim() ?? "";
+    const orderId = params.get("razorpay_order_id")?.trim() ?? "";
+    const signature = params.get("razorpay_signature")?.trim() ?? "";
+    if (!paymentId || !orderId || !signature) return null;
+
+    params.delete("razorpay_payment_id");
+    params.delete("razorpay_order_id");
+    params.delete("razorpay_signature");
+    const nextSearch = params.toString();
+    const pathname = window.location.pathname || "/";
+    const hash = window.location.hash || "";
+    const nextUrl = `${pathname}${nextSearch ? `?${nextSearch}` : ""}${hash}`;
+    try {
+      window.history?.replaceState?.(window.history.state, "", nextUrl);
+    } catch {
+      // Some WebView / synthetic DOM contexts disallow replaceState.
+    }
+    return { orderId, paymentId, signature };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -109,7 +165,7 @@ export interface OpenModalMarker {
  * `rzp.open()` and removes it on first settle (`handler`, `payment.failed`,
  * `ondismiss`), so a surviving record after a process restart means the app
  * died while the modal was open. Stale/unreadable entries are removed here and
- * never returned as live evidence. (Not wired into route hydration yet.)
+ * never returned as live evidence.
  */
 export function consumeStaleOpenModalMarker(maxAgeMs = 30 * 60 * 1000): OpenModalMarker | null {
   if (typeof sessionStorage === "undefined") return null;
@@ -133,7 +189,18 @@ export function consumeStaleOpenModalMarker(maxAgeMs = 30 * 60 * 1000): OpenModa
       sessionStorage.removeItem(OPEN_MODAL_MARKER_KEY);
       return null;
     }
-    return { gatewayOrderId: parsed.gatewayOrderId, at };
+    const internalOrderId =
+      typeof parsed.internalOrderId === "string" && parsed.internalOrderId.trim()
+        ? parsed.internalOrderId.trim()
+        : undefined;
+    const uid =
+      typeof parsed.uid === "string" && parsed.uid.trim() ? parsed.uid.trim() : undefined;
+    return {
+      gatewayOrderId: parsed.gatewayOrderId,
+      at,
+      ...(internalOrderId ? { internalOrderId } : {}),
+      ...(uid ? { uid } : {}),
+    };
   } catch {
     return null;
   }

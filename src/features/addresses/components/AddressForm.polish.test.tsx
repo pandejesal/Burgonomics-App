@@ -21,7 +21,12 @@ const map = vi.hoisted(() => ({
   },
 }));
 
-// Mutable location-hook state: tests pick status/coords without real GPS.
+// Mutable location & identity state: tests pick status/coords/phones safely.
+const identityMocks = vi.hoisted(() => ({
+  profile: { fullName: "Synthetic Tester", phone: "98765 43210" } as Record<string, unknown> | null,
+  authUser: null as Record<string, unknown> | null,
+}));
+
 const loc = vi.hoisted(() => ({
   current: {
     request: vi.fn(async () => ({ status: "unavailable" as const })),
@@ -50,7 +55,11 @@ vi.mock("@/features/stores/hooks/useLocationPermission", () => ({
 }));
 vi.mock("@/features/profile/state/profileStore", () => ({
   useProfileStore: (selector: (s: Record<string, unknown>) => unknown) =>
-    selector({ profile: { fullName: "Synthetic Tester", phone: "98765 43210" } }),
+    selector({ profile: identityMocks.profile }),
+}));
+vi.mock("@/features/auth/state/authStore", () => ({
+  useAuthStore: (selector: (s: Record<string, unknown>) => unknown) =>
+    selector({ user: identityMocks.authUser }),
 }));
 vi.mock("@/features/addresses/repositories/AddressRepository", () => ({
   addressRepository: { create: vi.fn(), update: vi.fn() },
@@ -107,6 +116,8 @@ beforeEach(() => {
   map.flyTo.mockClear();
   map.setView.mockClear();
   map.events = null;
+  identityMocks.profile = { fullName: "Synthetic Tester", phone: "98765 43210" };
+  identityMocks.authUser = null;
   // Block every non-local request by default; tests that need a geocode
   // reply override this with a controlled deferred stub.
   vi.stubGlobal(
@@ -542,4 +553,86 @@ it("reveals a focused field without animated scrolling under prefers-reduced-mot
 
   await cleanup();
   Element.prototype.scrollIntoView = original;
+});
+
+it("falls back to authenticated user.phone when profile.phone is empty and pins searched office location", async () => {
+  identityMocks.profile = { fullName: "Shyamal Tester", phone: "" };
+  identityMocks.authUser = { id: "uid_shyamal", phone: "+919825011111" };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/search")) {
+        return {
+          ok: true,
+          json: async () => [
+            {
+              place_id: 991,
+              display_name: "Unicus Shyamal, Shyamal Cross Road, Satellite, Ahmedabad, Gujarat, 380015",
+              lat: "23.0265",
+              lon: "72.5230",
+              address: {
+                road: "Shyamal Cross Road",
+                city: "Ahmedabad",
+                state: "Gujarat",
+                postcode: "380015",
+              },
+            },
+          ],
+        } as unknown as Response;
+      }
+      return { ok: true, json: async () => ({}) } as unknown as Response;
+    }),
+  );
+  vi.mocked(addressRepository.create).mockResolvedValue({
+    success: true,
+    data: { id: "addr_office_802" },
+  } as never);
+
+  const onSaved = vi.fn();
+  const { cleanup } = await mount(<AddressForm onCancel={vi.fn()} onSaved={onSaved} />);
+
+  const searchInput = document.querySelector<HTMLInputElement>("#address-form-place-search")!;
+  await act(async () => {
+    typeInto(searchInput, "Shyamal Cross Road");
+  });
+  await act(async () => {
+    document
+      .querySelector<HTMLButtonElement>('button[aria-label="Search delivery area"]')!
+      .click();
+  });
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain("Unicus Shyamal, Shyamal Cross Road"),
+  );
+
+  const pickBtn = Array.from(document.querySelectorAll("button")).find((b) =>
+    b.textContent?.includes("Unicus Shyamal"),
+  )!;
+  await act(async () => pickBtn.click());
+
+  expect(field("address-latitude").value).toBe("23.0265");
+  expect(field("address-longitude").value).toBe("72.523");
+  expect(field("address-city").value).toBe("Ahmedabad");
+  expect(field("address-state").value).toBe("Gujarat");
+  expect(field("address-pincode").value).toBe("380015");
+
+  await act(async () => {
+    typeInto(field("address-line1"), "A-802, Unicus Shyamal");
+  });
+  await submitForm();
+
+  expect(addressRepository.create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      line1: "A-802, Unicus Shyamal",
+      city: "Ahmedabad",
+      state: "Gujarat",
+      pincode: "380015",
+      lat: 23.0265,
+      lng: 72.523,
+      contactPhone: "9825011111",
+    }),
+  );
+  expect(onSaved).toHaveBeenCalledWith({ id: "addr_office_802" });
+
+  await cleanup();
 });

@@ -603,55 +603,64 @@ function CartPage() {
         </button>
       }
       bottomSlot={
-        <div
-          ref={attachSummary}
-          data-testid="cart-summary"
-          className={`border-t border-divider bg-surface p-4 ${
-            summaryPinned
-              ? "fixed inset-x-0 bottom-[calc(var(--bottom-nav-offset,86px)+env(safe-area-inset-bottom,0px))] z-30"
-              : "relative mb-[calc(var(--bottom-nav-offset,86px)+env(safe-area-inset-bottom,0px))]"
-          }`}
-        >
-          <div className="mx-auto flex max-w-[520px] flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-medium text-text-secondary">Estimated Total</p>
-              <PayableLiveTotal
-                label="Estimated total"
-                display={totalsReady ? formatINR(finalToPay) : "—"}
-                className="type-price whitespace-nowrap text-xl text-text-primary"
-              />
-              <p className="type-caption font-semibold text-text-secondary">
-                {!pricesVerified && !repriceFailed
-                  ? "Re-checking live menu prices…"
-                  : promoRequoting
-                    ? "Re-checking your coupon for this order type…"
-                    : totalsFailed || repriceFailed || promoQuoteStale
-                      ? "Bill unavailable — checkout is paused"
-                      : packagingKnown || deliveryFeeKnown
-                        ? "Packaging and delivery fee included"
-                        : "Packaging and delivery fee calculated at checkout"}
-              </p>
+        <>
+          {summaryPinned && (
+            <div
+              aria-hidden="true"
+              data-testid="cart-bottom-backdrop"
+              className="pointer-events-none fixed inset-x-0 bottom-0 z-20 h-[calc(var(--bottom-nav-offset,86px)+env(safe-area-inset-bottom,0px))] bg-background"
+            />
+          )}
+          <div
+            ref={attachSummary}
+            data-testid="cart-summary"
+            className={`border-t border-divider bg-surface p-4 ${
+              summaryPinned
+                ? "fixed inset-x-0 bottom-[calc(var(--bottom-nav-offset,86px)+env(safe-area-inset-bottom,0px))] z-30 border-b"
+                : "relative mb-[calc(var(--bottom-nav-offset,86px)+env(safe-area-inset-bottom,0px))]"
+            }`}
+          >
+            <div className="mx-auto flex max-w-[520px] flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium text-text-secondary">Estimated Total</p>
+                <PayableLiveTotal
+                  label="Estimated total"
+                  display={totalsReady ? formatINR(finalToPay) : "—"}
+                  className="type-price whitespace-nowrap text-xl text-text-primary"
+                />
+                <p className="type-caption font-semibold text-text-secondary">
+                  {!pricesVerified && !repriceFailed
+                    ? "Re-checking live menu prices…"
+                    : promoRequoting
+                      ? "Re-checking your coupon for this order type…"
+                      : totalsFailed || repriceFailed || promoQuoteStale
+                        ? "Bill unavailable — checkout is paused"
+                        : packagingKnown || deliveryFeeKnown
+                          ? "Packaging and delivery fee included"
+                          : "Packaging and delivery fee calculated at checkout"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (checkoutBlocked) return;
+                  void onCheckout();
+                }}
+                aria-disabled={checkoutBlocked || undefined}
+                aria-describedby={checkoutBlockReason ? "cart-checkout-block-reason" : undefined}
+                title={checkoutBlockReason}
+                className="flex min-h-12 min-w-0 flex-1 basis-[12rem] items-center justify-center gap-2 rounded-lg bg-primary px-4 py-3 type-button text-primary-foreground transition-colors hover:bg-primary-hover active:scale-[0.98] disabled:opacity-50 cursor-pointer aria-disabled:opacity-50"
+              >
+                <span>{!kitchen.isOpen ? "Kitchen Closed" : "Proceed to Checkout"}</span>
+              </button>
+              {checkoutBlockReason ? (
+                <span id="cart-checkout-block-reason" className="sr-only">
+                  {checkoutBlockReason}
+                </span>
+              ) : null}
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                if (checkoutBlocked) return;
-                void onCheckout();
-              }}
-              aria-disabled={checkoutBlocked || undefined}
-              aria-describedby={checkoutBlockReason ? "cart-checkout-block-reason" : undefined}
-              title={checkoutBlockReason}
-              className="flex min-h-12 min-w-0 flex-1 basis-[12rem] items-center justify-center gap-2 rounded-lg bg-primary px-4 py-3 type-button text-primary-foreground transition-colors hover:bg-primary-hover active:scale-[0.98] disabled:opacity-50 cursor-pointer aria-disabled:opacity-50"
-            >
-              <span>{!kitchen.isOpen ? "Kitchen Closed" : "Proceed to Checkout"}</span>
-            </button>
-            {checkoutBlockReason ? (
-              <span id="cart-checkout-block-reason" className="sr-only">
-                {checkoutBlockReason}
-              </span>
-            ) : null}
           </div>
-        </div>
+        </>
       }
     >
       <div className="mx-auto max-w-[520px] space-y-6 px-5 py-6 sm:px-6">

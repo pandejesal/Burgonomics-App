@@ -214,7 +214,9 @@ export function BestSellerCard({ product, className, onCardClick }: BestSellerCa
                 }
                 className="inline-flex min-h-11 min-w-20 items-center justify-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
               >
-                <Plus className="h-4 w-4" aria-hidden="true" />
+                {!isOutOfStock && !product.customizable && (
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                )}
                 <span>{isOutOfStock ? "Sold out" : product.customizable ? "Add +" : "Add"}</span>
               </button>
             ) : (

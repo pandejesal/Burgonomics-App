@@ -11,6 +11,11 @@ describe("honest kitchen acknowledgement", () => {
     "Processing",
     "Failed",
     "Bypassed",
+    "pending",
+    "pending_retry",
+    "processing",
+    "failed",
+    "bypassed",
   ] satisfies Order["petpoojaStatus"][])(
     "does not claim kitchen receipt for %s",
     (petpoojaStatus) => {
@@ -22,13 +27,16 @@ describe("honest kitchen acknowledgement", () => {
       expect(html).toContain("Kitchen confirmation is pending.");
     },
   );
-  it("acknowledges kitchen receipt only after sync", () => {
-    const html = renderToStaticMarkup(
-      <OrderSuccessCelebration orderNumber="BG-1" petpoojaStatus="Synced" />,
-    );
-    expect(html).toContain("sent your ticket to the kitchen.");
-    expect(html).not.toContain("Kitchen confirmation is pending.");
-  });
+  it.each(["Synced", "synced", " synced ", "SYNCED"] satisfies Order["petpoojaStatus"][])(
+    "acknowledges kitchen receipt only after sync (%s)",
+    (petpoojaStatus) => {
+      const html = renderToStaticMarkup(
+        <OrderSuccessCelebration orderNumber="BG-1" petpoojaStatus={petpoojaStatus} />,
+      );
+      expect(html).toContain("sent your ticket to the kitchen.");
+      expect(html).not.toContain("Kitchen confirmation is pending.");
+    },
+  );
   it("shows no invented countdown when the order has no estimate", () => {
     const html = renderToStaticMarkup(
       <EstimatedDeliveryCountdown

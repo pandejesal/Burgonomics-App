@@ -85,6 +85,7 @@ import {
 import { usePaymentStore, paymentRepository, razorpayAdapter } from "@/features/payments";
 import type { PaymentMethod, PaymentResult } from "@/features/payments/models";
 import {
+  clearOpenModalMarker,
   describePaymentRecovery,
   isPreModalCheckoutError,
   isProvenGatewayDecline,
@@ -92,6 +93,7 @@ import {
   resolveVerifyOutcome,
   type RecoveryReason,
 } from "@/features/payments/utils/paymentRecovery";
+import { bootstrapInterruptedPayment } from "@/features/payments/utils/bootstrapInterruptedPayment";
 import { recheckDraftPayment } from "@/features/payments/utils/recheckDraftPayment";
 import { acquireGatewayTabLock, gatewayTabLockKey } from "@/features/payments/utils/gatewayTabLock";
 import {
@@ -525,24 +527,73 @@ function CheckoutPage() {
   // is simply ignored, never displayed and never charged.
   const [remainingLockSeconds, setRemainingLockSeconds] = React.useState<number | null>(null);
 
-  // Interrupted-payment recheck on mount/reload: a dismissal persists a
-  // PAYMENT_SYNC_PENDING record that blocks PAY. Read the SERVER (or re-verify
-  // a surviving gateway return) once per account, and release the guard only
-  // on proof of non-capture. Unknown/unverified outcomes keep it.
+  // Interrupted-payment recheck on mount/reload: promote any mobile/UPI
+  // redirect callback or surviving OS-kill modal breadcrumb FIRST, then read
+  // the SERVER (or re-verify a surviving gateway return) once per account and
+  // release the guard only on proof of non-capture. Unknown/unverified keep it.
   React.useEffect(() => {
     const uid = user?.id ?? null;
-    if (!uid) {
-      mountRecheckStartedFor.current = null;
+    if (!hydrated || !isBootstrapped || !isAuthenticated || !uid) {
+      if (!uid) mountRecheckStartedFor.current = null;
       return;
     }
     if (mountRecheckStartedFor.current === uid) return;
+    const existingRecord = loadPaymentReconciliation(uid);
+    const existingPending = paymentRepository.loadPendingGatewayResult?.(uid) ?? null;
+    const liveCart =
+      typeof useCartStore.getState === "function" ? useCartStore.getState() : { lines, promo };
+    const basketHash = computeBasketHash(liveCart.lines, liveCart.promo?.code ?? null);
+    const pendingInternalOrderId =
+      typeof (orderRepository as { pendingOnlineOrderId?: () => string | null })
+        ?.pendingOnlineOrderId === "function"
+        ? orderRepository.pendingOnlineOrderId()
+        : null;
+    const promoted = bootstrapInterruptedPayment({
+      uid,
+      basketHash,
+      pendingInternalOrderId,
+      storeInternalOrderId:
+        existingRecord?.internalOrderId ?? usePaymentStore.getState().internalOrderId,
+      hasPendingResult: Boolean(existingPending),
+      hasActiveReconciliation: Boolean(existingRecord && !existingRecord.finalizedOrderId),
+      persistPendingResult: (targetUid, result, hash) => {
+        paymentRepository.persistPendingGatewayResult?.(targetUid, result, hash);
+      },
+    });
+    if (promoted) {
+      usePaymentStore
+        .getState()
+        .setReconciliation(
+          true,
+          "PAYMENT_SYNC_PENDING",
+          promoted.internalOrderId,
+          promoted.gatewayOrderId,
+          basketHash,
+        );
+      setPaymentStatus("waiting");
+      const copy = describePaymentRecovery("PAYMENT_SYNC_PENDING");
+      setPaymentFailure({
+        code: "PAYMENT_SYNC_PENDING",
+        message: copy.body,
+        retryable: false,
+        ...(promoted.kind === "redirect" ? { paymentId: promoted.paymentResult.paymentId } : {}),
+      });
+    }
     const record = loadPaymentReconciliation(uid);
     if (!record || record.finalizedOrderId) return;
     mountRecheckStartedFor.current = uid;
-    void recheckInterruptedPayment(uid);
-    // The helper reads live stores; the uid is the only trigger.
+    void recheckInterruptedPayment(
+      uid,
+      promoted?.kind === "redirect"
+        ? {
+            pendingGatewayOverride: promoted.paymentResult,
+            isLiveRedirect: true,
+          }
+        : undefined,
+    );
+    // The helper reads live stores; hydration and auth identity are the triggers.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id]);
+  }, [hydrated, isBootstrapped, isAuthenticated, user?.id]);
 
   // Legacy notes must be reviewed before money can move - including on a
   // direct /checkout deep link. That covers BOTH an oversized inherited order
@@ -952,7 +1003,11 @@ function CheckoutPage() {
    */
   async function recheckInterruptedPayment(
     recheckUid: string,
-    opts?: { manual?: boolean },
+    opts?: {
+      manual?: boolean;
+      pendingGatewayOverride?: PaymentResult | null;
+      isLiveRedirect?: boolean;
+    },
   ): Promise<void> {
     const isManual = opts?.manual === true;
     const inFlightRef = isManual ? manualRecheckInFlight : recheckInFlight;
@@ -970,7 +1025,10 @@ function CheckoutPage() {
       const reason: RecoveryReason = isRecoveryReason(record.reason)
         ? record.reason
         : "PAYMENT_SYNC_PENDING";
-      const pending = paymentRepository.loadPendingGatewayResult?.(recheckUid) ?? null;
+      const pending =
+        opts?.pendingGatewayOverride ??
+        paymentRepository.loadPendingGatewayResult?.(recheckUid) ??
+        null;
 
       if (pending) {
         // One verify+finalize per gateway return across tabs: the claim is
@@ -1061,12 +1119,29 @@ function CheckoutPage() {
           }
           if (!finalizedOrderId) return;
           paymentRepository.clearPendingGatewayResult?.(recheckUid);
-          const paidBasketHash = pending.basketHash ?? record.basketHash ?? liveBasketHash;
+          const pendingBasketHash =
+            "basketHash" in pending ? (pending.basketHash ?? null) : null;
+          const paidBasketHash = pendingBasketHash ?? record.basketHash ?? liveBasketHash;
           const samePaidBasket =
-            !liveCartEmpty && (pending.basketHash == null || liveBasketHash === pending.basketHash);
+            !liveCartEmpty && (pendingBasketHash == null || liveBasketHash === pendingBasketHash);
           // True when this tab adopted another tab's finalization instead of
           // performing it: that tab already navigated, so this one must not.
           const adopted = claimOutcome.status === "finalized";
+          if (samePaidBasket && opts?.isLiveRedirect === true && !adopted) {
+            // Live UPI/mobile redirect returning to /checkout for the basket
+            // that was just paid: clear the cart and finish straight to tracking
+            // instead of leaving the customer stranded with "already paid".
+            clearPaymentReconciliation(recheckUid);
+            usePaymentStore.getState().clearReconciliation();
+            setPaymentStatus("success");
+            void cartRepository.clear();
+            void navigate({
+              to: "/orders/$orderId/track",
+              params: { orderId: finalizedOrderId },
+              replace: true,
+            });
+            return;
+          }
           if (samePaidBasket) {
             // The order is finalized but its basket still sits in the cart:
             // convert the proof into a paid-basket marker so it can never be
@@ -1916,7 +1991,11 @@ function CheckoutPage() {
       setPaymentOrder(orderRes.data);
       setPaymentStatus("waiting");
 
-      await razorpayAdapter.initialize({ order: orderRes.data });
+      await razorpayAdapter.initialize({
+        order: orderRes.data,
+        internalOrderId: usePaymentStore.getState().internalOrderId ?? undefined,
+        uid: submittedScope.uid ?? undefined,
+      });
       // R5-B3: initialize() is itself an await. Recheck the bound submission
       // before the modal can open; a superseded checkout gets no gateway order.
       if (!ownsGuard(submittedScope)) {
@@ -1933,6 +2012,7 @@ function CheckoutPage() {
       await razorpayAdapter.openCheckout(
         {
           onSuccess: async (result: PaymentResult) => {
+            clearOpenModalMarker();
             // Synchronous markers first: Razorpay fires `modal.ondismiss`
             // after the success handler too, and a duplicate success callback
             // must never verify/finalize twice.
@@ -2313,6 +2393,7 @@ function CheckoutPage() {
             }
           },
           onFailure: (err) => {
+            clearOpenModalMarker();
             releaseGatewayLock();
             // A late failure event after the success callback must not clobber
             // the in-flight verification (same rule as onCancel).
@@ -2474,6 +2555,7 @@ function CheckoutPage() {
             });
           },
           onCancel: () => {
+            clearOpenModalMarker();
             releaseGatewayLock();
             // Razorpay fires `modal.ondismiss` after the success handler too:
             // a dismissal must never clobber an in-flight verification

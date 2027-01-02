@@ -27,7 +27,10 @@ import {
 import { addressRepository } from "@/features/addresses/repositories/AddressRepository";
 import type { Address, AddressLabel } from "@/features/addresses/models";
 import { useProfileStore } from "@/features/profile/state/profileStore";
+import { useAuthStore } from "@/features/auth/state/authStore";
 import { useLocationPermission } from "@/features/stores/hooks/useLocationPermission";
+import { PlaceSearchBox } from "@/features/addresses/components/PlaceSearchBox";
+import type { NominatimSearchResult } from "@/features/addresses/utils/nominatimSearch";
 import { HapticService } from "@/core/services/haptics";
 import { toast } from "sonner";
 import { sanitizePhone } from "@/features/auth/utils/validators";
@@ -123,6 +126,7 @@ function MapClickHandler({ onMapClick }: { onMapClick: (lat: number, lng: number
 
 export function AddressForm({ initial, onCancel, onSaved }: Props) {
   const profile = useProfileStore((s) => s.profile);
+  const authPhone = useAuthStore((s) => s.user?.phone);
   const {
     request: requestLocation,
     coords: userCoords,
@@ -337,6 +341,18 @@ export function AddressForm({ initial, onCancel, onSaved }: Props) {
     [commitPinFromMap],
   );
 
+  const handlePlaceSelect = useCallback(
+    (place: NominatimSearchResult) => {
+      if (!cityEditedRef.current && place.city) setCity(place.city);
+      if (!stateEditedRef.current && place.state) setState(place.state);
+      if (!pincodeEditedRef.current && place.pincode) setPincode(place.pincode);
+      if (!line1EditedRef.current && place.line1) setLine1(place.line1);
+      const needsReverse = !place.city || !place.state || !place.pincode;
+      commitPinFromMap(place.lat, place.lng, needsReverse);
+    },
+    [commitPinFromMap],
+  );
+
   const handleInputFocus = (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     // The reveal scroll is decorative: honour prefers-reduced-motion instead
     // of animating the page under a keyboard user.
@@ -409,8 +425,14 @@ export function AddressForm({ initial, onCancel, onSaved }: Props) {
       return;
     }
 
-    const rawPhone = profile?.phone ? sanitizePhone(profile.phone) : "";
-    const contactPhone = rawPhone && rawPhone.length === 10 ? rawPhone : "";
+    const rawProfilePhone = profile?.phone ? sanitizePhone(profile.phone) : "";
+    const rawAuthPhone = authPhone ? sanitizePhone(authPhone) : "";
+    const contactPhone =
+      rawProfilePhone.length === 10
+        ? rawProfilePhone
+        : rawAuthPhone.length === 10
+          ? rawAuthPhone
+          : "";
     // A courier cannot deliver without a number, so an empty contactPhone is
     // a blocked save with a spoken reason — never a silently stored "".
     if (contactPhone.length !== 10) {
@@ -463,6 +485,9 @@ export function AddressForm({ initial, onCancel, onSaved }: Props) {
         </p>
       </div>
 
+      {/* Place Search */}
+      <PlaceSearchBox idPrefix="address-form" onSelect={handlePlaceSelect} />
+
       {/* Map Section */}
       <div
         className="overflow-hidden rounded-[var(--radius-large)] border-[3px] border-primary/10 shadow-brand relative"
@@ -472,7 +497,7 @@ export function AddressForm({ initial, onCancel, onSaved }: Props) {
           <MapContainer
             center={mapCenter}
             zoom={16}
-            zoomControl={false}
+            zoomControl={true}
             style={{ height: "100%", width: "100%" }}
           >
             <TileLayer

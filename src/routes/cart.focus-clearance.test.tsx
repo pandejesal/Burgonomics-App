@@ -500,7 +500,27 @@ describe("cart summary leaves usable space in short zoomed viewports", () => {
     expect(
       document.querySelector('[data-testid="cart-summary"]')!.className.split(/\s+/),
     ).toContain("fixed");
+    expect(document.querySelector('[data-testid="cart-bottom-backdrop"]')).not.toBeNull();
     expect(rootHeightVar()).toBe("241px");
+  });
+
+  it("renders an opaque bottom backdrop when pinned and removes it when unpinned", async () => {
+    await mountCart();
+    stubSummaryHeights(PROBE_100.summaryHeight);
+    await act(async () => allObservers().forEach((observer) => observer.trigger()));
+
+    const backdrop = document.querySelector<HTMLElement>('[data-testid="cart-bottom-backdrop"]');
+    expect(backdrop).not.toBeNull();
+    expect(backdrop!.getAttribute("aria-hidden")).toBe("true");
+    expect(backdrop!.className).toContain("fixed");
+    expect(backdrop!.className).toContain("bottom-0");
+    expect(backdrop!.className).toContain("--bottom-nav-offset");
+    expect(backdrop!.className).toContain("bg-background");
+
+    vi.stubGlobal("innerHeight", 390);
+    stubSummaryHeights(241);
+    await act(async () => allObservers().forEach((observer) => observer.trigger()));
+    expect(document.querySelector('[data-testid="cart-bottom-backdrop"]')).toBeNull();
   });
   it("also recomputes viewport fit without ResizeObserver", async () => {
     vi.stubGlobal("ResizeObserver", undefined);

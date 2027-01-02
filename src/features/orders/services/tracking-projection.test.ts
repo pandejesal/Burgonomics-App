@@ -212,4 +212,52 @@ describe("getTracking read failures and server payment truth", () => {
     if (!result.success) return;
     expect(result.data?.order?.payment.status).toBe("paid");
   });
+
+  it("projects sanitized live courier delivery, rider identity, GPS, rebook & ETA while dropping deliveryOtp inside delivery", async () => {
+    docFor(
+      rawOrder({
+        userId: fixture.uid,
+        customerId: fixture.uid,
+        estimatedAt: "2027-01-02T07:15:00.000Z",
+        deliveryStatus: "in_transit",
+        needsRebook: false,
+        riderName: "Asha Patel",
+        riderPhone: "+919825011223",
+        deliveryPartner: { name: "Borzo" },
+        delivery: {
+          status: "in_transit",
+          provider: "borzo",
+          riderName: "Asha Patel",
+          riderPhone: "+919825011223",
+          trackingUrl: "https://track.borzo.example/123",
+          riderLocation: { lat: 23.025, lng: 72.528 },
+          deliveryOtp: "9999",
+          deliveryOtpHash: "secret-in-delivery",
+        },
+      }),
+    );
+
+    const result = await ordersService.getTracking(ORDER_ID);
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+
+    const serialized = JSON.stringify(result.data);
+    expect(serialized).not.toContain("9999");
+    expect(serialized).not.toContain("secret-in-delivery");
+    expect(result.data?.order).toMatchObject({
+      estimatedAt: "2027-01-02T07:15:00.000Z",
+      needsRebook: false,
+      riderName: "Asha Patel",
+      riderPhone: "+919825011223",
+      deliveryPartner: { name: "Borzo" },
+      delivery: {
+        status: "in_transit",
+        provider: "borzo",
+        riderName: "Asha Patel",
+        riderPhone: "+919825011223",
+        trackingUrl: "https://track.borzo.example/123",
+        riderLocation: { lat: 23.025, lng: 72.528 },
+      },
+    });
+  });
 });

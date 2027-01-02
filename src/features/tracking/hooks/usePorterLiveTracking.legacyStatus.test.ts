@@ -175,4 +175,74 @@ describe("legacy flat-string status normalization in getTrackingStateFromOrder",
     expect(state.stageName).toBe("Order Cancelled");
     expect(state.stageDescription).toContain("refund");
   });
+
+  it("advances to Out for Delivery with live rider GPS when deliveryStatus is in_transit before status.code changes", () => {
+    const state = getTrackingStateFromOrder(
+      order({
+        status: {
+          code: "READY_FOR_PICKUP",
+          label: "Ready for pickup",
+          kind: "in_progress",
+          terminal: false,
+        },
+        deliveryStatus: "in_transit",
+        delivery: {
+          status: "in_transit",
+          provider: "borzo",
+          riderName: "Kiran Parmar",
+          riderPhone: "+919825012345",
+          riderLocation: { lat: 23.028, lng: 72.54 },
+        },
+      }),
+    );
+    expect(state.currentStage).toBe(3);
+    expect(state.awaitingCourier).toBe(false);
+    expect(state.stageName).toBe("Out for Delivery with Borzo");
+    expect(state.riderLocation).toEqual({ lat: 23.028, lng: 72.54 });
+  });
+
+  it("recognizes manually_assigned / in-house riders and rebooking from RIDER_CANCELLED to in-house", () => {
+    const assigned = getTrackingStateFromOrder(
+      order({
+        status: {
+          code: "RIDER_CANCELLED",
+          label: "Rider cancelled - rebook required",
+          kind: "in_progress",
+          terminal: false,
+        },
+        needsRebook: false,
+        deliveryStatus: "manually_assigned",
+        riderName: "Ramesh Solanki",
+        riderPhone: "+919825000001",
+        delivery: {
+          status: "manually_assigned",
+          provider: "in_house",
+          riderName: "Ramesh Solanki",
+          riderPhone: "+919825000001",
+        },
+      }),
+    );
+    expect(assigned.isRiderRebooking).toBeUndefined();
+    expect(assigned.partnerName).toBe("Burgonomics In-House Fleet");
+    expect(assigned.riderName).toBe("Ramesh Solanki");
+    expect(assigned.awaitingCourier).toBe(true);
+  });
+
+  it("advances to Stage 4 Delivered when deliveredAt or deliveryStatus delivered is stamped", () => {
+    const state = getTrackingStateFromOrder(
+      order({
+        status: {
+          code: "OUT_FOR_DELIVERY",
+          label: "Out for delivery",
+          kind: "in_progress",
+          terminal: false,
+        },
+        deliveryStatus: "delivered",
+        deliveredAt: "2027-01-02T07:12:00.000Z",
+      }),
+    );
+    expect(state.currentStage).toBe(4);
+    expect(state.isDelivered).toBe(true);
+    expect(state.stageName).toBe("Delivered at Doorstep");
+  });
 });

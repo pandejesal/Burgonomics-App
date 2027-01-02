@@ -97,6 +97,7 @@ import {
   hasGatewayTabLockSupport,
 } from "@/features/payments/utils/gatewayTabLock";
 import {
+  clearOpenModalMarker,
   describePaymentRecovery,
   isPreModalCheckoutError,
   isProvenGatewayDecline,
@@ -105,6 +106,7 @@ import {
   resolveVerifyOutcome,
   type RecoveryReason,
 } from "@/features/payments/utils/paymentRecovery";
+import { bootstrapInterruptedPayment } from "@/features/payments/utils/bootstrapInterruptedPayment";
 import { recheckDraftPayment } from "@/features/payments/utils/recheckDraftPayment";
 import { PaymentRecoveryPanel } from "@/features/payments/components/PaymentRecoveryPanel";
 import { orderRepository, type PaymentDisplayStatus } from "@/features/orders";
@@ -570,11 +572,48 @@ function PaymentPage() {
       loadPendingGatewayResult?: typeof paymentRepository.loadPendingGatewayResult;
       clearPendingGatewayResult?: typeof paymentRepository.clearPendingGatewayResult;
     };
-    const pending =
+    const existingPending =
       typeof repo.loadPendingGatewayResult === "function"
         ? repo.loadPendingGatewayResult(uid)
         : null;
-    const record = loadPaymentReconciliation(uid);
+    const existingRecord = loadPaymentReconciliation(uid);
+    const liveCartForBootstrap =
+      typeof useCartStore.getState === "function" ? useCartStore.getState() : { lines, promo };
+    const bootstrapBasketHash = resumeOrderId
+      ? null
+      : computeBasketHash(liveCartForBootstrap.lines, liveCartForBootstrap.promo?.code ?? null);
+    const pendingInternalOrderId =
+      typeof (orderRepository as { pendingOnlineOrderId?: () => string | null })
+        ?.pendingOnlineOrderId === "function"
+        ? orderRepository.pendingOnlineOrderId()
+        : null;
+    const promoted = bootstrapInterruptedPayment({
+      uid,
+      resumeOrderId,
+      basketHash: bootstrapBasketHash,
+      pendingInternalOrderId,
+      storeInternalOrderId: existingRecord?.internalOrderId ?? storeInternalOrderId ?? null,
+      hasPendingResult: Boolean(existingPending),
+      hasActiveReconciliation: Boolean(existingRecord && !existingRecord.finalizedOrderId),
+      persistPendingResult: (targetUid, result, hash) => {
+        repo.persistPendingGatewayResult?.(targetUid, result, hash);
+      },
+    });
+    const pending =
+      promoted?.kind === "redirect" ? promoted.paymentResult : existingPending;
+    const record =
+      loadPaymentReconciliation(uid) ??
+      (promoted
+        ? {
+            internalOrderId: promoted.internalOrderId,
+            gatewayOrderId: promoted.gatewayOrderId,
+            reason: "PAYMENT_SYNC_PENDING",
+            basketHash: bootstrapBasketHash,
+            ...(promoted.kind === "redirect"
+              ? { paymentId: promoted.paymentResult.paymentId }
+              : {}),
+          }
+        : existingRecord);
     if (!pending && !record) {
       reloadRecheckFor.current = uid;
       if (manual) {
@@ -606,12 +645,16 @@ function PaymentPage() {
       const keepRecovery = (reason: RecoveryReason, paymentId: string | null) => {
         if (cancelled || !isSameAccountIdentity(scope)) return;
         usePaymentStore.getState().setReconciliation(true, reason, internalId, gatewayId);
+        const pendingBasketHash =
+          pending && "basketHash" in pending ? (pending.basketHash ?? null) : null;
+        const recordFinalizedOrderId =
+          record && "finalizedOrderId" in record ? (record.finalizedOrderId ?? null) : null;
         persistPaymentReconciliation(uid, {
           internalOrderId: internalId,
           gatewayOrderId: gatewayId,
           reason,
-          basketHash: pending?.basketHash ?? record?.basketHash ?? null,
-          finalizedOrderId: record?.finalizedOrderId ?? null,
+          basketHash: pendingBasketHash ?? record?.basketHash ?? null,
+          finalizedOrderId: recordFinalizedOrderId,
           // Keep the gateway payment reference in the DURABLE record: if the
           // in-memory proof is later cleared, support otherwise has no way to
           // locate a charge the customer may already have paid.
@@ -639,7 +682,9 @@ function PaymentPage() {
         const liveLines = liveState?.lines ?? lines ?? [];
         const liveCartIsEmpty = isBasketEmpty(liveLines);
         const liveBasketHash = computeBasketHash(liveLines, liveState?.promo?.code ?? null);
-        const paidBasketHash = pending?.basketHash ?? record?.basketHash ?? null;
+        const pendingBasketHash =
+          pending && "basketHash" in pending ? (pending.basketHash ?? null) : null;
+        const paidBasketHash = pendingBasketHash ?? record?.basketHash ?? null;
         const samePaidBasket =
           !liveCartIsEmpty && (paidBasketHash === null || liveBasketHash === paidBasketHash);
         if (typeof repo.clearPendingGatewayResult === "function") {
@@ -1250,6 +1295,8 @@ function PaymentPage() {
         theme: {
           color: "#0E4825",
         },
+        internalOrderId: usePaymentStore.getState().internalOrderId ?? resumeOrderId ?? undefined,
+        uid: submission?.scope.uid ?? undefined,
       });
 
       // R5-B3: initialize() awaits; recheck the bound submission before the
@@ -1262,6 +1309,7 @@ function PaymentPage() {
         {
           onSuccess: (result: PaymentResult) => void handleSuccess(result, submission),
           onFailure: (err) => {
+            clearOpenModalMarker();
             // Every gateway callback is bound to the submission that opened
             // THIS modal; a stale one may only release its OWN re-entry guard.
             if (!ownsBoundSubmission(submission)) return;
@@ -1403,6 +1451,7 @@ function PaymentPage() {
             toast.info(recoveryCopy.title, { description: recoveryCopy.body });
           },
           onCancel: () => {
+            clearOpenModalMarker();
             if (!ownsBoundSubmission(submission)) return;
             if (!isLiveSubmission(submission)) {
               releaseStale();
@@ -2340,6 +2389,7 @@ function PaymentPage() {
   };
 
   const handleSuccess = async (result: PaymentResult, submission: BoundSubmission | null) => {
+    clearOpenModalMarker();
     // R5-B4: a post-money callback from a superseded attempt owns neither the
     // guard it would release nor the right to publish into the newer attempt.
     if (!ownsBoundSubmission(submission)) return;

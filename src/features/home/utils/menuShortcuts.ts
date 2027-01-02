@@ -24,6 +24,7 @@ const SHORTCUTS: readonly ShortcutDefinition[] = [
     key: "burgers",
     label: "Burgers",
     categoryKeys: [
+      "burgers",
       "big-bang-burgers",
       "classic-burgers",
       "sizzling",
@@ -64,6 +65,26 @@ function normalizeCategoryKey(value: string): string {
     .replace(/^-|-$/g, "");
 }
 
+const COMBO_OR_MEAL_TOKEN = /(^|-)(combo|combos|meal|meals)($|-)/;
+const BURGER_KEY_PREFIXES = [
+  "big-bang-burgers-",
+  "classic-burgers-",
+  "ufo-burgers-",
+  "sydney-s-viral-burger",
+  "sizzling-burger",
+] as const;
+
+function matchesShortcutKey(shortcut: ShortcutDefinition, normalizedValue: string): boolean {
+  if (!normalizedValue) return false;
+  if (shortcut.categoryKeys.includes(normalizedValue)) return true;
+  if (shortcut.key !== "burgers") return false;
+  // Exclude combos/meals (e.g. "Burger Combos", "Classic Burgers Combo") and
+  // non-burger sizzling items (e.g. "Sizzling Brownie") while matching
+  // Petpooja size/variant suffixes like "classic-burgers-3-5-inch".
+  if (COMBO_OR_MEAL_TOKEN.test(normalizedValue)) return false;
+  return BURGER_KEY_PREFIXES.some((prefix) => normalizedValue.startsWith(prefix));
+}
+
 /** Only intersect categories derived from the selected store's loaded products. */
 export function resolveHomeMenuShortcuts(
   categories: readonly MenuCategory[],
@@ -73,11 +94,10 @@ export function resolveHomeMenuShortcuts(
   return SHORTCUTS.map((shortcut) => {
     const members = categories.filter((category) => {
       if (typeof category.id !== "string" || !category.id.trim()) return false;
-      const nameMatches = shortcut.categoryKeys.includes(normalizeCategoryKey(category.name));
+      const nameMatches = matchesShortcutKey(shortcut, normalizeCategoryKey(category.name));
       // No Wraps POS ID has been verified; only a loaded category named Wraps qualifies.
       const idMatches =
-        shortcut.key !== "wraps" &&
-        shortcut.categoryKeys.includes(normalizeCategoryKey(category.id));
+        shortcut.key !== "wraps" && matchesShortcutKey(shortcut, normalizeCategoryKey(category.id));
       return nameMatches || idMatches;
     });
     return {

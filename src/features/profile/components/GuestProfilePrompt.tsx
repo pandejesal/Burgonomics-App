@@ -58,19 +58,28 @@ export function GuestProfilePrompt() {
         >
           Continue with mobile number
         </Link>
-        <Text variant="caption" tone="secondary" className="block text-center leading-relaxed">
-          By continuing, you agree to our{" "}
-          <Link to="/terms" className="font-medium text-primary underline-offset-2 hover:underline">
-            Terms
-          </Link>{" "}
-          and{" "}
+        <Text
+          variant="caption"
+          tone="secondary"
+          className="flex flex-wrap items-center justify-center gap-x-1 text-center leading-relaxed"
+        >
+          <span>By continuing, you agree to our</span>
           <Link
-            to="/privacy"
-            className="font-medium text-primary underline-offset-2 hover:underline"
+            to="/terms"
+            className="inline-flex min-h-11 items-center px-1 font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
-            Privacy Policy
+            Terms
           </Link>
-          .
+          <span>and</span>
+          <span className="inline-flex items-center">
+            <Link
+              to="/privacy"
+              className="inline-flex min-h-11 items-center px-1 font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Privacy Policy
+            </Link>
+            <span>.</span>
+          </span>
         </Text>
       </div>
     </div>

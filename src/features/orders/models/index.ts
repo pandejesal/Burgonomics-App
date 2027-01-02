@@ -221,8 +221,20 @@ export interface Order {
    */
   updatedAt?: unknown;
 
-  /** Petpooja POS sync status and details */
-  petpoojaStatus?: "Pending" | "Processing" | "Synced" | "Failed" | "Bypassed";
+  /** Petpooja POS sync status and details (backend writes lowercase snake_case; legacy fixtures may use TitleCase) */
+  petpoojaStatus?:
+    | "Pending"
+    | "Processing"
+    | "Synced"
+    | "Failed"
+    | "Bypassed"
+    | "pending"
+    | "pending_retry"
+    | "processing"
+    | "synced"
+    | "failed"
+    | "bypassed"
+    | (string & {});
   petpoojaDetails?: {
     kotId?: string | null;
     posOrderId?: string | null;
@@ -294,6 +306,7 @@ export interface OrderTrackingSnapshot {
     | "refundStatus"
     | "refundActiveClaim"
     | "refundClaimedAt"
+    | "estimatedAt"
   > & {
     /**
      * Courier-lifecycle signals the owner endpoint also refuses on. Declared
@@ -304,6 +317,11 @@ export interface OrderTrackingSnapshot {
     deliveredAt?: unknown;
     cancelledAt?: unknown;
     cancellationStatus?: string | null;
+    deliveryPartner?: DeliveryPartnerInfo;
+    delivery?: Record<string, unknown>;
+    riderName?: string;
+    riderPhone?: string;
+    needsRebook?: boolean;
   };
   steps: OrderTimelineStep[];
   /** Minutes remaining until estimated ready/delivery time. */

@@ -1,6 +1,8 @@
 /** @vitest-environment jsdom */
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  clearOpenModalMarker,
+  consumeRazorpayRedirectParams,
   consumeStaleOpenModalMarker,
   isPreModalCheckoutError,
   isProvenGatewayDecline,
@@ -95,5 +97,60 @@ describe("consumeStaleOpenModalMarker — WebView OS-kill breadcrumb reader", ()
 
   it("returns null when no marker exists", () => {
     expect(consumeStaleOpenModalMarker()).toBeNull();
+  });
+
+  it("preserves optional internalOrderId and uid and removes breadcrumb via clearOpenModalMarker", () => {
+    const at = Date.now() - 1_000;
+    sessionStorage.setItem(
+      MARKER_KEY,
+      JSON.stringify({
+        gatewayOrderId: "order_ABCDEFGHIJKLMN",
+        at,
+        internalOrderId: "ord_internal_99",
+        uid: "cust_abc",
+      }),
+    );
+
+    expect(consumeStaleOpenModalMarker()).toEqual({
+      gatewayOrderId: "order_ABCDEFGHIJKLMN",
+      at,
+      internalOrderId: "ord_internal_99",
+      uid: "cust_abc",
+    });
+    clearOpenModalMarker();
+    expect(sessionStorage.getItem(MARKER_KEY)).toBeNull();
+  });
+});
+
+describe("consumeRazorpayRedirectParams — UPI / mobile redirect return parser", () => {
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("extracts signed Razorpay params and scrubs only those three params from URL", () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/payment?orderId=ord_resume_1&razorpay_payment_id=pay_upi_1&razorpay_order_id=order_rzp_1&razorpay_signature=sig_upi_1",
+    );
+    expect(consumeRazorpayRedirectParams()).toEqual({
+      paymentId: "pay_upi_1",
+      orderId: "order_rzp_1",
+      signature: "sig_upi_1",
+    });
+    expect(window.location.search).toBe("?orderId=ord_resume_1");
+    expect(consumeRazorpayRedirectParams()).toBeNull();
+  });
+
+  it("returns null without modifying URL when signature is missing", () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/checkout?razorpay_payment_id=pay_partial&razorpay_order_id=order_partial",
+    );
+    expect(consumeRazorpayRedirectParams()).toBeNull();
+    expect(window.location.search).toBe(
+      "?razorpay_payment_id=pay_partial&razorpay_order_id=order_partial",
+    );
   });
 });

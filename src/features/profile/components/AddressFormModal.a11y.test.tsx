@@ -562,3 +562,84 @@ it("does not treat an auto GPS fill as unsaved changes on close", async () => {
 
   await cleanup();
 });
+
+it("lets a customer search a landmark without submitting the modal and sets the confirmed pin", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/search")) {
+        return {
+          ok: true,
+          json: async () => [
+            {
+              place_id: 802,
+              display_name: "Unicus Shyamal, Shyamal Cross Road, Satellite, Ahmedabad, Gujarat, 380015",
+              lat: "23.0265",
+              lon: "72.5230",
+              address: {
+                road: "Shyamal Cross Road",
+                city: "Ahmedabad",
+                state: "Gujarat",
+                postcode: "380015",
+              },
+            },
+          ],
+        } as unknown as Response;
+      }
+      return { ok: true, json: async () => ({}) } as unknown as Response;
+    }),
+  );
+  vi.mocked(addressRepository.create).mockResolvedValue({
+    success: true,
+    data: { id: "addr_shyamal_modal" },
+  } as never);
+
+  const close = vi.fn();
+  const { cleanup } = await mount(<AddressFormModal isOpen onClose={close} />);
+  const dialog = openDialog();
+  const searchInput = dialog.querySelector<HTMLInputElement>("#address-modal-place-search")!;
+  expect(searchInput).not.toBeNull();
+
+  await act(async () => {
+    typeInto(searchInput, "Shyamal Cross Road");
+  });
+  // Pressing Enter in search must search, NEVER submit the enclosing address form.
+  await act(async () => {
+    searchInput.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+  });
+  await vi.waitFor(() =>
+    expect(dialog.textContent).toContain("Unicus Shyamal, Shyamal Cross Road"),
+  );
+  expect(addressRepository.create).not.toHaveBeenCalled();
+
+  const option = Array.from(dialog.querySelectorAll("button")).find((b) =>
+    b.textContent?.includes("Unicus Shyamal"),
+  )!;
+  await act(async () => option.click());
+
+  expect(dialog.querySelector<HTMLInputElement>("#address-modal-city")!.value).toBe("Ahmedabad");
+  expect(dialog.querySelector<HTMLInputElement>("#address-modal-pincode")!.value).toBe("380015");
+
+  // Type flat/building and verify Tab wrap contract + Save sends pinned Shyamal coords.
+  await act(async () => {
+    typeInto(dialog.querySelector<HTMLInputElement>("#address-modal-line1")!, "A-802, Unicus Shyamal");
+  });
+  const save = dialog.querySelector<HTMLButtonElement>("button[type=submit]")!;
+  await act(async () => save.click());
+
+  expect(addressRepository.create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      line1: "A-802, Unicus Shyamal",
+      city: "Ahmedabad",
+      pincode: "380015",
+      lat: 23.0265,
+      lng: 72.523,
+    }),
+  );
+  expect(close).toHaveBeenCalledTimes(1);
+
+  await cleanup();
+});

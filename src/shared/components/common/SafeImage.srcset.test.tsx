@@ -99,4 +99,19 @@ describe("SafeImage — responsive candidates", () => {
     expect(host.querySelector("img")!.getAttribute("src")).toBe(next);
     expect(host.querySelector("img")!.getAttribute("srcset")).toBe(`${next} 96w`);
   });
+
+  it("falls back from a blocked external CloudFront URL to curated fallbackSrc instead of SVG placeholder", async () => {
+    const cloudfrontUrl = "https://d3example.cloudfront.net/petpooja/blocked.jpg";
+    const curatedFallback = "/images/menu/classic-burgers/hero-burger.jpg";
+    const img = await mount(
+      <SafeImage src={cloudfrontUrl} fallbackSrc={curatedFallback} alt="Great Indian Burger" />,
+    );
+    expect(img.getAttribute("src")).toBe(cloudfrontUrl);
+
+    await act(async () => {
+      img.dispatchEvent(new Event("error"));
+    });
+    expect(host.querySelector("img")!.getAttribute("src")).toBe(curatedFallback);
+    expect(host.querySelector("img")!.getAttribute("src")).not.toMatch(/^data:image\/svg\+xml/);
+  });
 });

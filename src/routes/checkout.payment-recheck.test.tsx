@@ -556,4 +556,94 @@ describe("/checkout pre-modal SDK_LOAD_FAILED + server payment recheck", () => {
     expect(fixture.finalizePaidOrder).toHaveBeenCalledTimes(1);
     expect(usePaymentStore.getState().reconciliationPending).toBe(false);
   });
+
+  it("OS tab kill (burg.rzp.openModal) promotes reconciliation and verifies server before unlocking Retry", async () => {
+    sessionStorage.setItem(
+      "burg.rzp.openModal",
+      JSON.stringify({
+        gatewayOrderId: GATEWAY_ID,
+        at: Date.now() - 2_000,
+        internalOrderId: INTERNAL_ID,
+        uid: UID,
+      }),
+    );
+    fixture.getOrder.mockResolvedValue(pendingDoc());
+    fixture.recheckPaymentStatus.mockResolvedValue({
+      success: true,
+      data: { outcome: "pending", orderId: INTERNAL_ID },
+    });
+
+    await mount();
+    await flush();
+
+    expect(sessionStorage.getItem("burg.rzp.openModal")).toBeNull();
+    expect(fixture.recheckPaymentStatus).toHaveBeenCalledWith({ orderId: INTERNAL_ID });
+    expect(usePaymentStore.getState().reconciliationPending).toBe(true);
+    expect(payButton().getAttribute("aria-disabled")).toBe("true");
+
+    // Once server confirms non-capture, manual Check unlocks Retry cleanly.
+    fixture.recheckPaymentStatus.mockResolvedValue({
+      success: true,
+      data: { outcome: "uncaptured", orderId: INTERNAL_ID },
+    });
+    fixture.getOrder.mockResolvedValue(failedDoc());
+
+    const checkBtn = checkStatusButton();
+    expect(checkBtn).toBeDefined();
+    await act(async () => checkBtn!.click());
+    await flush();
+
+    expect(loadPaymentReconciliation(UID)).toBeNull();
+    expect(usePaymentStore.getState().reconciliationPending).toBe(false);
+    expect(payButton().getAttribute("aria-disabled")).not.toBe("true");
+  });
+
+  it("ignores another user's burg.rzp.openModal breadcrumb", async () => {
+    sessionStorage.setItem(
+      "burg.rzp.openModal",
+      JSON.stringify({
+        gatewayOrderId: GATEWAY_ID,
+        at: Date.now() - 2_000,
+        internalOrderId: INTERNAL_ID,
+        uid: "someone_else_uid",
+      }),
+    );
+
+    await mount();
+    await flush();
+
+    expect(usePaymentStore.getState().reconciliationPending).toBe(false);
+    expect(fixture.recheckPaymentStatus).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem("burg.rzp.openModal")).not.toBeNull();
+  });
+
+  it("consumes UPI/mobile Razorpay redirect params on /checkout, verifies, finalizes & navigates", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      `/checkout?razorpay_payment_id=pay_upi_redirect&razorpay_order_id=${GATEWAY_ID}&razorpay_signature=sig_upi_redirect`,
+    );
+    fixture.verifyPayment.mockResolvedValue({
+      success: true,
+      data: { verified: true, confirmedOrderId: INTERNAL_ID, paymentId: "pay_upi_redirect" },
+    });
+
+    await mount();
+    await flush();
+
+    expect(window.location.search).toBe("");
+    expect(fixture.verifyPayment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderId: GATEWAY_ID,
+        paymentId: "pay_upi_redirect",
+        signature: "sig_upi_redirect",
+      }),
+    );
+    expect(fixture.finalizePaidOrder).toHaveBeenCalledWith(
+      expect.objectContaining({ transactionId: "pay_upi_redirect" }),
+    );
+    expect(fixture.navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ to: "/orders/$orderId/track", replace: true }),
+    );
+  });
 });

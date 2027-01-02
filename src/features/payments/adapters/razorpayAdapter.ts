@@ -43,6 +43,9 @@ export interface RazorpayInitInput {
   order: PaymentOrder;
   prefill?: { name?: string; email?: string; contact?: string };
   theme?: { color?: string };
+  /** Internal order id and owner uid saved in the pre-open crash breadcrumb. */
+  internalOrderId?: string;
+  uid?: string;
 }
 
 export interface RazorpayHandlers {
@@ -507,7 +510,14 @@ export const razorpayAdapter: RazorpayAdapter = {
       try {
         sessionStorage.setItem(
           OPEN_MODAL_MARKER_KEY,
-          JSON.stringify({ gatewayOrderId: init.order.orderId, at: Date.now() }),
+          JSON.stringify({
+            gatewayOrderId: init.order.orderId,
+            at: Date.now(),
+            ...(typeof init.internalOrderId === "string" && init.internalOrderId.trim()
+              ? { internalOrderId: init.internalOrderId.trim() }
+              : {}),
+            ...(typeof init.uid === "string" && init.uid.trim() ? { uid: init.uid.trim() } : {}),
+          }),
         );
       } catch {
         // Storage unavailable — marker is best-effort only.

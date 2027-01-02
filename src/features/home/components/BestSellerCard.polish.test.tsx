@@ -208,4 +208,35 @@ describe("Home best-seller quick add", () => {
     await act(async () => remove!.click());
     expect(fixture.removeItem).toHaveBeenCalledWith("line_truffle");
   });
+
+  it("renders 'Add +' without a duplicate leading Plus icon for customizable items", async () => {
+    await act(async () =>
+      root.render(<BestSellerCard product={{ ...product, customizable: true }} />),
+    );
+    await act(async () => {});
+
+    const add = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Choose options for Truffle Mushroom Smash"]',
+    );
+    expect(add).not.toBeNull();
+    expect(add!.textContent).toBe("Add +");
+    expect(add!.querySelector("svg")).toBeNull();
+  });
+
+  it("renders a single Plus icon for standard items and no Plus icon for sold-out items", async () => {
+    await mount();
+    const add = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Add Truffle Mushroom Smash to cart"]',
+    );
+    expect(add!.textContent).toBe("Add");
+    expect(add!.querySelector("svg")).not.toBeNull();
+
+    await act(async () => root.render(<BestSellerCard product={{ ...product, inStock: false }} />));
+    await act(async () => {});
+    const soldOut = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Truffle Mushroom Smash is sold out"]',
+    );
+    expect(soldOut!.textContent).toBe("Sold out");
+    expect(soldOut!.querySelector("svg")).toBeNull();
+  });
 });

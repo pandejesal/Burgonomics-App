@@ -122,4 +122,45 @@ describe("Home's full canonical catalog snapshot", () => {
     const result = await menuService.listHomeCatalog(storeId);
     expect(result).toEqual({ success: true, data: { products: [], categories: [] } });
   });
+
+  it("populates fallbackImageUrl with curated local photo when upstream imageUrl is external", async () => {
+    rows = [
+      {
+        id: "cf-1",
+        data: {
+          restId,
+          categoryId: "classic-burgers",
+          categoryName: "Classic Burgers",
+          name: "Great Indian Burger",
+          price: 179,
+          inStock: true,
+          imageUrl: "https://d3example.cloudfront.net/petpooja/great-indian.jpg",
+        },
+      },
+      {
+        id: "cf-2",
+        data: {
+          restId,
+          categoryId: "classic-burgers",
+          categoryName: "Classic Burgers",
+          name: "Mystery Burger",
+          price: 199,
+          inStock: true,
+          imageUrl: "https://d3example.cloudfront.net/petpooja/mystery.jpg",
+          fallbackImageUrl: "/images/menu/custom/override.jpg",
+        },
+      },
+    ];
+
+    const result = await menuService.listHomeCatalog(storeId);
+    expect(result.success).toBe(true);
+    if (!result.success) throw new Error(result.error.message);
+
+    expect(result.data.products[0]).toMatchObject({
+      id: "cf-1",
+      imageUrl: "https://d3example.cloudfront.net/petpooja/great-indian.jpg",
+    });
+    expect(result.data.products[0].fallbackImageUrl).toMatch(/^\/images\/menu\//);
+    expect(result.data.products[1].fallbackImageUrl).toBe("/images/menu/custom/override.jpg");
+  });
 });

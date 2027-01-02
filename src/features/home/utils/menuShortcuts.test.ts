@@ -98,4 +98,25 @@ describe("Home presentation shortcuts", () => {
     const shortcuts = resolveHomeMenuShortcuts([category(" ", "Classic Burgers")]);
     expect(shortcuts.every(({ members }) => members.length === 0)).toBe(true);
   });
+
+  it("matches HL Road Petpooja burger categories while keeping Burger Combos and Sizzling Brownie excluded", () => {
+    const classic = category("pp-hl-1", "Classic Burgers (3.5 Inch)");
+    const bigBang = category("pp-hl-2", "Big Bang Burgers (5 Inch)");
+    const sydney = category("pp-hl-3", "Sydney's Viral Burger");
+    const combos = category("pp-hl-4", "Burger Combos");
+    const classicCombo = category("pp-hl-5", "Classic Burgers Combo");
+    const brownie = category("pp-hl-6", "Sizzling Brownie");
+
+    const shortcuts = resolveHomeMenuShortcuts([
+      classic,
+      bigBang,
+      sydney,
+      combos,
+      classicCombo,
+      brownie,
+    ]);
+    const burgers = shortcuts.find((shortcut) => shortcut.key === "burgers");
+    expect(burgers?.members).toEqual([classic, bigBang, sydney]);
+    expect(burgers?.imageUrl).toBe("/images/menu/classic-burgers/hero-burger.jpg");
+  });
 });

@@ -137,16 +137,28 @@ export function PhoneLoginForm({
           Continue
         </AppButton>
 
-        <Text variant="caption" tone="secondary" className="text-center">
-          By continuing, you agree to our{" "}
-          <Link to="/terms" className="underline text-primary font-medium">
+        <Text
+          variant="caption"
+          tone="secondary"
+          className="flex flex-wrap items-center justify-center gap-x-1 text-center leading-relaxed"
+        >
+          <span>By continuing, you agree to our</span>
+          <Link
+            to="/terms"
+            className="inline-flex min-h-11 items-center px-1 font-medium text-primary underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
             Terms of Service
-          </Link>{" "}
-          and{" "}
-          <Link to="/privacy" className="underline text-primary font-medium">
-            Privacy Policy
           </Link>
-          .
+          <span>and</span>
+          <span className="inline-flex items-center">
+            <Link
+              to="/privacy"
+              className="inline-flex min-h-11 items-center px-1 font-medium text-primary underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Privacy Policy
+            </Link>
+            <span>.</span>
+          </span>
         </Text>
       </div>
     </form>

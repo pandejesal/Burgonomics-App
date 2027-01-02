@@ -165,11 +165,17 @@ export function ConsentBanner({ placement = "overlay" }: ConsentBannerProps) {
             We keep essential data on your device — your sign-in session, cart and this privacy
             choice — and process your order and payment details to fulfil your orders, in line with
             the India DPDP Act. We don&apos;t set advertising cookies. Learn more in our{" "}
-            <Link to="/privacy" className="text-primary underline">
+            <Link
+              to="/privacy"
+              className="inline-flex min-h-11 items-center align-middle px-0.5 text-primary underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
               Privacy Policy
             </Link>{" "}
             and{" "}
-            <Link to="/terms" className="text-primary underline">
+            <Link
+              to="/terms"
+              className="inline-flex min-h-11 items-center align-middle px-0.5 text-primary underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
               Terms
             </Link>
             .

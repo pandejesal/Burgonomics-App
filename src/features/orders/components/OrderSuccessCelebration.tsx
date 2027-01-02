@@ -11,6 +11,10 @@ interface OrderSuccessCelebrationProps {
   className?: string;
 }
 
+function isPetpoojaSynced(status: Order["petpoojaStatus"]): boolean {
+  return typeof status === "string" && status.trim().toLowerCase() === "synced";
+}
+
 export function OrderSuccessCelebration({
   orderNumber,
   petpoojaStatus,
@@ -153,7 +157,7 @@ export function OrderSuccessCelebration({
           <h1 className="type-display-medium text-text">Your order is being prepared.</h1>
           <p className="text-base leading-relaxed text-text-secondary">
             Order ID: <span className="font-semibold tabular-nums text-text">{orderNumber}</span> •{" "}
-            {petpoojaStatus === "Synced"
+            {isPetpoojaSynced(petpoojaStatus)
               ? "We've sent your ticket to the kitchen."
               : "Kitchen confirmation is pending."}
           </p>

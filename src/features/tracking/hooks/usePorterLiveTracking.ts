@@ -140,10 +140,25 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
   );
   const rawIsRiderCancelled =
     rawStatusCode === "RIDER_CANCELLED" || rawStatusCode === "NO_RIDERS_FOUND";
+  const deliveryProviderLower = String((order as any)?.delivery?.provider || "")
+    .trim()
+    .toLowerCase();
+  const isSelfDelivery =
+    deliveryStatusLower === "manually_assigned" ||
+    deliveryProviderLower === "in_house" ||
+    deliveryProviderLower === "inhouse" ||
+    deliveryProviderLower === "self" ||
+    deliveryProviderLower === "manual";
   const hasLiveRebookedRider =
     rawIsRiderCancelled &&
     (order as any)?.needsRebook !== true &&
-    ["dispatched", "in_transit", "driver_allocated"].includes(deliveryStatusLower) &&
+    [
+      "dispatched",
+      "in_transit",
+      "driver_allocated",
+      "rider_assigned",
+      "manually_assigned",
+    ].includes(deliveryStatusLower) &&
     liveRiderIdentity;
   const statusCode = hasLiveRebookedRider
     ? deliveryStatusLower === "in_transit"
@@ -159,7 +174,7 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
     (order as (Order & { orderNumber?: string }) | null)?.orderNumber ?? order?.shortCode ?? null;
   // The real courier the order carries, or the neutral fallback. Customer copy
   // never asserts a provider brand the order does not name.
-  const partnerName = courierDisplayName(order);
+  const partnerName = isSelfDelivery ? "Burgonomics In-House Fleet" : courierDisplayName(order);
   const hasNamedCourier = partnerName !== DEFAULT_COURIER_NAME;
   // Refund claims are only made when the SERVER wrote a refund marker. The
   // marker is not confined to the nested payment block: webhooks write
@@ -350,7 +365,10 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
     statusCode === "PICKED_UP" ||
     statusCode === "COMPLETED" ||
     statusCode.endsWith("_COMPLETED") ||
-    statusCode.endsWith("_DELIVERED");
+    statusCode.endsWith("_DELIVERED") ||
+    (!isTakeaway &&
+      (deliveryStatusLower === "delivered" || Boolean((order as any)?.deliveredAt)));
+  const isCourierInTransit = !isTakeaway && deliveryStatusLower === "in_transit";
   if (isCompletedStatus) {
     stage = 4;
     if (isDineIn) {
@@ -362,14 +380,7 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
       stageDescription = "Your order was handed over. Thanks for ordering.";
     }
   } else if (
-    statusCode.includes("PREPAR") ||
-    statusCode.includes("KITCHEN") ||
-    statusCode.includes("BAK")
-  ) {
-    stage = 2;
-    stageName = "Preparing your order";
-    stageDescription = "The kitchen is preparing your burgers.";
-  } else if (
+    isCourierInTransit ||
     statusCode.includes("OUT_FOR_DELIVERY") ||
     statusCode.includes("IN_TRANSIT") ||
     statusCode.includes("DELIVERY") ||
@@ -394,6 +405,14 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
           : "Your food is packed warm. Show this screen's order reference at the counter."
         : `${partnerName} is en-route with your insulated food pack.`;
     }
+  } else if (
+    statusCode.includes("PREPAR") ||
+    statusCode.includes("KITCHEN") ||
+    statusCode.includes("BAK")
+  ) {
+    stage = 2;
+    stageName = "Preparing your order";
+    stageDescription = "The kitchen is preparing your burgers.";
   } else if (statusCode.includes("READY") || statusCode.includes("AWAITING")) {
     // READY_FOR_PICKUP means the kitchen finished — it does NOT mean a
     // courier is carrying the order. Stage 3 is shared with dispatch, so
@@ -434,7 +453,6 @@ export function getTrackingStateFromOrder(order: Order | null): PorterTrackingSt
       : null;
 
   const deliveryObj = (order as any)?.delivery || order?.deliveryPartner;
-  const isSelfDelivery = (order as any)?.delivery?.status === "manually_assigned";
 
   return {
     currentStage: stage,

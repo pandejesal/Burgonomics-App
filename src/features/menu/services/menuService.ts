@@ -253,6 +253,8 @@ export function mapProductDoc(data: any, docId: string): Product | null {
   const rawImageUrl =
     data.imageUrl || data.image || data.image_url || data.itemimage_url || undefined;
   const imageUrl = resolveItemImage(productName, rawImageUrl);
+  const fallbackImageUrl =
+    firstNonEmptyString(data.fallbackImageUrl) ?? resolveItemImage(productName);
 
   const badges = Array.isArray(data.badges) ? [...data.badges] : [];
   if (
@@ -292,7 +294,7 @@ export function mapProductDoc(data: any, docId: string): Product | null {
     veg,
     imageUrl,
     imageUrls: data.imageUrls || (imageUrl ? [imageUrl] : []),
-    fallbackImageUrl: data.fallbackImageUrl,
+    fallbackImageUrl,
     inStock:
       // C5 (session 20261129): the strict money-time gate sells ONLY an
       // explicit `inStock === true` AND refuses any sibling `false`

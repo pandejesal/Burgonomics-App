@@ -98,17 +98,16 @@ export function StoreCard({
   const openState = React.useMemo(() => resolveStoreOpenState(store), [store]);
   const hoursUnknown = openState.hoursUnconfigured || openState.hoursInvalid;
 
-  // ONE resolved availability decision for every entry point on this card
-  // (main row, chevron, detail CTA) and for the badge/label: the outlet must
-  // be within its resolved hours AND accepting online orders. A closed (or
-  // hours-unknown, which the resolver holds closed) or not-taking-orders
-  // outlet is never selectable and never presented as open.
-  const availabilityBlocked = onlineUnavailable || !openState.isOpen;
+  // A closed store with CONFIGURED hours stays selectable so customers can
+  // browse Home/Menu behind KitchenClosedBanner while Cart/Checkout keep
+  // ordering gated. Unlinked/non-accepting outlets (`acceptsOnline === false`)
+  // and stores whose hours are unconfigured/invalid remain blocked so legacy
+  // outlets without a schedule are never opened for ordering by accident.
+  // Out-of-area delivery and >25km pickup are blocked separately below.
+  const availabilityBlocked = onlineUnavailable || hoursUnknown;
   const blockedReason = onlineUnavailable
     ? "isn't taking online orders right now"
-    : hoursUnknown
-      ? "has unavailable hours right now"
-      : "is closed right now";
+    : "has unavailable hours right now";
 
   // Derived from the resolver (store hours → admin_stores mirror hours), not
   // raw `store.hours`, so an admin-mirror-only outlet reports the same

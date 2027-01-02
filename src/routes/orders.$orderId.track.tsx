@@ -160,6 +160,10 @@ function TrackOrderPage() {
           return {
             ...loadedOrder,
             ...snapshotFields,
+            ...(snapshot?.deliveryPartner !== undefined &&
+            snapshotFields.deliveryPartner === undefined
+              ? { deliveryPartner: snapshot.deliveryPartner }
+              : {}),
             payment: {
               ...loadedOrder.payment,
               ...(snapshotPayment ?? {}),
@@ -308,6 +312,9 @@ function TrackOrderPage() {
   // still in progress, which is a trust bug, not a cosmetic one.
   const isLiveForMap =
     !orderStatus.terminal &&
+    !trackingState.isDelivered &&
+    !trackingState.isCancelled &&
+    !(order as any).deliveredAt &&
     !["cancelled", "canceled", "delivered", "refunded", "completed"].includes(
       (orderStatus.code ?? "").toLowerCase(),
     ) &&
@@ -711,7 +718,12 @@ export const CANCELLABLE_STATUS_CODES = new Set([
  * `RIDER_ASSIGNED_LEGS` (`customerCancel.ts`). A bare `dispatched` leg is a
  * booking without an assigned rider and stays cancellable.
  */
-const RIDER_ASSIGNED_DELIVERY_LEGS = new Set(["driver_allocated", "rider_assigned", "in_transit"]);
+const RIDER_ASSIGNED_DELIVERY_LEGS = new Set([
+  "driver_allocated",
+  "rider_assigned",
+  "manually_assigned",
+  "in_transit",
+]);
 
 /**
  * Statuses where the customer can no longer self-serve cancel but the store can

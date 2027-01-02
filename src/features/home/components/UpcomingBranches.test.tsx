@@ -14,6 +14,10 @@ const hiddenDescriptor = Object.getOwnPropertyDescriptor(document, "hidden");
 
 beforeEach(() => {
   vi.useFakeTimers();
+  // Pin time before the approved "Planned for December 2026" announcement so
+  // the strip fixture is deterministic; date-sensitive label filtering has its
+  // own pinned-clock test below.
+  vi.setSystemTime(new Date("2026-11-15T00:00:00Z"));
   Object.defineProperty(document, "hidden", { value: false, configurable: true });
   motion = Object.assign(new EventTarget(), {
     matches: false,

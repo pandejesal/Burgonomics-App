@@ -110,7 +110,10 @@ function mergeLiveOrder(cached: Order, liveData: Record<string, unknown>): Order
     payment: liveData.payment
       ? { ...cached.payment, ...(liveData.payment as Order["payment"]) }
       : cached.payment,
-    petpoojaStatus: liveData.petpoojaStatus as Order["petpoojaStatus"],
+    petpoojaStatus:
+      liveData.petpoojaStatus !== undefined
+        ? (liveData.petpoojaStatus as Order["petpoojaStatus"])
+        : cached.petpoojaStatus,
     whatsappOptIn:
       typeof liveData.whatsappOptIn === "boolean" ? liveData.whatsappOptIn : cached.whatsappOptIn,
   };

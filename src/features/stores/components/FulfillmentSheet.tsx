@@ -99,12 +99,14 @@ export function FulfillmentSheet({
         : null;
   const onlineUnavailable = acceptsOnline === false;
 
-  // ONE resolved availability decision (same as StoreCard/NearestStoreSheet):
-  // within resolved hours AND accepting online orders. Drives the dine-in
-  // open badge, every option's supported flag, and Continue.
+  // Closed stores with configured hours still let customers browse and choose
+  // a fulfillment mode; Cart and Checkout enforce kitchen-hours gating before
+  // any order is placed. Unlinked/unavailable outlets and stores without a
+  // valid schedule stay blocked.
   const openState = store ? resolveStoreOpenState(store) : null;
   const hoursUnknown = Boolean(openState?.hoursUnconfigured || openState?.hoursInvalid);
-  const availabilityBlocked = onlineUnavailable || (openState ? !openState.isOpen : false);
+  const closedNow = Boolean(openState && !openState.isOpen);
+  const availabilityBlocked = onlineUnavailable || hoursUnknown;
 
   const options: OptionMeta[] = React.useMemo(() => {
     const s = store;
@@ -228,7 +230,7 @@ export function FulfillmentSheet({
       title={title}
       description={store ? `Choose how you'd like your order from ${store.name}.` : undefined}
     >
-      {store && availabilityBlocked && (
+      {store && (availabilityBlocked || closedNow) && (
         <div
           role="note"
           className="mb-3 rounded-[var(--radius-medium)] border border-warning/40 bg-warning/10 p-3 text-xs font-medium text-text-primary"
@@ -237,7 +239,7 @@ export function FulfillmentSheet({
             ? `${store.name} isn't taking online orders right now.`
             : hoursUnknown
               ? `${store.name}'s hours are unavailable right now.`
-              : `${store.name} is closed right now.`}
+              : `${store.name} is closed right now. You can browse the menu, and ordering opens during kitchen hours.`}
         </div>
       )}
       <div

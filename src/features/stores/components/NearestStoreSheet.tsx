@@ -78,19 +78,20 @@ export function NearestStoreSheet({
       ? !isStoreInDeliveryArea(store, userCoords.lat, userCoords.lng)
       : false;
 
-  // ONE resolved availability decision, shared with the embedded StoreCard
-  // (which receives the resolved acceptsOnline): within resolved hours AND
-  // accepting online orders. "We can prep everything" is only true then.
+  // Closed outlets with configured hours remain selectable for menu browsing
+  // behind KitchenClosedBanner; out-of-area, unlinked/unavailable outlets
+  // (`acceptsOnline === false`) and stores without a valid schedule block.
   const openState = store ? resolveStoreOpenState(store) : null;
   const hoursUnknown = Boolean(openState?.hoursUnconfigured || openState?.hoursInvalid);
   const closedNow = Boolean(openState && !openState.isOpen);
-  const availabilityBlocked = onlineUnavailable || closedNow;
-  const blocked = outOfArea || availabilityBlocked;
+  const blocked = outOfArea || onlineUnavailable || hoursUnknown;
 
   const description =
-    store && availabilityBlocked
-      ? `${store.name} ${onlineUnavailable ? "isn't taking online orders" : hoursUnknown ? "has unavailable hours" : "is closed"} right now. Browse the menu or choose another store.`
-      : "We can prep everything from your closest kitchen. You can always switch later.";
+    store && onlineUnavailable
+      ? `${store.name} isn't taking online orders right now. Choose another store.`
+      : store && closedNow
+        ? `${store.name} ${hoursUnknown ? "has unavailable hours" : "is closed"} right now. Browse the menu or choose another store.`
+        : "We can prep everything from your closest kitchen. You can always switch later.";
 
   const resolvedStore: Store | null =
     store && acceptsOnline != null ? { ...store, acceptsOnline } : store;
@@ -127,7 +128,7 @@ export function NearestStoreSheet({
                   : hoursUnknown
                     ? "Hours unavailable"
                     : closedNow
-                      ? "Closed right now"
+                      ? `Browse menu (${store.name})`
                       : `Continue with ${store.name}`}
             </AppButton>
             <AppButton variant="ghost" fullWidth onClick={onChoose}>

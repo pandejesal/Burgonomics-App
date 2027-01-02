@@ -62,6 +62,7 @@ const SWEPT_SURFACES = [
   "src/features/tracking/components/RiderContactCard.tsx",
   "src/features/addresses/components/AddressCard.tsx",
   "src/features/addresses/components/AddressForm.tsx",
+  "src/features/addresses/components/PlaceSearchBox.tsx",
   "src/features/payments/components/PaymentMethodList.tsx",
   "src/features/orders/components/FulfillmentPanel.tsx",
   "src/features/orders/components/InvoiceDownloadButton.tsx",

@@ -275,6 +275,53 @@ function shortCode(id: string): string {
 }
 
 /** Unwrap ISO strings and Firestore serverTimestamps; anything else → null. */
+const TRACKING_DELIVERY_TEXT_KEYS = [
+  "status",
+  "provider",
+  "providerName",
+  "partnerName",
+  "name",
+  "riderName",
+  "phone",
+  "riderPhone",
+  "vehicleNumber",
+  "riderVehicleNumber",
+  "trackingUrl",
+] as const;
+
+/**
+ * Whitelist courier display fields for live tracking snapshots so courier status,
+ * rider identity, and GPS coordinates stay fresh without ever copying unknown bags
+ * or legacy handover OTP fields.
+ */
+function projectTrackingDelivery(rawDelivery: unknown): Record<string, unknown> | undefined {
+  if (!rawDelivery || typeof rawDelivery !== "object" || Array.isArray(rawDelivery)) {
+    return undefined;
+  }
+  const source = rawDelivery as Record<string, unknown>;
+  const projected: Record<string, unknown> = {};
+  for (const key of TRACKING_DELIVERY_TEXT_KEYS) {
+    const value = source[key];
+    if (typeof value === "string" && value.trim()) {
+      projected[key] = value;
+    }
+  }
+  const loc = source.riderLocation as { lat?: unknown; lng?: unknown } | undefined;
+  if (
+    loc &&
+    typeof loc === "object" &&
+    typeof loc.lat === "number" &&
+    typeof loc.lng === "number" &&
+    Number.isFinite(loc.lat) &&
+    Number.isFinite(loc.lng) &&
+    Math.abs(loc.lat) <= 90 &&
+    Math.abs(loc.lng) <= 180
+  ) {
+    projected.riderLocation = { lat: loc.lat, lng: loc.lng };
+  }
+  return Object.keys(projected).length > 0 ? projected : undefined;
+}
+
 function asIso(value: unknown): string | null {
   if (typeof value === "string" && !Number.isNaN(+new Date(value))) return value;
   const ts = value as { toDate?: () => Date } | null;
@@ -1308,6 +1355,24 @@ export const ordersService = {
         deliveredAt: (order as any).deliveredAt ?? null,
         cancelledAt: (order as any).cancelledAt ?? null,
         cancellationStatus: (order as any).cancellationStatus ?? null,
+        // Live courier/ETA/rebook state — keeps /orders/$orderId/track live
+        // across dispatch, in_transit, in-house assignment, rebook & ETA shifts.
+        ...(projectTrackingDelivery((order as any).delivery)
+          ? { delivery: projectTrackingDelivery((order as any).delivery) }
+          : {}),
+        ...(order.deliveryPartner ? { deliveryPartner: order.deliveryPartner } : {}),
+        ...(typeof (order as any).riderName === "string" && (order as any).riderName.trim()
+          ? { riderName: (order as any).riderName }
+          : {}),
+        ...(typeof (order as any).riderPhone === "string" && (order as any).riderPhone.trim()
+          ? { riderPhone: (order as any).riderPhone }
+          : {}),
+        ...(typeof (order as any).needsRebook === "boolean"
+          ? { needsRebook: (order as any).needsRebook }
+          : {}),
+        ...(typeof order.estimatedAt === "string" && order.estimatedAt
+          ? { estimatedAt: order.estimatedAt }
+          : {}),
       },
       steps,
       etaMinutes: statusMeta.terminal ? 0 : etaMinutes,

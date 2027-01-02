@@ -508,4 +508,58 @@ describe("/payment pre-modal SDK_LOAD_FAILED + server payment recheck", () => {
     expect(usePaymentStore.getState().failure?.retryable).toBe(true);
     expect(payButton().getAttribute("aria-disabled")).not.toBe("true");
   });
+
+  it("OS tab kill (burg.rzp.openModal) on /payment promotes reconciliation and unlocks on server-proven non-capture", async () => {
+    sessionStorage.setItem(
+      "burg.rzp.openModal",
+      JSON.stringify({
+        gatewayOrderId: GATEWAY_ID,
+        at: Date.now() - 2_000,
+        internalOrderId: INTERNAL_ID,
+        uid: UID,
+      }),
+    );
+    let reads = 0;
+    fixture.getOrder.mockImplementation(async () => {
+      reads += 1;
+      return reads === 1 ? pendingDoc() : failedDoc();
+    });
+    fixture.recheckPaymentStatus.mockResolvedValue({
+      success: true,
+      data: { outcome: "uncaptured", orderId: INTERNAL_ID },
+    });
+
+    await mount();
+    await flush();
+
+    expect(sessionStorage.getItem("burg.rzp.openModal")).toBeNull();
+    expect(fixture.recheckPaymentStatus).toHaveBeenCalledWith({ orderId: INTERNAL_ID });
+    expect(usePaymentStore.getState().reconciliationPending).toBe(false);
+    expect(usePaymentStore.getState().failure?.retryable).toBe(true);
+  });
+
+  it("consumes Razorpay UPI/mobile redirect params on /payment, verifies, finalizes, and keeps basket guard", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      `/payment?razorpay_payment_id=pay_upi_ret&razorpay_order_id=${GATEWAY_ID}&razorpay_signature=sig_upi_ret`,
+    );
+
+    await mount();
+    await flush();
+
+    expect(window.location.search).toBe("");
+    expect(fixture.verifyPayment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderId: GATEWAY_ID,
+        paymentId: "pay_upi_ret",
+        signature: "sig_upi_ret",
+      }),
+    );
+    expect(fixture.finalizePaidOrder).toHaveBeenCalledWith(
+      expect.objectContaining({ transactionId: "pay_upi_ret" }),
+    );
+    expect(usePaymentStore.getState().status).toBe("success");
+    window.history.replaceState(null, "", "/");
+  });
 });

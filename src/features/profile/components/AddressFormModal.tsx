@@ -9,6 +9,8 @@ import { toUserMessage } from "@/core/errors/userMessages";
 import { addressRepository } from "@/features/addresses/repositories/AddressRepository";
 import type { Address, AddressLabel } from "@/features/addresses/models";
 import { useLocationPermission } from "@/features/stores/hooks/useLocationPermission";
+import { PlaceSearchBox } from "@/features/addresses/components/PlaceSearchBox";
+import type { NominatimSearchResult } from "@/features/addresses/utils/nominatimSearch";
 import { fetchWithTimeout } from "@/core/network/fetchWithTimeout";
 
 // Leaflet imports
@@ -422,6 +424,21 @@ export function AddressFormModal({
     [reverseGeocode],
   );
 
+  const handlePlaceSelect = React.useCallback(
+    (place: NominatimSearchResult) => {
+      autoLocatedRef.current = true;
+      setMapCenter({ lat: place.lat, lng: place.lng });
+      setPinPlaced(true);
+      if (!cityEditedRef.current && place.city) setCity(place.city);
+      if (!pincodeEditedRef.current && place.pincode) setPincode(place.pincode);
+      if (!line1EditedRef.current && place.line1) setLine1(place.line1);
+      if (!place.city || !place.pincode) {
+        void reverseGeocode(place.lat, place.lng);
+      }
+    },
+    [reverseGeocode],
+  );
+
   // --- Unsaved-changes guard ------------------------------------------------
   // The sheet captures a baseline of its values when it opens; a close attempt
   // (Escape, backdrop, X) only counts as discarding input when the live values
@@ -796,6 +813,9 @@ export function AddressFormModal({
           }}
           className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 no-scrollbar sm:p-6"
         >
+          {/* Place Search */}
+          <PlaceSearchBox idPrefix="address-modal" onSelect={handlePlaceSelect} />
+
           {/* Map pin — drag the pin to set the exact delivery location */}
           <div className="space-y-2">
             <p className="type-label-large text-text-secondary">
@@ -809,7 +829,7 @@ export function AddressFormModal({
                 <MapContainer
                   center={mapCenter}
                   zoom={16}
-                  zoomControl={false}
+                  zoomControl={true}
                   style={{ height: "100%", width: "100%" }}
                 >
                   <TileLayer
